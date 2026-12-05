@@ -80,7 +80,9 @@ export function importableMethods(
 
 	return [...methodsByModule.values()]
 		.filter(({ module }) => !ambiguousModules.has(module))
-		.sort((left, right) => (left.module < right.module ? -1 : 1));
+		.sort((left, right) =>
+			left.module < right.module ? -1 : left.module > right.module ? 1 : 0,
+		);
 }
 
 /**
@@ -392,7 +394,7 @@ function* schemaImports(
 				current = input.sobjects.target(field, from);
 			}
 
-			if (field && fieldPath.length > 0) {
+			if (field) {
 				yield {
 					module,
 					type: SCHEMA_FIELD,
