@@ -362,7 +362,7 @@ export function blankComments(
 function skipRegex(text: string, at: number): number {
 	const before = text.slice(Math.max(0, at - 80), at).trimEnd();
 	if (
-		!/(?:[=(,:;!&|?{}[\n+*%~^<>-]|\breturn|\btypeof|^)$/.test(before.slice(-8))
+		!/(?:[=(,:;!&|?{}[+*%~^<>-]|\breturn|\btypeof|^)$/.test(before.slice(-8))
 	) {
 		return at + 1;
 	}
