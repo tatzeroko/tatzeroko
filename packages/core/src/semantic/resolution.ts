@@ -428,9 +428,10 @@ function fieldSymbolsIn(
 	offset: number,
 ): SemanticSymbol[] {
 	const objectName =
-		/\/objects\/([^/]+)\//.exec(file)?.[1] ??
-		/([^/]+)\.cls$/.exec(file)?.[1] ??
-		"";
+		/\/objects\/([^/]+)\//.exec(file)?.[1] ?? /([^/]+)\.cls$/.exec(file)?.[1];
+	if (!objectName) {
+		return [];
+	}
 
 	return [...(sobjects.object(objectName, file)?.fields.values() ?? [])]
 		.filter(

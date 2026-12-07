@@ -336,7 +336,11 @@ function linkUses(
 		if (symbol.kind === "component") {
 			const name = /\/lwc\/([^/]+)\//.exec(file)?.[1];
 			if (name) {
-				for (const module of [`c/${name}`, `${project?.namespace}/${name}`]) {
+				// A namespace also names its own components; without one, only `c/`.
+				const modules = project?.namespace
+					? [`c/${name}`, `${project.namespace}/${name}`]
+					: [`c/${name}`];
+				for (const module of modules) {
 					addUsesOf(
 						`component:${module}`,
 						project,
@@ -381,12 +385,15 @@ function linkUses(
 			const object =
 				/\/objects\/([^/]+)\//.exec(file)?.[1] ??
 				/([^/]+)\.cls$/.exec(file)?.[1];
-			for (const prefix of prefixes) {
-				for (const objectPrefix of prefixes) {
-					addUsesOf(
-						`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
-						project,
-					);
+			// Only a file of a known object can be named with that object.
+			if (object) {
+				for (const prefix of prefixes) {
+					for (const objectPrefix of prefixes) {
+						addUsesOf(
+							`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
+							project,
+						);
+					}
 				}
 			}
 

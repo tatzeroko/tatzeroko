@@ -347,9 +347,10 @@ export class SObjectIndex {
 			}
 		}
 
-		const described = this.described.get(
-			this.describedBy.get(`${from?.root}\0${wanted}`) ?? "",
-		);
+		// Describe files belong to a project; a file outside all has none.
+		const describeFile =
+			from && this.describedBy.get(`${from.root}\0${wanted}`);
+		const described = describeFile && this.described.get(describeFile);
 		if (described) {
 			displayName ??= described.name;
 			// Source metadata is nearer to the code than the last describe, but
