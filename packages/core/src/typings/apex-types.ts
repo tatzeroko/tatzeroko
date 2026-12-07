@@ -188,7 +188,7 @@ export class ApexTypeMapper {
 			// Unqueried fields are absent, but optional ones would flag valid reads.
 			fields.push({
 				name: field.name,
-				type: fieldTypeScript(field.type),
+				type: fieldTypeScript(this.sobjects.valueType(field)),
 				optional: false,
 				file,
 				position,
