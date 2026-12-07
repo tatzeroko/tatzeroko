@@ -68,6 +68,62 @@ describe("component facts", () => {
 		]);
 	});
 
+	it("reads tags only where a tag starts, not inside attribute values", () => {
+		const read = (html: string) =>
+			lwcTags(html).map((tag) => [
+				html.slice(tag.offset, tag.offset + tag.length),
+				tag.attributes.map(({ name }) => name),
+			]);
+		// Double- and single-quoted values, on any element.
+		expect(read(`<div title="<c-fake>"></div><c-real></c-real>`)).toEqual([
+			["c-real", []],
+		]);
+		expect(
+			read(`<div data-x='<c-fake a="1">'></div><c-real></c-real>`),
+		).toEqual([["c-real", []]]);
+		expect(
+			read(
+				`<lightning-card title="a > b <c-fake>"><c-real></c-real></lightning-card>`,
+			),
+		).toEqual([["c-real", []]]);
+		// Unquoted, and across lines.
+		expect(read("<div title=<c-fake>x</div><c-real></c-real>")).toEqual([
+			["c-real", []],
+		]);
+		expect(
+			read(`<div class="a\n  <c-fake>\n  b"></div>\n<c-real x={y}></c-real>`),
+		).toEqual([["c-real", ["x"]]]);
+		// A real tag keeps its offset and attributes, and what follows it is read.
+		const html = `<template><c-real title="<c-fake>" record-id={id}></c-real><c-next/></template>`;
+		expect(lwcTags(html)).toEqual([
+			expect.objectContaining({
+				module: "c/real",
+				offset: html.indexOf("c-real"),
+				attributes: [
+					{ name: "title", offset: html.indexOf("title") },
+					{ name: "record-id", offset: html.indexOf("record-id") },
+				],
+			}),
+			expect.objectContaining({
+				module: "c/next",
+				offset: html.indexOf("c-next"),
+			}),
+		]);
+	});
+
+	it("reads half-typed templates as an HTML parser would", () => {
+		const modules = (html: string) => lwcTags(html).map((tag) => tag.module);
+		expect(modules("<c-a></c-a><")).toEqual(["c/a"]);
+		expect(modules("<div></div><c-rea")).toEqual(["c/rea"]);
+		expect(modules("<p>1 < 2</p><c-real></c-real>")).toEqual(["c/real"]);
+		// A value whose quote is not closed yet runs to the next such quote.
+		expect(
+			modules(`<div title="abc\n<c-hidden></c-hidden>\n<c-x y="1"></c-x>`),
+		).toEqual([]);
+		// So does a start tag whose `>` is not typed yet.
+		expect(modules(`<div title="abc"\n<c-real></c-real>`)).toEqual([]);
+	});
+
 	it("maps attributes to the properties they set, but not HTML's own", () => {
 		expect(propertyOfAttribute("record-id")).toBe("recordId");
 		expect(propertyOfAttribute("label")).toBe("label");

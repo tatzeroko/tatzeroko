@@ -76,6 +76,11 @@ export function lwcImports(text: string): LwcImport[] {
 /**
  * Custom component tags of a template: `<c-child-item>` is `c/childItem`.
  * Base components (`lightning-*`) and tags inside HTML comments are left out.
+ *
+ * Start tags are read one after another, each with its attributes, so markup
+ * written inside a quoted attribute value (`title="<c-x>"`) is text, as it is
+ * to an HTML parser. A value whose quote is not closed yet runs to the next
+ * quote of that kind, as its attribute does.
  */
 export function lwcTags(html: string): LwcTag[] {
 	const tags: LwcTag[] = [];
@@ -84,38 +89,58 @@ export function lwcTags(html: string): LwcTag[] {
 		" ".repeat(comment.length),
 	);
 
-	for (const match of text.matchAll(/<([a-z][a-z0-9]*)-([a-z][\w-]*)/g)) {
-		const [, namespace, name] = match;
-		if (namespace === "lightning") {
+	// Sticky, read at each `<`: a component's start tag (custom or base), or
+	// any other element's, whose attributes are skipped.
+	const componentTag = /<([a-z][a-z0-9]*)-([a-z][\w-]*)/y;
+	const elementTag = /<[A-Za-z][^\s/>]*/y;
+	for (let at = text.indexOf("<"); at >= 0; at = text.indexOf("<", at)) {
+		componentTag.lastIndex = at;
+		const component = componentTag.exec(text);
+		if (component) {
+			const [, namespace, name] = component;
+			const { attributes, end } = startTagFrom(text, componentTag.lastIndex);
+			if (namespace !== "lightning") {
+				tags.push({
+					module: `${namespace}/${name.replace(/-([a-z0-9])/g, (_, character: string) => character.toUpperCase())}`,
+					offset: at + 1,
+					length: component[0].length - 1,
+					attributes,
+				});
+			}
+			at = end;
 			continue;
 		}
-		tags.push({
-			module: `${namespace}/${name.replace(/-([a-z0-9])/g, (_, character: string) => character.toUpperCase())}`,
-			offset: match.index + 1,
-			length: match[0].length - 1,
-			attributes: attributesFrom(text, match.index + match[0].length),
-		});
+
+		elementTag.lastIndex = at;
+		at = elementTag.exec(text)
+			? startTagFrom(text, elementTag.lastIndex).end
+			: at + 1;
 	}
 
 	return tags;
 }
 
 /**
- * Attributes of a start tag, from the end of its name to `>`. Tolerates a
- * tag that is still being typed: it stops at the end of the text.
+ * Attributes of a start tag, from the end of its name to `>`, and where they
+ * end: at the `>` or `/>`, or at the end of a tag still being typed.
  */
-function attributesFrom(text: string, from: number): LwcAttribute[] {
+function startTagFrom(
+	text: string,
+	from: number,
+): { attributes: LwcAttribute[]; end: number } {
 	const attributes: LwcAttribute[] = [];
 	// Sticky: each match must start where the last ended, so reading stops at
 	// `>` or `/>`, the first thing that is not an attribute.
 	const pattern =
 		/\s*([^\s"'>/=]+)(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?|\s*\/(?!>)/y;
 	pattern.lastIndex = from;
+	let end = from;
 	for (
 		let match = pattern.exec(text);
 		match !== null && match[0] !== "";
 		match = pattern.exec(text)
 	) {
+		end = pattern.lastIndex;
 		if (match[1]) {
 			attributes.push({
 				name: match[1],
@@ -127,7 +152,7 @@ function attributesFrom(text: string, from: number): LwcAttribute[] {
 		}
 	}
 
-	return attributes;
+	return { attributes, end };
 }
 
 /**
