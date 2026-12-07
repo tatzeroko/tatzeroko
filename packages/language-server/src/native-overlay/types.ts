@@ -1,5 +1,5 @@
 import type { ProjectTypings } from "@tatzeroko/core";
-import type { NativeApi } from "./native-api";
+import type { NativeApi, NativeSnapshot } from "./native-api";
 
 export type OverlayDiagnostic = {
 	readonly code: number;
@@ -69,7 +69,7 @@ export type OverlayState = {
 	/** Deepest project root first, so nested projects win. */
 	projects: ReadonlyArray<ProjectTypings>;
 	/** Running compiler sessions, keyed by config file. */
-	readonly sessions: Map<string, NativeApi>;
+	readonly sessions: Map<string, NativeSession>;
 	/** Scripts changed since the last snapshot. */
 	readonly changedFiles: Set<string>;
 	/** Declarations changed since the last snapshot, so every file is stale. */
@@ -81,6 +81,17 @@ export type OverlayState = {
 	idleTimer?: ReturnType<typeof setTimeout>;
 	consecutiveFailures: number;
 	isDisposed: boolean;
+};
+
+/** A running compiler and the one snapshot it keeps. */
+export type NativeSession = {
+	readonly api: NativeApi;
+	/**
+	 * The newest snapshot, which the last query read. The server finds what
+	 * changed by comparing the next update with it, so it is released only once
+	 * that update has replaced it; closing the session releases it too.
+	 */
+	snapshot?: NativeSnapshot;
 };
 
 export type OverlayContext = {

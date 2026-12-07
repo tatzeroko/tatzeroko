@@ -8,7 +8,15 @@ export type NativeApi = {
 	close(): Promise<void>;
 };
 
-type NativeSnapshot = { getProject(file: string): NativeProject | undefined };
+/**
+ * The compiler's state at one update. The server keeps each snapshot it hands
+ * out, with everything read through it, until the snapshot is disposed or its
+ * session closes.
+ */
+export type NativeSnapshot = {
+	getProject(file: string): NativeProject | undefined;
+	dispose(): Promise<void>;
+};
 
 export type NativeProject = {
 	readonly program: {
