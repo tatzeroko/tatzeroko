@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.1
+
+### Patch Changes
+
+- b3b52d5: Faster Apex references and declarations on large projects.
+
+  Finding references in Apex, and generating the declarations that components use, spend less time working out which project a file belongs to and what an object looks like from it. Measured against v0.3.0 on public projects, reference searches took 17–62% less time depending on the project, and generating declarations took about half the time or less on the two largest (NPSP and NebulaLogger). Small projects gain little, and a single hover or definition changes little. Answers are unchanged: what is kept about objects is forgotten whenever object metadata, describe files or the workspace's projects change.
+
+- 2b4f710: Faster label references on projects with many labels.
+
+  Labels, custom permissions, static resources and message channels are now found by name instead of by checking every one in the workspace. On a project with about 2,000 labels (NPSP), finding all references to a label took about an eighth of the time, and going to a label's definition about half. Projects with few labels gain little. Answers are unchanged.
+
+- 7e4cf88: Component tags written inside an attribute value are no longer read as components.
+
+  A template's start tags are now read one after another, with their attributes, so text such as `title="<c-card>"` is an attribute's value and gives no navigation, references or diagnostics for a component that is not used there. Real tags keep their positions and attributes.
+
+- 8ae9ede: Faster hovers on generated declarations in TypeScript 7 mode, and unreadable files are reported.
+
+  Mapping a hover's generated declaration back to its Apex or metadata source no longer resolves the real path of every generated file in turn; it looks for the path as written and resolves links only when that fails, once per project folder. On NPSP such hovers went from about 3.4 ms to under 1 ms; other hovers change little. A file that cannot be read for a reason other than being missing, such as a missing permission, still gives no answer, but is now logged once with its error code instead of being ignored silently.
+
+- 7755199: Fix memory growth in TypeScript 7 mode.
+
+  Each hover or diagnostics request in `native` mode took a new TypeScript 7 snapshot and never released the previous one, so the language server and the TypeScript 7 process grew with every request until the session closed. Each session now keeps only its newest snapshot and releases the one it replaces. On NPSP, 20,000 requests now leave the server's heap at about 73 MB instead of 3.7 GB, and the TypeScript 7 process at about 275 MB instead of 2.2 GB; closing a session takes under a millisecond instead of 1.5 s. Each request now waits for the release, which adds a fraction of a millisecond.
+
+- d8b67bb: Roll-up summary fields take the type of what they summarise.
+
+  COUNT and SUM roll-ups stay numbers. MIN and MAX roll-ups of a date or date/time field are now a `Date` or `Datetime` in Apex and a string in the declarations components see, instead of a number. A roll-up whose summarised field cannot be found from its own project, or whose operation or field type is not one Salesforce allows, gets no type rather than a guessed one.
+
+- 4fd392e: Inline SOQL queries end at their own closing bracket.
+
+  A `]` inside a string (`WHERE Name = 'a]b'`), a comment or an indexed bind (`:ids[0]`) no longer ends a query early, so fields, objects and keywords after it get definitions and hovers again. Whole bind expressions are Apex, including method calls and their arguments (`:m.get(key)`). Text that only looks like a query inside an Apex string, and a query that is not closed yet, get no SOQL answer.
+
 ## 0.3.0
 
 ### Minor Changes
