@@ -17,6 +17,15 @@ export type SObjectField = {
 	readonly referenceTo?: string;
 	/** The child relationship name a lookup gives its parent, without `__r`. */
 	readonly relationshipName?: string;
+	/**
+	 * For a roll-up summary field: its operation in lower case (`count`,
+	 * `sum`, `min`, `max`) and the summarized field as written
+	 * (`Child__c.Amount__c`), which COUNT has none of.
+	 */
+	readonly summary?: {
+		readonly operation: string;
+		readonly summarizedField?: string;
+	};
 	readonly file: string;
 	/** Offset of the name in `file`. */
 	readonly offset: number;
@@ -149,14 +158,25 @@ export class SObjectIndex {
 			if (!name) {
 				return;
 			}
+			const type = tagValue(xml, "type") ?? "";
 			const referenceTo = tagValue(xml, "referenceTo");
 			const relationshipName = tagValue(xml, "relationshipName");
+			const operation = tagValue(xml, "summaryOperation")?.toLowerCase();
+			const summarizedField = tagValue(xml, "summarizedField");
 			const offset = Math.max(0, xml.indexOf(name, xml.indexOf("<fullName>")));
 			field = {
 				name,
-				type: tagValue(xml, "type") ?? "",
+				type,
 				...(referenceTo ? { referenceTo } : {}),
 				...(relationshipName ? { relationshipName } : {}),
+				...(type.toLowerCase() === "summary" && operation
+					? {
+							summary: {
+								operation,
+								...(summarizedField ? { summarizedField } : {}),
+							},
+						}
+					: {}),
 				file,
 				offset,
 				position: positionAt(xml, offset),
@@ -482,9 +502,68 @@ export class SObjectIndex {
 		if (field.toLowerCase().endsWith("__r")) {
 			return found.referenceTo ?? "SObject";
 		}
-		return apexTypeOf(found.type);
+		return apexTypeOf(this.valueType(found));
+	}
+
+	/**
+	 * The metadata type of a field's values: its own type, or for a roll-up
+	 * summary the type its operation gives. COUNT and SUM give `Number`, as
+	 * SUM takes only numeric fields; MIN and MAX give the summarized field's
+	 * type, one of those Salesforce allows them (number, currency, percent,
+	 * date, date/time). Empty when that is not established: a missing or
+	 * unknown operation; a summarized field that is missing, malformed or does
+	 * not resolve from the roll-up's own file; or one of another type, such as
+	 * text or another roll-up.
+	 */
+	valueType(field: SObjectField): string {
+		if (field.type.toLowerCase() !== "summary") {
+			return field.type;
+		}
+
+		const { operation, summarizedField } = field.summary ?? {};
+		if (operation === "count" || operation === "sum") {
+			return "Number";
+		}
+		if ((operation !== "min" && operation !== "max") || !summarizedField) {
+			return "";
+		}
+
+		const [object, name, ...rest] = summarizedField.split(".");
+		if (!object || !name || rest.length > 0) {
+			return "";
+		}
+		// Seen from the roll-up's own file: its declaration decides its type.
+		const summarized = this.field(object, name, field.file);
+		const type = summarized?.type || metadataTypeOfApex(summarized?.apexType);
+		return MIN_MAX_TYPES.has(type.toLowerCase()) ? type : "";
 	}
 }
+
+/** Field types MIN and MAX roll-ups take, by lower-case type. */
+const MIN_MAX_TYPES = new Set([
+	"number",
+	"currency",
+	"percent",
+	"date",
+	"datetime",
+]);
+
+/** The metadata type of a described field's Apex type, where MIN and MAX use it. */
+const metadataTypeOfApex = (apexType: string | undefined): string => {
+	switch (apexType?.toLowerCase()) {
+		case "decimal":
+		case "double":
+		case "integer":
+		case "long":
+			return "Number";
+		case "date":
+			return "Date";
+		case "datetime":
+			return "DateTime";
+		default:
+			return "";
+	}
+};
 
 /** Metadata field types whose values are text, by lower-case type. */
 const TEXT_FIELD_TYPES = new Set([
@@ -513,7 +592,6 @@ const APEX_TYPES = new Map([
 	["metadatarelationship", "Id"],
 	["number", "Decimal"],
 	["percent", "Decimal"],
-	["summary", "Decimal"],
 	["time", "Time"],
 	["location", "Location"],
 ]);
@@ -524,7 +602,10 @@ const apexTypeOf = (type: string): string | undefined => {
 	return TEXT_FIELD_TYPES.has(lowerType) ? "String" : APEX_TYPES.get(lowerType);
 };
 
-/** TypeScript type of a field in JSON sent to a component. */
+/**
+ * TypeScript type of a field in JSON sent to a component, by the metadata
+ * type of its values (see `SObjectIndex.valueType`).
+ */
 export function fieldTypeScript(type: string): string {
 	switch (type.toLowerCase()) {
 		case "checkbox":
@@ -532,7 +613,6 @@ export function fieldTypeScript(type: string): string {
 		case "currency":
 		case "number":
 		case "percent":
-		case "summary":
 			return "number";
 		case "location":
 			return "{ latitude: number; longitude: number }";
