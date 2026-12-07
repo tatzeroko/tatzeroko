@@ -10,6 +10,7 @@ import {
 	WorkspaceModel,
 } from "../src";
 import { ApexIndex } from "../src/index/apex-index";
+import { PATH_ANSWER_LIMIT } from "../src/workspace/model";
 
 const project = (root: string, manifest: object) =>
 	parseProject(`${root}/sfdx-project.json`, JSON.stringify(manifest));
@@ -53,6 +54,53 @@ describe("WorkspaceModel", () => {
 		expect(model.projectOf("/w-sibling/src/A.cls")?.root).toBe("/w-sibling");
 		expect(model.unitOf("/w/pkgs/core/A.cls")?.packageName).toBe("Core");
 		expect(model.unitOf("/w/scripts/A.cls")).toBeUndefined();
+	});
+
+	it("answers again alike for every spelling of a path, inside or outside projects", () => {
+		const { model } = monorepo();
+		for (let round = 0; round < 2; round++) {
+			for (const spelling of [
+				"/w/pkgs/core/A.cls",
+				"\\w\\pkgs\\core\\A.cls",
+				"/w/pkgs/core/A.cls/",
+			]) {
+				expect(model.projectOf(spelling)?.root).toBe("/w");
+				expect(model.unitOf(spelling)?.packageName).toBe("Core");
+			}
+			expect(model.projectOf("/elsewhere/A.cls")).toBeUndefined();
+			expect(model.unitOf("/w/scripts/A.cls")).toBeUndefined();
+			expect(model.projectOf("/w/scripts/A.cls")?.root).toBe("/w");
+		}
+	});
+
+	it("keeps answers per model, so a replaced model answers from its own projects", () => {
+		const { model } = monorepo();
+		const replaced = new WorkspaceModel([
+			project("/w", {
+				packageDirectories: [{ path: "pkgs/core", package: "Renamed" }],
+			}),
+		]);
+		expect(model.unitOf("/w/pkgs/core/A.cls")?.packageName).toBe("Core");
+		expect(replaced.unitOf("/w/pkgs/core/A.cls")?.packageName).toBe("Renamed");
+		expect(model.projectOf("/w/managed/src/A.cls")?.namespace).toBe("mgd");
+		expect(replaced.projectOf("/w/managed/src/A.cls")?.namespace).toBe("");
+	});
+
+	it("stays correct when more paths are asked than it keeps answers for", () => {
+		const { model } = monorepo();
+		// One path more than the limit drops the answers again and again.
+		const paths = Array.from(
+			{ length: PATH_ANSWER_LIMIT + 1 },
+			(_, i) => `/w/pkgs/${i % 2 ? "core" : "other"}/C${i}.cls`,
+		);
+		for (let round = 0; round < 2; round++) {
+			for (const [i, path] of paths.entries()) {
+				if (model.unitOf(path)?.packageName !== (i % 2 ? "Core" : "Other")) {
+					expect.fail(`wrong unit for ${path}`);
+				}
+			}
+			expect(model.projectOf("/w/managed/src/A.cls")?.namespace).toBe("mgd");
+		}
 	});
 
 	it("strips alias versions from dependencies", () => {

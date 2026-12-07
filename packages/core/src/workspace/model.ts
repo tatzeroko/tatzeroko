@@ -204,10 +204,39 @@ export type Visibility =
 	/** Present in the workspace but not declared as a dependency. */
 	| "undeclared";
 
+/**
+ * Most paths a model keeps answers for, in each of its two maps (`projectOf`
+ * and `unitOf`). About one path is asked per workspace file: NPSP, the
+ * largest measured corpus at about 10,000 files, keeps 9,452, at about 50
+ * bytes each. Past the limit, ten times that, the answers are dropped all at
+ * once and found again as without them.
+ */
+export const PATH_ANSWER_LIMIT = 100_000;
+
+/** Keeps an answer, first dropping all of them when the map is full. */
+function remember<V>(answers: Map<string, V>, path: string, answer: V) {
+	if (answers.size >= PATH_ANSWER_LIMIT) {
+		answers.clear();
+	}
+	answers.set(path, answer);
+}
+
 /** Projects of one editor workspace, with ownership and visibility queries. */
 export class WorkspaceModel {
 	/** Deepest roots first, so the first match owns a file. */
 	readonly projects: ReadonlyArray<SalesforceProject>;
+	/**
+	 * Answers of `projectOf` and `unitOf` by the path as asked, misses
+	 * included. Resolution asks them several times per identifier, and each
+	 * answer normalises the path and scans projects and units. A model never
+	 * changes, so answers stay valid for its lifetime; a replaced workspace
+	 * gets a new model and starts empty. See {@link PATH_ANSWER_LIMIT}.
+	 */
+	private readonly projectByPath = new Map<
+		string,
+		SalesforceProject | undefined
+	>();
+	private readonly unitByPath = new Map<string, SourceUnit | undefined>();
 
 	constructor(projects: Iterable<SalesforceProject>) {
 		this.projects = [...projects].sort((a, b) => b.root.length - a.root.length);
@@ -215,12 +244,26 @@ export class WorkspaceModel {
 
 	/** The innermost project holding a file; undefined outside all of them. */
 	projectOf(file: string): SalesforceProject | undefined {
+		const known = this.projectByPath.get(file);
+		if (known !== undefined || this.projectByPath.has(file)) {
+			return known;
+		}
+
 		const path = normalizePath(file);
-		return this.projects.find((project) => isInside(path, project.root));
+		const project = this.projects.find((candidate) =>
+			isInside(path, candidate.root),
+		);
+		remember(this.projectByPath, file, project);
+		return project;
 	}
 
 	/** The package directory holding a file; undefined outside all of them. */
 	unitOf(file: string): SourceUnit | undefined {
+		const known = this.unitByPath.get(file);
+		if (known !== undefined || this.unitByPath.has(file)) {
+			return known;
+		}
+
 		const path = normalizePath(file);
 		let deepestUnit: SourceUnit | undefined;
 		for (const unit of this.projectOf(path)?.units ?? []) {
@@ -232,6 +275,7 @@ export class WorkspaceModel {
 			}
 		}
 
+		remember(this.unitByPath, file, deepestUnit);
 		return deepestUnit;
 	}
 
