@@ -13,9 +13,41 @@ export type IndexedNamed = NamedDefinition & {
 	readonly project: SalesforceProject;
 };
 
+/**
+ * A definition as `resolve` finds it by name. `fileOrder` and `index` place it
+ * where a walk over every file, in index order, would meet it.
+ */
+type NamedEntry = {
+	readonly definition: NamedDefinition;
+	readonly file: string;
+	readonly fileOrder: number;
+	readonly index: number;
+};
+
+/** The order in which a walk over every file meets two entries. */
+const byIndexOrder = (a: NamedEntry, b: NamedEntry) =>
+	a.fileOrder - b.fileOrder || a.index - b.index;
+
+/** Kind and lower-case name: what `resolve` asks for. */
+const nameKey = (kind: NamedKind, name: string) =>
+	`${kind}\0${name.toLowerCase()}`;
+
 /** Labels, custom permissions, static resources and message channels. */
 export class NamedIndex {
 	private readonly files = new Map<string, ReadonlyArray<NamedDefinition>>();
+	/**
+	 * Definitions by kind and lower-case name, so that `resolve` reads only
+	 * the definitions of one name instead of copying every definition of the
+	 * workspace: a label reference search asks for every named import of
+	 * every component and every label use it checks. Each list is in the
+	 * order a walk over `files` would meet its definitions, which decides the
+	 * order of answers. Kept in step with `files` by `update` and `remove`; it
+	 * does not depend on the model.
+	 */
+	private readonly byName = new Map<string, NamedEntry[]>();
+	/** When each indexed file was added: the order of `files`. */
+	private readonly fileOrders = new Map<string, number>();
+	private nextFileOrder = 0;
 
 	constructor(private model: WorkspaceModel) {}
 
@@ -34,13 +66,55 @@ export class NamedIndex {
 			return false;
 		}
 
-		this.files.set(file, namedDefinitions(file, text));
+		const definitions = namedDefinitions(file, text);
+		this.forgetNames(file);
+		// A file indexed again keeps its place, as it does in `files`.
+		const fileOrder = this.fileOrders.get(file) ?? this.nextFileOrder++;
+		this.fileOrders.set(file, fileOrder);
+		this.files.set(file, definitions);
+
+		const changedLists = new Set<NamedEntry[]>();
+		for (const [index, definition] of definitions.entries()) {
+			const key = nameKey(definition.kind, definition.name);
+			const entry = { definition, file, fileOrder, index };
+			const entries = this.byName.get(key);
+			// Most names have one definition: a literal holds it without spare room.
+			if (entries) {
+				entries.push(entry);
+				changedLists.add(entries);
+			} else {
+				this.byName.set(key, [entry]);
+			}
+		}
+		for (const entries of changedLists) {
+			entries.sort(byIndexOrder);
+		}
 		return true;
 	}
 
 	/** Forgets a file. Returns true when it was indexed. */
 	remove(path: string): boolean {
-		return this.files.delete(normalizePath(path));
+		const file = normalizePath(path);
+		this.forgetNames(file);
+		this.fileOrders.delete(file);
+		return this.files.delete(file);
+	}
+
+	/** Takes a file's definitions out of `byName`. */
+	private forgetNames(file: string) {
+		const keys = new Set(
+			(this.files.get(file) ?? []).map(({ kind, name }) => nameKey(kind, name)),
+		);
+		for (const key of keys) {
+			const remaining = (this.byName.get(key) ?? []).filter(
+				(entry) => entry.file !== file,
+			);
+			if (remaining.length > 0) {
+				this.byName.set(key, remaining);
+			} else {
+				this.byName.delete(key);
+			}
+		}
 	}
 
 	paths(): IterableIterator<string> {
@@ -103,18 +177,23 @@ export class NamedIndex {
 			namespace === undefined || namespace.toLowerCase() === "c"
 				? ownNamespace
 				: namespace.toLowerCase();
-		const wantedName = name.toLowerCase();
-		const found = [...this.all()].filter(
-			(definition) =>
-				definition.kind === kind &&
-				definition.name.toLowerCase() === wantedName &&
-				definition.project.namespace.toLowerCase() === wantedNamespace &&
+		const candidates = this.byName.get(nameKey(kind, name)) ?? [];
+		const found: IndexedNamed[] = [];
+		for (const { definition, file } of candidates) {
+			// Files outside projects declare nothing, as in `all`.
+			const definingProject = this.model.projectOf(file);
+			if (
+				definingProject &&
+				definingProject.namespace.toLowerCase() === wantedNamespace &&
 				// The own namespace's names, unprefixed, could be any project's.
 				(wantedNamespace !== ownNamespace ||
-					this.model.reaches(project, definition.file)) &&
+					this.model.reaches(project, file)) &&
 				// Protected labels stay inside their namespace.
-				!(definition.protected === true && wantedNamespace !== ownNamespace),
-		);
+				!(definition.protected === true && wantedNamespace !== ownNamespace)
+			) {
+				found.push({ ...definition, file, project: definingProject });
+			}
+		}
 
 		const foundInProject = found.filter(
 			(definition) => definition.project === project,
