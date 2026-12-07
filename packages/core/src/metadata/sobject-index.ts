@@ -1,7 +1,7 @@
 import { extractApexFacts } from "../apex/facts";
 import { type Position, positionAt } from "../apex/position";
 import { SymbolPool } from "../apex/symbol-pool";
-import type { WorkspaceModel } from "../workspace/model";
+import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { blankXmlComments } from "./named";
 
@@ -42,6 +42,15 @@ type Described = {
 /** What one object or field metadata file declares. */
 type Source = { readonly object: string; readonly field?: SObjectField };
 
+/**
+ * Most views an index keeps. Apex edits do not drop them, so names asked
+ * while typing add to them until the next SObject change. The largest
+ * measured corpus, NPSP, keeps at most 1,265 (about 0.75 MB). Past the limit,
+ * about fifteen times that, all are dropped at once and built again as
+ * without them.
+ */
+export const VIEW_LIMIT = 20_000;
+
 /** A field's metadata file; the capture is its object. */
 const FIELD_FILE = /\/objects\/([^/]+)\/fields\/[^/]+\.field-meta\.xml$/;
 /** An object's own metadata file; the capture is the object. */
@@ -76,6 +85,19 @@ export class SObjectIndex {
 	private readonly pool = new SymbolPool();
 	/** Lower-case object name to the files that mention it. */
 	private readonly byObject = new Map<string, Set<string>>();
+	/**
+	 * Views `object` built, by asking project (undefined outside every
+	 * project) and lower-case object name, misses included. Resolution asks
+	 * for the same few objects, and for every type name, again and again, and
+	 * each view merges every file of its object. A view depends only on the
+	 * asking project, the model and the indexed files, so every change to the
+	 * index or model drops them all. See {@link VIEW_LIMIT}.
+	 */
+	private readonly views = new Map<
+		SalesforceProject | undefined,
+		Map<string, SObjectView | undefined>
+	>();
+	private viewCount = 0;
 
 	constructor(private model: WorkspaceModel) {}
 
@@ -84,9 +106,13 @@ export class SObjectIndex {
 		return this.files.size;
 	}
 
-	/** Replaces the model used to find each file's project; entries stay. */
+	/**
+	 * Replaces the model used to find each file's project; entries stay, kept
+	 * views go.
+	 */
 	setModel(model: WorkspaceModel) {
 		this.model = model;
+		this.forgetViews();
 	}
 
 	*paths(): Generator<string> {
@@ -101,6 +127,8 @@ export class SObjectIndex {
 	update(path: string, text: string) {
 		const file = normalizePath(path);
 		this.remove(file);
+		// What the file declares now may answer a question kept as a miss.
+		this.forgetViews();
 
 		const describeMatch = DESCRIBE_FILE.exec(file);
 		if (describeMatch) {
@@ -187,6 +215,7 @@ export class SObjectIndex {
 		const file = normalizePath(path);
 		const described = this.described.get(file);
 		if (described) {
+			this.forgetViews();
 			this.described.delete(file);
 			// Another describe file of the same object may have replaced it.
 			const key = `${described.root}\0${described.name.toLowerCase()}`;
@@ -201,6 +230,7 @@ export class SObjectIndex {
 			return false;
 		}
 
+		this.forgetViews();
 		this.files.delete(file);
 		const objectKey = source.object.toLowerCase();
 		const filesOfObject = this.byObject.get(objectKey);
@@ -223,6 +253,35 @@ export class SObjectIndex {
 	object(name: string, fromFile: string): SObjectView | undefined {
 		const from = this.model.projectOf(fromFile);
 		const wanted = name.toLowerCase();
+		const viewsOfProject = this.views.get(from);
+		const known = viewsOfProject?.get(wanted);
+		if (known !== undefined || viewsOfProject?.has(wanted)) {
+			return known;
+		}
+
+		const view = this.buildView(wanted, from);
+		if (this.viewCount >= VIEW_LIMIT) {
+			this.forgetViews();
+		}
+		// Read again: dropping the views also dropped `viewsOfProject`.
+		const views = this.views.get(from) ?? new Map();
+		this.views.set(from, views);
+		views.set(wanted, view);
+		this.viewCount++;
+		return view;
+	}
+
+	/** Drops every kept view; the next questions build them again. */
+	private forgetViews() {
+		this.views.clear();
+		this.viewCount = 0;
+	}
+
+	/** `object` without the kept views: `wanted` is lower case. */
+	private buildView(
+		wanted: string,
+		from: SalesforceProject | undefined,
+	): SObjectView | undefined {
 		const fields = new Map<string, SObjectField>();
 		let displayName: string | undefined;
 		let objectFile: string | undefined;

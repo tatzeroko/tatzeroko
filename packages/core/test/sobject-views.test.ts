@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+import { parseProject, WorkspaceModel } from "../src";
+import { SObjectIndex, VIEW_LIMIT } from "../src/metadata/sobject-index";
+
+const project = (root: string, manifest: object) =>
+	parseProject(`${root}/sfdx-project.json`, JSON.stringify(manifest));
+
+const field = (name: string, type = "Text") =>
+	`<CustomField><fullName>${name}</fullName><type>${type}</type></CustomField>`;
+
+const describeClass = (name: string, fields: string[]) =>
+	`global class ${name} {\n${fields.map((f) => `    global String ${f};`).join("\n")}\n}`;
+
+/**
+ * `/a` declares a dependency on `/b`'s package; `/c` is an unrelated project
+ * of the same (empty) namespace; `/n` is namespaced.
+ */
+function model({ aDependsOnB = true, cNamespace = "" } = {}) {
+	return new WorkspaceModel([
+		project("/a", {
+			packageDirectories: [
+				{
+					path: "app",
+					package: "App",
+					dependencies: aDependsOnB ? [{ package: "Base" }] : [],
+				},
+			],
+		}),
+		project("/b", { packageDirectories: [{ path: "src", package: "Base" }] }),
+		project("/c", {
+			namespace: cNamespace,
+			packageDirectories: [{ path: "src", package: "Other" }],
+		}),
+		project("/n", {
+			namespace: "ns",
+			packageDirectories: [{ path: "src", package: "Managed" }],
+		}),
+	]);
+}
+
+const FROM_A = "/a/app/classes/X.cls";
+const FROM_B = "/b/src/classes/X.cls";
+const FROM_C = "/c/src/classes/X.cls";
+const OUTSIDE = "/elsewhere/X.cls";
+const TOTAL = "/b/src/objects/Order__c/fields/Total__c.field-meta.xml";
+const SECRET = "/c/src/objects/Order__c/fields/Secret__c.field-meta.xml";
+const THING = "/n/src/objects/Thing__c/fields/A__c.field-meta.xml";
+const ACCOUNT_DESCRIBE = "/a/.sfdx/tools/sobjects/standardObjects/Account.cls";
+
+function index() {
+	const sobjects = new SObjectIndex(model());
+	sobjects.update(TOTAL, field("Total__c", "Currency"));
+	sobjects.update(SECRET, field("Secret__c"));
+	sobjects.update(THING, field("A__c"));
+	return sobjects;
+}
+
+/** Lower-case field names of an object as a file sees it; undefined when unknown. */
+const fieldsOf = (sobjects: SObjectIndex, object: string, from: string) => {
+	const view = sobjects.object(object, from);
+	return view && [...view.fields.keys()].sort();
+};
+
+describe("SObject views kept between questions", () => {
+	it("keep each asking project's visibility, whatever the order of questions", () => {
+		const sobjects = index();
+		for (let round = 0; round < 2; round++) {
+			expect(fieldsOf(sobjects, "Order__c", FROM_A)).toEqual(["total__c"]);
+			expect(fieldsOf(sobjects, "Order__c", FROM_C)).toEqual(["secret__c"]);
+			expect(fieldsOf(sobjects, "order__c", FROM_B)).toEqual(["total__c"]);
+			expect(fieldsOf(sobjects, "ns__Thing__c", FROM_A)).toEqual(["ns__a__c"]);
+			expect(sobjects.object("Thing__c", FROM_A)).toBeUndefined();
+			expect(fieldsOf(sobjects, "Thing__c", "/n/src/X.cls")).toEqual(["a__c"]);
+		}
+	});
+
+	it("see every unnamespaced project, and no describe file, from outside all projects", () => {
+		const sobjects = index();
+		sobjects.update(ACCOUNT_DESCRIBE, describeClass("Account", ["Name"]));
+		for (let round = 0; round < 2; round++) {
+			expect(fieldsOf(sobjects, "Order__c", OUTSIDE)).toEqual([
+				"secret__c",
+				"total__c",
+			]);
+			expect(sobjects.object("Account", OUTSIDE)).toBeUndefined();
+			expect(fieldsOf(sobjects, "Account", FROM_A)).toEqual(["name"]);
+		}
+	});
+
+	it("find an object or field added after it was asked for", () => {
+		const sobjects = index();
+		expect(sobjects.object("Missing__c", FROM_A)).toBeUndefined();
+		expect(sobjects.field("Order__c", "New__c", FROM_A)).toBeUndefined();
+
+		sobjects.update(
+			"/b/src/objects/Missing__c/fields/F__c.field-meta.xml",
+			field("F__c"),
+		);
+		sobjects.update(
+			"/b/src/objects/Order__c/fields/New__c.field-meta.xml",
+			field("New__c"),
+		);
+
+		expect(fieldsOf(sobjects, "Missing__c", FROM_A)).toEqual(["f__c"]);
+		expect(sobjects.field("Order__c", "New__c", FROM_A)?.name).toBe("New__c");
+	});
+
+	it("lose a field or object removed or changed after it was asked for", () => {
+		const sobjects = index();
+		expect(sobjects.field("Order__c", "Total__c", FROM_A)?.type).toBe(
+			"Currency",
+		);
+
+		sobjects.update(TOTAL, field("Total__c", "Number"));
+		expect(sobjects.field("Order__c", "Total__c", FROM_A)?.type).toBe("Number");
+
+		// A field file without `<fullName>` declares nothing.
+		sobjects.update(TOTAL, "<CustomField/>");
+		expect(sobjects.field("Order__c", "Total__c", FROM_A)).toBeUndefined();
+
+		sobjects.update(TOTAL, field("Total__c"));
+		expect(sobjects.object("Order__c", FROM_A)).toBeDefined();
+		expect(sobjects.remove(TOTAL)).toBe(true);
+		expect(sobjects.object("Order__c", FROM_A)).toBeUndefined();
+	});
+
+	it("follow describe files added, replaced and removed", () => {
+		const sobjects = index();
+		expect(sobjects.object("Account", FROM_A)).toBeUndefined();
+
+		sobjects.update(ACCOUNT_DESCRIBE, describeClass("Account", ["Name"]));
+		expect(fieldsOf(sobjects, "Account", FROM_A)).toEqual(["name"]);
+
+		sobjects.update(
+			ACCOUNT_DESCRIBE,
+			describeClass("Account", ["Name", "Industry"]),
+		);
+		expect(fieldsOf(sobjects, "Account", FROM_A)).toEqual(["industry", "name"]);
+
+		sobjects.remove(ACCOUNT_DESCRIBE);
+		expect(sobjects.object("Account", FROM_A)).toBeUndefined();
+	});
+
+	it("follow a replaced model's dependencies", () => {
+		const sobjects = index();
+		expect(fieldsOf(sobjects, "Order__c", FROM_A)).toEqual(["total__c"]);
+
+		sobjects.setModel(model({ aDependsOnB: false }));
+		expect(sobjects.object("Order__c", FROM_A)).toBeUndefined();
+		expect(fieldsOf(sobjects, "Order__c", FROM_C)).toEqual(["secret__c"]);
+
+		sobjects.setModel(model());
+		expect(fieldsOf(sobjects, "Order__c", FROM_A)).toEqual(["total__c"]);
+	});
+
+	it("follow a replaced model's namespaces from outside every project", () => {
+		const sobjects = index();
+		expect(fieldsOf(sobjects, "Order__c", OUTSIDE)).toEqual([
+			"secret__c",
+			"total__c",
+		]);
+
+		// Outside every project the asking project is the same (none) in both
+		// models, so only replacing the model can drop the view.
+		sobjects.setModel(model({ cNamespace: "zz" }));
+		expect(fieldsOf(sobjects, "Order__c", OUTSIDE)).toEqual(["total__c"]);
+		expect(fieldsOf(sobjects, "zz__Order__c", OUTSIDE)).toEqual([
+			"zz__secret__c",
+		]);
+	});
+
+	it("stay correct when more names are asked than the limit keeps", () => {
+		const sobjects = index();
+		const names = Array.from({ length: VIEW_LIMIT + 1 }, (_, i) => `M${i}__c`);
+
+		// Cycling through one name more than the limit drops the views again
+		// and again; every answer must still be today's.
+		for (let round = 0; round < 3; round++) {
+			for (const [i, name] of names.entries()) {
+				expect(sobjects.object(name, FROM_A)).toBeUndefined();
+				if (i % 5_000 === 0) {
+					expect(fieldsOf(sobjects, "Order__c", FROM_A)).toEqual(["total__c"]);
+				}
+			}
+		}
+
+		sobjects.update(
+			"/b/src/objects/M7__c/fields/F__c.field-meta.xml",
+			field("F__c"),
+		);
+		expect(fieldsOf(sobjects, "M7__c", FROM_A)).toEqual(["f__c"]);
+		expect(fieldsOf(sobjects, "Order__c", FROM_C)).toEqual(["secret__c"]);
+	});
+});
