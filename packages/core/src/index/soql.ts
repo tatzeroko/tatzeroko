@@ -1,3 +1,5 @@
+import { type ReadonlyTokens, tokenize } from "../apex/lexer";
+
 /** What a name in an inline SOQL query stands for. */
 export type SoqlPlace =
 	| {
@@ -26,6 +28,9 @@ export type SoqlPlace =
 
 const OTHER: SoqlPlace = { kind: "other" };
 
+const LBRACKET = 91;
+const RBRACKET = 93;
+
 /** Words of SOQL that are never fields or objects. */
 const KEYWORDS = new Set(
 	`select from where and or not in includes excludes like order by asc desc
@@ -42,22 +47,31 @@ const KEYWORDS = new Set(
  * subquery whose parent query has no readable FROM). Undefined outside queries
  * and in bind expressions (`:name`), which are Apex, and in SOSL.
  *
- * Works on text alone. Strings and nested SELECTs are blanked with spaces of
- * the same length, so offsets into the query stay valid throughout.
+ * Needs no index, only the text and its tokens. Strings and nested SELECTs are blanked with spaces of
+ * the same length, so offsets into the query stay valid throughout. `tokens`,
+ * when given, must be those of `text`; a caller that has them saves lexing
+ * the file again.
  */
-export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
-	const open = text.lastIndexOf("[", offset);
-	if (open < 0) {
-		return undefined;
-	}
-	const close = text.indexOf("]", open);
-	if (close < offset || text.slice(open, offset).includes("]")) {
+export function soqlAt(
+	text: string,
+	offset: number,
+	tokens?: ReadonlyTokens,
+): SoqlPlace | undefined {
+	// Lexing the file is the cost; without `[SELECT` up to the offset, skip it.
+	const firstQuery = /\[\s*select\b/i.exec(text);
+	if (!firstQuery || firstQuery.index > offset) {
 		return undefined;
 	}
 
+	const brackets = bracketsAround(tokens ?? tokenize(text), offset);
+	if (!brackets) {
+		return undefined;
+	}
+
+	const [open, close] = brackets;
 	const query = blankStrings(text.slice(open + 1, close));
 	const queryOffset = offset - open - 1;
-	if (!/^\s*select\b/i.test(query)) {
+	if (!/^\s*select\b/i.test(query) || isInBind(query, queryOffset)) {
 		return undefined;
 	}
 
@@ -122,10 +136,6 @@ export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
 	}
 
 	const before = ownQuery.slice(0, left).trimEnd();
-	// Bind expressions are Apex.
-	if (before.endsWith(":")) {
-		return undefined;
-	}
 	if (/\btypeof\b/i.test(ownQuery)) {
 		return OTHER;
 	}
@@ -183,6 +193,69 @@ export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
 	return parent === undefined
 		? { kind: "field", object, path, segment }
 		: { kind: "field", object, path, segment, parent };
+}
+
+/**
+ * Offsets of the innermost `[` and its matching `]` around an offset, either
+ * one included. Brackets are paired as Apex tokens, so a bracket in a string
+ * or a comment counts for nothing, and one in a bind expression (`:ids[0]`)
+ * pairs inside the query. A stray `]` pairs with nothing. Undefined when no
+ * pair holds the offset, as while a query is still unclosed.
+ */
+function bracketsAround(
+	{ count, kind, start }: ReadonlyTokens,
+	offset: number,
+): [open: number, close: number] | undefined {
+	const openers: number[] = [];
+	for (let i = 0; i < count; i++) {
+		if (kind[i] === LBRACKET) {
+			openers.push(start[i]);
+		} else if (kind[i] === RBRACKET) {
+			const open = openers.pop();
+			// Pairs close innermost first: the first around the offset is it.
+			if (open !== undefined && open <= offset && offset <= start[i]) {
+				return [open, start[i]];
+			}
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Whether an offset of a query is in a bind expression, which is Apex: from
+ * `:` through a dotted name with its calls and indexes, as in
+ * `:records[i].Name` or `:m.get(key)`, whatever precedes the `:` (`IN:ids`).
+ * It may start with a parenthesis (`:('x' + y)`) or an inline query
+ * (`:[SELECT … ].Name`). An operator outside parentheses ends it: in
+ * `:i + 1`, the `+ 1` is read as the query's. One that starts with a string
+ * (`:'ab'.left(1)`) is not recognised, because a quote in a comment inside
+ * the query would make the rest of it a bind.
+ * A number after `:` is part of a date literal (`LAST_N_DAYS:7`), not a
+ * bind. Brackets of a bind left unclosed while typing run to the end of the
+ * query.
+ */
+function isInBind(query: string, offset: number): boolean {
+	for (const bind of query.matchAll(/:\s*(?=[A-Za-z_([])/g)) {
+		let end = bind.index + bind[0].length;
+		let depth = 0;
+		for (; end < query.length; end++) {
+			const character = query[end];
+			if (character === "(" || character === "[") {
+				depth++;
+			} else if (character === ")" || character === "]") {
+				if (depth === 0) {
+					break;
+				}
+				depth--;
+			} else if (depth === 0 && !/[\w.]/.test(character)) {
+				break;
+			}
+		}
+		if (bind.index < offset && offset <= end) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**

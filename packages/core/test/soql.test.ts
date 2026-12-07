@@ -106,4 +106,122 @@ describe("names in inline SOQL", () => {
 			at("x = [FIND 'a' IN ALL FIELDS RETURNING Accou|nt(Name)]"),
 		).toBeUndefined();
 	});
+	it("ends a query at its own closing bracket", () => {
+		const industry = {
+			kind: "field",
+			object: "Account",
+			path: ["Industry"],
+			segment: 0,
+		};
+		// A bracket in a string, after an escaped quote, or in a comment.
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Name = 'a]b' AND Industr|y = 'c'];",
+			),
+		).toEqual(industry);
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Name = 'it\\'s ]' AND Industr|y = 'c'];",
+			),
+		).toEqual(industry);
+		expect(at("x = [SELECT Id, /* ] */ Industr|y FROM Account];")).toEqual(
+			industry,
+		);
+		// Indexed binds, nested too, before more fields and a FROM.
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Id = :ids[0] AND Industr|y = 'c'];",
+			),
+		).toEqual(industry);
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Id = :a[b[0]] AND Industr|y = 'c'];",
+			),
+		).toEqual(industry);
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT Id FROM Contacts WHERE Id = :ids[0] AND Emai|l != null) FROM Account];",
+			),
+		).toEqual({
+			kind: "field",
+			object: "Contacts",
+			path: ["Email"],
+			segment: 0,
+			parent: "Account",
+		});
+		// Brackets in Apex after the query are not the query's.
+		expect(at("x = [SELECT Id FROM Account]; y = ar|r[0];")).toBeUndefined();
+	});
+
+	it("leaves whole bind expressions to Apex", () => {
+		for (const source of [
+			"x = [SELECT Id FROM Account WHERE Id = :ids[id|x] AND Name = 'a'];",
+			"x = [SELECT Id FROM Account WHERE Id = :a[b|[0]] AND Name = 'a'];",
+			"x = [SELECT Id FROM Account WHERE Id = :recs[i].I|d AND Name = 'a'];",
+			"x = [SELECT Id FROM Account WHERE Id = :m.get(ke|y) AND Name = 'a'];",
+			"x = [SELECT Id FROM Account WHERE Name = :(a + |b) AND Phone = '1'];",
+			"x = [SELECT Id FROM Account WHERE Name = : acc.Na|me];",
+			"x = [SELECT Id FROM Account WHERE Id in: acc|Ids];",
+			"x = [SELECT Id FROM Account WHERE Id =: accI|d];",
+			// An inline query in a bind, read for a field, as Apex documents.
+			"x = [SELECT Id FROM Account WHERE Name = :[SELECT Name FROM Account WHERE Id = :A.Id].Nam|e];",
+		]) {
+			expect(at(source), source).toBeUndefined();
+		}
+		// What follows a bind is the query's again; a date literal is no bind.
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Name = :(a + b) AND Phon|e = '1'];",
+			),
+		).toMatchObject({ path: ["Phone"] });
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE CreatedDate = LAST_N_DAYS:7 AND Nam|e = 'a'];",
+			),
+		).toMatchObject({ path: ["Name"] });
+	});
+
+	it("finds queries whatever the case and spacing of SELECT", () => {
+		for (const source of [
+			"x = [select Na|me from Account];",
+			"x = [SeLeCt Na|me FrOm Account];",
+			"x = [  SELECT Na|me FROM Account];",
+			"x = [\n\t\tSELECT\n\t\t\tNa|me\n\t\tFROM Account\n\t];",
+			"x = [\r\nSELECT Na|me\r\nFROM Account];",
+		]) {
+			expect(at(source), source).toMatchObject({ path: ["Name"] });
+		}
+		// The inline query in a bind is a query of its own.
+		expect(
+			at(
+				"x = [SELECT Id FROM Contact WHERE Name = :[SELECT Na|me FROM Account LIMIT 1].Name AND Email = 'e'];",
+			),
+		).toMatchObject({ object: "Account", path: ["Name"] });
+		expect(
+			at(
+				"x = [SELECT Id FROM Contact WHERE Name = :[SELECT Name FROM Account LIMIT 1].Name AND Emai|l = 'e'];",
+			),
+		).toMatchObject({ object: "Contact", path: ["Email"] });
+		// Not a query: SELECT is part of a longer word.
+		expect(at("x = [Selected|Ids[0]];")).toBeUndefined();
+	});
+
+	it("answers nothing for a query that is not one or not closed yet", () => {
+		// Query text in an Apex string.
+		expect(
+			at("Database.query('[SELECT Na|me FROM Account]');"),
+		).toBeUndefined();
+		// While typing: no closing bracket yet, so Apex's later one is not taken.
+		expect(
+			at("x = [SELECT Id, Na|me FROM Account WHERE \ny = arr[0];"),
+		).toBeUndefined();
+		// An unclosed bind index pairs with the query's bracket: still nothing.
+		expect(
+			at("x = [SELECT Id FROM Account WHERE Id = :ids[ AND Nam|e = 'a'];"),
+		).toBeUndefined();
+		// A string left open runs to the end of its line, not of the query.
+		expect(
+			at("x = [SELECT Id, Na|me\n FROM Account\n WHERE Name = 'a\n];"),
+		).toMatchObject({ path: ["Name"] });
+	});
 });

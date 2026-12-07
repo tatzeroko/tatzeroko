@@ -58,13 +58,16 @@ export function createResolver(
  * when the name is ambiguous; empty when it is unresolved.
  *
  * `text` may be unsaved, so for named-metadata and LWC files a throwaway
- * index is built from `text` instead of reading the shared one.
+ * index is built from `text` instead of reading the shared one. A caller
+ * that already has an Apex file's resolver for `text` passes it to save
+ * lexing the file again.
  */
 export function symbolsAt(
 	indexes: WorkspaceIndexes,
 	file: string,
 	text: string,
 	offset: number,
+	resolver?: FileResolver,
 ): SemanticSymbol[] {
 	const { model, apex, sobjects, named } = indexes;
 	if (namedKindOf(file) !== undefined) {
@@ -79,12 +82,13 @@ export function symbolsAt(
 	}
 
 	if (isApexFile(file)) {
-		const query = soqlAt(text, offset);
+		const apexResolver = resolver ?? createResolver(indexes, file, text);
+		const query = soqlAt(text, offset, apexResolver.tokens);
 		if (query) {
 			return soqlSymbols(sobjects, query, file);
 		}
 
-		const found = createResolver(indexes, file, text)
+		const found = apexResolver
 			.at(offset)
 			.references.flatMap((reference) => toSymbol(sobjects, reference));
 		if (found.length > 0 || !labelIsPlatform(apex, file)) {

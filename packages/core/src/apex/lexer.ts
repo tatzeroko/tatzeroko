@@ -20,6 +20,20 @@ export type Tokens = {
 	docs: number[];
 };
 
+/**
+ * Tokens as their readers see them: no array or count can be changed through
+ * this type. What a lexed file shares with other questions about the same
+ * text; the arrays are the lexer's own, not copies.
+ */
+export type ReadonlyTokens = {
+	readonly text: string;
+	readonly count: number;
+	readonly kind: ArrayLike<number>;
+	readonly start: ArrayLike<number>;
+	readonly end: ArrayLike<number>;
+	readonly docs: ReadonlyArray<number>;
+};
+
 const isIdentStart = (code: number) =>
 	(code >= 97 && code <= 122) ||
 	(code >= 65 && code <= 90) ||

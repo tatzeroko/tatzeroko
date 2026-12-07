@@ -1,5 +1,10 @@
 import type { ApexMember, ApexType } from "../apex/facts";
-import { Kind, type Tokens, tokenize } from "../apex/lexer";
+import {
+	Kind,
+	type ReadonlyTokens,
+	type Tokens,
+	tokenize,
+} from "../apex/lexer";
 import type {
 	ApexIndex,
 	IndexedType,
@@ -162,7 +167,8 @@ const KEYWORDS_BEFORE_PAREN = new Set([
  * unanswered: an empty result or undefined, never a likely guess.
  */
 export class FileResolver {
-	private readonly tokens: Tokens;
+	/** The file's tokens, for other questions about the same text. */
+	readonly tokens: ReadonlyTokens;
 	/** Types declared in this file, from the index. */
 	private readonly types: ReadonlyArray<IndexedType>;
 	/**
@@ -185,9 +191,10 @@ export class FileResolver {
 		/** Whether a type is an SObject known from metadata. */
 		private readonly isObject?: (type: TypeUse) => boolean,
 	) {
-		this.tokens = tokenize(text);
+		const tokens = tokenize(text);
+		this.tokens = tokens;
 		this.types = index.typesIn(file);
-		this.pairs = matchBrackets(this.tokens);
+		this.pairs = matchBrackets(tokens);
 	}
 
 	/** What the identifier at or touching an offset refers to. */
