@@ -37,6 +37,7 @@ export const createWorkspaceService = (
 		state: {
 			workspace: new SemanticWorkspace(),
 			openDocuments: new Map(),
+			unreadableFiles: new Set(),
 			publishedJson: "",
 			typings: [],
 			queue: Promise.resolve(),
@@ -69,13 +70,13 @@ export const createWorkspaceService = (
 		filesChanged: (paths) => filesChanged(context, paths),
 
 		definitions: (file, text, offset) => definitions(state, file, text, offset),
-		references: (file, text, offset) => references(state, file, text, offset),
+		references: (file, text, offset) => references(context, file, text, offset),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
 		apexHover: (file, text, offset) =>
 			state.workspace.apexHover(file, text, offset),
 		templateHover: (file, text, offset) =>
-			templateHover(state, file, text, offset),
+			templateHover(context, file, text, offset),
 		signature: (file, text, offset) =>
 			describeScriptImport(state, file, text, offset),
 
@@ -85,7 +86,7 @@ export const createWorkspaceService = (
 			declaresDependency(state, sourceFile, targetFile),
 
 		openText: (file) => state.openDocuments.get(file),
-		readText: (file) => readText(state, file),
+		readText: (file) => readText(context, file),
 		status: () => createStatus(state),
 	};
 };

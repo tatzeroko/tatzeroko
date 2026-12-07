@@ -10,7 +10,11 @@ import {
 	VIRTUAL_FOLDER,
 } from "@tatzeroko/core";
 import { readText } from "./indexing";
-import type { ScriptSignature, WorkspaceState } from "./types";
+import type {
+	ScriptSignature,
+	WorkspaceContext,
+	WorkspaceState,
+} from "./types";
 
 /**
  * An Apex method's module declares a constant whose call signature comes
@@ -33,13 +37,16 @@ export const definitions = (
 ): Span[] => state.workspace.definitions(file, text, offset);
 
 export const references = async (
-	state: WorkspaceState,
+	context: WorkspaceContext,
 	file: string,
 	text: string,
 	offset: number,
 ): Promise<ReadonlyArray<Span>> => {
-	const report = await state.workspace.references(file, text, offset, (path) =>
-		readText(state, path),
+	const report = await context.state.workspace.references(
+		file,
+		text,
+		offset,
+		(path) => readText(context, path),
 	);
 	return report.references;
 };
@@ -55,13 +62,13 @@ export const templateCompletion = (
 };
 
 export const templateHover = (
-	state: WorkspaceState,
+	context: WorkspaceContext,
 	file: string,
 	text: string,
 	offset: number,
 ): Promise<string | undefined> =>
-	state.workspace.templateHover(file, text, offset, (path) =>
-		readText(state, path),
+	context.state.workspace.templateHover(file, text, offset, (path) =>
+		readText(context, path),
 	);
 
 /**

@@ -56,6 +56,10 @@ export const resolveOriginalDefinition = async (
 /**
  * The virtual file a compiler path names. Paths come back in lower case where
  * the file system ignores case, and with links resolved.
+ *
+ * A path as written is looked for first, which needs no file system call.
+ * Only when none matches are links resolved, once per project folder: every
+ * virtual file of a project shares its folder.
  */
 const findVirtualFile = (
 	virtualFiles: ReadonlyMap<string, string>,
@@ -64,10 +68,22 @@ const findVirtualFile = (
 	const wanted = compilerPath.toLowerCase();
 
 	for (const file of virtualFiles.keys()) {
-		if (
-			file.toLowerCase() === wanted ||
-			resolveRealPath(file).toLowerCase() === wanted
-		) {
+		if (file.toLowerCase() === wanted) {
+			return file;
+		}
+	}
+
+	const realFolders = new Map<string, string>();
+	for (const file of virtualFiles.keys()) {
+		const virtualStart = file.indexOf(VIRTUAL_FOLDER);
+		const folder = file.slice(0, virtualStart);
+		let realFolder = realFolders.get(folder);
+		if (realFolder === undefined) {
+			realFolder = resolveRealFolder(folder);
+			realFolders.set(folder, realFolder);
+		}
+
+		if ((realFolder + file.slice(virtualStart)).toLowerCase() === wanted) {
 			return file;
 		}
 	}
@@ -75,16 +91,13 @@ const findVirtualFile = (
 };
 
 /**
- * Resolves links in the part of a virtual path that exists on disk. The path
- * is returned unchanged when that part cannot be resolved.
+ * Resolves links in the folder of a virtual path, the part that exists on
+ * disk. The folder is returned unchanged when it cannot be resolved.
  */
-const resolveRealPath = (virtualFile: string): string => {
-	const virtualStart = virtualFile.indexOf(VIRTUAL_FOLDER);
-
+const resolveRealFolder = (folder: string): string => {
 	try {
-		const realFolder = realpathSync(virtualFile.slice(0, virtualStart));
-		return normalizePath(realFolder) + virtualFile.slice(virtualStart);
+		return normalizePath(realpathSync(folder));
 	} catch {
-		return virtualFile;
+		return folder;
 	}
 };

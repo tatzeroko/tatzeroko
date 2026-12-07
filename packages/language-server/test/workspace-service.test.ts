@@ -237,4 +237,102 @@ describe("WorkspaceService", () => {
 		await changed("pkg");
 		expect(project("pkg")).toBeUndefined();
 	});
+
+	// Root can read a file without permission, so the failure cannot be made.
+	it.skipIf(process.getuid?.() === 0)(
+		"logs an unreadable file once, and not a missing one",
+		async () => {
+			const logs: string[] = [];
+			const logged = createWorkspaceService({
+				roots: [root],
+				onTypings: () => {},
+				log: (message) => logs.push(message),
+			});
+			const file = at("app/classes/Ctl.cls");
+
+			try {
+				expect(
+					await logged.readText(at("app/classes/Gone.cls")),
+				).toBeUndefined();
+				expect(await logged.readText(at("app/classes"))).toBeUndefined();
+				expect(
+					await logged.readText(at("app/classes/Ctl.cls/x")),
+				).toBeUndefined();
+				expect(logs).toEqual([]);
+
+				fs.chmodSync(file, 0o000);
+				expect(await logged.readText(file)).toBeUndefined();
+				expect(await logged.readText(file)).toBeUndefined();
+				expect(logs).toEqual([`[tatzeroko] cannot read ${file}: EACCES`]);
+
+				// Readable again, then unreadable again: a new failure, logged again.
+				fs.chmodSync(file, 0o644);
+				expect(await logged.readText(file)).toBe(CLASS);
+				fs.chmodSync(file, 0o000);
+				expect(await logged.readText(file)).toBeUndefined();
+				expect(logs).toHaveLength(2);
+			} finally {
+				fs.chmodSync(file, 0o644);
+				logged.dispose();
+			}
+		},
+	);
+
+	it.skipIf(process.getuid?.() === 0)(
+		"forgets read failures of deleted paths and on a rescan",
+		async () => {
+			const logs: string[] = [];
+			const logged = createWorkspaceService({
+				roots: [root],
+				onTypings: () => {},
+				log: (message) => logs.push(message),
+			});
+			const unreadable = (file: string) => {
+				write(file, CLASS);
+				fs.chmodSync(at(file), 0o000);
+			};
+			const failsAndLogs = async (file: string) => {
+				const before = logs.length;
+				expect(await logged.readText(at(file))).toBeUndefined();
+				return logs.length - before;
+			};
+
+			try {
+				await logged.initialize();
+
+				// A deleted file, never indexed because it could not be read.
+				unreadable("app/classes/Locked.cls");
+				expect(await failsAndLogs("app/classes/Locked.cls")).toBe(1);
+				expect(await failsAndLogs("app/classes/Locked.cls")).toBe(0);
+				fs.rmSync(at("app/classes/Locked.cls"));
+				logged.filesChanged([at("app/classes/Locked.cls")]);
+				await logged.idle();
+				unreadable("app/classes/Locked.cls");
+				expect(await failsAndLogs("app/classes/Locked.cls")).toBe(1);
+
+				// A deleted folder that held no known file.
+				unreadable("app/extra/Locked.cls");
+				expect(await failsAndLogs("app/extra/Locked.cls")).toBe(1);
+				fs.rmSync(at("app/extra"), { recursive: true });
+				logged.filesChanged([at("app/extra")]);
+				await logged.idle();
+				unreadable("app/extra/Locked.cls");
+				expect(await failsAndLogs("app/extra/Locked.cls")).toBe(1);
+
+				// A rescan reads everything again, and logs each failure once.
+				const before = logs.length;
+				await logged.initialize();
+				expect(logs.slice(before).sort()).toEqual([
+					`[tatzeroko] cannot read ${at("app/classes/Locked.cls")}: EACCES`,
+					`[tatzeroko] cannot read ${at("app/extra/Locked.cls")}: EACCES`,
+				]);
+				expect(await failsAndLogs("app/classes/Locked.cls")).toBe(0);
+			} finally {
+				for (const file of ["app/classes/Locked.cls", "app/extra/Locked.cls"]) {
+					fs.chmodSync(at(file), 0o644);
+				}
+				logged.dispose();
+			}
+		},
+	);
 });

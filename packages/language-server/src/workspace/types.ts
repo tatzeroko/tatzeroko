@@ -126,6 +126,13 @@ export type WorkspaceState = {
 	workspace: SemanticWorkspace;
 	/** Unsaved editor text, which outranks the file on disk. */
 	readonly openDocuments: Map<string, string>;
+	/**
+	 * Files whose last read failed other than by being missing, so that each
+	 * failure is logged once. A file leaves when it is next read or found
+	 * missing, when it or a folder above it changes on disk, and on a rescan;
+	 * so only files still unreadable since their failure stay.
+	 */
+	readonly unreadableFiles: Set<string>;
 	/** Declarations last published, serialized to detect real changes. */
 	publishedJson: string;
 	typings: ReadonlyArray<ProjectTypings>;

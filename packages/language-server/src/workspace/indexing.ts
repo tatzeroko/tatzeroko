@@ -48,21 +48,51 @@ const readExistingText = async (
 
 /**
  * Text for answering a question or loading a scan, as `readExistingText`
- * gives it. Any failure counts as no text: an unreadable file then gives no
- * answer, or is left out of a fresh scan.
+ * gives it. A file that cannot be read counts as no text: it then gives no
+ * answer, or is left out of a fresh scan. Such a failure is logged with its
+ * code once, until `unreadableFiles` forgets the file.
  */
-export const readText = (
-	state: WorkspaceState,
+export const readText = async (
+	{ options, state }: WorkspaceContext,
 	file: string,
-): Promise<string | undefined> =>
-	readExistingText(state, file).catch(() => undefined);
+): Promise<string | undefined> => {
+	try {
+		const text = await readExistingText(state, file);
+		state.unreadableFiles.delete(file);
+		return text;
+	} catch (error) {
+		if (!state.unreadableFiles.has(file)) {
+			state.unreadableFiles.add(file);
+			const code = (error as NodeJS.ErrnoException).code ?? String(error);
+			options.log?.(`[tatzeroko] cannot read ${file}: ${code}`);
+		}
+		return undefined;
+	}
+};
+
+/**
+ * Forgets logged read failures at or below a path that changed on disk, so a
+ * failure after the change is logged again and a deleted path is not kept.
+ */
+export const forgetReadFailures = (
+	state: WorkspaceState,
+	path: string,
+): void => {
+	for (const file of state.unreadableFiles) {
+		if (file === path || isInside(file, path)) {
+			state.unreadableFiles.delete(file);
+		}
+	}
+};
 
 /**
  * Replaces the semantic workspace with a fresh scan, reporting indexing state
- * while it runs. Must run inside the task queue.
+ * while it runs. Read failures logged before are forgotten, as the scan reads
+ * every file again. Must run inside the task queue.
  */
 export const rescan = async (context: WorkspaceContext): Promise<void> => {
 	const startedAt = performance.now();
+	context.state.unreadableFiles.clear();
 	setIndexing(context, true);
 
 	try {
@@ -83,7 +113,7 @@ const indexWorkspace = async (
 	startedAt: number,
 ): Promise<void> => {
 	const { options, state } = context;
-	const read: ReadText = (file) => readText(state, file);
+	const read: ReadText = (file) => readText(context, file);
 
 	const scan = await scanWorkspace(options.roots);
 	const workspace = new SemanticWorkspace();

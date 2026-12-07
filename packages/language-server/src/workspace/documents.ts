@@ -1,5 +1,11 @@
 import { isRelevantPath, normalizePath } from "@tatzeroko/core";
-import { hasProjectBelow, knownFilesBelow, refresh, rescan } from "./indexing";
+import {
+	forgetReadFailures,
+	hasProjectBelow,
+	knownFilesBelow,
+	refresh,
+	rescan,
+} from "./indexing";
 import { enqueue, schedulePublish } from "./schedule";
 import type { WorkspaceContext } from "./types";
 
@@ -51,14 +57,18 @@ export const filesChanged = (
 ): void => {
 	const { state } = context;
 
-	const relevantFiles = paths
-		.map(normalizePath)
-		.filter(
-			(file) =>
-				isRelevant(context, file) ||
-				knownFilesBelow(state, file).length > 0 ||
-				hasProjectBelow(state, file),
-		);
+	const changedPaths = paths.map(normalizePath);
+	// Before filtering: an unreadable file was never indexed, so is not known.
+	for (const path of changedPaths) {
+		forgetReadFailures(state, path);
+	}
+
+	const relevantFiles = changedPaths.filter(
+		(file) =>
+			isRelevant(context, file) ||
+			knownFilesBelow(state, file).length > 0 ||
+			hasProjectBelow(state, file),
+	);
 	if (relevantFiles.length === 0) {
 		return;
 	}

@@ -70,10 +70,7 @@ patterns: start with `src/index.ts`, `src/context.ts`, `src/handlers.ts`,
 It still contains known debt. Do not copy these as approved patterns:
 
 - regular-expression parsing of generated declarations
-  (`workspace/queries.ts`);
-- `.catch(() => undefined)` around file reads, which hides unexpected errors;
-- linear scans over virtual files (`native-overlay/source-map.ts`,
-  `virtual-fs.ts`).
+  (`workspace/queries.ts`).
 
 `packages/core` is the reference for algorithmic code. Its indexes and symbol
 pool are classes, and its lexer is a function over typed arrays; their compact

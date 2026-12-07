@@ -110,6 +110,44 @@ describe("NativeOverlay", () => {
 		expect(list).toMatchObject({ name: "list", type: "Ctl_Row[]" });
 	}, 30000);
 
+	it("maps a member to its moved declaration after new typings", async () => {
+		const file = write("app/lwc/main/main.js", SCRIPT);
+		const offset = SCRIPT.indexOf("name;") + 1;
+		expect((await overlay.hover(file, offset))?.definition?.line).toBe(1);
+		overlay.setTypings(typings(`// moved\n${APEX}`));
+		expect((await overlay.hover(file, offset))?.definition).toMatchObject({
+			file: at("app/Ctl.cls"),
+			line: 2,
+		});
+	}, 30000);
+
+	it("maps declarations back through a linked project folder", async () => {
+		// The compiler resolves the link; the declarations keep the linked path.
+		const realRoot = root;
+		const linkedRoot = `${realRoot} Link`;
+		fs.symlinkSync(realRoot, linkedRoot);
+		root = linkedRoot;
+		const linked = createNativeOverlay({
+			typescript,
+			openText: () => undefined,
+			log: (message) => logs.push(message),
+		});
+		try {
+			linked.setTypings(typings(APEX));
+			const file = write("app/lwc/main/main.js", SCRIPT);
+			const hover = await linked.hover(file, SCRIPT.indexOf("name;") + 1);
+			expect(hover?.definition).toMatchObject({
+				file: `${linkedRoot}/app/Ctl.cls`,
+				line: 1,
+			});
+			expect(logs).toEqual([]);
+		} finally {
+			linked.dispose();
+			root = realRoot;
+			fs.rmSync(linkedRoot);
+		}
+	}, 30000);
+
 	it("follows unsaved text and new declarations", async () => {
 		const file = write("app/lwc/main/main.js", SCRIPT);
 		expect(await codes(file)).toEqual([2339]);
