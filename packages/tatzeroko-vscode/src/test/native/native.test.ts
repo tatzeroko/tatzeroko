@@ -14,8 +14,11 @@ const file = path.join(
 const REPORT_MS = 5000;
 /** Times a change is made before VS Code is taken to never report it. */
 const CHANGE_ATTEMPTS = 3;
-/** Longest wait for diagnostics to follow a change; each took at most 3.5 s. */
-const STEP_MS = 20000;
+/**
+ * Longest wait for diagnostics to follow a change. Each took at most 3.5 s
+ * on macOS, and once 15 s on Linux, where TypeScript 7 asked for them late.
+ */
+const STEP_MS = 30000;
 
 suite("TypeScript 7", () => {
 	let document: vscode.TextDocument;
@@ -142,7 +145,8 @@ suite("TypeScript 7", () => {
 	// probe's helper while it is closed. Only Tatzeroko's types make `gone` an
 	// error, so the editor shows it only while the overlay sees the helper as
 	// it is on disk.
-	test("follows a module changed, deleted and created outside the editor", async () => {
+	test("follows a module changed, deleted and created outside the editor", async function () {
+		this.timeout(4 * (CHANGE_ATTEMPTS * REPORT_MS + STEP_MS));
 		const probe = await vscode.workspace.openTextDocument(
 			path.join(path.dirname(path.dirname(file)), "diskProbe/diskProbe.js"),
 		);
