@@ -1,7 +1,7 @@
 // What core answers on fixed inputs, to compare two builds of it.
 //
 //   node scripts/core-baseline.mjs record <core dist/index.js> <out folder> [corpora folder]
-//   node scripts/core-baseline.mjs compare <out folder A> <out folder B>
+//   node scripts/core-baseline.mjs compare <out folder A> <out folder B> [--expect <section>,...]
 //   node scripts/core-baseline.mjs time <core dist/index.js> <runs> [corpora folder]
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts, the
@@ -14,7 +14,9 @@
 // corpus. Long answers are hashed per file, so `compare` names the files that
 // differ; record again with TZ_BASELINE_FULL=1 to see the answers themselves.
 // `run.json` names the Node version, the core build and each corpus commit;
-// `compare` reports a difference in them but does not fail on it.
+// `compare` reports a difference in them but does not fail on it. It fails on
+// any record that differs, except in the sections named by `--expect`, which
+// a change means to alter; those are listed as expected.
 //
 // `time` reports the median of each phase over the runs (loading, Apex facts,
 // resolving every identifier, typings and the sampled reference questions),
@@ -941,7 +943,11 @@ async function time(corePath, runs, corporaFolder) {
 	}
 }
 
-function compare(folderA, folderB) {
+/**
+ * Lists the records that differ between two recordings. True when none does,
+ * apart from records in `expectedSections`, which are listed as expected.
+ */
+function compare(folderA, folderB, expectedSections = new Set()) {
 	let isSame = true;
 	const names = new Set([...readdirSync(folderA), ...readdirSync(folderB)]);
 	names.delete(RUN_FILE);
@@ -970,23 +976,42 @@ function compare(folderA, folderB) {
 		const differences = [];
 		for (const line of linesA) {
 			if (recordsB.get(keyOf(line)) !== line) {
-				differences.push(keyOf(line));
+				differences.push({ section: sectionOf(line), text: keyOf(line) });
 			}
 			recordsB.delete(keyOf(line));
 		}
-		differences.push(...[...recordsB.keys()].map((key) => `only in B: ${key}`));
-		if (linesA.length !== linesB.length) {
-			differences.push(`record count ${linesA.length} vs ${linesB.length}`);
+		for (const [key, line] of recordsB) {
+			differences.push({ section: sectionOf(line), text: `only in B: ${key}` });
 		}
-		console.log(
-			`${differences.length === 0 ? "same" : "DIFF"} ${name}: ${linesA.length} records`,
+		const unexpected = differences.filter(
+			({ section }) => !expectedSections.has(section),
 		);
-		for (const difference of differences.slice(0, 20)) {
-			console.log(`  ${difference}`);
+		const verdict =
+			differences.length === 0
+				? "same"
+				: unexpected.length === 0
+					? "EXPECTED"
+					: "DIFF";
+		console.log(
+			`${verdict} ${name}: ${linesA.length} vs ${linesB.length} records, ${unexpected.length} unexpected and ${differences.length - unexpected.length} expected differences`,
+		);
+		// Unexpected ones first: they are what a reader must look at.
+		const listed = [
+			...unexpected,
+			...differences.filter(({ section }) => expectedSections.has(section)),
+		];
+		for (const { section, text } of listed.slice(0, 20)) {
+			console.log(
+				`  ${expectedSections.has(section) ? "expected " : ""}${text}`,
+			);
 		}
-		isSame &&= differences.length === 0;
+		isSame &&= unexpected.length === 0;
 	}
 	return isSame;
+}
+
+function sectionOf(line) {
+	return JSON.parse(line).section;
 }
 
 /** Section and key of a record, which identify it within a corpus. */
@@ -1098,12 +1123,18 @@ const [command, ...args] = process.argv.slice(2);
 if (command === "record") {
 	await record(args[0], args[1], args[2] ?? ".corpora");
 } else if (command === "compare") {
-	process.exit(compare(args[0], args[1]) ? 0 : 1);
+	// `--expect typings,source map`: sections whose differences are intended.
+	const expectAt = args.indexOf("--expect");
+	const expected =
+		expectAt === -1
+			? []
+			: (args[expectAt + 1] ?? "").split(",").filter(Boolean);
+	process.exit(compare(args[0], args[1], new Set(expected)) ? 0 : 1);
 } else if (command === "time") {
 	await time(args[0], Number(args[1] ?? 5), args[2] ?? ".corpora");
 } else {
 	console.error(
-		"usage: record <core> <out> [corpora] | compare <a> <b> | time <core> <runs> [corpora]",
+		"usage: record <core> <out> [corpora] | compare <a> <b> [--expect <section>,...] | time <core> <runs> [corpora]",
 	);
 	process.exit(2);
 }

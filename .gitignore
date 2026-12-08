@@ -146,3 +146,6 @@ dist
 
 # VSIX builds of scripts/package-vsix.mjs
 /vsix/
+
+# Public projects cloned by scripts/core-baseline.mjs and scripts/accuracy.mjs
+/.corpora/

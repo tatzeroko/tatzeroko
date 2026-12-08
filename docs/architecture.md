@@ -98,7 +98,8 @@ Linux, after an imported file was deleted or created again, it has been seen
 not to ask again, though told of the file, so the editor kept its earlier
 diagnostics while definitions and hovers were current. Why it does not ask is
 not known (#123). The `native` suite's diagnostic checks after a change on disk
-can fail on Linux for this reason, about one run in ten.
+can fail on Linux for this reason: in 3 of 10 and 1 of 10 runs measured on two
+commits, with more coming close to the limit.
 
 ## Tests
 

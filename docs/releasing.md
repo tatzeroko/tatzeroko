@@ -18,9 +18,13 @@ request is merged (step 3).
    `salesforce-native` run with current releases may come from a new release of Salesforce's extensions or of
    TypeScript 7; look before releasing. When the current releases pass, consider moving the pins in
    `packages/tatzeroko-vscode/scripts/vscode-test.mjs` up to them.
-2. Optionally, test a release candidate by hand: [manual testing](manual-testing.md).
+2. Compare core's answers with the previous release (`pnpm baseline:compare --base <previous tag>`, see
+   [comparing builds](benchmarking.md)), and account for every difference in the changelog. Optionally, test a
+   release candidate by hand: [manual testing](manual-testing.md).
 3. Review and merge the Changesets pull request "chore(release): version packages". This publishes the npm packages
-   and tags them (`@tatzeroko/language-server@X.Y.Z`, …).
+   and tags them (`@tatzeroko/language-server@X.Y.Z`, …). The release bot opens it, so its CI does not start by
+   itself: approve its `pull_request` run in the pull request's checks (a `workflow_dispatch` run does not count). The
+   ruleset needs that run's `checks` and `vscode` to pass before it can be merged.
 4. Merge the extension's changelog entry for the version (see [the extension's changelog](#the-extensions-changelog)),
    then tag the extension release on `main`: `git tag extension-X.Y.Z && git push origin extension-X.Y.Z`. The
    extension carries the workspace's own server and plugin, so it does not wait for npm.
