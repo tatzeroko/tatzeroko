@@ -66,6 +66,12 @@ jobs:
           - { os: windows-latest, suite: default }
           - { os: ubuntu-latest, suite: coexistence }
           - { os: ubuntu-latest, suite: native }
+          # Pinned Salesforce extensions and TypeScript 7 on every system, and
+          # their current releases, to see a new release of theirs break first.
+          - { os: ubuntu-latest, suite: salesforce-native }
+          - { os: macos-latest, suite: salesforce-native }
+          - { os: windows-latest, suite: salesforce-native }
+          - { os: ubuntu-latest, suite: salesforce-native, extensions: latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -76,7 +82,7 @@ jobs:
           node-version: 24
           cache: pnpm
       # Salesforce's Apex extension needs a JDK.
-      - if: matrix.suite == 'coexistence'
+      - if: matrix.suite == 'coexistence' || matrix.suite == 'salesforce-native'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -89,10 +95,14 @@ jobs:
       - run: pnpm --filter tatzeroko-vscode test:compile
       - if: runner.os == 'Linux'
         working-directory: packages/tatzeroko-vscode
+        env:
+          TZ_EXTENSIONS: ${{ matrix.extensions }}
         run: xvfb-run -a node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix ../../vsix/tatzeroko-vscode.vsix
       - if: runner.os != 'Linux'
         working-directory: packages/tatzeroko-vscode
         shell: bash
+        env:
+          TZ_EXTENSIONS: ${{ matrix.extensions }}
         run: node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix ../../vsix/tatzeroko-vscode.vsix
 
   # Resolution accuracy on pinned public projects, with floors that may only

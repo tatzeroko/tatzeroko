@@ -82,12 +82,15 @@ imports, and replaces hovers that fell back to `any`.
   `core/test/adversarial.test.ts`.
 - VS Code integration suites (`packages/tatzeroko-vscode/scripts/vscode-test.mjs`),
   each in a throw-away profile: `default`; `coexistence` (Salesforce's Apex and
-  LWC extensions); `native` (TypeScript 7). `--vsix` runs a suite against an
-  installed VSIX.
+  LWC extensions); `native` (TypeScript 7); `salesforce-native` (both, as
+  users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
+  current releases). `--vsix` runs a suite against an installed VSIX.
 - CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
   tests, packed npm packages, and the VSIX tested installed with `default` on
-  Linux. `verify.yml`, by hand before a release: four systems, `default` on
-  macOS and Windows, `coexistence`, `native` and accuracy. See
+  Linux, plus `salesforce-native` as a check that is not required. `verify.yml`,
+  by hand before a release: four systems, `default` on macOS and Windows,
+  `coexistence`, `native`, `salesforce-native` on three systems and with
+  current releases, and accuracy. See
   [releasing](releasing.md).
 - Accuracy on public projects: `scripts/accuracy.mjs` (floors in CI). The
   independent checkers of `oracle/` are archived (see

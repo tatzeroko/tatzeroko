@@ -1,0 +1,7 @@
+<template>
+	<h1>{title}</h1>
+	<template lwc:if={hasSelection}>
+		<p>{selectedId}</p>
+	</template>
+	<c-contact-card contact-id={selectedId} onselect={handleSelect}></c-contact-card>
+</template>

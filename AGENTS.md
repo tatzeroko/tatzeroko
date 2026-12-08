@@ -28,7 +28,8 @@ pnpm -C packages/<name> test    # one package
 
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `native`,
-`coexistence`), which isolates VS Code in a throw-away profile. Manual checks
+`coexistence`, `salesforce-native`), which isolates VS Code in a throw-away
+profile. Manual checks
 follow [docs/manual-testing.md](docs/manual-testing.md).
 
 `scripts/core-baseline.mjs` records what core answers on pinned public

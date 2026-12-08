@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|native|coexistence> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -16,7 +16,9 @@
 // for a version.
 //
 // Environment: TZ_VSCODE_VERSION (default "stable"), TZ_TEST_TIMEOUT_MINUTES
-// (default 15), TZ_KEEP_TEST_ROOT=1 to keep the root after a passing run.
+// (default 15), TZ_KEEP_TEST_ROOT=1 to keep the root after a passing run,
+// TZ_EXTENSIONS=latest to install a suite's pinned extensions at their
+// current versions instead.
 import { spawn, spawnSync } from "node:child_process";
 import {
 	cpSync,
@@ -44,6 +46,9 @@ const packageRoot = path.resolve(
 );
 const cacheRoot = path.join(packageRoot, ".vscode-test");
 
+const SALESFORCE_VERSION = "68.16.0";
+const NATIVE_PREVIEW_VERSION = "1.0.2";
+
 const SUITES = {
 	default: [],
 	native: ["TypeScriptTeam.native-preview"],
@@ -52,7 +57,21 @@ const SUITES = {
 		"salesforce.salesforcedx-vscode-apex",
 		"salesforce.salesforcedx-vscode-lwc",
 	],
+	// As users run it: Salesforce's extensions and TypeScript 7 together.
+	// Pinned, so a failure comes from this repository rather than a new
+	// release of theirs; the shared dependency is pinned too, as installing
+	// the others would otherwise fetch its latest version.
+	"salesforce-native": [
+		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-lwc@${SALESFORCE_VERSION}`,
+		`TypeScriptTeam.native-preview@${NATIVE_PREVIEW_VERSION}`,
+	],
 };
+
+/** Without its `@version`, for TZ_EXTENSIONS=latest. */
+const PIN_PATTERN = /@[^@]+$/;
 
 function createRoot(label) {
 	// Short: macOS caps the IPC socket path in the profile at 104 bytes.
@@ -265,7 +284,14 @@ async function main() {
 		`--extensions-dir=${dirs.extensions}`,
 	];
 	let developmentPath = packageRoot;
-	const extensions = [...SUITES[label]];
+	const extensions =
+		process.env.TZ_EXTENSIONS === "latest"
+			? SUITES[label].map((id) => id.replace(PIN_PATTERN, ""))
+			: [...SUITES[label]];
+	// The tests check that these, and only these versions, were installed.
+	env.TZ_EXTENSION_PINS = JSON.stringify(
+		extensions.filter((id) => PIN_PATTERN.test(id)),
+	);
 	if (vsix !== undefined) {
 		// Copied into the run's root, so every path VS Code is given is the run's.
 		const copy = path.join(dirs.root, path.basename(vsix));

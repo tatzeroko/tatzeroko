@@ -7,15 +7,17 @@ request is merged (step 3).
 
 | Workflow | Runs | Does |
 |---|---|---|
-| `ci.yml` | every pull request, every commit on `main` | lint, build, typecheck, unit tests, packed npm packages; the VSIX built by `scripts/package-vsix.mjs`, installed into a throwaway VS Code and tested (`default` suite, Linux) |
-| `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`); accuracy on pinned public projects |
+| `ci.yml` | every pull request, every commit on `main` | lint, build, typecheck, unit tests, packed npm packages; the VSIX built by `scripts/package-vsix.mjs`, installed into a throwaway VS Code and tested (`default` suite, Linux); beside Salesforce's extensions and TypeScript 7 at pinned versions (`salesforce-native`, Linux, not a required check) |
+| `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`); with both (`salesforce-native`) on Linux, macOS and Windows at pinned versions, and on Linux at their current releases; accuracy on pinned public projects |
 | `release.yml` | every commit on `main` | Changesets: opens or updates the version pull request while changesets are pending; once it is merged, publishes `@tatzeroko/language-server` and `@tatzeroko/typescript-plugin` to npm |
 | `release.extensions.yml` | a tag `extension-X.Y.Z` on `main`; by hand for a dry run | builds the VSIX once, tests that file on Linux, macOS and Windows, publishes the same file (checked by SHA-256) to the Marketplace and attaches it to the GitHub release |
 
 ## Steps
 
-1. Run **Verify** on `main` (Actions → Verify → Run workflow). A failure in `coexistence` or `native` may come from a
-   new release of Salesforce's extensions or of TypeScript 7; look before releasing.
+1. Run **Verify** on `main` (Actions → Verify → Run workflow). A failure in `coexistence`, `native` or the
+   `salesforce-native` run with current releases may come from a new release of Salesforce's extensions or of
+   TypeScript 7; look before releasing. When the current releases pass, consider moving the pins in
+   `packages/tatzeroko-vscode/scripts/vscode-test.mjs` up to them.
 2. Optionally, test a release candidate by hand: [manual testing](manual-testing.md).
 3. Review and merge the Changesets pull request "chore(release): version packages". This publishes the npm packages
    and tags them (`@tatzeroko/language-server@X.Y.Z`, …).

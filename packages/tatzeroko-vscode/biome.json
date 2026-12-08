@@ -3,7 +3,10 @@
 	"root": false,
 	"extends": "//",
 	"vcs": { "enabled": false, "clientKind": "git", "useIgnoreFile": false },
-	"files": { "ignoreUnknown": false, "includes": ["**"] },
+	"files": {
+		"ignoreUnknown": false,
+		"includes": ["**", "!test-fixtures/**/lwc/**/*.html"]
+	},
 	"formatter": { "enabled": true, "indentStyle": "tab" },
 	"assist": { "actions": { "source": { "organizeImports": "on" } } },
 	"linter": {
