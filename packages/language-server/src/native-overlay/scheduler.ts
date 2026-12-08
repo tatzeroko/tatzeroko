@@ -21,8 +21,12 @@ type Query<T> = (
  *
  * A query that fails or exceeds the timeout closes every session and answers
  * undefined; after {@link MAX_CONSECUTIVE_FAILURES} such failures in a row
- * the overlay answers nothing at all. Every query that reaches a project,
- * failed or not, restarts the idle timer that closes sessions.
+ * the overlay answers nothing at all. A query whose sessions were closed on
+ * purpose while it ran (new modules, disposal) also answers undefined, but is
+ * not a failure: it neither counts nor resets the count, and is not logged.
+ *
+ * The idle timer that closes sessions is stopped while a query runs, and
+ * started again when it ends, failed or not.
  */
 export const runQuery = <T>(
 	context: OverlayContext,
@@ -48,6 +52,9 @@ export const runQuery = <T>(
 			return undefined;
 		}
 
+		// Closes during the query change it: see `closeAllSessions`.
+		const generation = state.generation;
+		clearTimeout(state.idleTimer);
 		try {
 			const answer = await withTimeout(
 				getProject(context, configFile, typings).then(
@@ -55,9 +62,16 @@ export const runQuery = <T>(
 				),
 				options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
 			);
-			state.consecutiveFailures = 0;
+			if (state.generation === generation) {
+				state.consecutiveFailures = 0;
+			}
 			return answer;
 		} catch (error) {
+			// Closed on purpose while it ran, so the session it read is gone; the
+			// next query starts a new one.
+			if (state.generation !== generation) {
+				return undefined;
+			}
 			state.consecutiveFailures++;
 			options.log?.(`[tatzeroko] TypeScript 7: ${String(error)}`);
 			closeAllSessions(state);

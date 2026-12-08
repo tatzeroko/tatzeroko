@@ -29,6 +29,10 @@ const fake = vi.hoisted(() => {
 		releaseGates: new Map<number, Promise<void>>(),
 		failRelease: false,
 		failUpdate: false,
+		/** Sessions started and not yet closed. */
+		openSessions: 0,
+		/** Snapshots handed out and not yet disposed, released or closed. */
+		liveSnapshots: 0,
 		/** Snapshots the real API handed out, for the TypeScript 7 test. */
 		realSnapshots: [] as Array<{ isDisposed(): boolean }>,
 	};
@@ -36,6 +40,13 @@ const fake = vi.hoisted(() => {
 	const createSnapshot = () => {
 		const id = state.nextId++;
 		let isDisposed = false;
+		state.liveSnapshots++;
+		const end = () => {
+			if (!isDisposed) {
+				isDisposed = true;
+				state.liveSnapshots--;
+			}
+		};
 		const read = async (what: string) => {
 			if (isDisposed) {
 				throw new Error(`snapshot ${id} is disposed`);
@@ -65,16 +76,14 @@ const fake = vi.hoisted(() => {
 		return {
 			id,
 			isDisposed: () => isDisposed,
-			markDisposed: () => {
-				isDisposed = true;
-			},
+			markDisposed: end,
 			getProject: () => project,
 			dispose: async () => {
 				state.events.push(`release ${id}`);
 				if (isDisposed) {
 					throw new Error(`snapshot ${id} released twice`);
 				}
-				isDisposed = true;
+				end();
 				await state.releaseGates.get(id);
 				if (state.failRelease) {
 					throw new Error("release refused");
@@ -85,6 +94,8 @@ const fake = vi.hoisted(() => {
 
 	const createApi = () => {
 		const held: Array<ReturnType<typeof createSnapshot>> = [];
+		let isOpen = true;
+		state.openSessions++;
 		return {
 			parseConfigFile: async () => ({ options: {} }),
 			updateSnapshot: async (params: object) => {
@@ -98,6 +109,10 @@ const fake = vi.hoisted(() => {
 				return snapshot;
 			},
 			close: async () => {
+				if (isOpen) {
+					isOpen = false;
+					state.openSessions--;
+				}
 				const open = held.filter((snapshot) => !snapshot.isDisposed());
 				for (const snapshot of open) {
 					snapshot.markDisposed();
@@ -218,6 +233,8 @@ describe("overlay snapshots", () => {
 			nextId: 1,
 			failRelease: false,
 			failUpdate: false,
+			openSessions: 0,
+			liveSnapshots: 0,
 			realSnapshots: [],
 		});
 		fake.state.queryGates.clear();
@@ -390,6 +407,141 @@ describe("overlay snapshots", () => {
 			"close [2]",
 		]);
 		overlay.dispose();
+	});
+
+	describe("sessions closed on purpose", () => {
+		/** Typings with one more Apex module than any before: a session close. */
+		let addedModules = 0;
+		const withNewModule = () => {
+			addedModules++;
+			return typings(
+				`${APEX}\npublic class Added${addedModules} { @AuraEnabled public static String go() { return null; } }`,
+			);
+		};
+
+		/**
+		 * Starts a diagnostics request, runs `close` while its query reads the
+		 * snapshot, then lets the query go on. Each request makes one snapshot.
+		 */
+		const closeDuringQuery = async (
+			overlay: ReturnType<typeof createOverlay>,
+			close: () => void,
+		) => {
+			const id = fake.state.nextId;
+			const reading = gate();
+			fake.state.queryGates.set(id, reading.promise);
+			const answer = overlay.diagnostics(file);
+			await vi.waitFor(() => expect(events()).toContain(`query ${id}`));
+			close();
+			reading.open();
+			return answer;
+		};
+
+		it("does not count closes for new modules as failures, however many", async () => {
+			const overlay = createOverlay({});
+			for (let close = 0; close < 5; close++) {
+				expect(
+					await closeDuringQuery(overlay, () =>
+						overlay.setTypings(withNewModule()),
+					),
+				).toBeUndefined();
+			}
+			// Each close left the next request a new session, which answers.
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			expect(logs).toEqual([]);
+			expect(events().slice(-3)).toEqual([
+				"close [5]",
+				"update 6 open",
+				"query 6",
+			]);
+			overlay.dispose();
+		});
+
+		it("answers nothing, and logs nothing, when disposed during a query", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			expect(
+				await closeDuringQuery(overlay, () => overlay.dispose()),
+			).toBeUndefined();
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			expect(logs).toEqual([]);
+			expect(events().slice(-2)).toEqual(["query 2", "close [2]"]);
+		});
+
+		it("does not close a session for idleness while a query runs", async () => {
+			const overlay = createOverlay({ idleMs: 20 });
+			// The first request starts the idle timer.
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			const reading = gate();
+			fake.state.queryGates.set(2, reading.promise);
+			const answer = overlay.diagnostics(file);
+			await vi.waitFor(() => expect(events()).toContain("query 2"));
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			expect(events().at(-1)).toBe("query 2");
+
+			reading.open();
+			expect(await answer).toEqual([]);
+			// Idle again once the query ends.
+			await vi.waitFor(() => expect(events().at(-1)).toBe("close [2]"));
+			expect(logs).toEqual([]);
+			overlay.dispose();
+		});
+
+		it("still counts real failures, which a close neither adds to nor clears", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			fake.state.failUpdate = true;
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			fake.state.failUpdate = false;
+			// A close between two failures: the query it interrupts fails, too.
+			expect(
+				await closeDuringQuery(overlay, () =>
+					overlay.setTypings(withNewModule()),
+				),
+			).toBeUndefined();
+			fake.state.failUpdate = true;
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			fake.state.failUpdate = false;
+
+			// Three real failures in a row: the overlay stops asking.
+			const asked = events().length;
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			expect(events()).toHaveLength(asked);
+			expect(logs).toEqual(
+				Array(3).fill("[tatzeroko] TypeScript 7: Error: update refused"),
+			);
+			overlay.dispose();
+		});
+
+		it("keeps answering with one session and one snapshot through many closes", async () => {
+			const overlay = createOverlay({ idleMs: 5 });
+			let answered = 0;
+			for (let request = 1; request <= 120; request++) {
+				if (request % 10 === 0) {
+					expect(
+						await closeDuringQuery(overlay, () =>
+							overlay.setTypings(withNewModule()),
+						),
+					).toBeUndefined();
+				} else {
+					if (request % 7 === 0) {
+						// Long enough for the idle timer to close the session.
+						await new Promise((resolve) => setTimeout(resolve, 20));
+					}
+					expect(await overlay.diagnostics(file)).toEqual([]);
+					answered++;
+				}
+				expect(fake.state.openSessions).toBeLessThanOrEqual(1);
+				expect(fake.state.liveSnapshots).toBeLessThanOrEqual(1);
+			}
+			expect(answered).toBe(108);
+			expect(logs).toEqual([]);
+
+			overlay.dispose();
+			await vi.waitFor(() => expect(fake.state.openSessions).toBe(0));
+			expect(fake.state.liveSnapshots).toBe(0);
+		});
 	});
 
 	it("keeps only the newest snapshot of TypeScript 7", async () => {
