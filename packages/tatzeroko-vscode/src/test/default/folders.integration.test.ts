@@ -66,10 +66,10 @@ suite("Folders moved on disk", () => {
 		};
 		const from = (folder: string) => (folder === moved ? original : moved);
 
-		// What VS Code reported, as `created <path>` or `deleted <path>`.
+		// What VS Code reported, as `created <path>` or `deleted <path>`, in
+		// its own spelling of paths (on Windows, a lower-case drive letter).
 		const reported: string[] = [];
-		const watcher =
-			vscode.workspace.createFileSystemWatcher("**/lwc/contactCard");
+		const watcher = vscode.workspace.createFileSystemWatcher("**/*");
 		watcher.onDidCreate((uri) => {
 			reported.push(`created ${uri.fsPath}`);
 		});
@@ -85,15 +85,32 @@ suite("Folders moved on disk", () => {
 			fileEvents++;
 		});
 
+		/**
+		 * The events that report a folder's side of a move: for the folder, or
+		 * for a folder above it that the move created or emptied, as VS Code
+		 * reports only the topmost.
+		 */
+		const sideEvents = (kind: string, folder: string) => {
+			const events: string[] = [];
+			for (let at = folder; at !== root; at = path.dirname(at)) {
+				events.push(`${kind} ${vscode.Uri.file(at).fsPath}`);
+			}
+			return events;
+		};
 		/** Moves the folder; true once VS Code has reported both its sides. */
 		const move = async (to: string) => {
-			const sides = [`deleted ${from(to)}`, `created ${to}`];
+			const sides = [
+				sideEvents("deleted", from(to)),
+				sideEvents("created", to),
+			];
 			const reportedBefore = reported.length;
 			fs.mkdirSync(path.dirname(to), { recursive: true });
 			fs.renameSync(from(to), to);
 			const isReported = () => {
 				const since = reported.slice(reportedBefore);
-				return sides.every((side) => since.includes(side));
+				return sides.every((events) =>
+					events.some((event) => since.includes(event)),
+				);
 			};
 			return poll(isReported, Boolean, REPORT_MS);
 		};
