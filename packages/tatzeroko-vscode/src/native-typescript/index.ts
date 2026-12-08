@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { TypingsState } from "../typings";
 import { correctDiagnostics, documentVersion } from "./diagnostics";
+import { createHelperRequests, type HelperRequests } from "./helper-requests";
 import { completeModuleNames } from "./modules";
 
 /** The part of the TypeScript 7 extension API used here. It is a preview. */
@@ -34,6 +35,9 @@ const NATIVE_EXTENSION_ID = "TypeScriptTeam.native-preview";
  * language server.
  */
 const ACTIVATION_TIMEOUT_MS = 10000;
+
+/** The answer that reloads the window from the prompt after a switch. */
+const RELOAD_WINDOW = "Reload Window";
 
 /** Matches a hover that fell back to `any`. */
 const ANY_TYPE_PATTERN = /\bany\b/;
@@ -91,30 +95,72 @@ export const activateNativeTypeScript = async (): Promise<
 	}
 };
 
-/** How Tatzeroko works with the editor's TypeScript, for the status report. */
+/**
+ * How Tatzeroko works with the editor's TypeScript, for the status report:
+ * as chosen at activation, when the setting read `wasNativeAtActivation`, and
+ * whether the setting has been switched since.
+ */
 export const describeTypeScriptMode = (
 	nativeTypeScript: NativeTypeScriptApi | undefined,
+	wasNativeAtActivation: boolean,
 ): string => {
-	if (nativeTypeScript) {
-		return "TypeScript 7, with types and answers corrected by Tatzeroko";
+	const mode = nativeTypeScript
+		? "TypeScript 7, with types and answers corrected by Tatzeroko"
+		: wasNativeAtActivation
+			? "TypeScript 7 without its API: Tatzeroko answers navigation in scripts itself"
+			: "TypeScript with the Tatzeroko plugin";
+	if (usesNativeTypeScript() === wasNativeAtActivation) {
+		return mode;
 	}
-	if (usesNativeTypeScript()) {
-		return "TypeScript 7 without its API: Tatzeroko answers navigation in scripts itself";
-	}
-	return "TypeScript with the Tatzeroko plugin";
+
+	const switched = wasNativeAtActivation ? "off" : "on";
+	return `${mode} (TypeScript 7 was switched ${switched} since: reload the window to follow it)`;
+};
+
+/**
+ * Asks for a reload when TypeScript 7 is switched on or off. VS Code switches
+ * its TypeScript at once, but Tatzeroko chooses how to work with it only at
+ * activation, so until a reload its answers in scripts are missing or wrong.
+ */
+export const decorateTypeScriptSwitch = (
+	wasNativeAtActivation: boolean,
+	subscriptions: vscode.Disposable[],
+): void => {
+	subscriptions.push(
+		vscode.workspace.onDidChangeConfiguration(async (event) => {
+			if (
+				!event.affectsConfiguration("js/ts.experimental.useTsgo") ||
+				usesNativeTypeScript() === wasNativeAtActivation
+			) {
+				return;
+			}
+
+			const switched = wasNativeAtActivation ? "off" : "on";
+			const choice = await vscode.window.showInformationMessage(
+				`TypeScript 7 was switched ${switched}. Reload the window for Tatzeroko to follow it in component scripts.`,
+				RELOAD_WINDOW,
+			);
+			if (choice === RELOAD_WINDOW) {
+				await vscode.commands.executeCommand("workbench.action.reloadWindow");
+			}
+		}),
+	);
 };
 
 /**
  * TypeScript 7 loads no plugins. This corrects its answers about the modules
  * Tatzeroko declares and leaves every other answer exactly as it was. The
- * registrations are added to `subscriptions`.
+ * registrations are added to `subscriptions`; unexpected failures of the
+ * server's answers are logged to `output`.
  */
 export const decorateNativeTypeScript = (
 	api: NativeTypeScriptApi,
 	client: LanguageClient,
 	typings: TypingsState,
+	output: vscode.OutputChannel,
 	subscriptions: vscode.Disposable[],
 ): void => {
+	const helpers = createHelperRequests(client, output);
 	// A preview may drop a method: that one goes, the others and activation stay.
 	const register = (
 		method: string,
@@ -129,14 +175,14 @@ export const decorateNativeTypeScript = (
 
 	subscriptions.push(
 		...register("textDocument/definition", async (result, { params }) => {
-			const answer = await requestScriptAnswer(client, params);
+			const answer = await requestScriptAnswer(helpers, params);
 
 			return answer && answer.definitions.length > 0
 				? answer.definitions
 				: result;
 		}),
 		...register("textDocument/hover", async (result, { params }) =>
-			correctHover(result, await requestScriptAnswer(client, params)),
+			correctHover(result, await requestScriptAnswer(helpers, params)),
 		),
 		// TypeScript 7 loads no plugin, so module names come from here.
 		...register("textDocument/completion", async (result, { params }) =>
@@ -146,7 +192,7 @@ export const decorateNativeTypeScript = (
 			),
 		),
 		...register("textDocument/diagnostic", (result, { params }) =>
-			correctDiagnostics(client, typings.projects, result, params),
+			correctDiagnostics(helpers, typings.projects, result, params),
 		),
 	);
 };
@@ -157,20 +203,14 @@ export const decorateNativeTypeScript = (
  * may then belong to other text.
  */
 const requestScriptAnswer = async (
-	client: LanguageClient,
+	helpers: HelperRequests,
 	params: unknown,
 ): Promise<ScriptAnswer> => {
 	const uri = (params as { textDocument?: { uri?: string } } | null)
 		?.textDocument?.uri;
 	const versionBefore = uri === undefined ? undefined : documentVersion(uri);
 
-	let answer: ScriptAnswer;
-	try {
-		answer = await client.sendRequest<ScriptAnswer>("tatzeroko/script", params);
-	} catch {
-		return null;
-	}
-
+	const answer = await helpers.send<ScriptAnswer>("tatzeroko/script", params);
 	if (uri !== undefined && documentVersion(uri) !== versionBefore) {
 		return null;
 	}

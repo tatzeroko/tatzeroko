@@ -4,6 +4,7 @@ import { createLanguageClient, resolveServerModule } from "./language-client";
 import {
 	activateNativeTypeScript,
 	decorateNativeTypeScript,
+	decorateTypeScriptSwitch,
 	describeTypeScriptMode,
 	findNativeTypeScriptPath,
 	usesNativeTypeScript,
@@ -29,9 +30,11 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Before TypeScript 7 is activated: a missing server fails activation first.
 	const serverModule = resolveServerModule(context);
+	// Read once: the mode chosen here holds until the window reloads.
+	const wasNativeAtActivation = usesNativeTypeScript();
 	const nativeTypeScript = await activateNativeTypeScript();
 	client = createLanguageClient(serverModule, {
-		isScriptNavigationEnabled: usesNativeTypeScript() && !nativeTypeScript,
+		isScriptNavigationEnabled: wasNativeAtActivation && !nativeTypeScript,
 		nativeTypeScriptPath: nativeTypeScript
 			? findNativeTypeScriptPath()
 			: undefined,
@@ -44,11 +47,13 @@ export async function activate(context: vscode.ExtensionContext) {
 			nativeTypeScript,
 			client,
 			typings,
+			output,
 			context.subscriptions,
 		);
 	}
+	decorateTypeScriptSwitch(wasNativeAtActivation, context.subscriptions);
 	decorateStatus(context, client, output, () =>
-		describeTypeScriptMode(nativeTypeScript),
+		describeTypeScriptMode(nativeTypeScript, wasNativeAtActivation),
 	);
 
 	try {

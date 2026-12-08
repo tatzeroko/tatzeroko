@@ -323,4 +323,33 @@ suite("TypeScript 7", () => {
 			await vscode.commands.executeCommand("workbench.action.files.revert");
 		}
 	});
+
+	// Last: switching TypeScript 7 restarts it.
+	test("reports the mode in use, and asks for a reload, after a switch", async function () {
+		this.timeout(2 * STEP_MS);
+		const config = vscode.workspace.getConfiguration("js/ts");
+		const mode = async () =>
+			await vscode.commands.executeCommand<string>("tatzeroko.showStatus");
+		try {
+			await config.update(
+				"experimental.useTsgo",
+				false,
+				vscode.ConfigurationTarget.Global,
+			);
+			const afterSwitch = await poll(mode, (text) => /switched off/.test(text));
+			assert.match(
+				afterSwitch,
+				/TypeScript 7, with types and answers corrected by Tatzeroko \(TypeScript 7 was switched off since: reload the window to follow it\)/,
+			);
+		} finally {
+			await config.update(
+				"experimental.useTsgo",
+				true,
+				vscode.ConfigurationTarget.Global,
+			);
+		}
+		const afterReturn = await poll(mode, (text) => !/switched/.test(text));
+		assert.doesNotMatch(afterReturn, /switched/);
+		assert.match(afterReturn, /TypeScript 7, with types and answers corrected/);
+	});
 });
