@@ -158,6 +158,30 @@ function installExtensions(executable, isolation, env, extensions, root) {
 	}
 }
 
+/** How long to keep retrying the removal of a test root another process still holds. */
+const REMOVE_RETRIES = 20;
+const REMOVE_RETRY_DELAY_MS = 500;
+
+/**
+ * Removes a passing run's test root. On Windows, processes that other
+ * extensions start (Salesforce's Apex server, for one) can hold files in it
+ * for a while after VS Code exits, so removal is retried. If it still fails,
+ * the run's result stands: the root stays in the system's temporary folder,
+ * and the warning names it.
+ */
+function removeTestRoot(root) {
+	try {
+		rmSync(root, {
+			recursive: true,
+			force: true,
+			maxRetries: REMOVE_RETRIES,
+			retryDelay: REMOVE_RETRY_DELAY_MS,
+		});
+	} catch (error) {
+		console.warn(`[vscode-test] could not remove ${root}: ${error.message}`);
+	}
+}
+
 /** Runs VS Code to completion or the deadline, and reports how it ended. */
 function launch(executable, args, env, minutes) {
 	return new Promise((resolve) => {
@@ -337,7 +361,7 @@ async function main() {
 	}
 	const passed = result.code === 0 && !result.timedOut;
 	if (passed && process.env.TZ_KEEP_TEST_ROOT !== "1") {
-		rmSync(dirs.root, { recursive: true, force: true });
+		removeTestRoot(dirs.root);
 	} else if (!passed) {
 		console.log(
 			`[vscode-test] logs kept in ${path.join(dirs.userData, "logs")}`,
