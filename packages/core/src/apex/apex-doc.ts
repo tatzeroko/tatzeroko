@@ -9,23 +9,32 @@ export type ApexDocInfo = {
 	paramSummary?: string[];
 	paramDocs: Map<string, string[]>;
 	returns?: string[];
-	/** `@throws`, `@example` and `@see`, in the comment's order. */
+	/** `@throws`, `@example`, `@see` and `@deprecated`, in the comment's order. */
 	otherTags: Array<{ tag: OtherTag; lines: string[] }>;
 };
 
 /** ApexDoc tags rendered as the JSDoc tag of the same name. */
-type OtherTag = "throws" | "example" | "see";
+type OtherTag = "throws" | "example" | "see" | "deprecated";
 
 /**
  * A line that starts a tag: `@` and a lower-case name, so that a line starting
- * with an annotation such as `@AuraEnabled` stays text.
+ * with an annotation such as `@AuraEnabled` stays text. Whether ApexDoc tags
+ * may be written in other case is not settled, so `@Param` stays text too.
  */
 const TAG_PATTERN = /^@([a-z][\w-]*)(?:\s+(.*))?$/;
 const PARAM_PATTERN = /^(\w+)\s*-?\s*(.*)$/;
 /** A banner line of asterisks, such as a comment opening `/*****`. */
 const BANNER_PATTERN = /^\s*\*+\s*$/;
-/** Tags that end an `@example`, whose code may start a line with `@`. */
-const SECTION_TAGS = new Set([
+/**
+ * An `@word` at the start of text or after a space. TypeScript reads one as a
+ * tag there, even in the middle of a line or in a code fence.
+ */
+const AT_WORD_PATTERN = /(^|\s)(@[^\s`]+)/g;
+/**
+ * Tags that end an `@example`, whose code may start a line with `@`: those
+ * that `startSection` reads.
+ */
+const EXAMPLE_ENDING_TAGS = new Set([
 	"description",
 	"param",
 	"return",
@@ -34,6 +43,7 @@ const SECTION_TAGS = new Set([
 	"exception",
 	"example",
 	"see",
+	"deprecated",
 ]);
 
 /**
@@ -48,35 +58,37 @@ export function renderApexDocBlock(docComment?: string) {
 
 	const info = parseApexDocComment(docComment);
 	const lines = ["/**"];
-	const push = (first: string, rest: string[]) => {
-		lines.push(` * ${first}`.trimEnd());
-		for (const line of rest) {
-			lines.push(` * ${line}`.trimEnd());
+	// An `@word` in text would be read as a tag: in backticks, it is code.
+	const asText = (text: string) => text.replace(AT_WORD_PATTERN, "$1`$2`");
+	const addText = (text: string[]) => {
+		for (const line of text) {
+			lines.push(` * ${asText(line)}`.trimEnd());
 		}
 	};
+	const addTag = (tag: string, [first = "", ...rest]: string[]) => {
+		lines.push(` * ${tag} ${asText(first)}`.trimEnd());
+		addText(rest);
+	};
 
-	if (info.description.length > 0) {
-		push(info.description[0], info.description.slice(1));
-	}
-	const [summary, ...summaryRest] = info.paramSummary ?? [
-		"The parameters for this call.",
-	];
-	push(`@param params - ${summary}`, summaryRest);
-	for (const [name, [first = "", ...rest]] of info.paramDocs) {
-		push(`@param params.${name} - ${first}`, rest);
+	addText(info.description);
+	addTag(
+		"@param params -",
+		info.paramSummary ?? ["The parameters for this call."],
+	);
+	for (const [name, paramLines] of info.paramDocs) {
+		addTag(`@param params.${name} -`, paramLines);
 	}
 	if (info.returns) {
-		const [first = "", ...rest] = info.returns;
-		push(`@return ${first}`, rest);
+		addTag("@return", info.returns);
 	}
-	for (const { tag, lines: tagLines } of info.otherTags) {
-		if (tag === "example") {
+	for (const other of info.otherTags) {
+		if (other.tag === "example") {
 			// Code starts on the line after the tag, as in JSDoc.
-			push("@example", tagLines);
-			continue;
+			lines.push(" * @example");
+			addText(other.lines);
+		} else {
+			addTag(`@${other.tag}`, other.lines);
 		}
-		const [first = "", ...rest] = tagLines;
-		push(`@${tag} ${first}`, rest);
 	}
 	lines.push(" */\n");
 
@@ -86,11 +98,11 @@ export function renderApexDocBlock(docComment?: string) {
 /**
  * Reads an ApexDoc comment into the sections declarations reuse. Each tag
  * starts a section that runs to the next tag; inside `@example`, only a tag in
- * `SECTION_TAGS` ends it. A line of only asterisks counts as empty. Line
- * breaks are kept, runs of empty lines become one
- * and empty lines at a section's ends are dropped; indentation is kept only
- * in `@example`. A section of another tag (such as `@author`), of `@param`
- * without a name, or a repeated `@return` is dropped.
+ * `EXAMPLE_ENDING_TAGS` ends it. A line of only asterisks counts as empty.
+ * Line breaks are kept, runs of empty lines become one and empty lines at a
+ * section's ends are dropped; indentation is kept only in `@example`. A
+ * section of another tag (such as `@author`), of `@param` without a name, or
+ * of a repeated `@return` is dropped.
  */
 export function parseApexDocComment(comment: string): ApexDocInfo {
 	const commentLines = comment
@@ -113,7 +125,7 @@ export function parseApexDocComment(comment: string): ApexDocInfo {
 	let isExample = false;
 	for (const line of commentLines) {
 		const tagMatch = line.trim().match(TAG_PATTERN);
-		if (tagMatch && (!isExample || SECTION_TAGS.has(tagMatch[1]))) {
+		if (tagMatch && (!isExample || EXAMPLE_ENDING_TAGS.has(tagMatch[1]))) {
 			const [, tag, text = ""] = tagMatch;
 			section = startSection(info, tag, text);
 			isExample = tag === "example";
@@ -170,7 +182,7 @@ function startSection(
 		}
 		case "return":
 		case "returns": {
-			if (info.returns) {
+			if (info.returns !== undefined) {
 				return undefined;
 			}
 			info.returns = firstLines;
@@ -179,7 +191,8 @@ function startSection(
 		case "throws":
 		case "exception":
 		case "example":
-		case "see": {
+		case "see":
+		case "deprecated": {
 			const other: ApexDocInfo["otherTags"][number] = {
 				tag: tag === "exception" ? "throws" : tag,
 				lines: firstLines,
