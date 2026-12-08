@@ -24,7 +24,13 @@ suite("Folders moved on disk", () => {
 			?.activate();
 
 		const original = at("default/lwc/contactCard");
-		const moved = at("moved/lwc/contactCard");
+		// Into the project's other package folder, which exists from the
+		// start: on Linux, VS Code was seen to report nothing moved out of a
+		// folder created after it started.
+		const moved = path.join(
+			root,
+			"packages/feature-a/main/default/lwc/contactCard",
+		);
 		const template = await vscode.workspace.openTextDocument(
 			at("default/lwc/contactList/contactList.html"),
 		);
