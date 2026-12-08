@@ -8,9 +8,11 @@ import { assertTypedProbe } from "../typed-probe";
 // users run it. Each test names who owns the answer it checks:
 // - Salesforce's LWC server: template expressions and handlers, which lead
 //   into the component's own script. Tatzeroko gives none of these.
-// - Tatzeroko: component tags and `@api` attributes in templates (Salesforce
-//   answers some too), and in scripts, through TypeScript 7's middleware,
-//   Apex imports, their types and diagnostics.
+// - Tatzeroko: component tags in templates, beside Salesforce's own answers,
+//   and in scripts, through TypeScript 7's middleware, Apex imports, their
+//   types and diagnostics.
+// - Both: an attribute that sets an `@api` member, at the same line, so this
+//   suite cannot tell them apart; core's `lwc-api.test.ts` covers Tatzeroko's.
 //
 // Nothing is activated by the tests: VS Code activates each extension on its
 // own events, as for a user, and readiness is waited for, within bounds.
@@ -27,21 +29,25 @@ const STARTUP_MS = 90_000;
 
 type Answer = vscode.Location | vscode.LocationLink;
 
-/** File and 1-based line of each place, as VS Code shows it once. */
-const places = (answers: ReadonlyArray<Answer>) => [
-	...new Set(
-		answers.map((answer) => {
-			const [uri, range] =
-				"targetUri" in answer
-					? [
-							answer.targetUri,
-							answer.targetSelectionRange ?? answer.targetRange,
-						]
-					: [answer.uri, answer.range];
-			return `${path.basename(uri.fsPath)}:${range.start.line + 1}`;
-		}),
-	),
-];
+/**
+ * File and 1-based line of each place VS Code shows. It merges only answers
+ * with the same file and range, so two answers on one line with different
+ * ranges are listed twice, as the user sees them.
+ */
+const places = (answers: ReadonlyArray<Answer>) => {
+	const shown = new Map<string, string>();
+	for (const answer of answers) {
+		const [uri, range] =
+			"targetUri" in answer
+				? [answer.targetUri, answer.targetSelectionRange ?? answer.targetRange]
+				: [answer.uri, answer.range];
+		shown.set(
+			`${uri.toString()}#${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`,
+			`${path.basename(uri.fsPath)}:${range.start.line + 1}`,
+		);
+	}
+	return [...shown.values()];
+};
 
 const definitionsAt = async (document: vscode.TextDocument, marker: string) => {
 	const offset = document.getText().indexOf(marker);
@@ -85,6 +91,7 @@ suite("with Salesforce's extensions and TypeScript 7", () => {
 			STARTUP_MS,
 		);
 		console.log(status);
+		assert.match(status, /Server: ready/, `not ready in ${STARTUP_MS} ms`);
 	});
 
 	test("runs the pinned versions of the other extensions", () => {
@@ -140,18 +147,24 @@ suite("with Salesforce's extensions and TypeScript 7", () => {
 	test("Tatzeroko: a component tag leads to the component, beside Salesforce's answer", async () => {
 		const found = await poll(
 			() => definitionsAt(template, "c-contact-card "),
-			(list) => list.includes("contactCard.js:1"),
+			(list) =>
+				list.includes("contactCard.js:1") &&
+				list.includes("contactCard.html:1"),
 		);
 		console.log(`<c-contact-card>: ${found}`);
-		// Tatzeroko's answer is the module, at its start.
+		// Tatzeroko's answer is the module, at its start; Salesforce's are the
+		// template and the class. Neither hides the other.
 		assert.ok(found.includes("contactCard.js:1"), `${found}`);
+		assert.ok(found.includes("contactCard.html:1"), `${found}`);
 	});
 
-	test("Tatzeroko: an attribute leads to the @api member it sets", async () => {
+	test("Both: an attribute leads to the @api member it sets", async () => {
 		const found = await poll(
 			() => definitionsAt(template, "contact-id="),
 			(list) => list.includes("contactCard.js:4"),
 		);
+		// Both answer on this line, with different ranges, so VS Code lists the
+		// place twice; see the pull request that added this suite.
 		console.log(`contact-id: ${found}`);
 		assert.ok(found.includes("contactCard.js:4"), `${found}`);
 	});
