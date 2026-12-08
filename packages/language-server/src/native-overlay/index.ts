@@ -3,7 +3,7 @@ import {
 	normalizePath,
 	type ProjectTypings,
 } from "@tatzeroko/core";
-import { recordFileChanges } from "./file-changes";
+import { recordDocumentOpened, recordFileChanges } from "./file-changes";
 import { queryDiagnostics, queryHover } from "./queries";
 import { closeAllSessions } from "./session";
 import type {
@@ -74,6 +74,7 @@ export const createNativeOverlay = (
 			state.changedFiles.add(normalizePath(file));
 		},
 
+		documentOpened: (file) => recordDocumentOpened(context, file),
 		filesChanged: (changes) => recordFileChanges(context, changes),
 
 		diagnostics: (file) => queryDiagnostics(context, file),

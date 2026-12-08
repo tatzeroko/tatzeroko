@@ -15,6 +15,7 @@ type VirtualFileSystemOptions = {
 	 */
 	readonly getConfigOverlay: () => string | undefined;
 	readonly openText: (file: string) => string | undefined;
+	readonly openFiles: () => ReadonlyArray<string>;
 };
 
 const isVirtual = (file: string) => file.includes(VIRTUAL_FOLDER);
@@ -33,6 +34,7 @@ export const createVirtualFileSystem = ({
 	configFile,
 	getConfigOverlay,
 	openText,
+	openFiles,
 }: VirtualFileSystemOptions): NativeFileSystem => {
 	const hiddenFolder = `${projectRoot}${SFDX_APEX_STUBS_FOLDER}`;
 
@@ -51,13 +53,17 @@ export const createVirtualFileSystem = ({
 			if (file.startsWith(hiddenFolder)) {
 				return false;
 			}
-			return undefined;
+			// An open file exists while an editor has it, even if not on disk.
+			return openText(file) === undefined ? undefined : true;
 		},
 
 		directoryExists: (folder) => {
 			const prefix = `${folder}/`;
 			if (!isVirtual(prefix)) {
-				return undefined;
+				// A folder exists while an editor has a file of it open.
+				return openFiles().some((file) => file.startsWith(prefix))
+					? true
+					: undefined;
 			}
 			for (const file of state.virtualFiles.keys()) {
 				if (file.startsWith(prefix)) {

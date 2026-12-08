@@ -203,6 +203,7 @@ describe("overlay snapshots", () => {
 		const overlay = createNativeOverlay({
 			typescript,
 			openText: (path) => open.get(path),
+			openFiles: () => [...open.keys()],
 			log: (message) => logs.push(message),
 			...options,
 		});
@@ -437,28 +438,54 @@ describe("overlay snapshots", () => {
 			expect(await overlay.diagnostics(file)).toEqual([]);
 			const at = (name: string) => `${root}/app/lwc/${name}`;
 			open.set(at("open/open.js"), "export const kept = 1;\n");
+			open.set(at("gone/open.js"), "export const kept = 2;\n");
 			overlay.filesChanged([
 				{ file: at("a/a.js"), kind: "created" },
 				{ file: at("b/b.js"), kind: "changed" },
-				{ file: at("c"), kind: "deleted" },
+				{ file: at("c/c.js"), kind: "deleted" },
 				{ file: at("open/open.js"), kind: "deleted" },
+				{ file: at("open/open.js"), kind: "changed" },
 				{ file: at("a/a.js"), kind: "changed" },
-				{ file: at("b/b.js"), kind: "changed" },
 				{ file: at("d/d.js"), kind: "created" },
 				{ file: at("d/d.js"), kind: "deleted" },
-				{ file: at("c"), kind: "created" },
+				{ file: at("c/c.js"), kind: "created" },
+				{ file: at("gone"), kind: "deleted" },
+				{ file: at("e/e.html"), kind: "changed" },
+				{ file: `${root}/app/Ctl.cls`, kind: "created" },
 			]);
 			expect(await overlay.diagnostics(file)).toEqual([]);
 			expect(await overlay.diagnostics(file)).toEqual([]);
 			overlay.dispose();
 
-			// Created or changed, a file is reported both ways, as watchers mix
-			// them up; a deleted file still open is read from the editor; a file
-			// created and deleted is only deleted.
+			// Deletions go first, so that none hides a file created after it.
+			// Created or changed, a closed file is reported both ways, as
+			// watchers mix them up; an open file only changed, as its text is
+			// the editor's; the open files of a deleted folder are created
+			// again; a file created and deleted is only deleted; files
+			// TypeScript does not read are left out.
 			expect(reported()).toEqual([
 				"open",
-				'{"fileChanges":{"changed":["app/lwc/a/a.js","app/lwc/b/b.js","app/lwc/open/open.js","app/lwc/c"],"created":["app/lwc/a/a.js","app/lwc/b/b.js","app/lwc/c"],"deleted":["app/lwc/d/d.js"]}}',
+				'{"fileChanges":{"deleted":["app/lwc/d/d.js","app/lwc/gone"]}}',
+				'{"fileChanges":{"changed":["app/lwc/a/a.js","app/lwc/b/b.js","app/lwc/open/open.js","app/lwc/c/c.js","app/lwc/gone/open.js"],"created":["app/lwc/a/a.js","app/lwc/b/b.js","app/lwc/c/c.js","app/lwc/gone/open.js"]}}',
 				'{"fileChanges":{"changed":[]}}',
+			]);
+		});
+
+		it("reports an opened script as created, once a session runs", async () => {
+			const overlay = createOverlay({});
+			const opened = `${root}/app/lwc/main/opened.js`;
+			overlay.documentOpened(opened);
+			overlay.filesChanged([{ file: opened, kind: "changed" }]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.documentOpened(opened);
+			overlay.documentOpened(`${root}/app/lwc/main/main.html`);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.dispose();
+
+			// The first session reads every file; later ones are told.
+			expect(reported()).toEqual([
+				"open",
+				`{"fileChanges":{"changed":["app/lwc/main/opened.js"],"created":["app/lwc/main/opened.js"]}}`,
 			]);
 		});
 

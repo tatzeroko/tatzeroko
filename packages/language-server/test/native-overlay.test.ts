@@ -74,6 +74,7 @@ describe("NativeOverlay", () => {
 		overlay = createNativeOverlay({
 			typescript,
 			openText: (file) => open.get(file),
+			openFiles: () => [...open.keys()],
 			log: (message) => logs.push(message),
 		});
 		overlay.setTypings(typings(APEX));
@@ -262,7 +263,7 @@ describe("NativeOverlay", () => {
 			const main = write("app/lwc/main/main.js", USE("../util/util"));
 			const util = write("app/lwc/util/util.js", "export const other = 1;\n");
 			open.set(util, HELPER);
-			overlay.documentChanged(util);
+			overlay.documentOpened(util);
 			expect(await codes(main)).toEqual([2339]);
 
 			write("app/lwc/util/util.js", "export const other = 2;\n");
@@ -279,6 +280,42 @@ describe("NativeOverlay", () => {
 			open.delete(util);
 			overlay.documentChanged(util);
 			expect(await codes(main)).toEqual([2307]);
+			expect(logs).toEqual([]);
+		}, 30000);
+
+		it("sees a file created in a folder deleted in the same batch", async () => {
+			const main = write("app/lwc/main/main.js", USE("../util/util"));
+			write("app/lwc/util/util.js", "export const other = 1;\n");
+			expect(await codes(main)).toEqual([2305]);
+			remove("app/lwc/util");
+			const util = write("app/lwc/util/util.js", HELPER);
+			overlay.filesChanged([
+				{ file: at("app/lwc/util"), kind: "deleted" },
+				{ file: util, kind: "created" },
+			]);
+			expect(await codes(main)).toEqual([2339]);
+			expect(await codes(main)).toEqual([2339]);
+		}, 30000);
+
+		it("keeps open files of a folder deleted on disk", async () => {
+			const main = write("app/lwc/main/main.js", USE("../util/util"));
+			const util = write("app/lwc/util/util.js", "export const other = 1;\n");
+			open.set(util, HELPER);
+			overlay.documentOpened(util);
+			expect(await codes(main)).toEqual([2339]);
+
+			overlay.filesChanged([{ file: remove("app/lwc/util"), kind: "deleted" }]);
+			expect(await codes(main)).toEqual([2339]);
+			expect(await codes(util)).toEqual([]);
+
+			// A new session finds the open file only in the editor.
+			overlay.setTypings(
+				typings(
+					`${APEX}\npublic class Added { @AuraEnabled public static String go() { return null; } }`,
+				),
+			);
+			expect(await codes(main)).toEqual([2339]);
+			expect(await codes(util)).toEqual([]);
 			expect(logs).toEqual([]);
 		}, 30000);
 

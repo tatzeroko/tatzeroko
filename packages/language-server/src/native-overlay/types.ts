@@ -37,6 +37,8 @@ export type NativeOverlayOptions = {
 	readonly typescript: string;
 	/** Unsaved text of a file, if an editor has any. */
 	readonly openText: (file: string) => string | undefined;
+	/** Files open in an editor, as paths. */
+	readonly openFiles?: () => ReadonlyArray<string>;
 	readonly log?: (message: string) => void;
 	/** Idle time after which compiler sessions are closed. */
 	readonly idleMs?: number;
@@ -55,9 +57,15 @@ export type NativeOverlay = {
 	/** Marks a script as changed, for the next snapshot. */
 	readonly documentChanged: (file: string) => void;
 	/**
+	 * Marks a script opened in an editor, for the next snapshot: another tool
+	 * may have just created it, and TypeScript 7 adds a file only when told.
+	 */
+	readonly documentOpened: (file: string) => void;
+	/**
 	 * Records files created, changed or deleted on disk, for the next snapshot.
 	 * A deleted path may be a folder. Unsaved editor text still wins over the
-	 * disk, and a change to a session's config starts its session again.
+	 * disk, and a change to a session's own config starts its session again;
+	 * one to a config it `extends` does not.
 	 */
 	readonly filesChanged: (changes: ReadonlyArray<FileChange>) => void;
 	/** Semantic errors of a script, or undefined when not known. */
@@ -91,7 +99,8 @@ export type OverlayState = {
 	readonly changedFiles: Set<string>;
 	/**
 	 * Files to report created in the next snapshot: those created or changed
-	 * on disk, and documents opened. TypeScript 7 adds a file only when told.
+	 * on disk while closed, documents opened, and open files of a deleted
+	 * folder. TypeScript 7 adds a file only when told.
 	 */
 	readonly createdFiles: Set<string>;
 	/** Files and folders deleted on disk since the last snapshot. */

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { ProjectTypings } from "@tatzeroko/core";
 import { createConfigOverlay, parseJsonc } from "./config";
 import {
@@ -79,6 +79,9 @@ export const getProject = async (
 		changed,
 		created,
 		deleted,
+		openOnlyFiles: isNewSession
+			? openFilesMissingOnDisk(context, typings.root)
+			: [],
 	});
 	for (const [index, fileChanges] of updates.entries()) {
 		const snapshot = await session.api.updateSnapshot({
@@ -106,9 +109,13 @@ export const getProject = async (
 };
 
 /**
- * The updates that bring a session up to date, in order. `invalidateAll`
- * rereads every file the session knows but adds none, so files created
- * meanwhile are reported first; a new session reads every file anyway.
+ * The updates that bring a session up to date, in order.
+ *
+ * Deletions come first, in their own update: TypeScript 7 applies a deleted
+ * folder after files created in it. `invalidateAll` rereads every file the
+ * session knows but adds none, so files created meanwhile are reported before
+ * it. A new session reads every file on disk, and is then told of open files
+ * that exist only in an editor.
  */
 const snapshotUpdates = (
 	shouldInvalidateAll: boolean,
@@ -117,23 +124,40 @@ const snapshotUpdates = (
 		readonly changed: ReadonlyArray<string>;
 		readonly created: ReadonlyArray<string>;
 		readonly deleted: ReadonlyArray<string>;
+		readonly openOnlyFiles: ReadonlyArray<string>;
 	},
 ): ReadonlyArray<FileChanges> => {
-	const { changed, created, deleted } = changes;
-	if (!shouldInvalidateAll) {
-		return [
-			{
-				changed,
-				...(created.length > 0 ? { created } : {}),
-				...(deleted.length > 0 ? { deleted } : {}),
-			},
-		];
+	const { changed, created, deleted, openOnlyFiles } = changes;
+
+	if (isNewSession) {
+		return openOnlyFiles.length > 0
+			? [
+					{ invalidateAll: true },
+					{ changed: openOnlyFiles, created: openOnlyFiles },
+				]
+			: [{ invalidateAll: true }];
 	}
-	if (!isNewSession && created.length > 0) {
-		return [{ created }, { invalidateAll: true }];
+	if (shouldInvalidateAll) {
+		return created.length > 0
+			? [{ created }, { invalidateAll: true }]
+			: [{ invalidateAll: true }];
 	}
-	return [{ invalidateAll: true }];
+
+	const updates: FileChanges[] = deleted.length > 0 ? [{ deleted }] : [];
+	if (changed.length > 0 || updates.length === 0) {
+		updates.push({ changed, ...(created.length > 0 ? { created } : {}) });
+	}
+	return updates;
 };
+
+/** Open files of a project that are not on disk, such as one deleted there. */
+const openFilesMissingOnDisk = (
+	{ options }: OverlayContext,
+	projectRoot: string,
+): string[] =>
+	(options.openFiles?.() ?? []).filter(
+		(file) => file.startsWith(`${projectRoot}/`) && !existsSync(file),
+	);
 
 /**
  * Releases a snapshot no query reads any more. A failure leaves it with the
@@ -171,6 +195,7 @@ const startSession = async (
 		configFile,
 		getConfigOverlay: () => configOverlay,
 		openText: options.openText,
+		openFiles: () => options.openFiles?.() ?? [],
 	});
 	const api = await createNativeApi(
 		options.typescript,

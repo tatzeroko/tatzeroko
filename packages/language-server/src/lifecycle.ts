@@ -25,13 +25,14 @@ const WATCHED_FILE_PATTERNS = [
 ];
 
 /**
- * Files TypeScript 7 reads that the patterns above miss, followed for the
- * overlay when it is created or changed. Deletions of every file are already
- * reported.
+ * Files TypeScript 7 reads, followed for the overlay when created or
+ * changed; some match the patterns above too. Deletions of every file are
+ * already reported.
  */
 const NATIVE_WATCHED_FILE_PATTERNS = [
 	"**/{jsconfig,tsconfig}.json",
-	"**/.sfdx/typings/lwc/*.d.ts",
+	// Also the Salesforce extensions' declarations in `.sfdx/typings/lwc`.
+	"**/lwc/**/*.{js,ts}",
 ];
 
 /** The protocol's change types, as the overlay names them. */
@@ -56,7 +57,11 @@ export const decorateLifecycle = (context: ServerContext): void => {
  * Creates the workspace service, and the TypeScript 7 overlay when the client
  * names a TypeScript 7 package. Indexing waits for `initialized`.
  */
-const decorateInitialize = ({ connection, state }: ServerContext) => {
+const decorateInitialize = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
 	connection.onInitialize((params): InitializeResult => {
 		const options = readServerOptions(params.initializationOptions);
 		state.options = options;
@@ -79,6 +84,11 @@ const decorateInitialize = ({ connection, state }: ServerContext) => {
 			state.overlay = createNativeOverlay({
 				typescript: options.nativeTypeScript,
 				openText: (file) => state.service?.openText(normalizePath(file)),
+				openFiles: () =>
+					documents.all().flatMap(({ uri }) => {
+						const file = toPath(uri);
+						return file ? [normalizePath(file)] : [];
+					}),
 				log: (message) => connection.console.warn(message),
 			});
 		}
@@ -137,17 +147,16 @@ const decorateFileSynchronization = ({
 	state,
 }: ServerContext) => {
 	connection.onDidChangeWatchedFiles(({ changes }) => {
-		const files = changes.flatMap(({ uri }) => toPath(uri) ?? []);
+		// Patterns overlap, and the client sends each match.
+		const files = [...new Set(changes.flatMap(({ uri }) => toPath(uri) ?? []))];
 		state.service?.filesChanged(files);
 		state.overlay?.filesChanged(changes.flatMap(toFileChange));
 	});
 
-	// Another tool may have just created the file, unknown to TypeScript 7
-	// until reported created, and every query is about an open document.
 	documents.onDidOpen(({ document }) => {
 		const file = toPath(document.uri);
 		if (file) {
-			state.overlay?.filesChanged([{ file, kind: "created" }]);
+			state.overlay?.documentOpened(file);
 		}
 	});
 
