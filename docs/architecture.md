@@ -76,6 +76,15 @@ checking, inference and quick fixes treat imported values as `any`; Tatzeroko
 removes the unresolved-module errors, adds the diagnostics it computes for those
 imports, and replaces hovers that fell back to `any`.
 
+The server computes those answers in its own TypeScript 7 session, which reads
+unsaved editor text first and the disk otherwise. Changes on disk reach it from
+the editor's file watcher, as created, changed or deleted, and are reported to
+TypeScript 7 together with the next request's snapshot update, so a burst such
+as a branch switch costs one update. A change to the session's own
+`jsconfig.json` or `tsconfig.json` starts a new session. The answers can only
+be as current as the watcher's events: on macOS, VS Code's watcher has been
+seen to report nothing for an occasional change, to every extension alike.
+
 ## Tests
 
 - Unit tests per package (`pnpm test`), including

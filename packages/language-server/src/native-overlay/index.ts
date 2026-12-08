@@ -3,6 +3,7 @@ import {
 	normalizePath,
 	type ProjectTypings,
 } from "@tatzeroko/core";
+import { recordFileChanges } from "./file-changes";
 import { queryDiagnostics, queryHover } from "./queries";
 import { closeAllSessions } from "./session";
 import type {
@@ -11,7 +12,12 @@ import type {
 	OverlayContext,
 } from "./types";
 
-export type { NativeOverlay, OriginalDefinition } from "./types";
+export type {
+	FileChange,
+	FileChangeKind,
+	NativeOverlay,
+	OriginalDefinition,
+} from "./types";
 
 /**
  * Creates an overlay that type-checks scripts with TypeScript 7 as if
@@ -31,6 +37,8 @@ export const createNativeOverlay = (
 			projects: [],
 			sessions: new Map(),
 			changedFiles: new Set(),
+			createdFiles: new Set(),
+			deletedFiles: new Set(),
 			isStale: true,
 			generation: 0,
 			queue: Promise.resolve(),
@@ -65,6 +73,8 @@ export const createNativeOverlay = (
 		documentChanged: (file) => {
 			state.changedFiles.add(normalizePath(file));
 		},
+
+		filesChanged: (changes) => recordFileChanges(context, changes),
 
 		diagnostics: (file) => queryDiagnostics(context, file),
 		hover: (file, offset) => queryHover(context, file, offset),

@@ -1,13 +1,15 @@
 import { normalizePath } from "@tatzeroko/core";
 import {
 	DidChangeWatchedFilesNotification,
+	FileChangeType,
+	type FileEvent,
 	type InitializeParams,
 	type InitializeResult,
 	TextDocumentSyncKind,
 	WatchKind,
 } from "vscode-languageserver/node";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
-import { createNativeOverlay } from "./native-overlay";
+import { createNativeOverlay, type FileChange } from "./native-overlay";
 import { createWorkspaceService } from "./workspace";
 
 /** Files whose changes on disk the workspace service follows. */
@@ -21,6 +23,23 @@ const WATCHED_FILE_PATTERNS = [
 	"**/*-meta.xml",
 	"**/.sfdx/tools/sobjects/*/*.cls",
 ];
+
+/**
+ * Files TypeScript 7 reads that the patterns above miss, followed for the
+ * overlay when it is created or changed. Deletions of every file are already
+ * reported.
+ */
+const NATIVE_WATCHED_FILE_PATTERNS = [
+	"**/{jsconfig,tsconfig}.json",
+	"**/.sfdx/typings/lwc/*.d.ts",
+];
+
+/** The protocol's change types, as the overlay names them. */
+const FILE_CHANGE_KINDS: Readonly<Record<number, FileChange["kind"]>> = {
+	[FileChangeType.Created]: "created",
+	[FileChangeType.Changed]: "changed",
+	[FileChangeType.Deleted]: "deleted",
+};
 
 /**
  * Registers initialization, shutdown and the synchronization of open
@@ -83,6 +102,12 @@ const decorateInitialized = ({ connection, state }: ServerContext) => {
 			void connection.client.register(DidChangeWatchedFilesNotification.type, {
 				watchers: [
 					...WATCHED_FILE_PATTERNS.map((globPattern) => ({ globPattern })),
+					...(state.overlay ? NATIVE_WATCHED_FILE_PATTERNS : []).map(
+						(globPattern) => ({
+							globPattern,
+							kind: WatchKind.Create | WatchKind.Change,
+						}),
+					),
 					// Deleted folders, which match none of the patterns above.
 					{ globPattern: "**/*", kind: WatchKind.Delete },
 				],
@@ -102,9 +127,9 @@ const decorateShutdown = ({ connection, state }: ServerContext) => {
 };
 
 /**
- * Forwards open-document edits and closes, and file changes on disk. Unsaved
- * text reaches the workspace service and marks the script as changed for the
- * overlay.
+ * Forwards open-document edits and closes, and file changes on disk, to the
+ * workspace service and the overlay. Unsaved text reaches the workspace
+ * service and marks the script as changed for the overlay.
  */
 const decorateFileSynchronization = ({
 	connection,
@@ -114,6 +139,16 @@ const decorateFileSynchronization = ({
 	connection.onDidChangeWatchedFiles(({ changes }) => {
 		const files = changes.flatMap(({ uri }) => toPath(uri) ?? []);
 		state.service?.filesChanged(files);
+		state.overlay?.filesChanged(changes.flatMap(toFileChange));
+	});
+
+	// Another tool may have just created the file, unknown to TypeScript 7
+	// until reported created, and every query is about an open document.
+	documents.onDidOpen(({ document }) => {
+		const file = toPath(document.uri);
+		if (file) {
+			state.overlay?.filesChanged([{ file, kind: "created" }]);
+		}
 	});
 
 	documents.onDidChangeContent(({ document }) => {
@@ -133,6 +168,13 @@ const decorateFileSynchronization = ({
 		state.service?.documentClosed(file);
 		state.overlay?.documentChanged(file);
 	});
+};
+
+/** A watched file's change, for the overlay; none for an unknown type or URI. */
+const toFileChange = ({ uri, type }: FileEvent): FileChange[] => {
+	const file = toPath(uri);
+	const kind = FILE_CHANGE_KINDS[type];
+	return file && kind ? [{ file, kind }] : [];
 };
 
 /**

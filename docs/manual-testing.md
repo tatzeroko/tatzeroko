@@ -86,7 +86,12 @@ Set `"js/ts.experimental.useTsgo": true` in the workspace settings
   import;
 - hover on `search` shows the Apex signature, on `greeting` the label's text;
 - F12 on `search` leads to `ContactController.cls`, once;
-- typing `import x from "@salesforce/apex/Con` offers module names.
+- typing `import x from "@salesforce/apex/Con` offers module names;
+- with `lwc/diskProbe/diskProbe.js` open and `diskHelper.js` closed, change the
+  helper from a terminal, outside VS Code (first save a copy of it):
+  `echo 'export const load = async (o) => [];' > diskHelper.js` makes
+  "Property 'gone' does not exist" go; deleting it makes "Cannot find module
+  './diskHelper'" appear; restoring the copy brings the first error back.
 
 Remove the extension or the setting and reload: everything still works through
 the plugin.

@@ -17,6 +17,14 @@ export type OriginalDefinition = {
 	readonly length: number;
 };
 
+/** What happened to a file on disk, as an editor's file watcher reports it. */
+export type FileChangeKind = "created" | "changed" | "deleted";
+
+export type FileChange = {
+	readonly file: string;
+	readonly kind: FileChangeKind;
+};
+
 export type OverlayHover = {
 	readonly name: string;
 	readonly type: string;
@@ -46,6 +54,12 @@ export type NativeOverlay = {
 	readonly setTypings: (projects: ReadonlyArray<ProjectTypings>) => void;
 	/** Marks a script as changed, for the next snapshot. */
 	readonly documentChanged: (file: string) => void;
+	/**
+	 * Records files created, changed or deleted on disk, for the next snapshot.
+	 * A deleted path may be a folder. Unsaved editor text still wins over the
+	 * disk, and a change to a session's config starts its session again.
+	 */
+	readonly filesChanged: (changes: ReadonlyArray<FileChange>) => void;
 	/** Semantic errors of a script, or undefined when not known. */
 	readonly diagnostics: (
 		file: string,
@@ -70,8 +84,18 @@ export type OverlayState = {
 	projects: ReadonlyArray<ProjectTypings>;
 	/** Running compiler sessions, keyed by config file. */
 	readonly sessions: Map<string, NativeSession>;
-	/** Scripts changed since the last snapshot. */
+	/**
+	 * Files changed since the last snapshot, in an editor or on disk. A file
+	 * TypeScript 7 already knows is reread only when reported changed.
+	 */
 	readonly changedFiles: Set<string>;
+	/**
+	 * Files to report created in the next snapshot: those created or changed
+	 * on disk, and documents opened. TypeScript 7 adds a file only when told.
+	 */
+	readonly createdFiles: Set<string>;
+	/** Files and folders deleted on disk since the last snapshot. */
+	readonly deletedFiles: Set<string>;
 	/** Declarations changed since the last snapshot, so every file is stale. */
 	isStale: boolean;
 	/** Counts `closeAllSessions` calls, so that abandoned work can tell. */

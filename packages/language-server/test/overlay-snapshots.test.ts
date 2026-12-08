@@ -420,6 +420,98 @@ describe("overlay snapshots", () => {
 		overlay.dispose();
 	});
 
+	describe("files changed on disk", () => {
+		/** The update's file changes, with paths relative to the project root. */
+		const reported = () =>
+			fake.state.events
+				.filter((event) => event.startsWith("update "))
+				.map((event) =>
+					event
+						.replace(/^update \d+ /, "")
+						.replaceAll(`${root}/`, "")
+						.replace(/^\{"openProjects".*$/, "open"),
+				);
+
+		it("reports a burst of changes in the next update, once each", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			const at = (name: string) => `${root}/app/lwc/${name}`;
+			open.set(at("open/open.js"), "export const kept = 1;\n");
+			overlay.filesChanged([
+				{ file: at("a/a.js"), kind: "created" },
+				{ file: at("b/b.js"), kind: "changed" },
+				{ file: at("c"), kind: "deleted" },
+				{ file: at("open/open.js"), kind: "deleted" },
+				{ file: at("a/a.js"), kind: "changed" },
+				{ file: at("b/b.js"), kind: "changed" },
+				{ file: at("d/d.js"), kind: "created" },
+				{ file: at("d/d.js"), kind: "deleted" },
+				{ file: at("c"), kind: "created" },
+			]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.dispose();
+
+			// Created or changed, a file is reported both ways, as watchers mix
+			// them up; a deleted file still open is read from the editor; a file
+			// created and deleted is only deleted.
+			expect(reported()).toEqual([
+				"open",
+				'{"fileChanges":{"changed":["app/lwc/a/a.js","app/lwc/b/b.js","app/lwc/open/open.js","app/lwc/c"],"created":["app/lwc/a/a.js","app/lwc/b/b.js","app/lwc/c"],"deleted":["app/lwc/d/d.js"]}}',
+				'{"fileChanges":{"changed":[]}}',
+			]);
+		});
+
+		it("reports files created meanwhile before rereading every file", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.filesChanged([
+				{ file: `${root}/app/lwc/new/new.js`, kind: "created" },
+				{ file: `${root}/app/lwc/old/old.js`, kind: "deleted" },
+			]);
+			// The same modules, as after an Apex edit: every file is stale.
+			overlay.setTypings(typings(APEX.replace("q)", "query)")));
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.dispose();
+			await vi.waitFor(() => expect(events().at(-1)).toMatch(/^close/));
+
+			expect(events()).toEqual([
+				"update 1 open",
+				"query 1",
+				`update 2 {"fileChanges":{"created":["${root}/app/lwc/new/new.js"]}}`,
+				"release 1",
+				"update 3 all",
+				"release 2",
+				"query 3",
+				"close [3]",
+			]);
+		});
+
+		it("starts a new session only when its own config changes", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.filesChanged([
+				{ file: `${root}/app/other/jsconfig.json`, kind: "changed" },
+			]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			expect(fake.state.openSessions).toBe(1);
+
+			overlay.filesChanged([
+				{ file: `${root}/app/lwc/jsconfig.json`, kind: "changed" },
+			]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.dispose();
+			await vi.waitFor(() => expect(fake.state.openSessions).toBe(0));
+
+			expect(reported()).toEqual([
+				"open",
+				`{"fileChanges":{"changed":["app/other/jsconfig.json"],"created":["app/other/jsconfig.json"]}}`,
+				"open",
+			]);
+			expect(logs).toEqual([]);
+		});
+	});
+
 	describe("sessions closed on purpose", () => {
 		/** Typings with one more Apex module than any before: a session close. */
 		let addedModules = 0;

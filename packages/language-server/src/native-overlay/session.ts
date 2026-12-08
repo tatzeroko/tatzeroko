@@ -10,6 +10,15 @@ import {
 import type { OverlayContext, OverlayState } from "./types";
 import { createVirtualFileSystem } from "./virtual-fs";
 
+/** What one snapshot update tells TypeScript 7 about files. */
+type FileChanges =
+	| {
+			readonly changed?: ReadonlyArray<string>;
+			readonly created?: ReadonlyArray<string>;
+			readonly deleted?: ReadonlyArray<string>;
+	  }
+	| { readonly invalidateAll: true };
+
 /**
  * The compiler's project for a config file, from a snapshot that includes
  * every change since the last one. Starts a session for the config on first
@@ -58,33 +67,72 @@ export const getProject = async (
 	// Taken before the await: changes that arrive during it belong to the next
 	// snapshot. A failure closes every session and marks them stale, so the
 	// next snapshot starts from scratch and nothing taken here is lost.
-	const changedFiles = [...state.changedFiles];
+	const changed = [...state.changedFiles];
+	const created = [...state.createdFiles];
+	const deleted = [...state.deletedFiles];
 	state.changedFiles.clear();
+	state.createdFiles.clear();
+	state.deletedFiles.clear();
 	state.isStale = false;
 
-	const snapshot = await session.api.updateSnapshot({
-		...(isNewSession ? { openProjects: [configFile] } : {}),
-		fileChanges: shouldInvalidateAll
-			? { invalidateAll: true }
-			: { changed: changedFiles },
+	const updates = snapshotUpdates(shouldInvalidateAll, isNewSession, {
+		changed,
+		created,
+		deleted,
 	});
-	// The session was closed meanwhile. Closing stops its server, which frees
-	// this snapshot too, even if it arrived after the close.
-	if (state.generation !== generation) {
-		return undefined;
-	}
-
-	const replaced = session.snapshot;
-	session.snapshot = snapshot;
-	if (replaced && replaced !== snapshot) {
-		await releaseSnapshot(context, replaced);
-		// Closing the session meanwhile also disposed the new snapshot.
+	for (const [index, fileChanges] of updates.entries()) {
+		const snapshot = await session.api.updateSnapshot({
+			...(isNewSession && index === 0 ? { openProjects: [configFile] } : {}),
+			fileChanges,
+		});
+		// The session was closed meanwhile. Closing stops its server, which
+		// frees this snapshot too, even if it arrived after the close.
 		if (state.generation !== generation) {
 			return undefined;
 		}
+
+		const replaced = session.snapshot;
+		session.snapshot = snapshot;
+		if (replaced && replaced !== snapshot) {
+			await releaseSnapshot(context, replaced);
+			// Closing the session meanwhile also disposed the new snapshot.
+			if (state.generation !== generation) {
+				return undefined;
+			}
+		}
 	}
 
-	return snapshot.getProject(configFile);
+	return session.snapshot?.getProject(configFile);
+};
+
+/**
+ * The updates that bring a session up to date, in order. `invalidateAll`
+ * rereads every file the session knows but adds none, so files created
+ * meanwhile are reported first; a new session reads every file anyway.
+ */
+const snapshotUpdates = (
+	shouldInvalidateAll: boolean,
+	isNewSession: boolean,
+	changes: {
+		readonly changed: ReadonlyArray<string>;
+		readonly created: ReadonlyArray<string>;
+		readonly deleted: ReadonlyArray<string>;
+	},
+): ReadonlyArray<FileChanges> => {
+	const { changed, created, deleted } = changes;
+	if (!shouldInvalidateAll) {
+		return [
+			{
+				changed,
+				...(created.length > 0 ? { created } : {}),
+				...(deleted.length > 0 ? { deleted } : {}),
+			},
+		];
+	}
+	if (!isNewSession && created.length > 0) {
+		return [{ created }, { invalidateAll: true }];
+	}
+	return [{ invalidateAll: true }];
 };
 
 /**
