@@ -69,6 +69,14 @@ suite("Folders moved on disk", () => {
 		watcher.onDidCreate(() => {
 			reportedEvents++;
 		});
+		// Evidence only: with events for the files too, main would pass as well.
+		let fileEvents = 0;
+		const fileWatcher = vscode.workspace.createFileSystemWatcher(
+			"**/lwc/contactCard/*",
+		);
+		fileWatcher.onDidCreate(() => {
+			fileEvents++;
+		});
 
 		/**
 		 * Moves the folder until VS Code reports it. On macOS its watcher
@@ -100,8 +108,10 @@ suite("Folders moved on disk", () => {
 			await settle(moved, "after the move");
 			await moveOnDisk(original, "move back");
 			await settle(original, "after the move back");
+			console.log(`events for the component's files: ${fileEvents}`);
 		} finally {
 			watcher.dispose();
+			fileWatcher.dispose();
 			if (fs.existsSync(moved)) {
 				fs.renameSync(moved, original);
 			}

@@ -568,10 +568,21 @@ describe("overlay snapshots", () => {
 				fs.writeFileSync(`${folder}/${name}`, "");
 			}
 			fs.writeFileSync(`${root}/app/Ctl.cls`, "");
+			// As after an install: only a project's own folders are walked.
+			const dependency = `${root}/node_modules/pkg`;
+			fs.mkdirSync(`${dependency}/lib`, { recursive: true });
+			fs.writeFileSync(`${dependency}/lib/index.js`, "");
+			const typings = `${root}/.sfdx/typings/lwc/apex.d.ts`;
+			fs.mkdirSync(path.dirname(typings), { recursive: true });
+			fs.writeFileSync(typings, "");
 			overlay.filesChanged([
 				{ file: folder, kind: "created" },
 				{ file: `${root}/app/Ctl.cls`, kind: "created" },
 				{ file: `${root}/app/lwc/gone`, kind: "created" },
+				{ file: dependency, kind: "created" },
+				{ file: `${dependency}/lib/index.js`, kind: "created" },
+				{ file: `${root}/.git/hook.js`, kind: "created" },
+				{ file: typings, kind: "created" },
 			]);
 			expect(await overlay.diagnostics(file)).toEqual([]);
 			overlay.dispose();
@@ -579,6 +590,7 @@ describe("overlay snapshots", () => {
 			// Sorted: the folder walk's order is the file system's.
 			const update = JSON.parse(reported()[1]);
 			expect(update.fileChanges.created.sort()).toEqual([
+				".sfdx/typings/lwc/apex.d.ts",
 				"app/lwc/moved/a/a.js",
 				"app/lwc/moved/b/types.d.ts",
 			]);

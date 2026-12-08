@@ -1,7 +1,7 @@
 import { normalizePath } from "@tatzeroko/core";
 import { READ_BY_TYPESCRIPT_PATTERN, recordCreated } from "./pending";
 import { closeAllSessions } from "./session";
-import type { FileChange, OverlayContext } from "./types";
+import type { FileChange, OverlayContext, OverlayState } from "./types";
 
 /**
  * Records changes on disk for the next snapshot, which reports them to
@@ -57,6 +57,8 @@ export const recordFileChanges = (
 					recordCreated(state, openFile);
 				}
 			}
+		} else if (isSkipped(state, file)) {
+			// Dependencies and hidden folders, which every editor event reaches.
 		} else if (READ_BY_TYPESCRIPT_PATTERN.test(file)) {
 			recordCreated(state, file);
 		} else if (change.kind === "created") {
@@ -84,4 +86,29 @@ export const recordDocumentOpened = (
 	if (READ_BY_TYPESCRIPT_PATTERN.test(file)) {
 		recordCreated(state, file);
 	}
+};
+
+/**
+ * True for a path in a dependency or hidden folder of a project, or outside
+ * every project: a scan skips them, so only a known file there is followed.
+ * The Salesforce extensions' declarations in `.sfdx/typings` are read.
+ */
+const isSkipped = (state: OverlayState, file: string): boolean => {
+	const project = state.projects.find(({ root }) =>
+		file.startsWith(`${root}/`),
+	);
+	if (!project) {
+		return true;
+	}
+
+	const folders = file
+		.slice(project.root.length + 1)
+		.split("/")
+		.slice(0, -1);
+	return folders.some(
+		(name, index) =>
+			name === "node_modules" ||
+			(name.startsWith(".") &&
+				!(name === ".sfdx" && folders[index + 1] === "typings")),
+	);
 };
