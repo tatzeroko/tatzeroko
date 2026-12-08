@@ -18,7 +18,8 @@ request is merged (step 3).
    `salesforce-native` run with current releases may come from a new release of Salesforce's extensions or of
    TypeScript 7; look before releasing. When the current releases pass, consider moving the pins in
    `packages/tatzeroko-vscode/scripts/vscode-test.mjs` up to them.
-2. Compare core's answers with the previous release (`pnpm baseline:compare --base <previous tag>`, see
+2. Compare core's answers with the previous release (`pnpm baseline:compare --base
+   @tatzeroko/language-server@<previous version>`, see
    [comparing builds](benchmarking.md)), and account for every difference in the changelog. Optionally, test a
    release candidate by hand: [manual testing](manual-testing.md).
 3. Review and merge the Changesets pull request "chore(release): version packages". This publishes the npm packages

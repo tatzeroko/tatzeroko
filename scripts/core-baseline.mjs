@@ -949,6 +949,7 @@ async function time(corePath, runs, corporaFolder) {
  */
 function compare(folderA, folderB, expectedSections = new Set()) {
 	let isSame = true;
+	const recordedSections = new Set();
 	const names = new Set([...readdirSync(folderA), ...readdirSync(folderB)]);
 	names.delete(RUN_FILE);
 	const runOf = (folder) =>
@@ -975,13 +976,23 @@ function compare(folderA, folderB, expectedSections = new Set()) {
 		const recordsB = new Map(linesB.map((line) => [keyOf(line), line]));
 		const differences = [];
 		for (const line of linesA) {
-			if (recordsB.get(keyOf(line)) !== line) {
-				differences.push({ section: sectionOf(line), text: keyOf(line) });
+			const lineB = recordsB.get(keyOf(line));
+			if (lineB !== line) {
+				const text =
+					lineB === undefined ? `only in A: ${keyOf(line)}` : keyOf(line);
+				differences.push({ section: sectionOf(line), text });
 			}
 			recordsB.delete(keyOf(line));
 		}
 		for (const [key, line] of recordsB) {
 			differences.push({ section: sectionOf(line), text: `only in B: ${key}` });
+		}
+		// A record written twice shows only here; no section can expect it.
+		if (linesA.length !== linesB.length) {
+			differences.push({
+				section: undefined,
+				text: `record count ${linesA.length} vs ${linesB.length}`,
+			});
 		}
 		const unexpected = differences.filter(
 			({ section }) => !expectedSections.has(section),
@@ -1006,6 +1017,14 @@ function compare(folderA, folderB, expectedSections = new Set()) {
 			);
 		}
 		isSame &&= unexpected.length === 0;
+		for (const line of [...linesA, ...linesB]) {
+			recordedSections.add(sectionOf(line));
+		}
+	}
+	for (const section of expectedSections) {
+		if (!recordedSections.has(section)) {
+			console.log(`note: no recording has a section "${section}"`);
+		}
 	}
 	return isSame;
 }
@@ -1129,7 +1148,11 @@ if (command === "record") {
 		expectAt === -1
 			? []
 			: (args[expectAt + 1] ?? "").split(",").filter(Boolean);
-	process.exit(compare(args[0], args[1], new Set(expected)) ? 0 : 1);
+	const folders = args.filter(
+		(_, index) =>
+			expectAt === -1 || (index !== expectAt && index !== expectAt + 1),
+	);
+	process.exit(compare(folders[0], folders[1], new Set(expected)) ? 0 : 1);
 } else if (command === "time") {
 	await time(args[0], Number(args[1] ?? 5), args[2] ?? ".corpora");
 } else {

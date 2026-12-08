@@ -36,7 +36,8 @@ follow [docs/manual-testing.md](docs/manual-testing.md).
 projects (`record`), compares two recordings record by record (`compare`) and
 times each phase (`time`). Use it for any core change meant to preserve
 behaviour: `pnpm baseline:compare` records `main` and the working tree and
-compares them ([docs/benchmarking.md](docs/benchmarking.md)). `scripts/accuracy.mjs` measures accuracy,
+compares them ([docs/benchmarking.md](docs/benchmarking.md)).
+`scripts/accuracy.mjs` measures accuracy,
 not speed. There are no other benchmarks; measure with reproducible commands
 on public projects.
 

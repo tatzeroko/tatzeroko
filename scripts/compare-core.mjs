@@ -28,8 +28,14 @@ const { values } = parseArgs({
 	},
 });
 
+// pnpm is a `.cmd` script on Windows, which only a shell runs.
 const run = (command, args, cwd, env = process.env) =>
-	execFileSync(command, args, { cwd, env, stdio: "inherit" });
+	execFileSync(command, args, {
+		cwd,
+		env,
+		stdio: "inherit",
+		shell: process.platform === "win32",
+	});
 const baseline = path.join(repositoryRoot, "scripts", "core-baseline.mjs");
 const corpora = path.resolve(values.corpora);
 const recordEnv = values.full
@@ -46,13 +52,20 @@ const buildCore = (checkout) => {
 	return path.join(checkout, "packages/core/dist/index.js");
 };
 
-const base = execFileSync("git", ["rev-parse", "--verify", values.base], {
-	cwd: repositoryRoot,
-	encoding: "utf8",
-}).trim();
+const base = execFileSync(
+	"git",
+	["rev-parse", "--verify", `${values.base}^{commit}`],
+	{
+		cwd: repositoryRoot,
+		encoding: "utf8",
+	},
+).trim();
 const scratch = mkdtempSync(path.join(tmpdir(), "tatzeroko-compare-"));
 const baseCheckout = path.join(scratch, "base");
 let isSame = false;
+let isRecorded = false;
+// Ctrl-C stops the running step, whose failure then reaches `finally`.
+process.on("SIGINT", () => {});
 try {
 	console.log(`base ${values.base} (${base.slice(0, 7)}) in ${baseCheckout}`);
 	run(
@@ -94,11 +107,22 @@ try {
 	} catch {
 		// compare has printed the differences.
 	}
+	isRecorded = true;
 	console.log(`recordings kept in ${baseOut} and ${headOut}`);
 } finally {
-	execFileSync("git", ["worktree", "remove", "--force", baseCheckout], {
-		cwd: repositoryRoot,
-		stdio: "ignore",
-	});
+	// Errors here would hide the one that ended the run.
+	for (const args of [
+		["worktree", "remove", "--force", baseCheckout],
+		["worktree", "prune"],
+	]) {
+		try {
+			execFileSync("git", args, { cwd: repositoryRoot, stdio: "ignore" });
+		} catch {
+			// Not created, or already gone.
+		}
+	}
+	if (!isRecorded) {
+		rmSync(scratch, { recursive: true, force: true });
+	}
 }
 process.exit(isSame ? 0 : 1);

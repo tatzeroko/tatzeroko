@@ -12,7 +12,7 @@ Two kinds of comparison, and they answer different questions:
 
 ```sh
 pnpm baseline:compare                          # main against the working tree
-pnpm baseline:compare --base v0.3.1            # another revision as the base
+pnpm baseline:compare --base @tatzeroko/language-server@0.3.1   # a release as the base
 pnpm baseline:compare --expect "typings,source map"
 pnpm baseline:compare --full                   # record answers in full, not hashed
 ```
@@ -33,7 +33,8 @@ Nothing is written into them.
 - **Every change to `packages/core`.** A refactor or performance change must show `same` everywhere.
 - **A change that means to alter answers.** Run it without `--expect` first and read what differs. Then name the
   changed sections in `--expect`, and say in the pull request which records changed and why.
-- **Every release candidate**, against the previous release tag.
+- **Every release candidate**, against the previous release: its tag `@tatzeroko/language-server@X.Y.Z`, or
+  `extension-X.Y.Z` when only the extension was released.
 
 ### Reading the output
 
@@ -48,21 +49,23 @@ same fflib-apex-common.jsonl: 492 vs 492 records, 0 unexpected and 0 expected di
   commit that differs means the two recordings are not comparable.
 - **Verdicts:** each corpus is `same`, `EXPECTED` (only sections named in `--expect` differ) or `DIFF`. The command
   fails if any corpus is `DIFF`.
-- **Differing records:** up to 20 per corpus are listed by section and key, the unexpected ones first. `only in B`
-  marks a record the working tree has and the base lacks.
+- **Differing records:** up to 20 per corpus are listed by section and key, the unexpected ones first. `only in A`
+  marks a record of the base the working tree lacks, and `only in B` the reverse. `record count` means a record was
+  written more than once or not at all; it is never expected.
 - **Hashed answers:** long answers are hashed, so a listed record says where answers differ, not how. Run again with
   `--full` and diff the two recordings, whose folders the command prints, to read the answers themselves.
 
-Every record names its section. The main ones:
+Every record names its section, which is what `--expect` takes; a name no recording has is noted. The sections:
 
-- `scan`, `manifests` and `load`;
-- `facts`, `resolve`, `member accesses` and `definitions`;
-- `apex hover` and `references`;
-- `lwc`, `links`, `named` and `component uses`;
-- `template hover` and `template completion`;
-- `typings` and `source map`;
-- the `truncated …` sections, for half-typed source;
-- `incremental` and `update`.
+- loading: `scan`, `manifests`, `relevant paths`, `load`, `model`;
+- Apex: `facts`, `index facts`, `resolve`, `member accesses`, `types in`, `definitions`,
+  `definitions after removing Account`, `apex hover`, `references`;
+- components and metadata: `lwc`, `lwc entry`, `links`, `link uses`, `component uses`, `named`, `module at`;
+- templates: `template hover`, `template completion`;
+- declarations: `typings`, `source map`;
+- half-typed source: `truncated facts`, `truncated resolve`, `truncated member accesses`, `truncated definitions`,
+  `truncated template completion`;
+- updates: `incremental`, `incremental other`, `update`.
 
 ## Measuring speed and memory
 
