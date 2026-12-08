@@ -27,6 +27,10 @@ const fake = vi.hoisted(() => {
 		/** Resolves a query of the snapshot with this id; set to hold it. */
 		queryGates: new Map<number, Promise<void>>(),
 		releaseGates: new Map<number, Promise<void>>(),
+		/** Holds every update while set. */
+		updateGate: undefined as Promise<void> | undefined,
+		/** Runs once a diagnostics query has read its snapshot. */
+		afterQuery: undefined as (() => void) | undefined,
 		failRelease: false,
 		failUpdate: false,
 		/** Sessions started and not yet closed. */
@@ -61,6 +65,7 @@ const fake = vi.hoisted(() => {
 			program: {
 				getSemanticDiagnostics: async () => {
 					await read("query");
+					state.afterQuery?.();
 					return [];
 				},
 			},
@@ -99,6 +104,10 @@ const fake = vi.hoisted(() => {
 		return {
 			parseConfigFile: async () => ({ options: {} }),
 			updateSnapshot: async (params: object) => {
+				if (state.updateGate) {
+					state.events.push("update waits");
+					await state.updateGate;
+				}
 				if (state.failUpdate) {
 					state.events.push("update failed");
 					throw new Error("update refused");
@@ -235,6 +244,8 @@ describe("overlay snapshots", () => {
 			failUpdate: false,
 			openSessions: 0,
 			liveSnapshots: 0,
+			updateGate: undefined,
+			afterQuery: undefined,
 			realSnapshots: [],
 		});
 		fake.state.queryGates.clear();
@@ -511,6 +522,45 @@ describe("overlay snapshots", () => {
 			expect(logs).toEqual(
 				Array(3).fill("[tatzeroko] TypeScript 7: Error: update refused"),
 			);
+			overlay.dispose();
+		});
+
+		it("does not clear the count of real failures when a close ends an update", async () => {
+			const overlay = createOverlay({});
+			fake.state.failUpdate = true;
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			fake.state.failUpdate = false;
+
+			// Closed while it starts a session: no query runs, and nothing fails.
+			const updating = gate();
+			fake.state.updateGate = updating.promise;
+			const answer = overlay.diagnostics(file);
+			await vi.waitFor(() => expect(events()).toContain("update waits"));
+			overlay.setTypings(withNewModule());
+			fake.state.updateGate = undefined;
+			updating.open();
+			expect(await answer).toBeUndefined();
+
+			fake.state.failUpdate = true;
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			fake.state.failUpdate = false;
+			const asked = events().length;
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			expect(events()).toHaveLength(asked);
+			overlay.dispose();
+		});
+
+		it("gives no answer from a session closed after its query read it", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			fake.state.afterQuery = () => {
+				fake.state.afterQuery = undefined;
+				overlay.setTypings(withNewModule());
+			};
+			expect(await overlay.diagnostics(file)).toBeUndefined();
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			expect(logs).toEqual([]);
 			overlay.dispose();
 		});
 

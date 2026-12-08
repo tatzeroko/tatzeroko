@@ -22,8 +22,11 @@ type Query<T> = (
  * A query that fails or exceeds the timeout closes every session and answers
  * undefined; after {@link MAX_CONSECUTIVE_FAILURES} such failures in a row
  * the overlay answers nothing at all. A query whose sessions were closed on
- * purpose while it ran (new modules, disposal) also answers undefined, but is
- * not a failure: it neither counts nor resets the count, and is not logged.
+ * purpose while it ran (new modules, disposal) answers undefined, as no answer
+ * comes from a session that no longer counts, but is not a failure: it
+ * neither counts nor resets the count, and is not logged. Such a close takes
+ * precedence over a failure or timeout of the same query, which it may have
+ * caused and whose session it has already replaced.
  *
  * The idle timer that closes sessions is stopped while a query runs, and
  * started again when it ends, failed or not.
@@ -62,9 +65,10 @@ export const runQuery = <T>(
 				),
 				options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
 			);
-			if (state.generation === generation) {
-				state.consecutiveFailures = 0;
+			if (state.generation !== generation) {
+				return undefined;
 			}
+			state.consecutiveFailures = 0;
 			return answer;
 		} catch (error) {
 			// Closed on purpose while it ran, so the session it read is gone; the
