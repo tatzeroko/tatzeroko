@@ -53,7 +53,10 @@ suite("Folders moved on disk", () => {
 			console.log(
 				`${step}: ${Date.now() - started} ms ${JSON.stringify(found)}`,
 			);
-			assert.ok(found.includes(expected), `${step}: ${JSON.stringify(found)}`);
+			assert.ok(
+				found.includes(expected),
+				`${step}: ${JSON.stringify(found)}; reported: ${JSON.stringify(reported)}`,
+			);
 			assert.ok(
 				found.every(
 					(file) => !file.includes(path.relative(root, from(folder))),
@@ -63,11 +66,15 @@ suite("Folders moved on disk", () => {
 		};
 		const from = (folder: string) => (folder === moved ? original : moved);
 
-		let reportedEvents = 0;
+		// What VS Code reported, as `created <path>` or `deleted <path>`.
+		const reported: string[] = [];
 		const watcher =
 			vscode.workspace.createFileSystemWatcher("**/lwc/contactCard");
-		watcher.onDidCreate(() => {
-			reportedEvents++;
+		watcher.onDidCreate((uri) => {
+			reported.push(`created ${uri.fsPath}`);
+		});
+		watcher.onDidDelete((uri) => {
+			reported.push(`deleted ${uri.fsPath}`);
 		});
 		// Evidence only: with events for the files too, main would pass as well.
 		let fileEvents = 0;
@@ -78,27 +85,39 @@ suite("Folders moved on disk", () => {
 			fileEvents++;
 		});
 
+		/** Moves the folder; true once VS Code has reported both its sides. */
+		const move = async (to: string) => {
+			const sides = [`deleted ${from(to)}`, `created ${to}`];
+			const reportedBefore = reported.length;
+			fs.mkdirSync(path.dirname(to), { recursive: true });
+			fs.renameSync(from(to), to);
+			const isReported = () => {
+				const since = reported.slice(reportedBefore);
+				return sides.every((side) => since.includes(side));
+			};
+			return poll(isReported, Boolean, REPORT_MS);
+		};
 		/**
-		 * Moves the folder until VS Code reports it. On macOS its watcher
-		 * sometimes reports nothing at all, to any extension; a move it never
-		 * reports cannot show anything of Tatzeroko's, so it is moved back and
-		 * made again, as by a tool trying again.
+		 * Moves the folder until VS Code reports both its sides. Its watchers
+		 * sometimes report nothing, to any extension, and a move not reported
+		 * cannot show anything of Tatzeroko's, so it is moved back and made
+		 * again, as by a tool trying again.
 		 */
 		const moveOnDisk = async (to: string, step: string) => {
 			for (let attempt = 1; attempt <= MOVE_ATTEMPTS; attempt++) {
-				const eventsBefore = reportedEvents;
-				fs.mkdirSync(path.dirname(to), { recursive: true });
-				fs.renameSync(from(to), to);
-				if (
-					await poll(() => reportedEvents > eventsBefore, Boolean, REPORT_MS)
-				) {
+				const reportedBefore = reported.length;
+				if (await move(to)) {
 					return;
 				}
-				console.log(`${step}: VS Code reported nothing, attempt ${attempt}`);
-				fs.renameSync(to, from(to));
+				console.log(
+					`${step}: VS Code did not report both sides, attempt ${attempt}: ${JSON.stringify(reported.slice(reportedBefore))}`,
+				);
+				// Back, waiting for that to be reported, so that no late event of
+				// this attempt arrives after the next.
+				await move(from(to));
 			}
 			assert.fail(
-				`${step}: VS Code reported nothing in ${MOVE_ATTEMPTS} attempts`,
+				`${step}: VS Code did not report both sides in ${MOVE_ATTEMPTS} attempts`,
 			);
 		};
 
