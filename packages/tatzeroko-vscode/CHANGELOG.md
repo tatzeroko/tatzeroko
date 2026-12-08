@@ -20,7 +20,8 @@
 - Find All References across declared package dependencies. Asked at an Apex declaration, references left out uses in
   projects whose package declares a dependency on the declaring package, and asked from a use, they left out uses in
   other dependent projects. The answer no longer depends on where the question is asked. Projects that declare no
-  dependency stay out unless `tatzeroko.experimental.crossProjectApex` is on.
+  dependency stay out unless `tatzeroko.experimental.crossProjectApex` is on. Asked from such a project, where go to
+  definition gives nothing, references now give nothing too, rather than that project's own uses.
 - Folders moved, renamed or deleted on disk, for example by `git mv` or a branch switch, are followed. Their files were
   missing from navigation, references, hovers and generated types until the window was reloaded. A deleted folder
   whose name looks like a file's, such as `classes.bak`, no longer keeps its files indexed.
@@ -29,10 +30,12 @@
   retrieval or a coding agent, reach Tatzeroko's TypeScript 7 session. Before, Tatzeroko kept their old contents and
   showed stale errors such as "Cannot find module" beside TypeScript 7's own until its session restarted. A change to
   the components' own `jsconfig.json` or `tsconfig.json` starts a new session; a config it `extends` is not followed.
+  Opening a script another tool has just created no longer counts as a TypeScript 7 failure.
 - Hovers on an imported Apex method keep the paragraphs, line breaks and tags of its ApexDoc comment. `@description`
   is read as the description, and `@throws` (or `@exception`), `@example`, `@see` and `@deprecated` are shown as
   such, with an example's code kept as written. Before, the comment ran together into one paragraph and `@example`
-  code lost its lines. Other tags, such as `@author`, are left out.
+  code lost its lines. Other tags, such as `@author`, are left out, and an `@word` in the text, such as an annotation,
+  is shown as code.
 - TypeScript 7 mode is recognised when it is switched on by the deprecated setting
   `typescript.experimental.useTsgo`, which VS Code's TypeScript extension still reads when `js/ts.experimental.useTsgo`
   has no value.
@@ -54,13 +57,14 @@ The limitations of 0.3.1 remain, except [#102](https://github.com/tatzeroko/tatz
 - TypeScript 7 mode: after a module an open script imports is deleted or created on disk, TypeScript 7 sometimes does
   not ask for the script's diagnostics again, so the editor keeps the earlier ones, such as a "Cannot find module"
   for a module that now exists. Definitions and hovers are current. This has been seen only on Linux, in about one
-  run in five of Tatzeroko's tests; why TypeScript 7 does not ask is not known. **Developer: Reload Window** shows
-  current diagnostics ([#123](https://github.com/tatzeroko/tatzeroko/issues/123)).
+  run in five of Tatzeroko's tests; why TypeScript 7 does not ask is not known. **Developer: Reload Window** starts
+  TypeScript 7 again, which reads the files afresh ([#123](https://github.com/tatzeroko/tatzeroko/issues/123)).
 - TypeScript 7 mode: go to definition from a component's template into its script has been reported to find nothing.
-  It has not been reproduced yet; switching TypeScript 7 off restores it
+  It has not been reproduced yet; disabling the TypeScript 7 extension was reported to restore it
   ([#105](https://github.com/tatzeroko/tatzeroko/issues/105)).
 - TypeScript 7 mode: each time Tatzeroko replaces its TypeScript 7 session, the language server keeps about 100 kB.
-  Sessions are replaced when the set of declared modules changes, after five idle minutes and after a failure
+  Sessions are replaced when the set of declared modules changes, when the components' `jsconfig.json` or
+  `tsconfig.json` changes, after five idle minutes and after a failure
   ([#121](https://github.com/tatzeroko/tatzeroko/issues/121)).
 - Beside Salesforce's LWC extension, go to definition on a component attribute can list the same `@api` member twice
   ([#118](https://github.com/tatzeroko/tatzeroko/issues/118)).
