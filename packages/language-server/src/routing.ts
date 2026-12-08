@@ -81,3 +81,46 @@ export const shouldReturnNavigationResult = (
 
 	return true;
 };
+
+/**
+ * Whether a use found by a references search from `sourceFile` is ours to
+ * give, where `declarations` are the definitions at the position asked about.
+ *
+ * The package that declares a dependency is the one whose code uses it, so a
+ * use between Apex files is judged by whether its own project can see a
+ * declaration, not by whether the asker can see the use: asked at a
+ * declaration, uses in the packages that depend on it count. An Apex
+ * declaration the asker could not navigate to counts for nothing. Metadata
+ * declarations, which navigation does not keep within projects, everything
+ * else, and a question without Apex declarations, are routed as navigation is.
+ */
+export const shouldReturnReference = (
+	options: RoutingOptions,
+	projects: ProjectLookup | undefined,
+	sourceFile: string,
+	declarations: ReadonlyArray<Span>,
+	use: Span,
+): boolean => {
+	const apexDeclarations = declarations.filter(({ file }) => isApexFile(file));
+	if (
+		projects === undefined ||
+		options.crossProjectApex === true ||
+		apexDeclarations.length === 0 ||
+		!isApexFile(sourceFile) ||
+		!isApexFile(use.file)
+	) {
+		return shouldReturnNavigationResult(options, projects, sourceFile, use);
+	}
+
+	return apexDeclarations.some(
+		(declaration) =>
+			shouldReturnNavigationResult(
+				options,
+				projects,
+				sourceFile,
+				declaration,
+			) &&
+			(projects.sameProject(use.file, declaration.file) ||
+				projects.declaresDependency?.(use.file, declaration.file) === true),
+	);
+};

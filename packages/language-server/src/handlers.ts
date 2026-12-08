@@ -11,7 +11,11 @@ import {
 	type ServerContext,
 	toLocations,
 } from "./context";
-import { isLwcTemplate, shouldReturnNavigationResult } from "./routing";
+import {
+	isLwcTemplate,
+	shouldReturnNavigationResult,
+	shouldReturnReference,
+} from "./routing";
 
 /**
  * Registers the standard LSP language features. Each handler answers only
@@ -151,9 +155,11 @@ const decorateReferences = ({
 		}
 
 		const { file, text, offset } = request;
+		// Before the search, so both answer for the same workspace.
+		const declarations = service.definitions(file, text, offset);
 		const references = await service.references(file, text, offset);
 		const routedReferences = references.filter((span) =>
-			shouldReturnNavigationResult(state.options, service, file, span),
+			shouldReturnReference(state.options, service, file, declarations, span),
 		);
 
 		return toLocations(routedReferences, service.readText);

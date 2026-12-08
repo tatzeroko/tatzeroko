@@ -48,7 +48,8 @@ and the same options.
 | 7 | `multi/user/src/classes/MpUse.cls` | F12 on `MpUtil` | `multi/base/.../MpUtil.cls` (a declared dependency, followed by default) |
 | 8 | same file | F12 on `MpUserHelper` | `multi/user/.../MpUserHelper.cls` |
 | 9 | `multi/other/src/classes/MpGuess.cls` | F12 on `MpUtil` | No answer: `multi/other` does not declare `mp-base` (setting `tatzeroko.experimental.crossProjectApex` and reloading makes it answer) |
-| 10 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
+| 10 | `multi/base/src/classes/MpUtil.cls` | find all references (Shift+F12) on `MpUtil` | `multi/user/.../MpUse.cls` only: `multi/user` declares `mp-base`, `multi/other` does not |
+| 11 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
 
 ## 4. Beside Salesforce's extensions (optional)
 

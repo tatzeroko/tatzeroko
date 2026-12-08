@@ -8,13 +8,17 @@ suite("Apex across projects", () => {
 	const root = process.env.TZ_TEST_WORKSPACE ?? "";
 
 	async function definitions(file: string, marker: string) {
+		return locate("vscode.executeDefinitionProvider", file, marker);
+	}
+
+	async function locate(command: string, file: string, marker: string) {
 		const uri = vscode.Uri.file(path.join(root, file));
 		const document = await vscode.workspace.openTextDocument(uri);
 		const position = document.positionAt(document.getText().indexOf(marker));
 		const found =
 			(await vscode.commands.executeCommand<
 				Array<vscode.Location | vscode.LocationLink>
-			>("vscode.executeDefinitionProvider", uri, position)) ?? [];
+			>(command, uri, position)) ?? [];
 		return found.map((location) =>
 			path.relative(
 				root,
@@ -51,5 +55,24 @@ suite("Apex across projects", () => {
 			await definitions("multi/other/src/classes/MpGuess.cls", "MpUtil.go"),
 			[],
 		);
+	});
+
+	test("finds uses in a dependent project from the declaration, and only there", async function () {
+		this.timeout(120000);
+		let references: string[] = [];
+		// The server indexes after activation.
+		for (let i = 0; i < 60 && references.length === 0; i++) {
+			references = await locate(
+				"vscode.executeReferenceProvider",
+				"multi/base/src/classes/MpUtil.cls",
+				"MpUtil {",
+			);
+			if (references.length === 0) {
+				await new Promise((resolve) => setTimeout(resolve, 500));
+			}
+		}
+		assert.deepStrictEqual(references, [
+			path.join("multi", "user", "src", "classes", "MpUse.cls"),
+		]);
 	});
 });

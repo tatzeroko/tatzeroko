@@ -1,0 +1,235 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type {
+	Connection,
+	Location,
+	ReferenceParams,
+	TextDocuments,
+} from "vscode-languageserver/node";
+import { TextDocument } from "vscode-languageserver-textdocument";
+import type { ServerOptions } from "../src/context";
+import { decorateLanguageHandlers } from "../src/handlers";
+import {
+	createWorkspaceService,
+	type WorkspaceService,
+} from "../src/workspace";
+
+type ReferencesHandler = (
+	params: ReferenceParams,
+) => Promise<Location[] | null>;
+
+const manifest = (
+	name: string,
+	dependencies: string[] = [],
+	namespace?: string,
+) =>
+	JSON.stringify({
+		...(namespace ? { namespace } : {}),
+		packageDirectories: [
+			{
+				path: "src",
+				package: name,
+				versionNumber: "1.0.0.NEXT",
+				dependencies: dependencies.map((dependency) => ({
+					package: dependency,
+				})),
+			},
+		],
+	});
+
+const CALLER = (name: string, call = "Util.go") =>
+	`public class ${name} {\n\tvoid run() {\n\t\t${call}();\n\t}\n}\n`;
+
+// `user` and `user2` declare a dependency on `base`'s package; `other` uses
+// the same class without declaring it.
+const FILES: Record<string, string> = {
+	"base/sfdx-project.json": manifest("base"),
+	"base/src/classes/Util.cls":
+		"public class Util {\n\tpublic static void go() {}\n}\n",
+	"base/src/classes/Inner.cls": CALLER("Inner"),
+	"user/sfdx-project.json": manifest("user", ["base"]),
+	"user/src/classes/Use.cls": CALLER("Use"),
+	"user2/sfdx-project.json": manifest("user2", ["base"]),
+	"user2/src/classes/UseToo.cls": CALLER("UseToo"),
+	"other/sfdx-project.json": manifest("other"),
+	"other/src/classes/Guess.cls": CALLER("Guess"),
+	// The same between namespaced packages.
+	"nsbase/sfdx-project.json": manifest("nsbase", [], "nsb"),
+	"nsbase/src/classes/NsUtil.cls":
+		"global class NsUtil {\n\tglobal static void go() {}\n}\n",
+	"nsuser/sfdx-project.json": manifest("nsuser", ["nsbase"], "nsu"),
+	"nsuser/src/classes/NsUse.cls": CALLER("NsUse", "nsb.NsUtil.go"),
+	"nsother/sfdx-project.json": manifest("nsother", [], "nso"),
+	"nsother/src/classes/NsGuess.cls": CALLER("NsGuess", "nsb.NsUtil.go"),
+	// Two packages of one project: the project is the boundary, as for
+	// definitions, so a use in an undeclaring package of it still counts.
+	"mono/sfdx-project.json": JSON.stringify({
+		packageDirectories: [
+			{ path: "lib", package: "lib", versionNumber: "1.0.0.NEXT" },
+			{ path: "app", package: "app", versionNumber: "1.0.0.NEXT" },
+		],
+	}),
+	"mono/lib/classes/Lib.cls":
+		"public class Lib {\n\tpublic static void go() {}\n}\n",
+	"mono/app/classes/App.cls": CALLER("App", "Lib.go"),
+	// A namespaced field is metadata, which navigation follows across projects.
+	"fields/sfdx-project.json": manifest("fields", [], "acme"),
+	"fields/src/objects/Widget__c/Widget__c.object-meta.xml":
+		'<?xml version="1.0" encoding="UTF-8"?>\n<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata"></CustomObject>\n',
+	"fields/src/objects/Widget__c/fields/Foo__c.field-meta.xml":
+		'<?xml version="1.0" encoding="UTF-8"?>\n<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">\n<fullName>Foo__c</fullName>\n<type>Text</type>\n<length>10</length>\n</CustomField>\n',
+	"fieldUser/sfdx-project.json": manifest("fieldUser", [], "qq"),
+	"fieldUser/src/classes/FieldUse.cls":
+		"public class FieldUse {\n\tvoid run(acme__Widget__c w) {\n\t\tString s = w.acme__Foo__c;\n\t}\n}\n",
+};
+
+describe("references across projects", () => {
+	let root: string;
+	let service: WorkspaceService;
+
+	beforeAll(async () => {
+		const base = fs.mkdtempSync(path.join(os.tmpdir(), "tz-refs-"));
+		root = fs.realpathSync(base);
+		for (const [file, text] of Object.entries(FILES)) {
+			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+			fs.writeFileSync(path.join(root, file), text);
+		}
+		service = createWorkspaceService({ roots: [root], onTypings: () => {} });
+		await service.initialize();
+	});
+
+	afterAll(() => {
+		service.dispose();
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+
+	/** The references handler as the server registers it, over `service`. */
+	const handlerFor = (options: ServerOptions): ReferencesHandler => {
+		let references: ReferencesHandler | undefined;
+		// Only the registrations are needed; the other handlers are not called.
+		const connection = new Proxy(
+			{},
+			{
+				get:
+					(_, name) =>
+					(handler: ReferencesHandler): void => {
+						if (name === "onReferences") {
+							references = handler;
+						}
+					},
+			},
+		) as unknown as Connection;
+		const documents = {
+			get: (uri: string) => {
+				const file = fileURLToPath(uri);
+				return TextDocument.create(
+					uri,
+					"apex",
+					1,
+					fs.readFileSync(file, "utf8"),
+				);
+			},
+		} as unknown as TextDocuments<TextDocument>;
+		decorateLanguageHandlers({
+			connection,
+			documents,
+			state: { service, options, canWatchFiles: false },
+		});
+		if (!references) {
+			throw new Error("no references handler registered");
+		}
+		return references;
+	};
+
+	const referencesAt = async (
+		file: string,
+		marker: string,
+		delta: number,
+		options: ServerOptions = {},
+	) => {
+		const text = FILES[file];
+		const document = TextDocument.create("file:///x", "apex", 1, text);
+		const locations = await handlerFor(options)({
+			textDocument: { uri: pathToFileURL(path.join(root, file)).href },
+			position: document.positionAt(text.indexOf(marker) + delta),
+			context: { includeDeclaration: false },
+		});
+		return (locations ?? [])
+			.map(({ uri }) => path.relative(root, fileURLToPath(uri)))
+			.sort();
+	};
+
+	const dependents = [
+		"base/src/classes/Inner.cls",
+		"user/src/classes/Use.cls",
+		"user2/src/classes/UseToo.cls",
+	];
+
+	it("finds uses in projects that depend on a class, asked at its declaration", async () => {
+		expect(
+			await referencesAt("base/src/classes/Util.cls", "class Util", 7),
+		).toEqual(dependents);
+		expect(
+			await referencesAt("base/src/classes/Util.cls", "void go", 6),
+		).toEqual(dependents);
+	});
+
+	it("finds uses in other dependent projects, asked from a use", async () => {
+		expect(
+			await referencesAt("user/src/classes/Use.cls", "Util.go", 1),
+		).toEqual(dependents);
+		expect(
+			await referencesAt("user/src/classes/Use.cls", "Util.go", 6),
+		).toEqual(dependents);
+	});
+
+	it("gives nothing from a project that does not declare the dependency", async () => {
+		expect(
+			await referencesAt("other/src/classes/Guess.cls", "Util.go", 1),
+		).toEqual([]);
+	});
+
+	it("keeps namespaced packages to their declared dependencies", async () => {
+		expect(
+			await referencesAt("nsbase/src/classes/NsUtil.cls", "class NsUtil", 7),
+		).toEqual(["nsuser/src/classes/NsUse.cls"]);
+		expect(
+			await referencesAt("nsbase/src/classes/NsUtil.cls", "void go", 6),
+		).toEqual(["nsuser/src/classes/NsUse.cls"]);
+	});
+
+	it("answers within one project as before, whatever its packages declare", async () => {
+		expect(
+			await referencesAt("mono/lib/classes/Lib.cls", "class Lib", 7),
+		).toEqual(["mono/app/classes/App.cls"]);
+	});
+
+	it("routes uses of metadata as navigation does", async () => {
+		expect(
+			await referencesAt(
+				"fieldUser/src/classes/FieldUse.cls",
+				"acme__Foo__c",
+				2,
+			),
+		).toEqual(["fieldUser/src/classes/FieldUse.cls"]);
+	});
+
+	it("finds uses in every project only when asked to", async () => {
+		expect(
+			await referencesAt("base/src/classes/Util.cls", "class Util", 7, {
+				crossProjectApex: true,
+			}),
+		).toEqual([...dependents, "other/src/classes/Guess.cls"].sort());
+		expect(
+			await referencesAt("nsbase/src/classes/NsUtil.cls", "class NsUtil", 7, {
+				crossProjectApex: true,
+			}),
+		).toEqual([
+			"nsother/src/classes/NsGuess.cls",
+			"nsuser/src/classes/NsUse.cls",
+		]);
+	});
+});

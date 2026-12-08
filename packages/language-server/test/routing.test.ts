@@ -3,6 +3,7 @@ import {
 	isLwcTemplate,
 	type ProjectLookup,
 	shouldReturnNavigationResult,
+	shouldReturnReference,
 } from "../src/routing";
 
 const span = (file: string) => ({ file, offset: 0, length: 1 });
@@ -131,6 +132,84 @@ describe("which answers are ours", () => {
 				projects(),
 				"/a/x.page",
 				span("/a/Svc.cls"),
+			),
+		).toBe(true);
+	});
+});
+
+describe("which references are ours", () => {
+	// /base is a package that /user and /user2 declare as a dependency; /other
+	// declares nothing.
+	const packages = (): ProjectLookup => ({
+		sameProject: (a, b) => a.split("/")[1] === b.split("/")[1],
+		declaresDependency: (from, target) =>
+			/^\/user2?\//.test(from) && target.startsWith("/base/"),
+	});
+	const declaration = [span("/base/Util.cls")];
+	const routed = (
+		sourceFile: string,
+		declarations = declaration,
+		options = {},
+	) =>
+		[
+			"/base/Inner.cls",
+			"/user/Use.cls",
+			"/user2/Use.cls",
+			"/other/Guess.cls",
+		].filter((file) =>
+			shouldReturnReference(
+				options,
+				packages(),
+				sourceFile,
+				declarations,
+				span(file),
+			),
+		);
+
+	it("finds uses in packages that depend on the declaration, asked at it", () => {
+		expect(routed("/base/Util.cls")).toEqual([
+			"/base/Inner.cls",
+			"/user/Use.cls",
+			"/user2/Use.cls",
+		]);
+	});
+
+	it("finds the same uses asked from a use in a dependent package", () => {
+		expect(routed("/user/Use.cls")).toEqual([
+			"/base/Inner.cls",
+			"/user/Use.cls",
+			"/user2/Use.cls",
+		]);
+	});
+
+	it("gives nothing for a declaration the asker could not navigate to", () => {
+		expect(routed("/other/Guess.cls")).toEqual([]);
+	});
+
+	it("finds uses in every project only when asked to", () => {
+		expect(
+			routed("/base/Util.cls", declaration, { crossProjectApex: true }),
+		).toEqual([
+			"/base/Inner.cls",
+			"/user/Use.cls",
+			"/user2/Use.cls",
+			"/other/Guess.cls",
+		]);
+	});
+
+	it("routes as navigation without declarations or outside Apex", () => {
+		// Without declarations, only what the asker could navigate to.
+		expect(routed("/user/Use.cls", [])).toEqual([
+			"/base/Inner.cls",
+			"/user/Use.cls",
+		]);
+		expect(
+			shouldReturnReference(
+				{},
+				packages(),
+				"/base/Util.cls",
+				declaration,
+				span("/other/lwc/guess/guess.js"),
 			),
 		).toBe(true);
 	});
