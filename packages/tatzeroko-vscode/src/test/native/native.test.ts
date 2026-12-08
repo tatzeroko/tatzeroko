@@ -16,6 +16,8 @@ const REPORT_MS = 5000;
 const CHANGE_ATTEMPTS = 3;
 /** Longest wait for diagnostics to follow a change; each took at most 3.5 s. */
 const STEP_MS = 20000;
+/** A type that fell back to `any`. */
+const ANY_PATTERN = /\bany\b/;
 
 suite("TypeScript 7", () => {
 	let document: vscode.TextDocument;
@@ -264,12 +266,19 @@ suite("TypeScript 7", () => {
 				answers,
 				({ definitions, hover }) =>
 					definitions.join() === "TypedController.cls:4" &&
-					hover.includes("recreatedOnDisk"),
+					hover.includes("recreatedOnDisk") &&
+					!ANY_PATTERN.test(hover),
 				STEP_MS,
 			);
 			console.log(`helper created: ${Date.now() - started} ms`);
 			assert.deepStrictEqual(created.definitions, ["TypedController.cls:4"]);
+			console.log(
+				`helper created hover: ${created.hover.replace(/\s+/g, " ")}`,
+			);
 			assert.match(created.hover, /recreatedOnDisk/);
+			// TypeScript 7's own hover types the Apex import as any: one without
+			// any came from Tatzeroko's session.
+			assert.doesNotMatch(created.hover, ANY_PATTERN);
 		} finally {
 			watcher.dispose();
 			fs.writeFileSync(helper, typedHelper);
