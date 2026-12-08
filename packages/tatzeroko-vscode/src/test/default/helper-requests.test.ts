@@ -5,17 +5,24 @@ import {
 	ResponseError,
 	State,
 } from "vscode-languageclient/node";
-import { createHelperRequests } from "../../native-typescript/helper-requests";
+import {
+	createHelperRequests,
+	type HelperClient,
+} from "../../native-typescript/helper-requests";
 
 /** A client whose requests fail with `failures`, in order, then answer. */
-const fakeClient = (failures: unknown[], state = State.Running) => ({
+const fakeClient = (
+	failures: unknown[],
+	state = State.Running,
+): HelperClient => ({
 	state,
-	sendRequest: async <T>(): Promise<T> => {
+	sendRequest: async <R>(): Promise<R> => {
 		const failure = failures.shift();
 		if (failure !== undefined) {
 			throw failure;
 		}
-		return "answer" as T;
+		// The tests ask only for strings.
+		return "answer" as R;
 	},
 });
 
@@ -31,7 +38,7 @@ suite("TypeScript 7 helper requests", () => {
 				new ResponseError(ErrorCodes.InternalError, "Request failed: again"),
 				new TypeError("bad answer"),
 				new ResponseError(ErrorCodes.InternalError, "Request failed: here too"),
-			]) as never,
+			]),
 			{ appendLine: (line) => lines.push(line) },
 		);
 
@@ -58,15 +65,12 @@ suite("TypeScript 7 helper requests", () => {
 			LSPErrorCodes.ServerCancelled,
 			LSPErrorCodes.ContentModified,
 		].map((code) => new ResponseError(code, "expected"));
-		const running = createHelperRequests(fakeClient(expected) as never, output);
+		const running = createHelperRequests(fakeClient(expected), output);
 		for (let i = 0; i < expected.length; i++) {
 			assert.strictEqual(await running.send("tatzeroko/script", {}), null);
 		}
 		const starting = createHelperRequests(
-			fakeClient(
-				[new Error("server failed to start")],
-				State.Starting,
-			) as never,
+			fakeClient([new Error("server failed to start")], State.Starting),
 			output,
 		);
 		assert.strictEqual(await starting.send("tatzeroko/script", {}), null);

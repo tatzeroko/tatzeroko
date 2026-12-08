@@ -1,7 +1,6 @@
 import type * as vscode from "vscode";
 import {
 	ErrorCodes,
-	type LanguageClient,
 	LSPErrorCodes,
 	ResponseError,
 	State,
@@ -20,6 +19,12 @@ const EXPECTED_ERROR_CODES: ReadonlySet<number> = new Set([
 	LSPErrorCodes.ContentModified,
 ]);
 
+/** The part of the language client that helper requests use. */
+export type HelperClient = {
+	readonly state: State;
+	sendRequest<R>(method: string, params: unknown): Promise<R>;
+};
+
 /** The server's requests that correct TypeScript 7's answers. */
 export type HelperRequests = {
 	/**
@@ -35,7 +40,7 @@ export type HelperRequests = {
  * for each method and kind of failure, as one may repeat on every keystroke.
  */
 export const createHelperRequests = (
-	client: Pick<LanguageClient, "sendRequest" | "state">,
+	client: HelperClient,
 	output: Pick<vscode.OutputChannel, "appendLine">,
 ): HelperRequests => {
 	const loggedFailures = new Set<string>();

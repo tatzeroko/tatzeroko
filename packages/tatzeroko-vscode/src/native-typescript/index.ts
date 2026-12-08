@@ -42,11 +42,34 @@ const RELOAD_WINDOW = "Reload Window";
 /** Matches a hover that fell back to `any`. */
 const ANY_TYPE_PATTERN = /\bany\b/;
 
-/** Whether the user has switched VS Code to TypeScript 7. Read at each call. */
-export const usesNativeTypeScript = (): boolean =>
-	vscode.workspace
-		.getConfiguration("js/ts")
-		.get<boolean>("experimental.useTsgo", false);
+/** The setting that switches VS Code to TypeScript 7, and its deprecated name. */
+const NATIVE_SETTING = "js/ts.experimental.useTsgo";
+const DEPRECATED_NATIVE_SETTING = "typescript.experimental.useTsgo";
+
+/**
+ * Whether the user has switched VS Code to TypeScript 7. Read at each call,
+ * as VS Code's TypeScript extension reads it: the deprecated name counts only
+ * while the current one has no value anywhere.
+ */
+export const usesNativeTypeScript = (): boolean => {
+	const setting = vscode.workspace.getConfiguration("js/ts");
+	const values = setting.inspect<boolean>("experimental.useTsgo");
+	const hasValue =
+		values !== undefined &&
+		(values.globalValue !== undefined ||
+			values.workspaceValue !== undefined ||
+			values.workspaceFolderValue !== undefined ||
+			values.globalLanguageValue !== undefined ||
+			values.workspaceLanguageValue !== undefined ||
+			values.workspaceFolderLanguageValue !== undefined ||
+			(values.languageIds?.length ?? 0) > 0);
+
+	return hasValue
+		? setting.get<boolean>("experimental.useTsgo", false)
+		: vscode.workspace
+				.getConfiguration("typescript")
+				.get<boolean>("experimental.useTsgo", false);
+};
 
 /** Folder of the TypeScript package inside the TypeScript 7 extension. */
 export const findNativeTypeScriptPath = (): string | undefined => {
@@ -128,8 +151,11 @@ export const decorateTypeScriptSwitch = (
 ): void => {
 	subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration(async (event) => {
+			const isSettingChanged =
+				event.affectsConfiguration(NATIVE_SETTING) ||
+				event.affectsConfiguration(DEPRECATED_NATIVE_SETTING);
 			if (
-				!event.affectsConfiguration("js/ts.experimental.useTsgo") ||
+				!isSettingChanged ||
 				usesNativeTypeScript() === wasNativeAtActivation
 			) {
 				return;
