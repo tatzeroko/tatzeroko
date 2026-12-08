@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.3.2
+
+### Reliability
+
+- **TypeScript 7 mode no longer switches itself off when its sessions close during a request.** Tatzeroko closes its
+  TypeScript 7 sessions on purpose: when declarations gain or lose a module, and after five idle minutes. A request
+  answered at that moment failed and counted as a failure. Three in a row switched Tatzeroko's TypeScript 7 answers
+  off until the window was reloaded. Such a request now answers nothing, as before, without counting as a failure,
+  and sessions are no longer closed for idleness while a request runs. This was a known limitation of 0.3.1
+  ([#102](https://github.com/tatzeroko/tatzeroko/issues/102)).
+- In TypeScript 7 mode, an unexpected failure of a request for Tatzeroko's corrected diagnostics or script answers is
+  logged in the **Tatzeroko** output, once per kind of failure, instead of being dropped silently. Cancellations and
+  requests made while the server restarts are not logged. TypeScript 7's own answer is kept,
+  as before.
+
+### Fixed
+
+- Find All References across declared package dependencies. Asked at an Apex declaration, references left out uses in
+  projects whose package declares a dependency on the declaring package, and asked from a use, they left out uses in
+  other dependent projects. The answer no longer depends on where the question is asked. Projects that declare no
+  dependency stay out unless `tatzeroko.experimental.crossProjectApex` is on.
+- Folders moved, renamed or deleted on disk, for example by `git mv` or a branch switch, are followed. Their files were
+  missing from navigation, references, hovers and generated types until the window was reloaded. A deleted folder
+  whose name looks like a file's, such as `classes.bak`, no longer keeps its files indexed.
+- Workspace folders added after start are indexed, and removed ones are forgotten.
+- TypeScript 7 mode: scripts created, changed, deleted or renamed outside the editor, for example by `git`, a metadata
+  retrieval or a coding agent, reach Tatzeroko's TypeScript 7 session. Before, Tatzeroko kept their old contents and
+  showed stale errors such as "Cannot find module" beside TypeScript 7's own until its session restarted. A change to
+  the components' own `jsconfig.json` or `tsconfig.json` starts a new session; a config it `extends` is not followed.
+- Hovers on an imported Apex method keep the paragraphs, line breaks and tags of its ApexDoc comment. `@description`
+  is read as the description, and `@throws` (or `@exception`), `@example`, `@see` and `@deprecated` are shown as
+  such, with an example's code kept as written. Before, the comment ran together into one paragraph and `@example`
+  code lost its lines. Other tags, such as `@author`, are left out.
+- TypeScript 7 mode is recognised when it is switched on by the deprecated setting
+  `typescript.experimental.useTsgo`, which VS Code's TypeScript extension still reads when `js/ts.experimental.useTsgo`
+  has no value.
+
+### Changed
+
+- Switching TypeScript 7 on or off now asks to reload the window, which Tatzeroko needs to follow the switch in
+  component scripts. Until then, **Tatzeroko: Show Status** reports the mode still in use and that the setting has
+  changed.
+
+### Known limitations
+
+The limitations of 0.3.1 remain, except [#102](https://github.com/tatzeroko/tatzeroko/issues/102), and:
+
+- Folder moves the editor does not report are not followed. VS Code on Linux has been seen not to report a folder
+  moved out of a folder created after it started, so the old place stays indexed. A component or class then found at
+  both places gets no answer, rather than a guessed one. **Developer: Reload Window** indexes the folders again
+  ([#125](https://github.com/tatzeroko/tatzeroko/issues/125)).
+- TypeScript 7 mode: after a module an open script imports is deleted or created on disk, TypeScript 7 sometimes does
+  not ask for the script's diagnostics again, so the editor keeps the earlier ones, such as a "Cannot find module"
+  for a module that now exists. Definitions and hovers are current. This has been seen only on Linux, in about one
+  run in five of Tatzeroko's tests; why TypeScript 7 does not ask is not known. **Developer: Reload Window** shows
+  current diagnostics ([#123](https://github.com/tatzeroko/tatzeroko/issues/123)).
+- TypeScript 7 mode: go to definition from a component's template into its script has been reported to find nothing.
+  It has not been reproduced yet; switching TypeScript 7 off restores it
+  ([#105](https://github.com/tatzeroko/tatzeroko/issues/105)).
+- TypeScript 7 mode: each time Tatzeroko replaces its TypeScript 7 session, the language server keeps about 100 kB.
+  Sessions are replaced when the set of declared modules changes, after five idle minutes and after a failure
+  ([#121](https://github.com/tatzeroko/tatzeroko/issues/121)).
+- Beside Salesforce's LWC extension, go to definition on a component attribute can list the same `@api` member twice
+  ([#118](https://github.com/tatzeroko/tatzeroko/issues/118)).
+- An Apex or component file opened from outside the workspace is indexed and stays indexed after it is closed. A copy
+  of a workspace class can then make that class ambiguous, without answers, until the window is reloaded
+  ([#110](https://github.com/tatzeroko/tatzeroko/issues/110)).
+
 ## 0.3.1
 
 ### Reliability
