@@ -323,4 +323,34 @@ suite("TypeScript 7", () => {
 			await vscode.commands.executeCommand("workbench.action.files.revert");
 		}
 	});
+
+	// Last: switching TypeScript 7 restarts it. The reload prompt cannot be
+	// read from here; Show Status follows the same reading of the setting.
+	test("reports the mode in use after a switch, by either setting name", async function () {
+		this.timeout(3 * STEP_MS);
+		const current = vscode.workspace.getConfiguration("js/ts");
+		const deprecated = vscode.workspace.getConfiguration("typescript");
+		const global = vscode.ConfigurationTarget.Global;
+		const mode = async () =>
+			await vscode.commands.executeCommand<string>("tatzeroko.showStatus");
+		try {
+			// Without the current name, the deprecated one decides: still on.
+			await current.update("experimental.useTsgo", undefined, global);
+			const byDeprecatedName = await mode();
+			assert.doesNotMatch(byDeprecatedName, /switched/);
+
+			await deprecated.update("experimental.useTsgo", false, global);
+			const afterSwitch = await poll(mode, (text) => /switched off/.test(text));
+			assert.match(
+				afterSwitch,
+				/TypeScript 7, with types and answers corrected by Tatzeroko \(TypeScript 7 was switched off since: reload the window to follow it\)/,
+			);
+		} finally {
+			await deprecated.update("experimental.useTsgo", true, global);
+			await current.update("experimental.useTsgo", true, global);
+		}
+		const afterReturn = await poll(mode, (text) => !/switched/.test(text));
+		assert.doesNotMatch(afterReturn, /switched/);
+		assert.match(afterReturn, /TypeScript 7, with types and answers corrected/);
+	});
 });

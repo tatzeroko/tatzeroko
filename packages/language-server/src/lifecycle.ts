@@ -123,20 +123,27 @@ const decorateInitialize = ({
 const decorateInitialized = ({ connection, state }: ServerContext) => {
 	connection.onInitialized(() => {
 		if (state.canWatchFiles) {
-			void connection.client.register(DidChangeWatchedFilesNotification.type, {
-				watchers: [
-					...WATCHED_FILE_PATTERNS.map((globPattern) => ({ globPattern })),
-					...(state.overlay ? NATIVE_WATCHED_FILE_PATTERNS : []).map(
-						(globPattern) => ({
-							globPattern,
-							kind: WatchKind.Create | WatchKind.Change,
-						}),
-					),
-					// Folders created, moved or deleted, which match none of the
-					// patterns above; editors report one event for all they hold.
-					{ globPattern: "**/*", kind: WatchKind.Create | WatchKind.Delete },
-				],
-			});
+			// A client may refuse; files then change only as edits in the editor.
+			void connection.client
+				.register(DidChangeWatchedFilesNotification.type, {
+					watchers: [
+						...WATCHED_FILE_PATTERNS.map((globPattern) => ({ globPattern })),
+						...(state.overlay ? NATIVE_WATCHED_FILE_PATTERNS : []).map(
+							(globPattern) => ({
+								globPattern,
+								kind: WatchKind.Create | WatchKind.Change,
+							}),
+						),
+						// Folders created, moved or deleted, which match none of the
+						// patterns above; editors report one event for all they hold.
+						{ globPattern: "**/*", kind: WatchKind.Create | WatchKind.Delete },
+					],
+				})
+				.catch((error: unknown) => {
+					connection.console.error(
+						`[tatzeroko] files changed outside the editor are not followed: the client refused to watch them (${error instanceof Error ? error.message : String(error)})`,
+					);
+				});
 		}
 
 		if (state.canFollowWorkspaceFolders) {

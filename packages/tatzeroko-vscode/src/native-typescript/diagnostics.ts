@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
 import type { ProjectTypings } from "../typings";
+import type { HelperRequests } from "./helper-requests";
 import { isDeclaredModuleAt, type LspRange } from "./modules";
 
 /** An LSP diagnostic, as the middleware and the server report it. */
@@ -40,7 +40,7 @@ const ERROR_SEVERITY = 1;
  * unchanged report is returned as the same object.
  */
 export const correctDiagnostics = async (
-	client: LanguageClient,
+	helpers: HelperRequests,
 	projects: ReadonlyArray<ProjectTypings>,
 	result: unknown,
 	params: unknown,
@@ -52,7 +52,10 @@ export const correctDiagnostics = async (
 	}
 
 	const versionBefore = documentVersion(uri);
-	const typedItems = await requestTypedDiagnostics(client, uri);
+	const typedItems = await helpers.send<ReadonlyArray<Diagnostic>>(
+		"tatzeroko/diagnostics",
+		{ uri },
+	);
 	// The document moved on meanwhile: the two reports may not describe the
 	// same text, so nothing is added.
 	const isSameVersion =
@@ -97,21 +100,6 @@ export const documentVersion = (uri: string): number | undefined =>
 	vscode.workspace.textDocuments.find(
 		(document) => document.uri.toString() === uri,
 	)?.version;
-
-/**
- * The server's diagnostics for the document, made with Tatzeroko's types; null
- * when it cannot answer, for example while it starts.
- */
-const requestTypedDiagnostics = async (
-	client: LanguageClient,
-	uri: string,
-): Promise<ReadonlyArray<Diagnostic> | null> => {
-	try {
-		return await client.sendRequest("tatzeroko/diagnostics", { uri });
-	} catch {
-		return null;
-	}
-};
 
 /** Diagnostics made with Tatzeroko's types that TypeScript did not report. */
 const missingItems = (
