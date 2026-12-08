@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { ProjectTypings } from "@tatzeroko/core";
 import { createConfigOverlay, parseJsonc } from "./config";
+import { recordCreatedFolders } from "./created-folders";
 import {
 	createNativeApi,
 	type NativeApi,
@@ -62,6 +63,11 @@ export const getProject = async (
 	const shouldInvalidateAll = isNewSession || state.isStale;
 	if (shouldInvalidateAll) {
 		closeOtherSessions(state, configFile);
+	}
+
+	await recordCreatedFolders(state, isNewSession);
+	if (state.generation !== generation) {
+		return undefined;
 	}
 
 	// Taken before the await: changes that arrive during it belong to the next

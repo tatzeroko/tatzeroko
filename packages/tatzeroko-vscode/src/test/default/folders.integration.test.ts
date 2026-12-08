@@ -1,0 +1,110 @@
+import * as assert from "node:assert";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as vscode from "vscode";
+import { poll } from "../support";
+
+const root = process.env.TZ_TEST_WORKSPACE ?? "";
+const at = (file: string) => path.join(root, "force-app/main", file);
+
+/** Longest wait for VS Code to report a folder moved on disk. */
+const REPORT_MS = 5000;
+/** Times a move is made before VS Code is taken to never report it. */
+const MOVE_ATTEMPTS = 3;
+/** Longest wait for navigation to follow a reported move. */
+const STEP_MS = 30000;
+
+suite("Folders moved on disk", () => {
+	// Another tool, such as git, moves a component's folder while it is
+	// closed: the editor reports one event for the folder, none for its files.
+	test("goes to a component at its new place after its folder moved", async function () {
+		this.timeout(4 * (MOVE_ATTEMPTS * REPORT_MS + STEP_MS));
+		await vscode.extensions
+			.getExtension("tatzeroko.tatzeroko-vscode")
+			?.activate();
+
+		const original = at("default/lwc/contactCard");
+		const moved = at("moved/lwc/contactCard");
+		const template = await vscode.workspace.openTextDocument(
+			at("default/lwc/contactList/contactList.html"),
+		);
+		const tagAt = template.positionAt(
+			template.getText().indexOf("c-contact-card ") + 2,
+		);
+		const definitions = async () =>
+			(
+				await vscode.commands.executeCommand<
+					Array<vscode.Location | vscode.LocationLink>
+				>("vscode.executeDefinitionProvider", template.uri, tagAt)
+			).map((l) =>
+				path.relative(
+					root,
+					"targetUri" in l ? l.targetUri.fsPath : l.uri.fsPath,
+				),
+			);
+		const settle = async (folder: string, step: string) => {
+			const expected = path.relative(root, `${folder}/contactCard.js`);
+			const started = Date.now();
+			const found = await poll(
+				definitions,
+				(list) => list.includes(expected),
+				STEP_MS,
+			);
+			console.log(
+				`${step}: ${Date.now() - started} ms ${JSON.stringify(found)}`,
+			);
+			assert.ok(found.includes(expected), `${step}: ${JSON.stringify(found)}`);
+			assert.ok(
+				found.every(
+					(file) => !file.includes(path.relative(root, from(folder))),
+				),
+				`${step}: still at the old place: ${JSON.stringify(found)}`,
+			);
+		};
+		const from = (folder: string) => (folder === moved ? original : moved);
+
+		let reportedEvents = 0;
+		const watcher =
+			vscode.workspace.createFileSystemWatcher("**/lwc/contactCard");
+		watcher.onDidCreate(() => {
+			reportedEvents++;
+		});
+
+		/**
+		 * Moves the folder until VS Code reports it. On macOS its watcher
+		 * sometimes reports nothing at all, to any extension; a move it never
+		 * reports cannot show anything of Tatzeroko's, so it is moved back and
+		 * made again, as by a tool trying again.
+		 */
+		const moveOnDisk = async (to: string, step: string) => {
+			for (let attempt = 1; attempt <= MOVE_ATTEMPTS; attempt++) {
+				const eventsBefore = reportedEvents;
+				fs.mkdirSync(path.dirname(to), { recursive: true });
+				fs.renameSync(from(to), to);
+				if (
+					await poll(() => reportedEvents > eventsBefore, Boolean, REPORT_MS)
+				) {
+					return;
+				}
+				console.log(`${step}: VS Code reported nothing, attempt ${attempt}`);
+				fs.renameSync(to, from(to));
+			}
+			assert.fail(
+				`${step}: VS Code reported nothing in ${MOVE_ATTEMPTS} attempts`,
+			);
+		};
+
+		try {
+			await settle(original, "before the move");
+			await moveOnDisk(moved, "move");
+			await settle(moved, "after the move");
+			await moveOnDisk(original, "move back");
+			await settle(original, "after the move back");
+		} finally {
+			watcher.dispose();
+			if (fs.existsSync(moved)) {
+				fs.renameSync(moved, original);
+			}
+		}
+	});
+});

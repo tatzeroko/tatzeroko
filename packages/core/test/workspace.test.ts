@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	isRelevantPath,
+	isWalkedFolder,
 	normalizePath,
 	parseProject,
 	scanWorkspace,
@@ -266,6 +267,14 @@ describe("scanWorkspace", () => {
 			expect(isRelevantPath(root, `${root}/f/classes/A.cls`)).toBe(true);
 			expect(isRelevantPath(root, `${root}/node_modules/x/B.cls`)).toBe(false);
 			expect(isRelevantPath(root, `${root}/.git/index`)).toBe(false);
+			// The folders the walk entered, and those it skipped.
+			expect(isWalkedFolder(root, `${root}/f/classes.bak`)).toBe(true);
+			expect(isWalkedFolder(root, `${root}/f/lwc/btn/__tests__`)).toBe(true);
+			expect(isWalkedFolder(root, `${root}/node_modules/x`)).toBe(false);
+			expect(isWalkedFolder(root, `${root}/f/__tests__`)).toBe(false);
+			expect(isWalkedFolder(root, `${root}/.sfdx`)).toBe(false);
+			expect(isWalkedFolder(root, root)).toBe(false);
+			expect(isWalkedFolder(root, `${root}-other/f`)).toBe(false);
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}

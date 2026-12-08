@@ -20,7 +20,11 @@ export const startServer = (): void => {
 	const context: ServerContext = {
 		connection,
 		documents,
-		state: { options: {}, canWatchFiles: false },
+		state: {
+			options: {},
+			canWatchFiles: false,
+			canFollowWorkspaceFolders: false,
+		},
 	};
 
 	decorateLifecycle(context);

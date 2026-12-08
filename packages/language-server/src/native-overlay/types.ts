@@ -105,6 +105,12 @@ export type OverlayState = {
 	readonly createdFiles: Set<string>;
 	/** Files and folders deleted on disk since the last snapshot. */
 	readonly deletedFiles: Set<string>;
+	/**
+	 * Paths created on disk that TypeScript 7 does not read as files, such as
+	 * a folder moved or copied in, which editors report once for all it holds.
+	 * The next snapshot reports the scripts of those that are folders.
+	 */
+	readonly createdFolders: Set<string>;
 	/** Declarations changed since the last snapshot, so every file is stale. */
 	isStale: boolean;
 	/** Counts `closeAllSessions` calls, so that abandoned work can tell. */

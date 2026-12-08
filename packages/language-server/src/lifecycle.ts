@@ -68,6 +68,10 @@ const decorateInitialize = ({
 		state.canWatchFiles =
 			params.capabilities.workspace?.didChangeWatchedFiles
 				?.dynamicRegistration === true;
+		// The `workspaceRoot` option fixes the one folder indexed.
+		state.canFollowWorkspaceFolders =
+			params.capabilities.workspace?.workspaceFolders === true &&
+			typeof options.workspaceRoot !== "string";
 
 		state.service = createWorkspaceService({
 			roots: workspaceRoots(params, options),
@@ -101,6 +105,16 @@ const decorateInitialize = ({
 				hoverProvider: true,
 				completionProvider: { triggerCharacters: ["<", "-", " "] },
 				referencesProvider: true,
+				...(state.canFollowWorkspaceFolders
+					? {
+							workspace: {
+								workspaceFolders: {
+									supported: true,
+									changeNotifications: true,
+								},
+							},
+						}
+					: {}),
 			},
 		};
 	});
@@ -118,9 +132,21 @@ const decorateInitialized = ({ connection, state }: ServerContext) => {
 							kind: WatchKind.Create | WatchKind.Change,
 						}),
 					),
-					// Deleted folders, which match none of the patterns above.
-					{ globPattern: "**/*", kind: WatchKind.Delete },
+					// Folders created, moved or deleted, which match none of the
+					// patterns above; editors report one event for all they hold.
+					{ globPattern: "**/*", kind: WatchKind.Create | WatchKind.Delete },
 				],
+			});
+		}
+
+		if (state.canFollowWorkspaceFolders) {
+			connection.workspace.onDidChangeWorkspaceFolders(({ added, removed }) => {
+				const toPaths = (folders: ReadonlyArray<{ uri: string }>) =>
+					folders.flatMap(({ uri }) => toPath(uri) ?? []);
+				state.service?.workspaceFoldersChanged(
+					toPaths(added),
+					toPaths(removed),
+				);
 			});
 		}
 

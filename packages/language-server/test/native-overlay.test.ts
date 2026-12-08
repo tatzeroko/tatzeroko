@@ -221,6 +221,27 @@ describe("NativeOverlay", () => {
 			expect(logs).toEqual([]);
 		}, 30000);
 
+		it("sees a module in a folder moved, reported as folder events", async () => {
+			const main = write("app/lwc/main/main.js", USE("../moved/util"));
+			write("app/lwc/util/util.js", HELPER);
+			expect(await codes(main)).toEqual([2307]);
+			fs.renameSync(at("app/lwc/util"), at("app/lwc/moved"));
+			overlay.filesChanged([
+				{ file: at("app/lwc/util"), kind: "deleted" },
+				{ file: at("app/lwc/moved"), kind: "created" },
+			]);
+			expect(await codes(main)).toEqual([2339]);
+		}, 30000);
+
+		it("sees a module in a folder copied in, reported as one event", async () => {
+			const main = write("app/lwc/main/main.js", USE("../copied/util"));
+			expect(await codes(main)).toEqual([2307]);
+			write("app/lwc/copied/util.js", HELPER);
+			overlay.filesChanged([{ file: at("app/lwc/copied"), kind: "created" }]);
+			expect(await codes(main)).toEqual([2339]);
+			expect(logs).toEqual([]);
+		}, 30000);
+
 		it("sees a renamed module and a deleted folder", async () => {
 			const main = write("app/lwc/main/main.js", USE("../moved/util"));
 			const util = write("app/lwc/util/util.js", HELPER);

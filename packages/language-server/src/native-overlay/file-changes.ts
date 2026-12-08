@@ -1,9 +1,7 @@
 import { normalizePath } from "@tatzeroko/core";
+import { READ_BY_TYPESCRIPT_PATTERN, recordCreated } from "./pending";
 import { closeAllSessions } from "./session";
-import type { FileChange, OverlayContext, OverlayState } from "./types";
-
-/** Scripts, declarations and configs: the files TypeScript 7 reads. */
-const READ_BY_TYPESCRIPT_PATTERN = /\.(?:[cm]?[jt]s|json)$/;
+import type { FileChange, OverlayContext } from "./types";
 
 /**
  * Records changes on disk for the next snapshot, which reports them to
@@ -15,7 +13,8 @@ const READ_BY_TYPESCRIPT_PATTERN = /\.(?:[cm]?[jt]s|json)$/;
  * reported created. A file created or changed on disk while closed is
  * therefore reported both ways: editors' file watchers do not always tell the
  * two apart, and a file may be deleted and created again before the next
- * snapshot. A deleted path may be a folder, so every deletion is recorded.
+ * snapshot. A deleted path may be a folder, so every deletion is recorded;
+ * any other path created may be one too, and the next snapshot looks.
  *
  * Unsaved editor text wins over the disk. A file open in an editor is
  * reported changed, never deleted, as TypeScript 7 already knows it, and the
@@ -35,15 +34,23 @@ export const recordFileChanges = (
 
 	for (const change of changes) {
 		const file = normalizePath(change.file);
-		if (state.sessions.has(file)) {
-			hasSessionConfigChanged = true;
+		const isDeleted = change.kind === "deleted";
+		// A deleted folder may hold a session's config.
+		for (const configFile of state.sessions.keys()) {
+			if (
+				configFile === file ||
+				(isDeleted && configFile.startsWith(`${file}/`))
+			) {
+				hasSessionConfigChanged = true;
+			}
 		}
 
 		if (options.openText(file) !== undefined) {
 			state.changedFiles.add(file);
-		} else if (change.kind === "deleted") {
+		} else if (isDeleted) {
 			state.createdFiles.delete(file);
 			state.changedFiles.delete(file);
+			state.createdFolders.delete(file);
 			state.deletedFiles.add(file);
 			for (const openFile of options.openFiles?.() ?? []) {
 				if (openFile.startsWith(`${file}/`)) {
@@ -52,6 +59,8 @@ export const recordFileChanges = (
 			}
 		} else if (READ_BY_TYPESCRIPT_PATTERN.test(file)) {
 			recordCreated(state, file);
+		} else if (change.kind === "created") {
+			state.createdFolders.add(file);
 		}
 	}
 
@@ -75,10 +84,4 @@ export const recordDocumentOpened = (
 	if (READ_BY_TYPESCRIPT_PATTERN.test(file)) {
 		recordCreated(state, file);
 	}
-};
-
-const recordCreated = (state: OverlayState, file: string) => {
-	state.deletedFiles.delete(file);
-	state.createdFiles.add(file);
-	state.changedFiles.add(file);
 };

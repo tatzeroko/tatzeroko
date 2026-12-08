@@ -537,6 +537,55 @@ describe("overlay snapshots", () => {
 			]);
 			expect(logs).toEqual([]);
 		});
+
+		it("starts a new session when a folder holding its config is deleted", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			// Only a prefix of the config's folder name.
+			overlay.filesChanged([{ file: `${root}/app/lw`, kind: "deleted" }]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			expect(fake.state.openSessions).toBe(1);
+
+			overlay.filesChanged([{ file: `${root}/app`, kind: "deleted" }]);
+			await overlay.diagnostics(file);
+			overlay.dispose();
+
+			expect(reported().filter((update) => update === "open")).toHaveLength(2);
+		});
+
+		it("reports the scripts of a folder created on disk, once a session runs", async () => {
+			const overlay = createOverlay({});
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			const folder = `${root}/app/lwc/moved`;
+			for (const name of [
+				"a/a.js",
+				"a/a.html",
+				"b/types.d.ts",
+				"node_modules/x/x.js",
+				".hidden/h.js",
+			]) {
+				fs.mkdirSync(path.dirname(`${folder}/${name}`), { recursive: true });
+				fs.writeFileSync(`${folder}/${name}`, "");
+			}
+			fs.writeFileSync(`${root}/app/Ctl.cls`, "");
+			overlay.filesChanged([
+				{ file: folder, kind: "created" },
+				{ file: `${root}/app/Ctl.cls`, kind: "created" },
+				{ file: `${root}/app/lwc/gone`, kind: "created" },
+			]);
+			expect(await overlay.diagnostics(file)).toEqual([]);
+			overlay.dispose();
+
+			// Sorted: the folder walk's order is the file system's.
+			const update = JSON.parse(reported()[1]);
+			expect(update.fileChanges.created.sort()).toEqual([
+				"app/lwc/moved/a/a.js",
+				"app/lwc/moved/b/types.d.ts",
+			]);
+			expect(update.fileChanges.changed.sort()).toEqual(
+				update.fileChanges.created,
+			);
+		});
 	});
 
 	describe("sessions closed on purpose", () => {

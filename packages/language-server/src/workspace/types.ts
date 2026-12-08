@@ -7,6 +7,7 @@ import type {
 
 /** Stable dependencies of a workspace service, fixed at creation. */
 export type WorkspaceServiceOptions = {
+	/** Folders indexed at start; `workspaceFoldersChanged` changes them. */
 	readonly roots: ReadonlyArray<string>;
 	/** Called with the declarations of every project whenever any changed. */
 	readonly onTypings: (projects: ReadonlyArray<ProjectTypings>) => void;
@@ -70,6 +71,11 @@ export type WorkspaceService = {
 	readonly documentChanged: (path: string, text: string) => void;
 	readonly documentClosed: (path: string) => void;
 	readonly filesChanged: (paths: ReadonlyArray<string>) => void;
+	/** Indexes folders added after start and forgets those removed. */
+	readonly workspaceFoldersChanged: (
+		added: ReadonlyArray<string>,
+		removed: ReadonlyArray<string>,
+	) => void;
 
 	readonly definitions: (file: string, text: string, offset: number) => Span[];
 	readonly references: (
@@ -122,6 +128,8 @@ export type WorkspaceService = {
  * instance and changed only by the functions in this folder.
  */
 export type WorkspaceState = {
+	/** Folders indexed, normalized: those at start, as folders come and go. */
+	roots: ReadonlyArray<string>;
 	/** Replaced as a whole by a rescan, updated in place otherwise. */
 	workspace: SemanticWorkspace;
 	/** Unsaved editor text, which outranks the file on disk. */

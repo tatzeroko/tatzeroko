@@ -1,9 +1,11 @@
 import { isRelevantPath, normalizePath } from "@tatzeroko/core";
+import { mayBeFolder, syncFolder } from "./folders";
 import {
 	forgetReadFailures,
 	hasProjectBelow,
-	knownFilesBelow,
-	refresh,
+	type KnownPaths,
+	knownPaths,
+	refreshFile,
 	rescan,
 } from "./indexing";
 import { enqueue, schedulePublish } from "./schedule";
@@ -11,8 +13,8 @@ import type { WorkspaceContext } from "./types";
 
 const PROJECT_MANIFEST_SUFFIX = "/sfdx-project.json";
 
-const isRelevant = ({ options }: WorkspaceContext, file: string): boolean =>
-	options.roots.some((root) => isRelevantPath(root, file));
+const isRelevant = ({ state }: WorkspaceContext, file: string): boolean =>
+	state.roots.some((root) => isRelevantPath(root, file));
 
 /**
  * Applies unsaved editor text at once, without queueing, so that requests see
@@ -44,12 +46,13 @@ export const documentClosed = (
 		return;
 	}
 
-	void enqueue(context, () => refresh(context, file));
+	void enqueue(context, () => refreshFile(context, file));
 };
 
 /**
  * Follows changes on disk. A changed manifest, or a change to a folder that
- * holds a project, rescans everything; other changes refresh file by file.
+ * holds a project, rescans everything. A file is read again; a folder, which
+ * editors report once for all it holds, is brought into step on its own.
  */
 export const filesChanged = (
 	context: WorkspaceContext,
@@ -57,35 +60,53 @@ export const filesChanged = (
 ): void => {
 	const { state } = context;
 
-	const changedPaths = paths.map(normalizePath);
+	const changedPaths = [...new Set(paths.map(normalizePath))];
 	// Before filtering: an unreadable file was never indexed, so is not known.
 	for (const path of changedPaths) {
 		forgetReadFailures(state, path);
 	}
 
-	const relevantFiles = changedPaths.filter(
-		(file) =>
-			isRelevant(context, file) ||
-			knownFilesBelow(state, file).length > 0 ||
-			hasProjectBelow(state, file),
+	// Built only for a path that is not a relevant file, as it reads them all.
+	let known: KnownPaths | undefined;
+	const isMaybeFolder = (path: string) => {
+		known = known ?? knownPaths(state);
+		return mayBeFolder(state, known, path);
+	};
+	const relevantPaths = changedPaths.filter(
+		(path) =>
+			isRelevant(context, path) ||
+			hasProjectBelow(state, path) ||
+			isMaybeFolder(path),
 	);
-	if (relevantFiles.length === 0) {
+	if (relevantPaths.length === 0) {
 		return;
 	}
 
 	void enqueue(context, async () => {
-		const haveProjectsChanged = relevantFiles.some(
-			(file) =>
-				file.endsWith(PROJECT_MANIFEST_SUFFIX) || hasProjectBelow(state, file),
+		const haveProjectsChanged = relevantPaths.some(
+			(path) =>
+				path.endsWith(PROJECT_MANIFEST_SUFFIX) || hasProjectBelow(state, path),
 		);
-
 		if (haveProjectsChanged) {
 			await rescan(context);
 			return;
 		}
 
-		for (const file of relevantFiles) {
-			await refresh(context, file);
+		let currentlyKnown = knownPaths(state);
+		for (const path of relevantPaths) {
+			if (isRelevant(context, path) && !currentlyKnown.folders.has(path)) {
+				await refreshFile(context, path);
+				continue;
+			}
+			const sync = await syncFolder(context, path, currentlyKnown);
+			if (sync === "needs-rescan") {
+				await rescan(context);
+				return;
+			}
+			if (sync === "loaded") {
+				// The folder brought files a later path may hold.
+				currentlyKnown = knownPaths(state);
+			}
 		}
 	});
 };

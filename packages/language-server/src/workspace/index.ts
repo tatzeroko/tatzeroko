@@ -1,5 +1,6 @@
-import { SemanticWorkspace } from "@tatzeroko/core";
+import { normalizePath, SemanticWorkspace } from "@tatzeroko/core";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
+import { changeWorkspaceFolders } from "./folders";
 import { readText, rescan } from "./indexing";
 import {
 	declaresDependency,
@@ -35,6 +36,7 @@ export const createWorkspaceService = (
 	const context: WorkspaceContext = {
 		options,
 		state: {
+			roots: options.roots.map(normalizePath),
 			workspace: new SemanticWorkspace(),
 			openDocuments: new Map(),
 			unreadableFiles: new Set(),
@@ -68,6 +70,10 @@ export const createWorkspaceService = (
 		documentChanged: (path, text) => documentChanged(context, path, text),
 		documentClosed: (path) => documentClosed(context, path),
 		filesChanged: (paths) => filesChanged(context, paths),
+		workspaceFoldersChanged: (added, removed) =>
+			void enqueue(context, () =>
+				changeWorkspaceFolders(context, added, removed),
+			),
 
 		definitions: (file, text, offset) => definitions(state, file, text, offset),
 		references: (file, text, offset) => references(context, file, text, offset),

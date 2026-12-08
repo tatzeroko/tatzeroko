@@ -62,6 +62,26 @@ export function isRelevantPath(root: string, file: string): boolean {
 	);
 }
 
+/**
+ * True when a scan of `root` walks `folder`, which lies below it: no folder on
+ * the way is skipped, except a component's Jest tests.
+ */
+export function isWalkedFolder(root: string, folder: string): boolean {
+	let path = normalizePath(root);
+	const folderPath = normalizePath(folder);
+	if (!folderPath.startsWith(`${path}/`)) {
+		return false;
+	}
+
+	for (const name of folderPath.slice(path.length + 1).split("/")) {
+		path = `${path}/${name}`;
+		if (isSkippedDirectory(name) && !isJestFolder(path)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 /** A script or template directly inside an `lwc/<component>` folder. */
 export function isLwcFile(path: string): boolean {
 	return /\/lwc\/([^/]+)\/[^/]+\.(js|ts|html)$/.test(path);

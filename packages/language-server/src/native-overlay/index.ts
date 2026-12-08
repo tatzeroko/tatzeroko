@@ -39,6 +39,7 @@ export const createNativeOverlay = (
 			changedFiles: new Set(),
 			createdFiles: new Set(),
 			deletedFiles: new Set(),
+			createdFolders: new Set(),
 			isStale: true,
 			generation: 0,
 			queue: Promise.resolve(),

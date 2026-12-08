@@ -5,6 +5,7 @@ import {
 	namedKindOf,
 	SemanticWorkspace,
 	scanWorkspace,
+	type WorkspaceScan,
 } from "@tatzeroko/core";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
@@ -13,9 +14,6 @@ import { publishTypings } from "./typings";
 
 /** Files read at once while loading, to bound open file handles and memory. */
 const READ_CONCURRENCY = 32;
-
-/** Paths that end in an extension are taken to be files, not folders. */
-const FILE_EXTENSION_PATTERN = /\.\w+$/;
 
 /** Read errors that mean there is no file at the path. */
 const NOT_A_FILE_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR"]);
@@ -112,12 +110,47 @@ const indexWorkspace = async (
 	context: WorkspaceContext,
 	startedAt: number,
 ): Promise<void> => {
-	const { options, state } = context;
-	const read: ReadText = (file) => readText(context, file);
+	const { state } = context;
 
-	const scan = await scanWorkspace(options.roots);
+	const scan = await scanWorkspace(state.roots);
 	const workspace = new SemanticWorkspace();
 	workspace.setModel(scan.model);
+
+	let declarationsMs = 0;
+	const files = await loadScan(
+		context,
+		workspace,
+		scan,
+		() => true,
+		() => {
+			state.workspace = workspace;
+			publishTypings(context);
+			declarationsMs = Math.round(performance.now() - startedAt);
+		},
+	);
+
+	state.lastScan = {
+		files,
+		declarationsMs,
+		totalMs: Math.round(performance.now() - startedAt),
+	};
+};
+
+/**
+ * Loads a scan's files into a workspace in two stages: files declarations
+ * depend on, with the text of open editors `isScanned` accepts over them, then
+ * the remaining metadata references, which nothing published depends on.
+ * `onDeclarationsLoaded` runs between the stages. Returns how many files were
+ * loaded.
+ */
+export const loadScan = async (
+	context: WorkspaceContext,
+	workspace: SemanticWorkspace,
+	scan: WorkspaceScan,
+	isScanned: (file: string) => boolean,
+	onDeclarationsLoaded: () => void,
+): Promise<number> => {
+	const read: ReadText = (file) => readText(context, file);
 
 	const declarationFiles = [
 		...scan.apexFiles,
@@ -128,24 +161,20 @@ const indexWorkspace = async (
 	];
 	await loadFiles(workspace, declarationFiles, read);
 
-	// Editors may have changed files while they were read from disk.
-	for (const [file, text] of state.openDocuments) {
-		workspace.update(file, text);
+	// Editors may have changed files while they were read from disk, or hold
+	// files not saved there yet.
+	for (const [file, text] of context.state.openDocuments) {
+		if (isScanned(file)) {
+			workspace.update(file, text);
+		}
 	}
-
-	state.workspace = workspace;
-	publishTypings(context);
-	const declarationsMs = Math.round(performance.now() - startedAt);
+	onDeclarationsLoaded();
 
 	const loaded = new Set(declarationFiles);
 	const remainingFiles = scan.linkFiles.filter((file) => !loaded.has(file));
 	await loadFiles(workspace, remainingFiles, read);
 
-	state.lastScan = {
-		files: declarationFiles.length + remainingFiles.length,
-		declarationsMs,
-		totalMs: Math.round(performance.now() - startedAt),
-	};
+	return declarationFiles.length + remainingFiles.length;
 };
 
 /**
@@ -178,6 +207,35 @@ export const hasProjectBelow = (
 ): boolean =>
 	state.workspace.model.projects.some(({ root }) => isInside(root, folder));
 
+/** Known files, and every folder above one of them. */
+export type KnownPaths = {
+	readonly files: ReadonlySet<string>;
+	readonly folders: ReadonlySet<string>;
+};
+
+/**
+ * What the workspace holds, to tell a changed path's kind without the disk: a
+ * deleted path is gone, and a folder's name may look like a file's, such as
+ * `classes.bak`. One pass over every known path.
+ */
+export const knownPaths = (state: WorkspaceState): KnownPaths => {
+	const files = new Set(state.workspace.paths());
+	const folders = new Set<string>();
+	for (const file of files) {
+		let end = file.lastIndexOf("/");
+		while (end > 0) {
+			const folder = file.slice(0, end);
+			// Its own folders were added with it.
+			if (folders.has(folder)) {
+				break;
+			}
+			folders.add(folder);
+			end = file.lastIndexOf("/", end - 1);
+		}
+	}
+	return { files, folders };
+};
+
 /**
  * Known files inside a folder. Editors report a deleted folder only once, not
  * each file in it.
@@ -185,30 +243,20 @@ export const hasProjectBelow = (
 export const knownFilesBelow = (
 	state: WorkspaceState,
 	folder: string,
-): string[] => {
-	// Files have their own events, and this is a scan over every known path.
-	if (FILE_EXTENSION_PATTERN.test(folder)) {
-		return [];
-	}
-
-	return [...state.workspace.paths()].filter((file) => isInside(file, folder));
-};
+): string[] =>
+	[...state.workspace.paths()].filter((file) => isInside(file, folder));
 
 /**
- * Re-reads a file, or every known file below a folder, into the current
- * workspace, removing what no longer exists. A file that exists but cannot be
- * read keeps what was indexed for it, and the failure is thrown for the queue
- * to log. Must run inside the task queue.
+ * Re-reads a file into the current workspace, or removes it when it no longer
+ * exists. A file that exists but cannot be read keeps what was indexed for it,
+ * and the failure is thrown for the queue to log. Must run inside the task
+ * queue.
  */
-export const refresh = async (
+export const refreshFile = async (
 	context: WorkspaceContext,
 	file: string,
 ): Promise<void> => {
 	const { state } = context;
-
-	for (const knownFile of knownFilesBelow(state, file)) {
-		await refresh(context, knownFile);
-	}
 
 	const text = await readExistingText(state, file);
 	if (text === undefined) {

@@ -40,6 +40,13 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
   package directories. Answers stay inside a project, except along a
   package's declared `dependencies` (on by default) and, with
   `tatzeroko.experimental.crossProjectApex`, into any project.
+- **Workspace folders and files on disk:** every workspace folder is indexed,
+  including folders added later, and a removed folder's files and projects
+  are forgotten; only the folder that changed is scanned. The index follows
+  the editor's file watcher. A folder created, moved or deleted arrives as
+  one event for all it holds, so the server walks or forgets just that
+  folder. One holding an `sfdx-project.json` rescans everything, as the
+  projects may have changed.
 - **Never guess** ([decision 4](decisions/0004-resolution-and-references.md)):
   where the files do not decide an answer (standard objects without metadata,
   `TYPEOF`, dynamic SOQL, a class name declared by two dependencies), there is

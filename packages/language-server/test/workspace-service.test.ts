@@ -223,6 +223,174 @@ describe("WorkspaceService", () => {
 		expect(published).toHaveLength(1);
 	});
 
+	describe("folders changed on disk", () => {
+		const apexFiles = () => service.status().files.apex ?? 0;
+
+		it("follows a folder moved or renamed as one event", async () => {
+			const CALLER = "class Caller { void go() { Ctl.search(null); } }";
+			write("app/other/Caller.cls", CALLER);
+			await changed("app/other/Caller.cls");
+			const definedAt = () =>
+				service
+					.definitions(
+						at("app/other/Caller.cls"),
+						CALLER,
+						CALLER.indexOf("Ctl."),
+					)
+					.map((span) => path.relative(root, span.file));
+			expect(definedAt()).toEqual(["app/classes/Ctl.cls"]);
+
+			fs.renameSync(at("app/classes"), at("app/moved"));
+			await changed("app/classes", "app/moved");
+			expect(definedAt()).toEqual(["app/moved/Ctl.cls"]);
+			expect(apexFiles()).toBe(2);
+			expect(project()?.modules).toHaveProperty("@salesforce/apex/Ctl.search");
+
+			fs.mkdirSync(at("app/ui"));
+			fs.renameSync(at("app/lwc"), at("app/ui/lwc"));
+			await changed("app/lwc", "app/ui/lwc");
+			expect(project()?.modules["c/btn"]).toMatch(
+				/\/app\/ui\/lwc\/btn\/btn\.js$/,
+			);
+		});
+
+		it("forgets a deleted folder named like a file", async () => {
+			write(
+				"app/classes.bak/Old.cls",
+				"class Old { @AuraEnabled public static void go() {} }",
+			);
+			await changed("app/classes.bak");
+			expect(project()?.modules).toHaveProperty("@salesforce/apex/Old.go");
+
+			fs.rmSync(at("app/classes.bak"), { recursive: true });
+			await changed("app/classes.bak");
+			expect(project()?.modules).not.toHaveProperty("@salesforce/apex/Old.go");
+			expect(apexFiles()).toBe(1);
+		});
+
+		it("sees new files of a folder replaced in one batch", async () => {
+			fs.rmSync(at("app/classes"), { recursive: true });
+			write(
+				"app/classes/Other.cls",
+				"class Other { @AuraEnabled public static void go() {} }",
+			);
+			await changed("app/classes", "app/classes");
+			expect(project()?.modules).toHaveProperty("@salesforce/apex/Other.go");
+			expect(project()?.modules).not.toHaveProperty(
+				"@salesforce/apex/Ctl.search",
+			);
+		});
+
+		it("walks no folder a scan skips, and reads no file as a folder", async () => {
+			write("node_modules/x/B.cls", "class B {}");
+			write("app/.hidden/C.cls", "class C {}");
+			write("notes.cls.txt", "not a folder");
+			await changed("node_modules/x", "app/.hidden", "notes.cls.txt");
+			expect(apexFiles()).toBe(1);
+			expect(published).toHaveLength(1);
+		});
+
+		it("scans everything for a folder that brings a project", async () => {
+			write("pkg/sfdx-project.json", '{"packageDirectories":[{"path":"src"}]}');
+			write("pkg/src/Ctl.cls", CLASS);
+			await changed("pkg");
+			expect(service.status().projects).toBe(2);
+			expect(project("pkg")?.modules).toHaveProperty(
+				"@salesforce/apex/Ctl.search",
+			);
+		});
+
+		it("keeps an open file's unsaved text in a folder moved in", async () => {
+			const moved = "app/moved/Ctl.cls";
+			fs.renameSync(at("app/classes"), at("app/moved"));
+			service.documentChanged(
+				at(moved),
+				CLASS.replace("string query", "Integer size"),
+			);
+			await changed("app/classes", "app/moved");
+			expect(declaration("@salesforce/apex/Ctl.search")).toContain(
+				"size?: number",
+			);
+		});
+	});
+
+	describe("workspace folders added and removed", () => {
+		let second: string;
+		const inSecond = (file: string) => path.join(second, file);
+
+		beforeEach(() => {
+			second = `${root}-second`;
+			fs.mkdirSync(path.join(second, "src/classes"), { recursive: true });
+			fs.writeFileSync(
+				inSecond("sfdx-project.json"),
+				'{"packageDirectories":[{"path":"src"}]}',
+			);
+			fs.writeFileSync(
+				inSecond("src/classes/Far.cls"),
+				"class Far { @AuraEnabled public static void go() {} }",
+			);
+		});
+
+		afterEach(() => {
+			fs.rmSync(second, { recursive: true, force: true });
+		});
+
+		it("indexes a folder added after start, and forgets it when removed", async () => {
+			service.workspaceFoldersChanged([second], []);
+			await service.idle();
+			expect(service.status().projects).toBe(2);
+			expect(project("tz-second")?.modules).toHaveProperty(
+				"@salesforce/apex/Far.go",
+			);
+			expect(project()?.modules).toHaveProperty("@salesforce/apex/Ctl.search");
+
+			// Files of the added folder now follow changes on disk.
+			fs.writeFileSync(
+				inSecond("src/classes/Near.cls"),
+				"class Near { @AuraEnabled public static void go() {} }",
+			);
+			service.filesChanged([inSecond("src/classes/Near.cls")]);
+			await service.idle();
+			expect(project("tz-second")?.modules).toHaveProperty(
+				"@salesforce/apex/Near.go",
+			);
+
+			service.workspaceFoldersChanged([], [second]);
+			await service.idle();
+			expect(service.status().projects).toBe(1);
+			expect(project("tz-second")).toBeUndefined();
+			expect(service.status().files.apex).toBe(1);
+			expect(project()?.modules).toHaveProperty("@salesforce/apex/Ctl.search");
+		});
+
+		it("scans only the added folder", async () => {
+			// A file added to the first folder without an event stays unknown.
+			write(
+				"app/classes/Unreported.cls",
+				"class Unreported { @AuraEnabled public static void go() {} }",
+			);
+			service.workspaceFoldersChanged([second], []);
+			await service.idle();
+			expect(project("tz-second")?.modules).toHaveProperty(
+				"@salesforce/apex/Far.go",
+			);
+			expect(project()?.modules).not.toHaveProperty(
+				"@salesforce/apex/Unreported.go",
+			);
+		});
+
+		it("keeps what a remaining folder still holds", async () => {
+			const nested = at("app");
+			service.workspaceFoldersChanged([nested], []);
+			await service.idle();
+			service.workspaceFoldersChanged([], [nested]);
+			await service.idle();
+			expect(service.status().projects).toBe(1);
+			expect(project()?.modules).toHaveProperty("@salesforce/apex/Ctl.search");
+			expect(project()?.modules).toHaveProperty("c/btn");
+		});
+	});
+
 	it("keeps same-named classes in different projects apart", async () => {
 		write(
 			"pkg/sfdx-project.json",

@@ -30,6 +30,16 @@ export {
 	VIRTUAL_FOLDER,
 } from "./typings/generate";
 export { originalPosition } from "./typings/source-map";
-export { parseProject, WorkspaceModel } from "./workspace/model";
+export {
+	parseProject,
+	type SalesforceProject,
+	WorkspaceModel,
+} from "./workspace/model";
 export { isInside, normalizePath } from "./workspace/paths";
-export { isApexFile, isRelevantPath, scanWorkspace } from "./workspace/scan";
+export {
+	isApexFile,
+	isRelevantPath,
+	isWalkedFolder,
+	scanWorkspace,
+	type WorkspaceScan,
+} from "./workspace/scan";
