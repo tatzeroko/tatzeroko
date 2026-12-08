@@ -142,6 +142,13 @@ suite("TypeScript 7", () => {
 	// probe's helper while it is closed. Only Tatzeroko's types make `gone` an
 	// error, so the editor shows it only while the overlay sees the helper as
 	// it is on disk.
+	//
+	// TypeScript 7 asks for diagnostics when it sees a reason to. After the
+	// helper is created again it sometimes does not ask, on Linux, though it
+	// was told of the file (seen in CI logs; why is not known). The diagnostics
+	// then stay as they were, whatever Tatzeroko would answer, so that step is
+	// checked by asking: a definition only Tatzeroko gives, and a hover
+	// showing contents only the re-created helper has.
 	test("follows a module changed, deleted and created outside the editor", async () => {
 		const probe = await vscode.workspace.openTextDocument(
 			path.join(path.dirname(path.dirname(file)), "diskProbe/diskProbe.js"),
@@ -151,6 +158,24 @@ suite("TypeScript 7", () => {
 		const typedHelper = fs.readFileSync(helper, "utf8");
 		const untypedHelper =
 			'export const load = async (/** @type {unknown} */ _options) => [{ name: "", gone: 1 }];\n';
+		// Typed as before, with a parameter no earlier version had.
+		const recreatedHelper = `${typedHelper.replace(
+			"export const load = rows;",
+			"export const load = (/** @type {{ size: number }} */ options, /** @type {string | undefined} */ recreatedOnDisk) =>\n\trows(options);",
+		)}`;
+		assert.notStrictEqual(recreatedHelper, typedHelper);
+		const nameAt = probe.positionAt(probe.getText().indexOf("].name;") + 3);
+		const loadAt = probe.positionAt(probe.getText().indexOf("await load(") + 7);
+		const definitionsAt = async (position: vscode.Position) =>
+			(
+				await vscode.commands.executeCommand<
+					Array<vscode.Location | vscode.LocationLink>
+				>("vscode.executeDefinitionProvider", probe.uri, position)
+			).map((l) => {
+				const [uri, range] =
+					"targetUri" in l ? [l.targetUri, l.targetRange] : [l.uri, l.range];
+				return `${path.basename(uri.fsPath)}:${range.start.line + 1}`;
+			});
 
 		let reportedEvents = 0;
 		const watcher = vscode.workspace.createFileSystemWatcher(
@@ -220,20 +245,31 @@ suite("TypeScript 7", () => {
 			await settle(missing, "helper deleted");
 
 			await changeOnDisk("creation", () =>
-				fs.writeFileSync(helper, typedHelper),
+				fs.writeFileSync(helper, recreatedHelper),
 			);
-			await settle(typed, "helper created");
-			const at = probe.positionAt(probe.getText().indexOf("].name;") + 3);
-			const targets = (
-				await vscode.commands.executeCommand<
-					Array<vscode.Location | vscode.LocationLink>
-				>("vscode.executeDefinitionProvider", probe.uri, at)
-			).map((l) => {
-				const [uri, range] =
-					"targetUri" in l ? [l.targetUri, l.targetRange] : [l.uri, l.range];
-				return `${path.basename(uri.fsPath)}:${range.start.line + 1}`;
+			// Each poll asks afresh; it waits only for the reported change to
+			// reach the server, and anything else at the end fails.
+			const answers = async () => ({
+				definitions: await definitionsAt(nameAt),
+				hover: hoverText(
+					await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						probe.uri,
+						loadAt,
+					),
+				),
 			});
-			assert.deepStrictEqual(targets, ["TypedController.cls:4"]);
+			const started = Date.now();
+			const created = await poll(
+				answers,
+				({ definitions, hover }) =>
+					definitions.join() === "TypedController.cls:4" &&
+					hover.includes("recreatedOnDisk"),
+				STEP_MS,
+			);
+			console.log(`helper created: ${Date.now() - started} ms`);
+			assert.deepStrictEqual(created.definitions, ["TypedController.cls:4"]);
+			assert.match(created.hover, /recreatedOnDisk/);
 		} finally {
 			watcher.dispose();
 			fs.writeFileSync(helper, typedHelper);

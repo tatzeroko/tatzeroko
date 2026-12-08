@@ -86,6 +86,11 @@ even when deleted on disk. A change to the session's own `jsconfig.json` or
 The answers can only
 be as current as the watcher's events: on macOS, VS Code's watcher has been
 seen to report nothing for an occasional change, to every extension alike.
+Diagnostics are also only as current as TypeScript 7's requests for them: on
+Linux, after an imported file was created again, it has been seen not to ask
+again, though told of the file, so the editor kept its earlier diagnostics
+while definitions and hovers were current. Why it does not ask is not known
+(#123).
 
 ## Tests
 

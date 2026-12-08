@@ -200,6 +200,24 @@ describe("NativeOverlay", () => {
 				{ file: remove("app/lwc/util/util.js"), kind: "deleted" },
 			]);
 			expect(await codes(main)).toEqual([2307]);
+
+			// Created again, in a later update than its deletion, with contents
+			// no earlier version had.
+			write(
+				"app/lwc/util/util.js",
+				`${HELPER}export const recreatedOnDisk = 1;\n`,
+			);
+			overlay.filesChanged([{ file: util, kind: "created" }]);
+			expect(await codes(main)).toEqual([2339]);
+			expect((await overlay.hover(main, name))?.definition).toMatchObject({
+				file: at("app/Ctl.cls"),
+				line: 1,
+			});
+			const utilText = fs.readFileSync(util, "utf8");
+			const marker = utilText.indexOf("recreatedOnDisk") + 1;
+			expect(await overlay.hover(util, marker)).toMatchObject({
+				name: "recreatedOnDisk",
+			});
 			expect(logs).toEqual([]);
 		}, 30000);
 
