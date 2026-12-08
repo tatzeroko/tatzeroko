@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.2
+
+### Patch Changes
+
+- 5bd3021: Keep the paragraphs, line breaks and tags of ApexDoc comments in the types of Apex methods imported into components.
+
+  Hovers on an imported Apex method ran an ApexDoc comment together into one paragraph. They showed `@description` as text, and attached `@throws`, `@example` and `@see` to the parameter or return text before them, so an example's code lost its lines. Descriptions now keep their paragraphs and line breaks, and `@description` is read as the description. `@throws` (and `@exception`), `@example`, `@see` and `@deprecated` become the JSDoc tags of the same name, and an example keeps its code as written. Other tags, such as `@author`, are left out, and banner lines of asterisks are ignored. An `@word` in the text, such as an annotation, is shown as code, since TypeScript would otherwise take it for a tag.
+
+- 191cd87: Follow folders moved, renamed or deleted on disk, and workspace folders added after start.
+
+  Moving or renaming a folder, for example with `git mv` or a branch switch, removed its files from Tatzeroko's index until the window reloaded. The editor reports a moved folder as one event, and nothing added its files back at the new place. Navigation, references, hovers and generated types for those files were then missing. A deleted folder whose name looks like a file's, such as `classes.bak`, kept its files indexed. Both are now followed, reading only the folder that changed. In TypeScript 7 mode, scripts in a folder moved or copied in reach Tatzeroko's session too.
+
+  A workspace folder added after the server started was never indexed, and a removed one stayed indexed. Added folders are now scanned, alone, and removed folders are forgotten. With the `workspaceRoot` option set, the indexed folder stays that one.
+
+- 7bb8290: Follow files changed outside the editor in TypeScript 7 mode.
+
+  Tatzeroko's TypeScript 7 session learned only of edits in the editor. A script created, changed, deleted or renamed on disk while closed, for example by `git`, a metadata retrieval or a coding agent, kept its old contents for Tatzeroko, which then showed stale errors such as "Cannot find module" beside TypeScript 7's own until the session restarted. Changes on disk now reach the session with the next request, together however many arrive, and files open in an editor keep their unsaved text, even when deleted on disk. A change to the session's own `jsconfig.json` or `tsconfig.json` starts a new session (a config it `extends` is not followed), and opening a file another tool has just created no longer counts as a TypeScript 7 failure.
+
+- 83f008f: Keep TypeScript 7 mode on when its sessions close during a request.
+
+  Tatzeroko closes its TypeScript 7 sessions on purpose: when declarations gain or lose a module, when the server shuts down, and after five idle minutes. A request reading a session at that moment failed, was logged as an error and counted as a failure. Three in a row switched TypeScript 7 mode off until the server restarted. Such a request now answers nothing, as before, without being logged or counted, and the next request starts a new session. Sessions are no longer closed for idleness while a request runs. Real failures, such as timeouts and server errors, still count.
+
+- dcc588d: Fix Find All References across declared package dependencies.
+
+  Asked at an Apex declaration, references left out every use in a project whose package declares a dependency on the declaring package, and asked from a use, they left out uses in other dependent projects. A use in another project now counts when its own package declares the dependency, so the answer no longer depends on where the question is asked. Uses in projects that declare no dependency stay out unless `tatzeroko.experimental.crossProjectApex` is on, and asked from such a project, where go to definition gives nothing, references now give nothing too.
+
+- 65e1123: Keep running when an editor refuses to watch files for the server.
+
+  The server asks the editor to report files changed on disk. An editor other than VS Code that refused stopped the server with an unhandled error. The refusal is now logged, and the server keeps answering; files changed outside the editor are then not followed.
+
 ## 0.3.1
 
 ### Patch Changes
