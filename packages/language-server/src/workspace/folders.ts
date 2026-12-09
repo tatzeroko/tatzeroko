@@ -21,6 +21,49 @@ import type { WorkspaceContext, WorkspaceState } from "./types";
 const isBelowRoots = (roots: ReadonlyArray<string>, path: string): boolean =>
 	roots.some((root) => path === root || isInside(path, root));
 
+/** Error codes of a path that does not exist, or lies below a file. */
+const MISSING_CODES = new Set(["ENOENT", "ENOTDIR"]);
+
+const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** True unless the path is known not to exist; an unreadable one is kept. */
+const mayExist = async (path: string): Promise<boolean> => {
+	try {
+		await fs.lstat(path);
+		return true;
+	} catch (error) {
+		return !MISSING_CODES.has((error as NodeJS.ErrnoException).code ?? "");
+	}
+};
+
+/**
+ * Forgets known files outside a folder that share a name with files just
+ * found in it and no longer exist on disk. An editor does not always report
+ * where a moved folder came from: VS Code on Linux has reported a component
+ * moved back only as created at its new place. Its files then stood at both
+ * places, and a name found twice gives no answer. Only files of the same name
+ * are checked, so the cost follows what the folder brought.
+ */
+const forgetMissingNamesakes = async (
+	context: WorkspaceContext,
+	folder: string,
+	found: ReadonlySet<string>,
+): Promise<void> => {
+	const names = new Set([...found].map(baseName));
+	// One pass over every known file, the name first: about 1 ms on NPSP.
+	const namesakes: string[] = [];
+	for (const file of context.state.workspace.paths()) {
+		if (names.has(baseName(file)) && !isInside(file, folder)) {
+			namesakes.push(file);
+		}
+	}
+	for (const file of namesakes) {
+		if (!(await mayExist(file))) {
+			await refreshFile(context, file);
+		}
+	}
+};
+
 /** True for a folder on disk; a link to one is not walked, as by a scan. */
 const isFolderOnDisk = async (path: string): Promise<boolean> => {
 	try {
@@ -54,9 +97,9 @@ export type FolderSync = "nothing-read" | "loaded" | "needs-rescan";
 /**
  * Brings a folder that changed on disk into step: its known files are
  * forgotten when it is gone, and otherwise what a scan finds in it is indexed
- * and what it no longer holds is forgotten. Only that folder is read. A path
- * that is not a folder a scan walks changes nothing. Must run inside the task
- * queue.
+ * and what it no longer holds is forgotten, as are files of the same names
+ * elsewhere that are gone from disk. Only that folder is read. A path that is
+ * not a folder a scan walks changes nothing. Must run inside the task queue.
  */
 export const syncFolder = async (
 	context: WorkspaceContext,
@@ -102,6 +145,7 @@ export const syncFolder = async (
 		(file) => isInside(file, folder),
 		() => undefined,
 	);
+	await forgetMissingNamesakes(context, folder, scannedFiles);
 	schedulePublish(context);
 	return "loaded";
 };

@@ -254,6 +254,40 @@ describe("WorkspaceService", () => {
 			);
 		});
 
+		it("forgets a folder's earlier place when only its arrival is reported", async () => {
+			const lwcFiles = () => service.status().files.lwc ?? 0;
+			fs.mkdirSync(at("app/moved/lwc"), { recursive: true });
+			fs.renameSync(at("app/lwc/btn"), at("app/moved/lwc/btn"));
+			await changed("app/lwc/btn", "app/moved");
+			expect(project()?.modules["c/btn"]).toMatch(
+				/\/app\/moved\/lwc\/btn\/btn\.js$/,
+			);
+
+			// As VS Code on Linux reported moving it back (#125): the creation at
+			// the new place, but not the deletion at the old one.
+			fs.renameSync(at("app/moved/lwc/btn"), at("app/lwc/btn"));
+			await changed("app/lwc/btn");
+			expect(project()?.modules["c/btn"]).toMatch(/\/app\/lwc\/btn\/btn\.js$/);
+			expect(lwcFiles()).toBe(1);
+		});
+
+		it("keeps a namesake elsewhere that still exists, or is open", async () => {
+			write("app/other/Ctl.cls", CLASS);
+			await changed("app/other");
+			expect(apexFiles()).toBe(2);
+
+			write("app/third/Ctl.cls", CLASS);
+			await changed("app/third");
+			expect(apexFiles()).toBe(3);
+
+			// Gone from disk, unreported, but open in the editor.
+			service.documentChanged(at("app/other/Ctl.cls"), CLASS);
+			fs.rmSync(at("app/other"), { recursive: true });
+			write("app/fourth/Ctl.cls", CLASS);
+			await changed("app/fourth");
+			expect(apexFiles()).toBe(4);
+		});
+
 		it("forgets a deleted folder named like a file", async () => {
 			write(
 				"app/classes.bak/Old.cls",
