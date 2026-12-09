@@ -57,6 +57,11 @@ export function createResolver(
  * strings, and a component's tags, `@api` members and imports). Several
  * when the name is ambiguous; empty when it is unresolved.
  *
+ * All the symbols returned are of one kind: each branch answers one kind of
+ * declaration, and the resolver's references at an offset are one variable,
+ * types only, members only or one SObject field. `referencesAt` relies on
+ * this when it answers every symbol by the first one's kind.
+ *
  * `text` may be unsaved, so for named-metadata and LWC files a throwaway
  * index is built from `text` instead of reading the shared one. A caller
  * that already has an Apex file's resolver for `text` passes it to save

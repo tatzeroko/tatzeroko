@@ -53,6 +53,7 @@ export async function referencesAt(
 		return { references: [], undecided: [], complete: false };
 	}
 
+	// One kind for all of them: symbolsAt never mixes kinds.
 	const [symbol] = symbols;
 	if (symbol.kind === "named") {
 		return namedReferences(indexes, symbols, file, text, readText);
