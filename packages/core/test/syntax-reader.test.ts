@@ -88,6 +88,14 @@ describe("statements", () => {
 		);
 		expect(names).toEqual(["p", "q", "a", "b", "acc", "e", "t"]);
 	});
+
+	it("reads a local of type Case as a declaration", () => {
+		const tree = read("Case c; for (Case k : cases) {} }}");
+		const names = nodesOf(tree, Syntax.Declarator).map((node) =>
+			tokenText(tree, tree.a[node]),
+		);
+		expect(names).toEqual(["p", "q", "c", "k"]);
+	});
 });
 
 describe("calls", () => {

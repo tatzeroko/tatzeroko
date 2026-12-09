@@ -1,7 +1,7 @@
 import type { ApexMember, ApexType } from "../apex/facts";
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import { matchBrackets } from "../syntax/brackets";
-import { readInlineQuery } from "../syntax/read-bodies";
+import { isWord, readInlineQuery } from "../syntax/read-bodies";
 import { Flag } from "../syntax/tree";
 import type {
 	ApexIndex,
@@ -124,7 +124,6 @@ const NOT_A_TYPE = new Set([
 	"undelete",
 	"merge",
 	"when",
-	"case",
 	"in",
 	"and",
 	"or",
@@ -723,7 +722,7 @@ export class FileResolver {
 			return undefined;
 		}
 		if (tokenKind === RBRACKET) {
-			if (/^(select|find)$/.test(this.word(open + 1))) {
+			if (this.isQueryOpen(open)) {
 				return this.soql(open);
 			}
 			const base = this.evaluate(open - 1);
@@ -1124,7 +1123,7 @@ export class FileResolver {
 	 * names no object of a top-level query.
 	 */
 	private soql(open: number): Value | undefined {
-		if (this.word(open + 1) !== "select") {
+		if (!isWord(this, open + 1, "select")) {
 			return undefined;
 		}
 		const tree = readInlineQuery(this.tokens, this.pairs, open);
@@ -1255,6 +1254,18 @@ export class FileResolver {
 					i = this.pairs[i];
 				}
 				continue;
+			}
+			if (tokenKind === LBRACKET && this.isQueryOpen(i)) {
+				// An inline query declares nothing, in its binds either. One
+				// left unclosed while typing has no known end, so is read on.
+				const close = this.pairs[i];
+				if (close > i && close >= token) {
+					break;
+				}
+				if (close > i) {
+					i = close;
+					continue;
+				}
 			}
 			if (
 				tokenKind === RBRACE &&
@@ -1652,6 +1663,11 @@ export class FileResolver {
 		return i >= 0 && i < this.tokens.count
 			? this.tokens.text.slice(this.tokens.start[i], this.tokens.end[i])
 			: "";
+	}
+
+	/** Whether a `[` opens an inline query: SOQL or SOSL. */
+	private isQueryOpen(open: number): boolean {
+		return isWord(this, open + 1, "select") || isWord(this, open + 1, "find");
 	}
 
 	/** Lower-case text of an identifier; empty for other tokens. */

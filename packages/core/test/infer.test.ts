@@ -225,6 +225,30 @@ describe("FileResolver: scope", () => {
 		).toBe("DmlException");
 	});
 
+	it("declares nothing in inline SOQL, outside binds or in them", () => {
+		// `SELECT N, Arg` is not a declaration of `N` and `Arg` (#148).
+		const query =
+			"List<Order__c> r = [SELECT Id, (SELECT N, Arg FROM Kids__r) FROM Order__c WHERE Id = :";
+		expect(references(`${query}|n];`)).toEqual(["variable Integer"]);
+		expect(references(`${query}|arg.id];`)).toEqual(["variable Svc"]);
+		expect(
+			references("List<Order__c> r = [SELECT Id, Fake FROM Order__c]; |fake;"),
+		).toEqual([]);
+		// Locals declared after a query are still seen.
+		expect(
+			valueBefore(
+				"List<Order__c> r = [SELECT Id FROM Order__c]; Svc after; after.|id;",
+			),
+		).toBe("Svc");
+	});
+
+	it("types locals and loop variables of type Case", () => {
+		// `Case` is a standard object; `case` starts no Apex statement (#149).
+		expect(valueBefore("Case c; c.|Subject;")).toBe("Case");
+		expect(valueBefore("for (Case c : cases) { c.|Subject; }")).toBe("Case");
+		expect(references("Case |c;")).toEqual(["variable Case"]);
+	});
+
 	it("ignores case, as Apex does", () => {
 		expect(valueBefore("ARG.|ID;")).toBe("Svc");
 		expect(references("ARG.|ID;")).toEqual(["field Base.id"]);

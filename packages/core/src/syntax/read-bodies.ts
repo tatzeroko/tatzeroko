@@ -68,7 +68,6 @@ const NOT_A_TYPE = new Set([
 	"undelete",
 	"merge",
 	"when",
-	"case",
 	"in",
 	"and",
 	"or",
