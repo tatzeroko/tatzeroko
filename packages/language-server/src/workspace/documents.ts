@@ -31,7 +31,7 @@ export const documentChanged = (
 	}
 
 	context.state.openDocuments.set(file, text);
-	if (context.state.workspace.update(file, text)) {
+	if (context.state.workspace.update(file, text, true)) {
 		schedulePublish(context);
 	}
 };

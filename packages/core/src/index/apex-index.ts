@@ -4,6 +4,7 @@ import {
 	type ApexType,
 	extractApexFacts,
 } from "../apex/facts";
+import { tokenize } from "../apex/lexer";
 import { SymbolPool } from "../apex/symbol-pool";
 import type {
 	SalesforceProject,
@@ -12,6 +13,7 @@ import type {
 	WorkspaceModel,
 } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
+import { type LexedText, LexedTexts } from "./lexed-texts";
 
 /** A type declaration with the file and package directory it was found in. */
 export type IndexedType = {
@@ -89,8 +91,28 @@ export class ApexIndex {
 	 * edits, which keep the version but replace the `ApexType` objects it keys.
 	 */
 	private cachedHierarchy?: Hierarchy;
+	/** Tokens of open documents, from `update`; see {@link LexedTexts}. */
+	private readonly lexed = new LexedTexts();
 
 	constructor(private model: WorkspaceModel) {}
+
+	/**
+	 * An open document's tokens, when `text` is the text last indexed for it;
+	 * undefined otherwise.
+	 */
+	lexedText(file: string, text: string): LexedText | undefined {
+		return this.lexed.get(file, text);
+	}
+
+	/** Records bracket pairs for an entry `lexedText` returned. */
+	keepPairs(file: string, entry: LexedText, pairs: Int32Array): void {
+		this.lexed.keepPairs(file, entry, pairs);
+	}
+
+	/** Bytes the open documents' kept tokens take. */
+	get lexedBytes(): number {
+		return this.lexed.size;
+	}
 
 	/** Increases whenever declarations change, but not for body-only edits. */
 	get declarationVersion() {
@@ -120,10 +142,19 @@ export class ApexIndex {
 	 * offsets and bodies do not count, and doc comments count only for
 	 * `@AuraEnabled` members, whose copied doc text is kept (see the
 	 * module-level `signature` function).
+	 *
+	 * The tokens of an open document's text are kept for questions about the
+	 * same text; any other update forgets them.
 	 */
-	update(path: string, text: string): boolean {
+	update(path: string, text: string, isOpen = false): boolean {
 		const file = normalizePath(path);
-		const facts = extractApexFacts(text, this.pool);
+		const tokens = tokenize(text);
+		if (isOpen) {
+			this.lexed.keep(file, text, tokens);
+		} else {
+			this.lexed.forget(file);
+		}
+		const facts = extractApexFacts(text, this.pool, tokens);
 		const previous = this.files.get(file);
 		const changed = !previous || signature(previous.facts) !== signature(facts);
 
@@ -139,6 +170,7 @@ export class ApexIndex {
 
 	/** Forgets a file. Returns false when it was not indexed. */
 	remove(path: string): boolean {
+		this.lexed.forget(normalizePath(path));
 		const removed = this.drop(normalizePath(path));
 		if (removed) {
 			this.changes++;

@@ -1,10 +1,5 @@
 import type { ApexMember, ApexType } from "../apex/facts";
-import {
-	Kind,
-	type ReadonlyTokens,
-	type Tokens,
-	tokenize,
-} from "../apex/lexer";
+import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import type {
 	ApexIndex,
 	IndexedType,
@@ -191,10 +186,14 @@ export class FileResolver {
 		/** Whether a type is an SObject known from metadata. */
 		private readonly isObject?: (type: TypeUse) => boolean,
 	) {
-		const tokens = tokenize(text);
+		const lexed = index.lexedText(file, text);
+		const tokens = lexed?.tokens ?? tokenize(text);
 		this.tokens = tokens;
 		this.types = index.typesIn(file);
-		this.pairs = matchBrackets(tokens);
+		this.pairs = lexed?.pairs ?? matchBrackets(tokens);
+		if (lexed && !lexed.pairs) {
+			index.keepPairs(file, lexed, this.pairs);
+		}
 	}
 
 	/** What the identifier at or touching an offset refers to. */
@@ -1788,7 +1787,7 @@ function collectionReturn(type: string, method: string): string | undefined {
  * open `{` empties the stack and stays unmatched. Openers still on the stack
  * at the end stay unmatched.
  */
-function matchBrackets({ count, kind }: Tokens): Int32Array {
+function matchBrackets({ count, kind }: ReadonlyTokens): Int32Array {
 	const pairs = new Int32Array(count).fill(-1);
 	const openers: number[] = [];
 	for (let i = 0; i < count; i++) {
