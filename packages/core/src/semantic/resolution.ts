@@ -88,7 +88,7 @@ export function symbolsAt(
 
 	if (isApexFile(file)) {
 		const apexResolver = resolver ?? createResolver(indexes, file, text);
-		const query = soqlAt(text, offset, apexResolver.tokens);
+		const query = soqlAt(text, offset, apexResolver.tokens, apexResolver.pairs);
 		if (query) {
 			return soqlSymbols(sobjects, query, file);
 		}

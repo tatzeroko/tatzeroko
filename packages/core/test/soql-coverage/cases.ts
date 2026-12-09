@@ -388,7 +388,7 @@ export const cases: readonly SoqlCase[] = [
 		top: true,
 		code: "List<Invoice__c> r = [SELECT |Amount__c, (SELECT Quantity__c FROM Lines__r WHERE (Quantity__c > 1 AND (Quantity__c < 9))) FROM Invoice__c];",
 		expect: ["Invoice__c.Amount__c"],
-		known: "#131",
+		unverified: true,
 	},
 	{
 		id: "N2",
@@ -398,7 +398,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Invoice__c> r = [SELECT Id, (SELECT Id FROM Lines__r WHERE (Quantity__c > 1 AND (Quantity__c < 9))) FROM |Invoice__c];",
 		expect: ["object:Invoice__c"],
 		note: "the outer FROM object itself",
-		known: "#131",
+		unverified: true,
 	},
 	{
 		id: "N3",
@@ -408,7 +408,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name, (SELECT LastName FROM Contacts WHERE (CALENDAR_YEAR(CreatedDate) = 2024)) FROM Account];",
 		expect: ["Account.Name"],
 		note: "date function inside parenthesised condition",
-		known: "#131",
+		unverified: true,
 	},
 	{
 		id: "N4",
@@ -417,7 +417,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Invoice__c> r = [SELECT Id, (SELECT Id FROM Lines__r WHERE (Quantity__c > 1 AND (Quantity__c < 9))), (SELECT |Amount__c FROM Children__r) FROM Invoice__c];",
 		expect: ["Invoice__c.Amount__c"],
 		note: "sibling subquery's parent read from the first subquery",
-		known: "#131",
+		unverified: true,
 	},
 	{
 		id: "N5",
@@ -426,7 +426,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Invoice__c> r = [SELECT Id, (SELECT |Quantity__c FROM Lines__r WHERE (Quantity__c > 1 AND (Quantity__c < 9))) FROM Invoice__c];",
 		expect: ["Line__c.Quantity__c"],
 		note: "inside the nested subquery itself",
-		known: "#131",
+		unverified: true,
 	},
 	{
 		id: "N6",
@@ -436,7 +436,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Invoice__c> r = [SELECT Id, (SELECT Id FROM Lines__r WHERE (Quantity__c > 1 AND (Quantity__c < 9))) FROM Invoice__c WHERE |Amount__c > 0];",
 		expect: ["Invoice__c.Amount__c"],
 		note: "outer WHERE after the subquery",
-		known: "#131",
+		unverified: true,
 	},
 	{
 		id: "N7",
@@ -911,7 +911,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name /* from Contact */ FROM Account];",
 		expect: ["Account.Name"],
 		note: "block comment before FROM",
-		known: "#130",
 	},
 	{
 		id: "M2",
@@ -921,7 +920,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name // from Contact\n\t\t\tFROM Account];",
 		expect: ["Account.Name"],
 		note: "line comment before FROM",
-		known: "#130",
 	},
 	{
 		id: "M3",
@@ -949,7 +947,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name /* it's here */ FROM Account WHERE Name = 'x'];",
 		expect: ["Account.Name"],
 		note: "apostrophe in comment",
-		known: "#130",
 	},
 	{
 		id: "M6",
@@ -1318,7 +1315,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name /* it's */ FROM Account WHERE Name = 'x from Contact'];",
 		expect: ["Account.Name"],
 		note: "apostrophe in comment + string containing from",
-		known: "#130",
 	},
 	{
 		id: "M12",
@@ -1328,7 +1324,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name // don't\n\t\t\tFROM Account WHERE Name = 'a from Contact'];",
 		expect: ["Account.Name"],
 		note: "apostrophe in line comment + string containing from",
-		known: "#130",
 	},
 	{
 		id: "M13",

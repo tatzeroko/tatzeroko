@@ -146,6 +146,26 @@ export function readBodies(
 	return reader.tree;
 }
 
+/**
+ * Reads one inline query alone: the `[` at `open` with all it holds. A
+ * question about a single query need not read the whole file.
+ */
+export function readInlineQuery(
+	tokens: ReadonlyTokens,
+	pairs: Int32Array,
+	open: number,
+): SyntaxTree {
+	const reader: Reader = {
+		tokens,
+		pairs,
+		tree: new SyntaxTree(tokens),
+		depth: 0,
+	};
+	readQuery(reader, open, tokens.count, -1, 0);
+	reader.tree.seal();
+	return reader.tree;
+}
+
 // ---------------------------------------------------------------- members
 
 /**

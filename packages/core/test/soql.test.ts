@@ -100,6 +100,56 @@ describe("names in inline SOQL", () => {
 		});
 	});
 
+	it("answers a dotted FROM only where it names the outer object", () => {
+		// Touching the end of the parent part counts, as elsewhere.
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT Id FROM Invoice__|c.Lines__r) FROM Invoice__c]",
+			),
+		).toEqual({ kind: "object", object: "Invoice__c" });
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT Id FROM Invoice__c|.Lines__r) FROM Invoice__c]",
+			),
+		).toEqual({ kind: "object", object: "Invoice__c" });
+		// Another parent than the outer query's, or the outer alias, whose use
+		// there is not established: nothing, rather than a guess.
+		for (const source of [
+			"x = [SELECT Id, (SELECT Quantity__|c FROM Invoice__c.Lines__r) FROM Account]",
+			"x = [SELECT Id, (SELECT Quantity__|c FROM i.Lines__r) FROM Invoice__c i]",
+			// Spaces around the dot, or a dot with nothing after it yet.
+			"x = [SELECT Id, (SELECT Quantity__|c FROM Invoice__c . Lines__r) FROM Invoice__c]",
+			"x = [SELECT Quantity__|c FROM Invoice__c.]",
+		]) {
+			expect(at(source), source).toEqual({ kind: "other" });
+		}
+		// The parent is compared ignoring case.
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT Quantity__|c FROM invoice__c.Lines__r) FROM Invoice__c]",
+			),
+		).toMatchObject({ object: "Lines__r", parent: "invoice__c" });
+	});
+
+	it("reads queries through comments, and subqueries by bracket depth", () => {
+		expect(at("x = [ /* q */ SELECT Na|me FROM Account];")).toMatchObject({
+			object: "Account",
+			path: ["Name"],
+		});
+		expect(
+			at("x = [SELECT Na|me /* from Contact */ FROM Account];"),
+		).toMatchObject({ object: "Account" });
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT Id FROM Lines__r WHERE (A > 1 AND (B < 9))) FROM Invoice__c WHERE Amou|nt__c > 0];",
+			),
+		).toMatchObject({ object: "Invoice__c", path: ["Amount__c"] });
+		// A field name with a dot left over is not a path yet.
+		expect(at("x = [SELECT Owner|. FROM Account];")).toEqual({
+			kind: "other",
+		});
+	});
+
 	it("reads the object after FROM, and objects of semi-joins", () => {
 		expect(at("x = [SELECT Id FROM Accou|nt]")).toEqual({
 			kind: "object",

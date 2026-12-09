@@ -168,9 +168,9 @@ export class FileResolver {
 	private readonly types: ReadonlyArray<IndexedType>;
 	/**
 	 * For each bracket token, the index of its partner, or -1 when unmatched;
-	 * -1 for other tokens. See `matchBrackets`.
+	 * -1 for other tokens. See `matchBrackets`. Shared, like `tokens`.
 	 */
-	private readonly pairs: Int32Array;
+	readonly pairs: Int32Array;
 	/** Nesting of `evaluate`, which bounds recursion on pathological input. */
 	private depth = 0;
 

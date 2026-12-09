@@ -84,7 +84,7 @@ export function apexHoverAt(
 	const { sobjects } = indexes;
 	// One resolver, so the file is lexed once, and SOQL is looked for once.
 	const resolver = createResolver(indexes, file, text);
-	const place = soqlAt(text, offset, resolver.tokens);
+	const place = soqlAt(text, offset, resolver.tokens, resolver.pairs);
 	if (place) {
 		if (place.kind === "other") {
 			return undefined;
