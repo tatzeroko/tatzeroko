@@ -167,9 +167,10 @@ const decorateReferences = ({
 		}
 
 		const { file, text, offset } = request;
-		// Before the search, so both answer for the same workspace.
-		const declarations = service.definitions(file, text, offset);
 		for (let attempt = 1; ; attempt++) {
+			// Before the search, so both answer for the same workspace; again on
+			// a retry, as the file declaring the symbol may be the one edited.
+			const declarations = service.definitions(file, text, offset);
 			const snapshot = createTextSnapshot(
 				service.readText,
 				service.openText,
