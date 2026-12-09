@@ -116,8 +116,11 @@ type Head = { modifiers: string[]; annotations: ApexAnnotation[] };
  * Names and lists are interned in `pool`, so equal ones share memory across
  * files.
  */
-export function extractApexFacts(text: string, pool: SymbolPool): ApexFacts {
-	const tokens = tokenize(text);
+export function extractApexFacts(
+	text: string,
+	pool: SymbolPool,
+	tokens: Tokens = tokenize(text),
+): ApexFacts {
 	const parser = new Parser(tokens, pool);
 	parser.compilationUnit();
 
