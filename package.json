@@ -26,7 +26,6 @@
 		"format:check": "biome format . --check",
 		"commit": "cz",
 		"changeset:version": "changeset version && git add --all",
-		"changeset:publish": "changeset publish",
 		"prepare": "husky"
 	},
 	"lint-staged": {

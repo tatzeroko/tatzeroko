@@ -1,64 +1,280 @@
 name: Release
 
+# Two paths, both only in the canonical repository:
+#
+# - A push to main opens or updates the Changesets version pull request. It
+#   publishes nothing.
+# - When CI has run on a push to main and passed the jobs a release needs
+#   (scripts/release-gate.mjs), versions of the public npm packages
+#   that npm does not have yet are packed once, those tarballs are tested on
+#   Linux, macOS and Windows and on the oldest supported Node, and the same
+#   files (checked by SHA-256) are published once a maintainer approves the
+#   `npm` environment's deployment. Nothing is published before that approval.
+#
+# npm publishes by trusted publishing: the npm CLI exchanges the publish job's
+# OIDC token (`id-token: write`) for a short-lived publish token. Each
+# package's trusted publisher on npmjs.com names this repository and
+# `release.yml`; no npm token is used.
 on:
   push:
     branches:
       - main
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Retries a release of the tip of main, after the same checks, for example
+  # when an approval was rejected or timed out.
+  workflow_dispatch:
 
 permissions: {}
 
-# One at a time, never cancelled half-way through a publish.
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
-  release:
-    # Safety guard: only release from the canonical repository.
-    if: github.repository == 'tatzeroko/tatzeroko'
-    name: Release
+  version:
+    if: github.repository == 'tatzeroko/tatzeroko' && github.event_name == 'push'
     runs-on: ubuntu-latest
-
+    concurrency:
+      group: release-version
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
-      id-token: write
-
     steps:
       - uses: actions/checkout@v6
-
-      # ------------------------------------------------------------
-      # Node + pnpm setup
-      # ------------------------------------------------------------
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
-
-      # ------------------------------------------------------------
-      # Install dependencies and build packages
-      # ------------------------------------------------------------
-      - name: Install dependencies (pnpm)
-        run: pnpm install --frozen-lockfile
-      - name: Build all packages
-        run: pnpm build
-
-      # ------------------------------------------------------------
-      # Release orchestration (Changesets)
-      # ------------------------------------------------------------
-      # npm publishes by trusted publishing: the npm CLI exchanges this job's
-      # OIDC token (`id-token: write`) for a short-lived publish token. Each
-      # package's trusted publisher on npmjs.com names this repository and
-      # `release.yml`; no npm token is used.
-      - name: Create Release PR or Publish
-        uses: changesets/action@v1
+      - run: pnpm install --frozen-lockfile
+      # Without a `publish` input the action only versions: it opens or
+      # updates the pull request while changesets are pending.
+      - uses: changesets/action@v1
         with:
           version: pnpm changeset:version
-          publish: pnpm changeset:publish
           commit: "chore(release): version packages"
           title: "chore(release): version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
+
+  # Decides whether, and what, to release. A commit that is no longer the tip
+  # of main is skipped: its CI run may have been cancelled by a newer push,
+  # which gets its own run. Otherwise it fails, rather than releasing, unless
+  # CI passed every job a release needs on a push of this commit, and unless
+  # the `npm` environment would wait for approval: a job naming a missing
+  # environment would create it without protection.
+  plan:
+    if: >-
+      github.repository == 'tatzeroko/tatzeroko' && (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+      packages: ${{ steps.packages.outputs.packages || '[]' }}
+    steps:
+      - name: Commit to release
+        id: commit
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: echo "sha=${RUN_SHA:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Still the tip of main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
+        run: |
+          TIP=$(node scripts/release-gate.mjs main-tip "$COMMIT")
+          [ "$TIP" = true ] || echo "::notice::$COMMIT is no longer the tip of main; nothing to release"
+          echo "tip=$TIP" >> "$GITHUB_OUTPUT"
+      - name: CI passed on this commit
+        if: steps.tip.outputs.tip == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/release-gate.mjs ci-passed "$COMMIT" ${RUN_ID:+"$RUN_ID"}
+      - name: The npm environment requires approval
+        if: steps.tip.outputs.tip == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate.mjs protected npm
+      - name: Unpublished versions
+        if: steps.tip.outputs.tip == 'true'
+        id: packages
+        run: |
+          PACKAGES=$(node scripts/release-npm.mjs plan)
+          echo "To publish: $PACKAGES"
+          echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
+
+  # Packs every public package once: the tests install all of them together,
+  # and only the planned ones are published.
+  pack:
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.sums.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          for name in language-server typescript-plugin; do
+            pnpm --dir "packages/$name" pack --pack-destination "$RUNNER_TEMP/tarballs"
+          done
+      - name: SHA-256
+        id: sums
+        working-directory: ${{ runner.temp }}/tarballs
+        run: |
+          sha256sum -- *.tgz | tee "$RUNNER_TEMP/SHA256SUMS"
+          {
+            echo "sha256<<SUMS"
+            cat "$RUNNER_TEMP/SHA256SUMS"
+            echo "SUMS"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarballs
+          path: ${{ runner.temp }}/tarballs/*.tgz
+          if-no-files-found: error
+
+  # The tarballs that will be published, installed outside the workspace the
+  # way users install them.
+  test:
+    needs: [plan, pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          - os: windows-latest
+          - os: ubuntu-latest
+            node: oldest
+    name: test (${{ matrix.os }}${{ matrix.node && ', oldest Node' || '' }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - name: Oldest Node the language server's engines allows
+        if: matrix.node == 'oldest'
+        id: floor
+        run: |
+          RANGE=$(jq -r .engines.node packages/language-server/package.json)
+          [[ "$RANGE" =~ ^\>=([0-9]+)$ ]] || { echo "::error::unexpected engines.node: $RANGE"; exit 1; }
+          echo "version=${BASH_REMATCH[1]}.0.0" >> "$GITHUB_OUTPUT"
+      - if: matrix.node == 'oldest'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.floor.outputs.version }}
+      - if: matrix.node == 'oldest'
+        run: echo "NODE_UNDER_TEST=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-tarballs
+          path: tarballs
+      - name: Same files as packed
+        shell: bash
+        working-directory: tarballs
+        env:
+          SHA256: ${{ needs.pack.outputs.sha256 }}
+        run: |
+          if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+          printf '%s\n' "$SHA256" | $sum -c --strict -
+      - shell: bash
+        run: node scripts/smoke-packages.mjs --tarballs tarballs ${NODE_UNDER_TEST:+--node "$NODE_UNDER_TEST"}
+
+  # Waits for a maintainer's approval of the `npm` environment, then publishes
+  # the tested tarballs and gives each version its tag and GitHub release.
+  # Safe to re-run: what npm or GitHub already has is skipped.
+  publish:
+    needs: [plan, pack, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    concurrency:
+      group: release-npm
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-tarballs
+          path: tarballs
+      - name: Same files as tested
+        working-directory: tarballs
+        env:
+          SHA256: ${{ needs.pack.outputs.sha256 }}
+        run: printf '%s\n' "$SHA256" | sha256sum -c --strict -
+      - name: Publish, tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          PACKAGES: ${{ needs.plan.outputs.packages }}
+        run: |
+          while read -r pkg; do
+            name=$(jq -r .name <<< "$pkg")
+            version=$(jq -r .version <<< "$pkg")
+            folder=$(jq -r .folder <<< "$pkg")
+            tag=$(jq -r .tag <<< "$pkg")
+            tarball="tarballs/$(sed 's/^@//; s/\//-/' <<< "$name")-$version.tgz"
+            [ -f "$tarball" ] || { echo "::error::no tarball $tarball"; exit 1; }
+
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm"
+            else
+              npm publish "$tarball" --access public --provenance --ignore-scripts
+            fi
+
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "release $tag exists"
+            else
+              prerelease=()
+              [[ "$version" == *-* ]] && prerelease=(--prerelease)
+              node scripts/release-npm.mjs notes "$folder" "$version" > notes.md
+              gh release create "$tag" --target "$COMMIT" --title "$tag" --notes-file notes.md "${prerelease[@]}"
+            fi
+          done < <(jq -c '.[]' <<< "$PACKAGES")
