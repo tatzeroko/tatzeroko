@@ -364,6 +364,22 @@ export const cases: readonly SoqlCase[] = [
 		expect: ["Invoice__c.Amount__c"],
 		note: "second subquery",
 	},
+	{
+		id: "C10",
+		dim: "child subqueries",
+		kind: "nav",
+		code: "List<Invoice__c> r = [SELECT Id, (SELECT |Quantity__c FROM Invoice__c.Lines__r) FROM Invoice__c];",
+		expect: ["Line__c.Quantity__c"],
+		note: "dotted FROM names the parent object and the relationship",
+	},
+	{
+		id: "C11",
+		dim: "child subqueries",
+		kind: "nav",
+		code: "List<Invoice__c> r = [SELECT Id, (SELECT Id FROM Invoice__c.|Lines__r) FROM Invoice__c];",
+		expect: ["Line__c.Invoice__c"],
+		note: "dotted FROM: the relationship itself",
+	},
 	// ---------------------------------------------------------------- nested parentheses in a subquery WHERE
 	{
 		id: "N1",

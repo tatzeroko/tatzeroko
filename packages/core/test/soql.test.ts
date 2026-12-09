@@ -64,6 +64,42 @@ describe("names in inline SOQL", () => {
 		});
 	});
 
+	it("reads a dotted FROM as the parent's child relationship", () => {
+		// `FROM Account.Contacts` names the parent object and the relationship.
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT LastNa|me FROM Account.Contacts) FROM Account]",
+			),
+		).toEqual({
+			kind: "field",
+			object: "Contacts",
+			parent: "Account",
+			path: ["LastName"],
+			segment: 0,
+		});
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT LastName FROM Account.Cont|acts) FROM Account]",
+			),
+		).toEqual({
+			kind: "relationship",
+			parent: "Account",
+			relationship: "Contacts",
+		});
+		expect(
+			at(
+				"x = [SELECT Id, (SELECT LastName FROM Accou|nt.Contacts) FROM Account]",
+			),
+		).toEqual({ kind: "object", object: "Account" });
+		// A plain FROM keeps reading the object's own fields.
+		expect(at("x = [SELECT Na|me FROM Account]")).toEqual({
+			kind: "field",
+			object: "Account",
+			path: ["Name"],
+			segment: 0,
+		});
+	});
+
 	it("reads the object after FROM, and objects of semi-joins", () => {
 		expect(at("x = [SELECT Id FROM Accou|nt]")).toEqual({
 			kind: "object",
