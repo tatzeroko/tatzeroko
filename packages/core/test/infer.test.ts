@@ -1,0 +1,392 @@
+import { describe, expect, it } from "vitest";
+import {
+	type FileResolver,
+	parseProject,
+	SemanticWorkspace,
+	WorkspaceModel,
+} from "../src";
+import type { ApexReference } from "../src/index/infer";
+
+// The contract of FileResolver, the Apex resolver, through its public
+// methods: what an expression's value is, which names are in scope, which
+// overload a call selects, how SObject fields and inline SOQL are typed, and
+// what is left undecided. Whatever the tokens do not decide must stay
+// unanswered rather than guessed.
+
+const field = (name: string, type: string, extra = "") =>
+	`<CustomField><fullName>${name}</fullName><type>${type}</type>${extra}</CustomField>`;
+
+const FILES: Record<string, string> = {
+	"/w/app/objects/Order__c/Order__c.object-meta.xml": "<CustomObject/>",
+	"/w/app/objects/Order__c/fields/Total__c.field-meta.xml": field(
+		"Total__c",
+		"Currency",
+	),
+	"/w/app/objects/Order__c/fields/Parent__c.field-meta.xml": field(
+		"Parent__c",
+		"Lookup",
+		"<referenceTo>Order__c</referenceTo><relationshipName>Kids</relationshipName>",
+	),
+	"/w/app/classes/Base.cls": `public virtual class Base {
+	public String id;
+	public virtual Base self() { return this; }
+	public void run(Integer i) {}
+	public void run(String s) {}
+	public void run() {}
+	public static Base make() { return null; }
+}`,
+	"/w/app/classes/Svc.cls": `public class Svc extends Base {
+	public class Row { public Order__c order; public List<Row> kids; }
+	public enum Status { OPEN, DONE }
+	public Status state;
+	public Map<String, List<Svc>> byName;
+	public static List<Row> load(Id x) { return null; }
+	void inside() { super.self(); state.name(); }
+}`,
+	"/w/app/classes/Unknown.cls": `public class Unknown extends Missing {
+	void m(Svc arg) { helper(); arg.run(); nothing.run(); }
+}`,
+};
+
+const PROBE = "/w/app/classes/Probe.cls";
+
+const workspace = new SemanticWorkspace();
+workspace.setModel(
+	new WorkspaceModel([
+		parseProject(
+			"/w/sfdx-project.json",
+			'{"packageDirectories":[{"path":"app"}]}',
+		),
+	]),
+);
+for (const [file, text] of Object.entries(FILES)) {
+	workspace.update(file, text);
+}
+
+/** A method body of `Probe`, whose parameters and field the cases use. */
+const probe = (body: string) => `public class Probe {
+	private Svc field;
+	void m(Svc arg, List<Svc> list, Map<String, Svc> map, Integer n) {
+		${body}
+	}
+}`;
+
+/** The resolver of a text with `|` at the cursor, and the cursor's token. */
+function at(text: string, file = PROBE) {
+	const offset = text.indexOf("|");
+	const source = text.replace("|", "");
+	workspace.update(file, source);
+	const resolver = workspace.resolver(file, source);
+	let token = 0;
+	while (
+		token < resolver.tokens.count &&
+		resolver.tokens.start[token] !== offset
+	) {
+		token++;
+	}
+	expect(token, "a token starts at the cursor").toBeLessThan(
+		resolver.tokens.count,
+	);
+	return { resolver, token, offset };
+}
+
+const describeReference = (reference: ApexReference) => {
+	switch (reference.kind) {
+		case "type":
+			return `type ${reference.target.type.name}`;
+		case "member": {
+			const { owner, member } = reference;
+			const params =
+				member.kind === "method"
+					? `(${member.params.map((param) => param.type).join(", ")})`
+					: "";
+			return `${member.kind} ${owner.type.name}.${member.name}${params}`;
+		}
+		case "variable":
+			return `variable ${reference.use.type}`;
+		case "sobjectField":
+			return `field ${reference.object.type}.${reference.field}`;
+	}
+};
+
+/** The type of the receiver before the member name at the cursor. */
+function valueBefore(body: string): string | undefined {
+	const { resolver, token } = at(probe(body));
+	const value = resolver.receiverOf(token).value;
+	return value && `${value.use.type}${value.isType ? " (a type)" : ""}`;
+}
+
+/** What the name at the cursor refers to. */
+function referencesAt(text: string, file = PROBE): string[] {
+	const { resolver, offset } = at(text, file);
+	return resolver.at(offset).references.map(describeReference);
+}
+
+const references = (body: string) => referencesAt(probe(body));
+
+/** What the name at `marked`, put in place of `needle`, refers to in a fixture file. */
+function referencesInFixture(file: string, needle: string, marked: string) {
+	try {
+		return referencesAt(FILES[file].replace(needle, marked), file);
+	} finally {
+		workspace.update(file, FILES[file]);
+	}
+}
+
+describe("FileResolver: the value of an expression", () => {
+	it.each([
+		["a parameter", "arg.|id;", "Svc"],
+		["a field of the enclosing class", "field.|id;", "Svc"],
+		["this", "this.field.|id;", "Svc"],
+		["a method's return type", "arg.self().|id;", "Base"],
+		["a chain of calls", "arg.self().self().|run();", "Base"],
+		["a static method", "Base.make().|id;", "Base"],
+		["a type before a static member", "Svc.|load(null);", "Svc (a type)"],
+		["an index into a list", "list[0].|id;", "Svc"],
+		["List.get", "list.get(0).|id;", "Svc"],
+		["Map.get", "map.get('a').|id;", "Svc"],
+		["Map.values", "map.values().|size();", "List<Svc>"],
+		["nested collections", "arg.byName.get('x')[0].|id;", "Svc"],
+		["a cast", "((Svc) thing).|id;", "Svc"],
+		["new", "new Svc().|id;", "Svc"],
+		["new of an inner type", "new Svc.Row().|kids;", "Svc.Row"],
+		["a collection initializer", "new List<Svc>{}.|size();", "List<Svc>"],
+		["a string literal", "'a'.|length();", "String"],
+		["an enum value", "Svc.Status.OPEN.|name();", "Svc.Status"],
+		[
+			"an inner type's field through a list",
+			"List<Svc.Row> rows; rows[0].kids[0].order.|Total__c;",
+			"Order__c",
+		],
+		[
+			"a declared type, not the assigned one",
+			"Object o = arg; o.|id;",
+			"Object",
+		],
+	])("%s", (_, body, expected) => {
+		expect(valueBefore(body)).toBe(expected);
+	});
+
+	it("keeps a type as written in the file that declares it", () => {
+		const { resolver, token } = at(probe("arg.state.|name();"));
+		expect(resolver.receiverOf(token).value?.use).toEqual({
+			type: "Status",
+			file: "/w/app/classes/Svc.cls",
+		});
+	});
+
+	it("reads super as the superclass", () => {
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Svc.cls",
+				"super.self()",
+				"super.|self()",
+			),
+		).toEqual(["method Base.self()"]);
+	});
+
+	it.each([
+		["a name nothing declares", "nobody.|x;"],
+		["a conditional expression", "(n > 0 ? arg : arg).|id;"],
+		["a query in a string", "Database.query('x').|size();"],
+	])("gives no value for %s", (_, body) => {
+		expect(valueBefore(body)).toBeUndefined();
+	});
+});
+
+describe("FileResolver: scope", () => {
+	it("prefers a local to a field of the same name", () => {
+		expect(valueBefore("{ String field; field.|length(); }")).toBe("String");
+	});
+
+	it("prefers a local to a parameter of the same name", () => {
+		expect(valueBefore("{ String arg; arg.|length(); }")).toBe("String");
+	});
+
+	it("sees a variable only after its declaration", () => {
+		expect(valueBefore("later.|id; Svc later;")).toBeUndefined();
+	});
+
+	it("sees a block's variable only inside the block", () => {
+		expect(valueBefore("{ Svc inner; } inner.|id;")).toBeUndefined();
+	});
+
+	it("sees a loop variable inside its loop only", () => {
+		expect(valueBefore("for (Svc s : list) { s.|id; }")).toBe("Svc");
+		expect(
+			valueBefore("for (Integer i = 0; i < n; i++) { i.|format(); }"),
+		).toBe("Integer");
+		expect(valueBefore("for (Svc s : list) {} s.|id;")).toBeUndefined();
+	});
+
+	it("types a catch variable", () => {
+		expect(
+			valueBefore("try {} catch (DmlException e) { e.|getMessage(); }"),
+		).toBe("DmlException");
+	});
+
+	it("ignores case, as Apex does", () => {
+		expect(valueBefore("ARG.|ID;")).toBe("Svc");
+		expect(references("ARG.|ID;")).toEqual(["field Base.id"]);
+	});
+
+	it("resolves a bare name as a member of the enclosing type", () => {
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Svc.cls",
+				"state.name()",
+				"|state.name()",
+			),
+		).toEqual(["field Svc.state"]);
+	});
+});
+
+describe("FileResolver: members and overloads", () => {
+	it("finds an inherited member on its declaring type", () => {
+		expect(references("arg.|id;")).toEqual(["field Base.id"]);
+	});
+
+	it.each([
+		["an Integer literal", "arg.|run(1);", ["method Base.run(Integer)"]],
+		["a String literal", "arg.|run('s');", ["method Base.run(String)"]],
+		["no arguments", "arg.|run();", ["method Base.run()"]],
+		["a typed variable", "arg.|run(n);", ["method Base.run(Integer)"]],
+	])("selects the overload for %s", (_, body, expected) => {
+		expect(references(body)).toEqual(expected);
+	});
+
+	it("keeps every overload an argument of unknown type could select", () => {
+		expect(references("arg.|run(unknown);")).toEqual([
+			"method Base.run(Integer)",
+			"method Base.run(String)",
+		]);
+	});
+
+	it("selects nothing when no overload takes that many arguments", () => {
+		expect(references("arg.|run(1, 2);")).toEqual([]);
+	});
+
+	it("keeps the receiver's type when the member is not found", () => {
+		const { resolver, offset } = at(probe("arg.|nothing;"));
+		const result = resolver.at(offset);
+		expect(result.references).toEqual([]);
+		expect(result.receiver?.type).toBe("Svc");
+	});
+});
+
+describe("FileResolver: SObject fields and inline SOQL", () => {
+	it("types a field from its metadata", () => {
+		expect(valueBefore("Order__c o; o.Total__c.|format();")).toBe("Decimal");
+		expect(references("Order__c o; o.|Total__c;")).toEqual([
+			"field Order__c.Total__c",
+		]);
+	});
+
+	it("follows a lookup's relationship to its object", () => {
+		expect(valueBefore("Order__c o; o.Parent__r.|Total__c;")).toBe("Order__c");
+	});
+
+	it.each([
+		["a query", "[SELECT Id FROM Order__c].|size();", "List<Order__c>"],
+		["a row of a query", "[SELECT Id FROM Order__c][0].|Total__c;", "Order__c"],
+		["COUNT()", "[SELECT COUNT() FROM Order__c].|format();", "Integer"],
+		[
+			"an aggregate query",
+			"[SELECT MAX(Total__c) m FROM Order__c].|size();",
+			"List<AggregateResult>",
+		],
+		[
+			"a loop over a query",
+			"for (Order__c o : [SELECT Id FROM Order__c]) { o.|Total__c; }",
+			"Order__c",
+		],
+		[
+			"a map built from a query",
+			"Map<Id, Order__c> byId = new Map<Id, Order__c>([SELECT Id FROM Order__c]); byId.get(null).|Total__c;",
+			"Order__c",
+		],
+	])("types %s", (_, body, expected) => {
+		expect(valueBefore(body)).toBe(expected);
+	});
+});
+
+describe("FileResolver: declarations", () => {
+	it("reads a declaration's type and its name", () => {
+		expect(references("|Svc x;")).toEqual(["type Svc"]);
+		expect(references("Svc |x;")).toEqual(["variable Svc"]);
+	});
+
+	it("answers at an offset touching the end of a name", () => {
+		const text = probe("arg.id|;");
+		const offset = text.indexOf("|");
+		const source = text.replace("|", "");
+		workspace.update(PROBE, source);
+		const resolver: FileResolver = workspace.resolver(PROBE, source);
+		expect(resolver.at(offset).references.map(describeReference)).toEqual([
+			"field Base.id",
+		]);
+	});
+
+	it("answers nothing between names", () => {
+		const text = probe("arg . id;");
+		workspace.update(PROBE, text);
+		const resolver = workspace.resolver(PROBE, text);
+		expect(resolver.at(text.indexOf(" . ") + 1).references).toEqual([]);
+	});
+});
+
+describe("FileResolver: what stays undecided", () => {
+	const UNKNOWN = "/w/app/classes/Unknown.cls";
+	const undecided = (needle: string, isType = false) => {
+		try {
+			const { resolver, token } = at(
+				FILES[UNKNOWN].replace(needle, `|${needle}`),
+				UNKNOWN,
+			);
+			return resolver.isUndecided(token, isType);
+		} finally {
+			workspace.update(UNKNOWN, FILES[UNKNOWN]);
+		}
+	};
+
+	it("leaves a bare name undecided in a class with an unknown ancestor", () => {
+		expect(undecided("helper();")).toBe(true);
+	});
+
+	it("leaves a member undecided only when its receiver is unknown", () => {
+		expect(undecided("run(); nothing")).toBe(false);
+		expect(undecided("run(); }")).toBe(true);
+	});
+
+	it("decides a bare name in a class whose ancestors are all known", () => {
+		const { resolver, token } = at(probe("|unknownHelper();"));
+		expect(resolver.isUndecided(token, false)).toBe(false);
+	});
+});
+
+describe("FileResolver: occurrences and member accesses", () => {
+	it("lists every identifier spelled a name, ignoring case, in file order", () => {
+		const text = probe("arg.run(); ARG.id; 'arg'; // arg\n");
+		workspace.update(PROBE, text);
+		const resolver = workspace.resolver(PROBE, text);
+		const offsets = [...resolver.occurrences("arg")].map(
+			({ offset }) => offset,
+		);
+		// The parameter's declaration and both uses; not the string or comment.
+		expect(offsets).toEqual([
+			text.indexOf("Svc arg") + "Svc ".length,
+			text.indexOf("arg.run"),
+			text.indexOf("ARG.id"),
+		]);
+	});
+
+	it("lists the names after a dot", () => {
+		const text = probe("arg.self().run(); Base.make();");
+		workspace.update(PROBE, text);
+		const resolver = workspace.resolver(PROBE, text);
+		const names = [...resolver.memberAccesses()].map((token) =>
+			text.slice(resolver.tokens.start[token], resolver.tokens.end[token]),
+		);
+		expect(names).toEqual(["self", "run", "make"]);
+	});
+});
