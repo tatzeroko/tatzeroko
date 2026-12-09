@@ -267,6 +267,12 @@ describe("scanWorkspace", () => {
 			expect(isRelevantPath(root, `${root}/f/classes/A.cls`)).toBe(true);
 			expect(isRelevantPath(root, `${root}/node_modules/x/B.cls`)).toBe(false);
 			expect(isRelevantPath(root, `${root}/.git/index`)).toBe(false);
+			// Only below the root: not beside it, above it or elsewhere.
+			expect(isRelevantPath(root, `${root}-other/f/classes/A.cls`)).toBe(false);
+			expect(isRelevantPath(root, "/elsewhere/old/A.cls")).toBe(false);
+			expect(isRelevantPath(root, path.dirname(root))).toBe(false);
+			expect(isRelevantPath(`${root}/`, `${root}/f/classes/A.cls`)).toBe(true);
+			expect(isRelevantPath("/", "/f/classes/A.cls")).toBe(true);
 			// The folders the walk entered, and those it skipped.
 			expect(isWalkedFolder(root, `${root}/f/classes.bak`)).toBe(true);
 			expect(isWalkedFolder(root, `${root}/f/lwc/btn/__tests__`)).toBe(true);

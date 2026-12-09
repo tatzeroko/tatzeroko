@@ -504,3 +504,63 @@ describe("WorkspaceService", () => {
 		},
 	);
 });
+
+describe("WorkspaceService and files outside its folders", () => {
+	const FOO = "public class Foo {\n\tpublic static void run() {}\n}\n";
+	const CALLER =
+		"public class Caller {\n\tvoid go() {\n\t\tFoo.run();\n\t}\n}\n";
+	// An older copy of the same class, opened from elsewhere to compare.
+	const OLD_FOO =
+		"public class Foo {\n\tpublic static void run() {}\n\tvoid again() { run(); }\n}\n";
+
+	let base: string;
+	let service: WorkspaceService;
+
+	const write = (file: string, text: string) => {
+		fs.mkdirSync(path.dirname(path.join(base, file)), { recursive: true });
+		fs.writeFileSync(path.join(base, file), text);
+		return path.join(base, file);
+	};
+
+	beforeEach(async () => {
+		base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz ls ")));
+		// No sfdx-project.json: every class of the folder is one project's.
+		write("workspace/force-app/classes/Foo.cls", FOO);
+		write("workspace/force-app/classes/Caller.cls", CALLER);
+		service = createWorkspaceService({
+			roots: [path.join(base, "workspace")],
+			onTypings: () => {},
+		});
+		await service.initialize();
+	});
+
+	afterEach(() => {
+		service.dispose();
+		fs.rmSync(base, { recursive: true, force: true });
+	});
+
+	it("never index a file opened, edited, changed or closed outside them", async () => {
+		const caller = path.join(base, "workspace/force-app/classes/Caller.cls");
+		const foo = path.join(base, "workspace/force-app/classes/Foo.cls");
+		const ask = () => ({
+			foo: service.definitions(caller, CALLER, CALLER.indexOf("Foo.run")),
+			run: service.definitions(caller, CALLER, CALLER.indexOf("run();")),
+		});
+		const before = ask();
+		expect(before.foo.map(({ file }) => file)).toEqual([foo]);
+		expect(before.run.map(({ file }) => file)).toEqual([foo]);
+
+		const outside = write("elsewhere/old/Foo.cls", OLD_FOO);
+		service.documentChanged(outside, OLD_FOO);
+		expect(ask()).toEqual(before);
+		service.documentChanged(outside, `${OLD_FOO}\n`);
+		expect(ask()).toEqual(before);
+		service.filesChanged([outside]);
+		await service.idle();
+		expect(ask()).toEqual(before);
+		service.documentClosed(outside);
+		await service.idle();
+		expect(ask()).toEqual(before);
+		expect(service.openText(outside)).toBeUndefined();
+	});
+});
