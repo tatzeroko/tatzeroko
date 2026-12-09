@@ -1,4 +1,5 @@
 import { type ApexIndex, platformName } from "../index/apex-index";
+import type { FileResolver } from "../index/infer";
 import { propertyOfAttribute } from "../lwc/facts";
 import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
@@ -6,6 +7,7 @@ import type { LinkTarget } from "../metadata/link-target";
 import { labelUsesInApex, type NamedUse, namedModule } from "../metadata/named";
 import { importableMethods, SCHEMA_MODULE } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
+import { isApexFile } from "../workspace/scan";
 import {
 	createResolver,
 	labelIsPlatform,
@@ -47,7 +49,12 @@ export async function referencesAt(
 	readText: ReadText,
 ): Promise<ReferenceReport> {
 	const { apex, sobjects } = indexes;
-	const symbols = symbolsAt(indexes, file, text, offset);
+	// One resolver for an asked Apex file: for its symbols, and again where
+	// the file is searched for uses, so it is lexed once.
+	const asked = isApexFile(file)
+		? createResolver(indexes, file, text)
+		: undefined;
+	const symbols = symbolsAt(indexes, file, text, offset, asked);
 	const names = new Set(symbols.map(nameOf));
 	if (symbols.length === 0 || names.size > 1) {
 		return { references: [], undecided: [], complete: false };
@@ -56,7 +63,7 @@ export async function referencesAt(
 	// One kind for all of them: symbolsAt never mixes kinds.
 	const [symbol] = symbols;
 	if (symbol.kind === "named") {
-		return namedReferences(indexes, symbols, file, text, readText);
+		return namedReferences(indexes, symbols, file, text, readText, asked);
 	}
 
 	if (symbol.kind === "api") {
@@ -92,7 +99,10 @@ export async function referencesAt(
 			continue;
 		}
 
-		const resolver = createResolver(indexes, candidate, source);
+		const resolver =
+			candidate === file && asked
+				? asked
+				: createResolver(indexes, candidate, source);
 		for (const { offset: occurrence, token } of resolver.occurrences(name)) {
 			const span = {
 				file: candidate,
@@ -434,6 +444,8 @@ async function namedReferences(
 	file: string,
 	text: string,
 	readText: ReadText,
+	/** The asked file's resolver, when it is an Apex file. */
+	asked: FileResolver | undefined,
 ): Promise<ReferenceReport> {
 	const targets = new Set(symbols.map(keyOf));
 	const definitions = symbols.flatMap((symbol) =>
@@ -532,7 +544,10 @@ async function namedReferences(
 				continue;
 			}
 
-			const { uses, dynamic } = labelUsesInApex(source);
+			const { uses, dynamic } = labelUsesInApex(
+				source,
+				candidate === file ? asked?.tokens : undefined,
+			);
 			for (const use of uses) {
 				if (
 					use.name.toLowerCase() === name.toLowerCase() &&

@@ -7,7 +7,10 @@ import { blankXmlComments } from "./named";
 
 /** A field from source metadata or from a describe file. */
 export type SObjectField = {
-	/** API name as its project writes it, without the namespace prefix. */
+	/**
+	 * API name as its project writes it, without the namespace prefix, except
+	 * in a view from outside the namespace, which adds it.
+	 */
 	readonly name: string;
 	/** Metadata type, e.g. `Text`. Empty for described fields. */
 	readonly type: string;
@@ -29,6 +32,11 @@ export type SObjectField = {
 	readonly file: string;
 	/** Offset of the name in `file`. */
 	readonly offset: number;
+	/**
+	 * Length of the name at `offset`, when `name` is longer: a view from
+	 * outside the namespace prefixes `name`, not the file.
+	 */
+	readonly nameLength?: number;
 	readonly position: Position;
 };
 
@@ -358,6 +366,7 @@ export class SObjectIndex {
 						fields.set(prefix + source.field.name.toLowerCase(), {
 							...source.field,
 							name: prefix + source.field.name,
+							...(prefix ? { nameLength: source.field.name.length } : {}),
 							...(isUnprefixedCustom
 								? { referenceTo: prefix + referenceTo }
 								: {}),

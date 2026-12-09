@@ -74,7 +74,7 @@ export function symbolsAt(
 	offset: number,
 	resolver?: FileResolver,
 ): SemanticSymbol[] {
-	const { model, apex, sobjects, named } = indexes;
+	const { model, sobjects, named } = indexes;
 	if (namedKindOf(file) !== undefined) {
 		// The text asked about may be unsaved.
 		const index = new NamedIndex(model);
@@ -93,17 +93,7 @@ export function symbolsAt(
 			return soqlSymbols(sobjects, query, file);
 		}
 
-		const found = apexResolver
-			.at(offset)
-			.references.flatMap((reference) => toSymbol(sobjects, reference));
-		if (found.length > 0 || !labelIsPlatform(apex, file)) {
-			return found;
-		}
-
-		const use = labelUsesInApex(text).uses.find((candidate) =>
-			covers(candidate, offset),
-		);
-		return use ? namedOf(named, use, file) : [];
+		return apexSymbolsOutsideSoql(indexes, file, offset, apexResolver);
 	}
 
 	const project = model.projectOf(file);
@@ -178,6 +168,33 @@ export function symbolsAt(
 
 	const found = importAt(imports, text, offset);
 	return found ? moduleSymbols(indexes, found.module, project) : [];
+}
+
+/**
+ * Declarations the name at an offset of an Apex file stands for, for a caller
+ * that already knows the offset is not in inline SOQL: what the resolver
+ * finds there, or else, in a file where `Label` is the platform's, a custom
+ * label the offset names. `resolver` must be the file's, for the text asked
+ * about; its tokens are reused, so the file is not lexed again.
+ */
+export function apexSymbolsOutsideSoql(
+	{ apex, sobjects, named }: WorkspaceIndexes,
+	file: string,
+	offset: number,
+	resolver: FileResolver,
+): SemanticSymbol[] {
+	const found = resolver
+		.at(offset)
+		.references.flatMap((reference) => toSymbol(sobjects, reference));
+	if (found.length > 0 || !labelIsPlatform(apex, file)) {
+		return found;
+	}
+
+	const { tokens } = resolver;
+	const use = labelUsesInApex(tokens.text, tokens, offset).uses.find(
+		(candidate) => covers(candidate, offset),
+	);
+	return use ? namedOf(named, use, file) : [];
 }
 
 /**
@@ -449,7 +466,7 @@ function fieldSymbolsIn(
 				// A describe class holds many fields, a metadata file one.
 				(!isDescribeFile(file) ||
 					(field.offset <= offset &&
-						offset <= field.offset + field.name.length)),
+						offset <= field.offset + (field.nameLength ?? field.name.length))),
 		)
 		.map(fieldSymbol);
 }
