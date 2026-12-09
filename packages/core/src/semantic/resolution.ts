@@ -444,7 +444,7 @@ function fieldSymbolsIn(
 				// A describe class holds many fields, a metadata file one.
 				(!isDescribeFile(file) ||
 					(field.offset <= offset &&
-						offset <= field.offset + field.name.length)),
+						offset <= field.offset + (field.nameLength ?? field.name.length))),
 		)
 		.map(fieldSymbol);
 }

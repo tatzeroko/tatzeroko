@@ -557,7 +557,8 @@ describe("generated declarations", () => {
 });
 
 describe("SObject namespaces", () => {
-	const { ws } = workspace({
+	const USES = "/w/app/classes/UsesManaged.cls";
+	const { ws, define } = workspace({
 		"/w/ns/src/objects/Thing__c/fields/A__c.field-meta.xml": field(
 			"A__c",
 			"Text",
@@ -566,6 +567,21 @@ describe("SObject namespaces", () => {
 			"Extra__c",
 			"Checkbox",
 		),
+		[USES]: `public class UsesManaged {
+	void go(ns__Thing__c thing, Account account) {
+		String a = thing.ns__A__c;
+		Boolean extra = account.ns__Extra__c;
+		List<ns__Thing__c> rows = [SELECT ns__A__c FROM ns__Thing__c];
+	}
+}`,
+	});
+
+	it("leads a prefixed name to exactly the unprefixed name its file declares", () => {
+		expect(define(USES, "ns__A__c")).toEqual(["A__c.field-meta.xml:1 A__c"]);
+		expect(define(USES, "ns__Extra__c")).toEqual([
+			"Extra__c.field-meta.xml:1 Extra__c",
+		]);
+		expect(define(USES, "ns__A__c", 1)).toEqual(["A__c.field-meta.xml:1 A__c"]);
 	});
 
 	it("prefixes managed names outside their namespace only", () => {

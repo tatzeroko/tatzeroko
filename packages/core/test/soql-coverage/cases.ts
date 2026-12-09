@@ -1207,7 +1207,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |ns__Score__c FROM Account];",
 		expect: ["Account.Score__c (ns)"],
 		note: "namespaced field on a standard object",
-		known: "#133",
 	},
 	{
 		id: "E7",
@@ -1216,7 +1215,6 @@ export const cases: readonly SoqlCase[] = [
 		top: true,
 		code: "List<ns__Widget__c> r = [SELECT |ns__Size__c FROM ns__Widget__c];",
 		expect: ["Widget__c.Size__c (ns)"],
-		known: "#133",
 	},
 	{
 		id: "E8",
@@ -1234,7 +1232,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<ns__Gadget__c> r = [SELECT ns__Widget__r.|ns__Size__c FROM ns__Gadget__c];",
 		expect: ["Widget__c.Size__c (ns)"],
 		note: "namespaced parent path",
-		known: "#133",
 	},
 	{
 		id: "E10",
@@ -1370,7 +1367,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "Decimal d = acc.|ns__Score__c;",
 		expect: ["Account.Score__c (ns)"],
 		note: "control for E6 span",
-		known: "#133",
 	},
 	{
 		id: "CT4",
