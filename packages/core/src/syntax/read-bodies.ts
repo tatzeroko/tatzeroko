@@ -187,7 +187,11 @@ function readMembers(reader: Reader, from: number, to: number, parent: number) {
 			headerHas(reader, headerStart, headerEnd, "class") ||
 			headerHas(reader, headerStart, headerEnd, "interface")
 		) {
-			readMembers(reader, i + 1, close, parent);
+			// Apex nests types one level deep; past the limit, bodies go unread.
+			if (enter(reader)) {
+				readMembers(reader, i + 1, close, parent);
+			}
+			leave(reader);
 		} else if (headerHas(reader, headerStart, headerEnd, "enum")) {
 			// Values only.
 		} else if (kindAt(reader, headerEnd) === RPAREN) {
@@ -446,7 +450,9 @@ function endStatement(
 		return next + 1;
 	}
 	tree.flags[statement] |= Flag.Missing;
-	// A statement always takes at least one token, so the caller advances.
+	// Every statement reader takes a first token today, but the loops that
+	// call this one advance only by what it returns: a statement that took
+	// nothing would repeat forever, so it takes its first token as an error.
 	if (next === tree.first[statement]) {
 		tree.kind[statement] = Syntax.Error;
 		next++;
@@ -455,6 +461,11 @@ function endStatement(
 	return next;
 }
 
+/**
+ * `if (…) … else if (…) … else …`. Each `else if` is a child of the `if`
+ * before it, but the chain is read in a loop, so that no length of chain
+ * exhausts the stack or counts as nesting.
+ */
 function readIf(
 	reader: Reader,
 	i: number,
@@ -462,13 +473,30 @@ function readIf(
 	parent: number,
 ): number {
 	const { tree } = reader;
-	const statement = tree.add(Syntax.If, i, parent);
-	let next = readHeader(reader, i + 1, stop, statement);
-	next = readSubstatement(reader, next, stop, statement);
-	if (next < stop && isWord(reader, next, "else")) {
+	const first = tree.add(Syntax.If, i, parent);
+	let statement = first;
+	let next: number;
+	for (;;) {
+		next = readHeader(reader, tree.first[statement] + 1, stop, statement);
+		next = readSubstatement(reader, next, stop, statement);
+		if (next >= stop || !isWord(reader, next, "else")) {
+			break;
+		}
+		if (next + 1 < stop && isWord(reader, next + 1, "if")) {
+			statement = tree.add(Syntax.If, next + 1, statement);
+			continue;
+		}
 		next = readSubstatement(reader, next + 1, stop, statement);
+		break;
 	}
-	tree.last[statement] = next - 1;
+
+	// The whole chain ends where its last statement does.
+	for (let node = statement; ; node = tree.parent[node]) {
+		tree.last[node] = next - 1;
+		if (node === first) {
+			break;
+		}
+	}
 	return next;
 }
 
@@ -697,11 +725,23 @@ function readSubstatement(
 	stop: number,
 	parent: number,
 ): number {
-	if (i >= stop || kindAt(reader, i) === RBRACE) {
+	const tokenKind = kindAt(reader, i);
+	if (i >= stop || tokenKind === RBRACE) {
 		reader.tree.flags[parent] |= Flag.Missing;
 		return i;
 	}
-	return readStatement(reader, i, stop, parent);
+	// A block counts its own depth; a statement without braces
+	// (`if (a) for (;;) do …`) nests too.
+	if (tokenKind === LBRACE) {
+		return readBlock(reader, i, stop, parent);
+	}
+	if (!enter(reader)) {
+		leave(reader);
+		return readError(reader, i, stop, parent);
+	}
+	const next = readStatement(reader, i, stop, parent);
+	leave(reader);
+	return next;
 }
 
 /** `(condition)` of `if`/`while`/`do`; returns the token after it. */
@@ -1471,36 +1511,57 @@ function markQuery(reader: Reader, query: number) {
 	if (tree.a[query] < 0) {
 		tree.flags[query] |= Flag.Missing;
 	}
-	// Called as the query ends, so every node after it is its own.
-	for (let clause = query + 1; clause < tree.count; clause++) {
-		if (tree.parent[clause] !== query || tree.kind[clause] !== Syntax.Clause) {
+	// Called as the query ends, so every node after it is its own, and each
+	// child's subtree ends where the next child starts.
+	let clause = -1;
+	for (let node = query + 1; node <= tree.count; node++) {
+		const isEnd = node === tree.count;
+		if (!isEnd && tree.parent[node] !== query) {
 			continue;
 		}
-		if (tree.a[clause] === Clause.GroupBy) {
-			tree.flags[query] |= Flag.Aggregate;
+		if (clause >= 0) {
+			markClause(reader, query, clause, node);
 		}
-		if (tree.a[clause] !== Clause.Select) {
-			continue;
-		}
-		const first = tree.first[clause];
-		if (
-			isWord(reader, first + 1, "count") &&
-			kindAt(reader, first + 2) === LPAREN &&
-			kindAt(reader, first + 3) === RPAREN &&
-			isWord(reader, first + 4, "from")
-		) {
-			tree.flags[query] |= Flag.RowCount;
-		}
-		if (hasAggregateCall(reader, clause)) {
-			tree.flags[query] |= Flag.Aggregate;
-		}
+		clause = !isEnd && tree.kind[node] === Syntax.Clause ? node : -1;
 	}
 }
 
-function hasAggregateCall(reader: Reader, clause: number): boolean {
+/** Flags a query for one of its clauses, whose subtree ends before `end`. */
+function markClause(
+	reader: Reader,
+	query: number,
+	clause: number,
+	end: number,
+) {
+	const { tree } = reader;
+
+	if (tree.a[clause] === Clause.GroupBy) {
+		tree.flags[query] |= Flag.Aggregate;
+	}
+	if (tree.a[clause] !== Clause.Select) {
+		return;
+	}
+	const first = tree.first[clause];
+	if (
+		isWord(reader, first + 1, "count") &&
+		kindAt(reader, first + 2) === LPAREN &&
+		kindAt(reader, first + 3) === RPAREN &&
+		isWord(reader, first + 4, "from")
+	) {
+		tree.flags[query] |= Flag.RowCount;
+	}
+	if (hasAggregateCall(reader, clause, end)) {
+		tree.flags[query] |= Flag.Aggregate;
+	}
+}
+
+function hasAggregateCall(
+	reader: Reader,
+	clause: number,
+	clauseEnd: number,
+): boolean {
 	const { tree } = reader;
 	let subquery = clause + 1;
-	const clauseEnd = tree.end(clause);
 	for (let i = tree.first[clause] + 1; i <= tree.last[clause]; i++) {
 		// Skip the tokens of nested subqueries.
 		while (

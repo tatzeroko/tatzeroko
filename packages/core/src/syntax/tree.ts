@@ -168,16 +168,12 @@ export class SyntaxTree {
 		this.ends = ends;
 	}
 
-	/** The node after this one's subtree. While reading, a walk; once sealed, a lookup. */
+	/** The node after this one's subtree. Only once sealed: `readBodies` returns trees sealed. */
 	end(node: number): number {
-		if (this.ends) {
-			return this.ends[node];
+		if (!this.ends) {
+			throw new Error("SyntaxTree.end before seal");
 		}
-		let next = node + 1;
-		while (next < this.count && this.isInside(next, node)) {
-			next++;
-		}
-		return next;
+		return this.ends[node];
 	}
 
 	/** Children in source order. */
@@ -192,25 +188,6 @@ export class SyntaxTree {
 
 	has(node: number, flag: number): boolean {
 		return (this.flags[node] & flag) !== 0;
-	}
-
-	/** Whether `node` is in the subtree of `ancestor`. */
-	isInside(node: number, ancestor: number): boolean {
-		for (
-			let current = this.parent[node];
-			current >= 0;
-			current = this.parent[current]
-		) {
-			if (current === ancestor) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Bytes held by the node arrays at their current capacity, and the subtree index. */
-	get retainedBytes(): number {
-		return this.kind.length * 22 + (this.ends?.byteLength ?? 0);
 	}
 
 	private grow() {

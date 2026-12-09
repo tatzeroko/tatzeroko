@@ -186,6 +186,81 @@ describe("SOQL", () => {
 	});
 });
 
+describe("ranges", () => {
+	it("maps token ranges to UTF-16 offsets around text outside the BMP", () => {
+		const tree = read(
+			"/* 😀 */ String s = '😀 é'; r = [SELECT Id FROM Account WHERE Name = '𝒜' AND Id = :s]; }}",
+		);
+		expect(checkCoverage(tree)).toEqual([]);
+		const [declaration] = nodesOf(tree, Syntax.LocalDeclaration);
+		expect(textOf(tree, declaration)).toBe("String s = '😀 é';");
+		const [query] = nodesOf(tree, Syntax.Query);
+		expect(textOf(tree, query)).toBe(
+			"[SELECT Id FROM Account WHERE Name = '𝒜' AND Id = :s]",
+		);
+		expect(textOf(tree, nodesOf(tree, Syntax.Bind)[0])).toBe(":s");
+	});
+});
+
+describe("deep and long input", () => {
+	// Each shape nests or repeats far beyond real code, and would exhaust the
+	// stack if any path recursed without the depth limit.
+	const DEPTH = 20_000;
+	const shapes: Record<string, string> = {
+		parentheses: `x = ${"(".repeat(DEPTH)}1${")".repeat(DEPTH)};`,
+		"unclosed calls": `x = ${"f(".repeat(DEPTH)}`,
+		blocks: `${"{".repeat(DEPTH)}${"}".repeat(DEPTH)}`,
+		"statements without braces": `${"if (a) for (;;) while (b) do ".repeat(DEPTH / 4)}x();`,
+		initializers: `x = ${"new List<Object>{".repeat(DEPTH)}${"}".repeat(DEPTH)};`,
+		subqueries: `x = [SELECT ${"(SELECT ".repeat(DEPTH)}Id FROM A${")".repeat(DEPTH)} FROM B];`,
+		binds: `x = [SELECT Id FROM A WHERE B = ${":(".repeat(DEPTH)}1${")".repeat(DEPTH)}];`,
+	};
+	for (const [shape, body] of Object.entries(shapes)) {
+		it(`reads nested ${shape} without throwing, covering every token`, () => {
+			expect(checkCoverage(read(`${body}\n}}`))).toEqual([]);
+		});
+	}
+
+	it("reads nested type bodies without throwing", () => {
+		const nested = `${"class A { ".repeat(DEPTH)}void m() { x(); }${" }".repeat(DEPTH)}`;
+		expect(checkCoverage(readBodies(tokenize(nested)))).toEqual([]);
+		const unclosed = "interface I { enum E { A } class B { ".repeat(DEPTH);
+		expect(checkCoverage(readBodies(tokenize(unclosed)))).toEqual([]);
+		// Within the limit, an inner class's methods are read.
+		const inner = readBodies(
+			tokenize("class A { class B { void m() { x(); } } }"),
+		);
+		expect(nodesOf(inner, Syntax.Body)).toHaveLength(1);
+	});
+
+	it("reads an else-if chain of any length as nested ifs, not as nesting depth", () => {
+		const length = 5_000;
+		const tree = read(
+			`if (a) x(); ${"else if (b) y(); ".repeat(length)}else z(); }}`,
+		);
+		const ifs = nodesOf(tree, Syntax.If);
+		expect(ifs).toHaveLength(length + 1);
+		expect(nodesOf(tree, Syntax.Error)).toEqual([]);
+		for (let k = 1; k < ifs.length; k++) {
+			expect(tree.parent[ifs[k]]).toBe(ifs[k - 1]);
+			expect(tree.last[ifs[k]]).toBe(tree.last[ifs[0]]);
+		}
+		expect(tokenText(tree, tree.last[ifs[0]])).toBe(";");
+	});
+
+	it("flags only the query that aggregates among deeply nested subqueries", () => {
+		const tree = read(
+			`x = [SELECT ${"(SELECT Id, ".repeat(250)}MIN(Id) FROM A${") FROM A".repeat(250)}]; }}`,
+		);
+		const queries = nodesOf(tree, Syntax.Query);
+		expect(queries).toHaveLength(251);
+		// Only the innermost query aggregates; its parents' items skip it.
+		expect(queries.filter((query) => tree.has(query, Flag.Aggregate))).toEqual([
+			queries[250],
+		]);
+	});
+});
+
 describe("malformed and incomplete source", () => {
 	const SAMPLE = `public class Sample {
 	public static final Integer LIMIT_ROWS = [SELECT COUNT() FROM Account];
