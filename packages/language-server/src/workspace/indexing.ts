@@ -159,7 +159,8 @@ export const loadScan = async (
 		// Labels and the like are declarations too, so they load first.
 		...scan.linkFiles.filter((file) => namedKindOf(file) !== undefined),
 	];
-	await loadFiles(workspace, declarationFiles, read);
+	const { openDocuments } = context.state;
+	await loadFiles(workspace, declarationFiles, read, openDocuments);
 
 	// Editors may have changed files while they were read from disk, or hold
 	// files not saved there yet.
@@ -172,19 +173,22 @@ export const loadScan = async (
 
 	const loaded = new Set(declarationFiles);
 	const remainingFiles = scan.linkFiles.filter((file) => !loaded.has(file));
-	await loadFiles(workspace, remainingFiles, read);
+	await loadFiles(workspace, remainingFiles, read, openDocuments);
 
 	return declarationFiles.length + remainingFiles.length;
 };
 
 /**
  * Reads files into a workspace in batches of {@link READ_CONCURRENCY}.
- * Files whose path alone declares them are indexed without being read.
+ * Files whose path alone declares them are indexed without being read. An
+ * open document's text, as it is once its batch has been read, wins over
+ * what was read: the editor may have changed it meanwhile.
  */
 const loadFiles = async (
 	workspace: SemanticWorkspace,
 	files: ReadonlyArray<string>,
 	read: ReadText,
+	openDocuments: ReadonlyMap<string, string>,
 ): Promise<void> => {
 	for (let start = 0; start < files.length; start += READ_CONCURRENCY) {
 		const batch = files.slice(start, start + READ_CONCURRENCY);
@@ -192,9 +196,11 @@ const loadFiles = async (
 			batch.map((file) => (isNamedByPath(file) ? "" : read(file))),
 		);
 
-		for (const [index, text] of texts.entries()) {
+		for (const [index, textRead] of texts.entries()) {
+			const file = batch[index];
+			const text = openDocuments.get(file) ?? textRead;
 			if (text !== undefined) {
-				workspace.update(batch[index], text);
+				workspace.update(file, text);
 			}
 		}
 	}
@@ -248,9 +254,10 @@ export const knownFilesBelow = (
 
 /**
  * Re-reads a file into the current workspace, or removes it when it no longer
- * exists. A file that exists but cannot be read keeps what was indexed for it,
- * and the failure is thrown for the queue to log. Must run inside the task
- * queue.
+ * exists. An open document's text, as it is once the file has been read, wins
+ * over the disk. A file that exists but cannot be read keeps what was indexed
+ * for it, and the failure is thrown for the queue to log. Must run inside the
+ * task queue.
  */
 export const refreshFile = async (
 	context: WorkspaceContext,
@@ -258,7 +265,9 @@ export const refreshFile = async (
 ): Promise<void> => {
 	const { state } = context;
 
-	const text = await readExistingText(state, file);
+	const textRead = await readExistingText(state, file);
+	// The editor may have opened or changed the file while it was read.
+	const text = state.openDocuments.get(file) ?? textRead;
 	if (text === undefined) {
 		state.workspace.remove(file);
 	} else {
