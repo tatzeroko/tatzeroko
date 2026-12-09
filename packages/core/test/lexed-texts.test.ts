@@ -80,6 +80,10 @@ describe("ApexIndex and open documents' tokens", () => {
 		index.update(FILE, TEXT, true);
 		expect(index.lexedText(FILE, TEXT)).toBeDefined();
 		expect(index.lexedBytes).toBeGreaterThan(0);
+		// Paths are normalised as for every other question.
+		expect(index.lexedText(FILE.replaceAll("/", "\\"), TEXT)).toBe(
+			index.lexedText(FILE, TEXT),
+		);
 
 		// Closed: the server indexes the text on disk again, not as open.
 		index.update(FILE, TEXT);

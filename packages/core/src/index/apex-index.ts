@@ -100,13 +100,13 @@ export class ApexIndex {
 	 * An open document's tokens, when `text` is the text last indexed for it;
 	 * undefined otherwise.
 	 */
-	lexedText(file: string, text: string): LexedText | undefined {
-		return this.lexed.get(file, text);
+	lexedText(path: string, text: string): LexedText | undefined {
+		return this.lexed.get(normalizePath(path), text);
 	}
 
 	/** Records bracket pairs for an entry `lexedText` returned. */
-	keepPairs(file: string, entry: LexedText, pairs: Int32Array): void {
-		this.lexed.keepPairs(file, entry, pairs);
+	keepPairs(path: string, entry: LexedText, pairs: Int32Array): void {
+		this.lexed.keepPairs(normalizePath(path), entry, pairs);
 	}
 
 	/** Bytes the open documents' kept tokens take. */
