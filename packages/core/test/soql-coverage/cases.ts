@@ -986,7 +986,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name FROM Account WHERE\n",
 		expect: ["Account.Name"],
 		note: "no closing bracket (class braces still close)",
-		known: "not tracked yet: a query without its closing bracket is not read",
+		known: "#151",
 	},
 	{
 		id: "I2",
@@ -1188,7 +1188,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Ext__c> r = [SELECT Id, (SELECT |Qty__c FROM ExtItems__r) FROM Ext__c];",
 		expect: ["ExtItem__c.Qty__c"],
 		note: "child relationship declared in a dependency project",
-		known: "not tracked yet: child relationships declared in another project",
+		known: "#152",
 	},
 	{
 		id: "E5",
@@ -1243,7 +1243,7 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<ns__Widget__c> r = [SELECT Id, (SELECT |ns__Label__c FROM ns__Gadgets__r) FROM ns__Widget__c];",
 		expect: ["Gadget__c.Label__c (ns)"],
 		note: "namespaced child relationship",
-		known: "not tracked yet: child relationships declared in another project",
+		known: "#152",
 	},
 	{
 		id: "E11",
