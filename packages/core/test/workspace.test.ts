@@ -155,6 +155,42 @@ describe("WorkspaceModel", () => {
 		]);
 	});
 
+	it("resolves a dependency named by package ID, and nothing for an ID no project has", () => {
+		const model = new WorkspaceModel([
+			project("/byId", {
+				packageDirectories: [
+					{
+						path: "app",
+						package: "ById",
+						dependencies: [{ package: "0Ho000000000001AAA" }],
+					},
+				],
+			}),
+			project("/unmatched", {
+				packageDirectories: [
+					{
+						path: "app",
+						package: "Unmatched",
+						dependencies: [{ package: "0Ho000000000009AAA" }],
+					},
+				],
+			}),
+			project("/b", {
+				packageDirectories: [{ path: "src", package: "Common" }],
+				packageAliases: { Common: "0Ho000000000001AAA" },
+			}),
+		]);
+		const common = model.unitOf("/b/src/B.cls");
+		expect(common?.packageIds).toEqual(new Set(["0Ho000000000001"]));
+		const visibilityFrom = (file: string) => {
+			const unit = model.unitOf(file);
+			expect(unit, file).toBeDefined();
+			return model.visibility(unit as never, common as never);
+		};
+		expect(visibilityFrom("/byId/app/A.cls")).toBe("declared");
+		expect(visibilityFrom("/unmatched/app/A.cls")).toBe("undeclared");
+	});
+
 	it("reports broken manifests without throwing", () => {
 		expect(parseProject("/x/sfdx-project.json", "{").problems).toHaveLength(2);
 		expect(

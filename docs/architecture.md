@@ -111,12 +111,14 @@ commits, with more coming close to the limit.
   users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
   current releases). `--vsix` runs a suite against an installed VSIX.
 - CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
-  tests, packed npm packages, and the VSIX tested installed with `default` on
-  Linux, plus `salesforce-native` as a check that is not required. `verify.yml`,
-  by hand before a release: four systems, `default` on macOS and Windows,
-  `coexistence`, `native`, `salesforce-native` on three systems and with
-  current releases, and accuracy. See
+  tests, packed npm packages (also on the oldest Node they support), accuracy
+  on pinned public projects, and the VSIX tested installed with `default` on
+  Linux (also on the oldest VS Code it supports), plus `salesforce-native` as a
+  check that is not required. `verify.yml`, by hand before a release: four systems,
+  `default` on macOS and Windows, `coexistence`, `native`, `salesforce-native`
+  on three systems and with current releases. See
   [releasing](releasing.md).
-- Accuracy on public projects: `scripts/accuracy.mjs` (floors in CI). The
+- Accuracy on public projects: `scripts/accuracy.mjs`, run by CI on every pull
+  request; its floors may only be tightened. The
   independent checkers of `oracle/` are archived (see
   [research](research/README.md)).
