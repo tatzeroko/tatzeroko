@@ -3,11 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type {
-	Connection,
-	Location,
-	ReferenceParams,
-	TextDocuments,
+import {
+	CancellationToken,
+	type Connection,
+	type Location,
+	LSPErrorCodes,
+	type ReferenceParams,
+	ResponseError,
+	type TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { ServerOptions } from "../src/context";
@@ -19,7 +22,8 @@ import {
 
 type ReferencesHandler = (
 	params: ReferenceParams,
-) => Promise<Location[] | null>;
+	token: CancellationToken,
+) => Promise<Location[] | ResponseError | null>;
 
 const manifest = (
 	name: string,
@@ -107,7 +111,13 @@ describe("references across projects", () => {
 	});
 
 	/** The references handler as the server registers it, over `service`. */
-	const handlerFor = (options: ServerOptions): ReferencesHandler => {
+	const handlerFor = (
+		options: ServerOptions,
+		over: {
+			service?: WorkspaceService;
+			documents?: TextDocuments<TextDocument>;
+		} = {},
+	): ReferencesHandler => {
 		let references: ReferencesHandler | undefined;
 		// Only the registrations are needed; the other handlers are not called.
 		const connection = new Proxy(
@@ -135,8 +145,12 @@ describe("references across projects", () => {
 		} as unknown as TextDocuments<TextDocument>;
 		decorateLanguageHandlers({
 			connection,
-			documents,
-			state: { service, options, canWatchFiles: false },
+			documents: over.documents ?? documents,
+			state: {
+				service: over.service ?? service,
+				options,
+				canWatchFiles: false,
+			},
 		});
 		if (!references) {
 			throw new Error("no references handler registered");
@@ -152,11 +166,17 @@ describe("references across projects", () => {
 	) => {
 		const text = FILES[file];
 		const document = TextDocument.create("file:///x", "apex", 1, text);
-		const locations = await handlerFor(options)({
-			textDocument: { uri: pathToFileURL(path.join(root, file)).href },
-			position: document.positionAt(text.indexOf(marker) + delta),
-			context: { includeDeclaration: false },
-		});
+		const locations = await handlerFor(options)(
+			{
+				textDocument: { uri: pathToFileURL(path.join(root, file)).href },
+				position: document.positionAt(text.indexOf(marker) + delta),
+				context: { includeDeclaration: false },
+			},
+			CancellationToken.None,
+		);
+		if (locations instanceof ResponseError) {
+			throw locations;
+		}
 		return (locations ?? [])
 			.map(({ uri }) => path.relative(root, fileURLToPath(uri)))
 			.sort();
@@ -231,5 +251,133 @@ describe("references across projects", () => {
 			"nsother/src/classes/NsGuess.cls",
 			"nsuser/src/classes/NsUse.cls",
 		]);
+	});
+
+	describe("while files change during the search", () => {
+		const util = "base/src/classes/Util.cls";
+		const use = "user/src/classes/Use.cls";
+
+		/** A request at `Util.go`'s declaration, with its answer by file. */
+		const ask = async (
+			over: Parameters<typeof handlerFor>[1],
+			token: CancellationToken = CancellationToken.None,
+		) => {
+			const text = FILES[util];
+			const document = TextDocument.create("file:///x", "apex", 1, text);
+			return handlerFor({}, over)(
+				{
+					textDocument: { uri: pathToFileURL(path.join(root, util)).href },
+					position: document.positionAt(text.indexOf("void go") + 6),
+					context: { includeDeclaration: false },
+				},
+				token,
+			);
+		};
+
+		const lineIn = (locations: unknown, file: string) => {
+			if (!Array.isArray(locations)) {
+				throw new Error(`no locations: ${String(locations)}`);
+			}
+			const found = (locations as Location[]).find(
+				({ uri }) => fileURLToPath(uri) === path.join(root, file),
+			);
+			return found?.range.start.line;
+		};
+
+		/** `service`, with `edit` run after each read of `use`. */
+		const editingAfterReads = (edit: (text: string) => string) => {
+			const file = path.join(root, use);
+			return {
+				...service,
+				readText: async (read: string) => {
+					const text = await service.readText(read);
+					if (read === file && text !== undefined) {
+						service.documentChanged(file, edit(text));
+					}
+					return text;
+				},
+			};
+		};
+
+		const restore = async () => {
+			service.documentClosed(path.join(root, use));
+			await service.idle();
+		};
+
+		it("answers with offsets converted in the text they were found in, searching again after an edit", async () => {
+			let edits = 0;
+			const locations = await ask({
+				service: editingAfterReads((text) =>
+					edits++ === 0 ? `\n\n${text}` : text,
+				),
+			});
+			await restore();
+
+			// The second search read the edited text, and nothing changed after.
+			expect(lineIn(locations, use)).toBe(4);
+			expect(lineIn(locations, "user2/src/classes/UseToo.cls")).toBe(2);
+		});
+
+		it("converts offsets in the text searched when a closed file changes on disk after", async () => {
+			const file = path.join(root, use);
+			const locations = await ask({
+				service: {
+					...service,
+					readText: async (read: string) => {
+						const text = await service.readText(read);
+						if (read === file) {
+							fs.writeFileSync(file, `\n\n${FILES[use]}`);
+						}
+						return text;
+					},
+				},
+			});
+			fs.writeFileSync(file, FILES[use]);
+
+			// Not the line that offset falls on in the text on disk now.
+			expect(lineIn(locations, use)).toBe(2);
+		});
+
+		it("leaves out a file that changes during every search", async () => {
+			const locations = await ask({
+				service: editingAfterReads((text) => `\n${text}`),
+			});
+			await restore();
+
+			expect(lineIn(locations, use)).toBeUndefined();
+			expect(lineIn(locations, "user2/src/classes/UseToo.cls")).toBe(2);
+			expect(lineIn(locations, "base/src/classes/Inner.cls")).toBe(2);
+		});
+
+		it("answers ContentModified when the document asked about changed", async () => {
+			let calls = 0;
+			const documents = {
+				get: (uri: string) => {
+					const text = fs.readFileSync(fileURLToPath(uri), "utf8");
+					return TextDocument.create(
+						uri,
+						"apex",
+						1,
+						calls++ === 0 ? text : `${text}\n`,
+					);
+				},
+			} as unknown as TextDocuments<TextDocument>;
+
+			const answer = await ask({ documents });
+			expect(answer).toBeInstanceOf(ResponseError);
+			expect((answer as ResponseError).code).toBe(
+				LSPErrorCodes.ContentModified,
+			);
+		});
+
+		it("answers RequestCancelled once the client cancelled", async () => {
+			const answer = await ask(
+				{},
+				{ ...CancellationToken.None, isCancellationRequested: true },
+			);
+			expect((answer as ResponseError).code).toBe(
+				LSPErrorCodes.RequestCancelled,
+			);
+		});
 	});
 });

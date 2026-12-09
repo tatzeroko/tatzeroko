@@ -63,8 +63,11 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * Gives a file's text to the indexes that read it. Links are recorded for
 	 * any metadata file; then the first index that claims the file takes it.
 	 * Returns true when generated declarations may have changed.
+	 *
+	 * `isOpen` says the text is an editor's open document: an Apex file's
+	 * tokens are then kept for questions about the same text.
 	 */
-	update(path: string, text: string): boolean {
+	update(path: string, text: string, isOpen = false): boolean {
 		const file = normalizePath(path);
 		if (metadataKind(file) !== undefined) {
 			this.links.update(file, text);
@@ -81,7 +84,7 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		}
 
 		if (isApexFile(file)) {
-			this.apex.update(file, text);
+			this.apex.update(file, text, isOpen);
 			// Offsets move with any edit, and declaration maps follow them.
 			return true;
 		}

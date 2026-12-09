@@ -41,12 +41,14 @@ export const references = async (
 	file: string,
 	text: string,
 	offset: number,
+	read: (file: string) => Promise<string | undefined> = (path) =>
+		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
 	const report = await context.state.workspace.references(
 		file,
 		text,
 		offset,
-		(path) => readText(context, path),
+		read,
 	);
 	return report.references;
 };

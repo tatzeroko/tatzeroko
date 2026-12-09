@@ -186,10 +186,14 @@ export class FileResolver {
 		/** Whether a type is an SObject known from metadata. */
 		private readonly isObject?: (type: TypeUse) => boolean,
 	) {
-		const tokens = tokenize(text);
+		const lexed = index.lexedText(file, text);
+		const tokens = lexed?.tokens ?? tokenize(text);
 		this.tokens = tokens;
 		this.types = index.typesIn(file);
-		this.pairs = matchBrackets(tokens);
+		this.pairs = lexed?.pairs ?? matchBrackets(tokens);
+		if (lexed && !lexed.pairs) {
+			index.keepPairs(file, lexed, this.pairs);
+		}
 	}
 
 	/** What the identifier at or touching an offset refers to. */

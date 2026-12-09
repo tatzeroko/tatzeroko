@@ -76,7 +76,8 @@ export const createWorkspaceService = (
 			),
 
 		definitions: (file, text, offset) => definitions(state, file, text, offset),
-		references: (file, text, offset) => references(context, file, text, offset),
+		references: (file, text, offset, read) =>
+			references(context, file, text, offset, read),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
 		apexHover: (file, text, offset) =>
