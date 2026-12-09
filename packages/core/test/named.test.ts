@@ -154,6 +154,26 @@ Label.get('ns', 'F'); Label.get(ns, 'G'); Label.translationExists('', 'H', 'de')
 		expect(dynamic).toEqual([at(source, "Label.get(ns")]);
 	});
 
+	it("finds every use covering an offset when reading only the tokens near it", () => {
+		const source = `Label.A; System.Label.B; x.Label.C; Label.D.trim(); Label.ns.E;
+System.Label.get('ns', 'F'); Label.get(ns, 'G'); System.Label.translationExists('', 'H', 'de');
+String s = '{!$Label.Add}' + x.escapeHtml4();Label.I;Label.get('','J')`;
+		const covering = (
+			uses: { offset: number; length: number }[],
+			offset: number,
+		) =>
+			uses.filter(
+				(use) => use.offset <= offset && offset <= use.offset + use.length,
+			);
+		const all = labelUsesInApex(source).uses;
+		for (let offset = 0; offset <= source.length; offset++) {
+			expect(
+				covering(labelUsesInApex(source, undefined, offset).uses, offset),
+				`offset ${offset}`,
+			).toEqual(covering(all, offset));
+		}
+	});
+
 	it("finds labels in Visualforce that Apex writes, as uncertain", () => {
 		const source = "String s = '{!$Label.Add}' + x.escapeHtml4();";
 		expect(labelUsesInApex(source).uses).toEqual([
