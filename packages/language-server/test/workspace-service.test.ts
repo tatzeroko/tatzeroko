@@ -538,3 +538,158 @@ describe("WorkspaceService", () => {
 		},
 	);
 });
+
+describe("WorkspaceService and editor text changed while a scan reads", () => {
+	const flow = (padding: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">${padding}
+    <actionCalls>
+        <actionName>Foo</actionName>
+        <actionType>apex</actionType>
+    </actionCalls>
+</Flow>
+`;
+	const FOO =
+		"public class Foo {\n\t@InvocableMethod public static void run() {}\n}\n";
+	const SAVED = flow("");
+	const EDITED = flow("\n    <!-- a comment the user just typed -->");
+
+	let base: string;
+	let service: WorkspaceService | undefined;
+	/** Called once, as declarations are published; the second stage follows. */
+	let onDeclarations: (() => void) | undefined;
+
+	const at = (file: string) => path.join(base, file);
+	const write = (file: string, text: string) => {
+		fs.mkdirSync(path.dirname(at(file)), { recursive: true });
+		fs.writeFileSync(at(file), text);
+	};
+	const flowUses = async () => {
+		const references = await service?.references(
+			at("app/classes/Foo.cls"),
+			FOO,
+			FOO.indexOf("Foo"),
+		);
+		return (references ?? [])
+			.filter(({ file }) => file === at("app/flows/Ship.flow-meta.xml"))
+			.map(({ offset }) => offset);
+	};
+
+	beforeEach(() => {
+		base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz ls ")));
+		write("sfdx-project.json", '{"packageDirectories":[{"path":"app"}]}');
+		write("app/classes/Foo.cls", FOO);
+		write("app/flows/Ship.flow-meta.xml", SAVED);
+		// Another file of the same stage, read from disk in the same batch.
+		write("app/flows/Other.flow-meta.xml", SAVED);
+		onDeclarations = undefined;
+		service = createWorkspaceService({
+			roots: [base],
+			onTypings: () => {
+				const edit = onDeclarations;
+				onDeclarations = undefined;
+				// After the first stage; the second reads as this returns.
+				if (edit) {
+					setImmediate(edit);
+				}
+			},
+		});
+	});
+
+	afterEach(() => {
+		service?.dispose();
+		fs.rmSync(base, { recursive: true, force: true });
+	});
+
+	it("keeps an edit made while the first scan reads metadata references", async () => {
+		const ship = at("app/flows/Ship.flow-meta.xml");
+		service?.documentChanged(ship, SAVED);
+		onDeclarations = () => service?.documentChanged(ship, EDITED);
+		await service?.initialize();
+		await service?.idle();
+
+		expect(service?.openText(ship)).toBe(EDITED);
+		expect(await flowUses()).toEqual([EDITED.indexOf("Foo</actionName>")]);
+	});
+
+	it("keeps an edit made while a rescan reads metadata references", async () => {
+		const ship = at("app/flows/Ship.flow-meta.xml");
+		await service?.initialize();
+		service?.documentChanged(ship, SAVED);
+		onDeclarations = () => service?.documentChanged(ship, EDITED);
+		// A new package directory, whose class changes the declarations, so
+		// the rescan publishes them between its stages.
+		write(
+			"more/classes/More.cls",
+			"public class More { @AuraEnabled public static String go() { return null; } }",
+		);
+		write(
+			"sfdx-project.json",
+			'{"packageDirectories":[{"path":"app"},{"path":"more"}]}',
+		);
+		service?.filesChanged([at("sfdx-project.json")]);
+		await service?.idle();
+
+		expect(onDeclarations).toBeUndefined();
+		expect(await flowUses()).toEqual([EDITED.indexOf("Foo</actionName>")]);
+	});
+});
+
+describe("WorkspaceService and files outside its folders", () => {
+	const FOO = "public class Foo {\n\tpublic static void run() {}\n}\n";
+	const CALLER =
+		"public class Caller {\n\tvoid go() {\n\t\tFoo.run();\n\t}\n}\n";
+	// An older copy of the same class, opened from elsewhere to compare.
+	const OLD_FOO =
+		"public class Foo {\n\tpublic static void run() {}\n\tvoid again() { run(); }\n}\n";
+
+	let base: string;
+	let service: WorkspaceService;
+
+	const write = (file: string, text: string) => {
+		fs.mkdirSync(path.dirname(path.join(base, file)), { recursive: true });
+		fs.writeFileSync(path.join(base, file), text);
+		return path.join(base, file);
+	};
+
+	beforeEach(async () => {
+		base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz ls ")));
+		// No sfdx-project.json: every class of the folder is one project's.
+		write("workspace/force-app/classes/Foo.cls", FOO);
+		write("workspace/force-app/classes/Caller.cls", CALLER);
+		service = createWorkspaceService({
+			roots: [path.join(base, "workspace")],
+			onTypings: () => {},
+		});
+		await service.initialize();
+	});
+
+	afterEach(() => {
+		service.dispose();
+		fs.rmSync(base, { recursive: true, force: true });
+	});
+
+	it("never index a file opened, edited, changed or closed outside them", async () => {
+		const caller = path.join(base, "workspace/force-app/classes/Caller.cls");
+		const foo = path.join(base, "workspace/force-app/classes/Foo.cls");
+		const ask = () => ({
+			foo: service.definitions(caller, CALLER, CALLER.indexOf("Foo.run")),
+			run: service.definitions(caller, CALLER, CALLER.indexOf("run();")),
+		});
+		const before = ask();
+		expect(before.foo.map(({ file }) => file)).toEqual([foo]);
+		expect(before.run.map(({ file }) => file)).toEqual([foo]);
+
+		const outside = write("elsewhere/old/Foo.cls", OLD_FOO);
+		service.documentChanged(outside, OLD_FOO);
+		expect(ask()).toEqual(before);
+		service.documentChanged(outside, `${OLD_FOO}\n`);
+		expect(ask()).toEqual(before);
+		service.filesChanged([outside]);
+		await service.idle();
+		expect(ask()).toEqual(before);
+		service.documentClosed(outside);
+		await service.idle();
+		expect(ask()).toEqual(before);
+		expect(service.openText(outside)).toBeUndefined();
+	});
+});

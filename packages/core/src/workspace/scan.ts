@@ -4,7 +4,7 @@ import { metadataKind } from "../metadata/links";
 import { namedKindOf } from "../metadata/named";
 import { isDescribeFile, isSObjectFile } from "../metadata/sobject-index";
 import { parseProject, type SalesforceProject, WorkspaceModel } from "./model";
-import { normalizePath } from "./paths";
+import { isInside, normalizePath } from "./paths";
 
 /**
  * Build output, dependencies, and test and mock folders. A component's
@@ -38,14 +38,25 @@ export const isSkippedDirectory = (name: string) =>
 /** Jest tests of components, which are not components themselves. */
 const isJestFolder = (path: string) => /\/lwc\/[^/]+\/__tests__$/.test(path);
 
-/** True when a change to `file` can affect the index. Used to filter watchers. */
+/**
+ * True when a change to `file` can affect the index of `root`: the file lies
+ * below the root, where a scan of it could find the file. Used to filter
+ * watchers and editor documents.
+ */
 export function isRelevantPath(root: string, file: string): boolean {
 	const path = normalizePath(file);
-	if (isDescribeFile(path)) {
-		return path.startsWith(`${normalizePath(root)}/`);
+	const base = normalizePath(root);
+	if (path === base || !isInside(path, base)) {
+		return false;
 	}
 
-	const relative = path.slice(normalizePath(root).length + 1);
+	if (isDescribeFile(path)) {
+		return true;
+	}
+
+	const relative = path.slice(
+		base.endsWith("/") ? base.length : base.length + 1,
+	);
 	const parts = relative.split("/");
 	const name = parts.pop() ?? "";
 	if (parts.some(isSkippedDirectory) && metadataKind(path) !== "jest") {

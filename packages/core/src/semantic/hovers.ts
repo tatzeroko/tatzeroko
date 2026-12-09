@@ -4,7 +4,12 @@ import { attributeOfProperty } from "../lwc/template-completion";
 import { apiDeclaration } from "../lwc/template-hover";
 import { fieldKind } from "../typings/generate";
 import { isApexFile } from "../workspace/scan";
-import { createResolver, soqlField, symbolsAt } from "./resolution";
+import {
+	apexSymbolsOutsideSoql,
+	createResolver,
+	soqlField,
+	symbolsAt,
+} from "./resolution";
 import type { ReadText, WorkspaceIndexes } from "./types";
 
 /** Answers `SemanticWorkspace.templateHover` for a normalised path. */
@@ -77,7 +82,7 @@ export function apexHoverAt(
 	}
 
 	const { sobjects } = indexes;
-	// One resolver, so the file is lexed once for both questions below.
+	// One resolver, so the file is lexed once, and SOQL is looked for once.
 	const resolver = createResolver(indexes, file, text);
 	const place = soqlAt(text, offset, resolver.tokens);
 	if (place) {
@@ -107,7 +112,7 @@ export function apexHoverAt(
 			: undefined;
 	}
 
-	const symbols = symbolsAt(indexes, file, text, offset, resolver);
+	const symbols = apexSymbolsOutsideSoql(indexes, file, offset, resolver);
 	const [symbol] = symbols;
 	if (
 		symbols.length !== 1 ||

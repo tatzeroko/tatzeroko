@@ -35,13 +35,14 @@ export const fieldSymbol = (field: {
 	file: string;
 	offset: number;
 	name: string;
+	nameLength?: number;
 }): SemanticSymbol => ({
 	kind: "field",
 	name: field.name,
 	span: {
 		file: field.file,
 		offset: field.offset,
-		length: field.name.length,
+		length: field.nameLength ?? field.name.length,
 	},
 });
 
