@@ -78,10 +78,15 @@ export type WorkspaceService = {
 	) => void;
 
 	readonly definitions: (file: string, text: string, offset: number) => Span[];
+	/**
+	 * Uses of the symbol at an offset. `readText`, when given, reads every
+	 * other file the search needs, so that a caller can keep the texts read.
+	 */
 	readonly references: (
 		file: string,
 		text: string,
 		offset: number,
+		readText?: (file: string) => Promise<string | undefined>,
 	) => Promise<ReadonlyArray<Span>>;
 	readonly templateCompletion: (
 		file: string,

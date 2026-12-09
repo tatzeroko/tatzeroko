@@ -1,10 +1,13 @@
+import { pathToFileURL } from "node:url";
 import { isApexFile, type TemplateCompletionItem } from "@tatzeroko/core";
 import {
 	type CompletionItem,
 	CompletionItemKind,
 	type Hover,
+	LSPErrorCodes,
 	MarkupKind,
 	type Range,
+	ResponseError,
 } from "vscode-languageserver/node";
 import {
 	resolveDocumentPosition,
@@ -16,6 +19,13 @@ import {
 	shouldReturnNavigationResult,
 	shouldReturnReference,
 } from "./routing";
+import { createTextSnapshot } from "./snapshot";
+
+/**
+ * How many times a references search runs while other files it read are
+ * edited meanwhile. After the last, their locations are left out.
+ */
+const REFERENCE_ATTEMPTS = 2;
 
 /**
  * Registers the standard LSP language features. Each handler answers only
@@ -143,7 +153,9 @@ const decorateReferences = ({
 	documents,
 	state,
 }: ServerContext) => {
-	connection.onReferences(async ({ textDocument, position }) => {
+	// One revision throughout: offsets are computed and converted with the
+	// same texts, and a search that saw an edit is run again.
+	connection.onReferences(async ({ textDocument, position }, token) => {
 		const { service } = state;
 		const request = resolveDocumentPosition(
 			documents,
@@ -157,11 +169,45 @@ const decorateReferences = ({
 		const { file, text, offset } = request;
 		// Before the search, so both answer for the same workspace.
 		const declarations = service.definitions(file, text, offset);
-		const references = await service.references(file, text, offset);
-		const routedReferences = references.filter((span) =>
-			shouldReturnReference(state.options, service, file, declarations, span),
-		);
+		for (let attempt = 1; ; attempt++) {
+			const snapshot = createTextSnapshot(
+				service.readText,
+				service.openText,
+				request,
+			);
+			const references = await service.references(
+				file,
+				text,
+				offset,
+				snapshot.read,
+			);
+			const routedReferences = references.filter((span) =>
+				shouldReturnReference(state.options, service, file, declarations, span),
+			);
+			const locations = await toLocations(routedReferences, snapshot.read);
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
 
-		return toLocations(routedReferences, service.readText);
+			// The position asked about belongs to an older revision.
+			if (documents.get(textDocument.uri)?.getText() !== text) {
+				return new ResponseError(
+					LSPErrorCodes.ContentModified,
+					"the document changed",
+				);
+			}
+
+			const changedFiles = snapshot.changedFiles();
+			if (changedFiles.length === 0) {
+				return locations;
+			}
+
+			if (attempt === REFERENCE_ATTEMPTS) {
+				const changedUris = new Set(
+					changedFiles.map((changed) => pathToFileURL(changed).href),
+				);
+				return locations.filter(({ uri }) => !changedUris.has(uri));
+			}
+		}
 	});
 };
