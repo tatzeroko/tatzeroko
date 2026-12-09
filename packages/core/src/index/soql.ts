@@ -4,15 +4,16 @@ import { type ReadonlyTokens, tokenize } from "../apex/lexer";
 export type SoqlPlace =
 	| {
 			readonly kind: "field";
-			/** The queried object, as written after FROM. */
+			/** The queried object, as written after FROM; in a subquery, the relationship. */
 			readonly object: string;
 			/** Relationships then the field: `Owner.Manager.Name`. */
 			readonly path: ReadonlyArray<string>;
 			/** Which part of the path the offset is in. */
 			readonly segment: number;
 			/**
-			 * In a child-relationship subquery, the parent query's object: then
-			 * `object` is the relationship (`Kids__r`), not an object.
+			 * In a child-relationship subquery, the parent object: then `object`
+			 * is the relationship (`Kids__r`, or `Contacts` in
+			 * `FROM Account.Contacts`), not an object.
 			 */
 			readonly parent?: string;
 	  }
@@ -43,8 +44,9 @@ const KEYWORDS = new Set(
 /**
  * The object or field path at an offset of Apex source, if it is inside an
  * inline SOQL query (`[SELECT … FROM …]`): `other` for strings, keywords,
- * aliases, and wherever the object is not plain (TYPEOF, or a child-relationship
- * subquery whose parent query has no readable FROM). Undefined outside queries
+ * aliases, and wherever the object is not plain (TYPEOF, a dotted FROM outside
+ * a child subquery, or a child-relationship subquery whose parent query has no
+ * readable FROM). Undefined outside queries
  * and in bind expressions (`:name`), which are Apex, and in SOSL.
  *
  * Needs no index, only the text and its tokens. Strings and nested SELECTs are blanked with spaces of
@@ -102,15 +104,25 @@ export function soqlAt(
 	const ownQuery = blankSubqueries(query.slice(start, end));
 	const localOffset = queryOffset - start;
 
-	// The object after FROM, and an optional alias that is not a clause keyword.
+	// The object after FROM, which may name a parent and a relationship
+	// (`Account.Contacts`), and an optional alias that is not a clause keyword.
 	const fromClause =
-		/\bfrom\s+([A-Za-z_]\w*)(?:\s+(?!(?:where|with|order|group|limit|offset|for|using|update)\b)([A-Za-z_]\w*))?/i.exec(
+		/\bfrom\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\s+(?!(?:where|with|order|group|limit|offset|for|using|update)\b)([A-Za-z_]\w*))?/i.exec(
 			ownQuery,
 		);
 	if (!fromClause) {
 		return OTHER;
 	}
 	const object = fromClause[1];
+	const fromParts = object.split(".");
+	// A dotted FROM names the relationship last (`Account.Contacts`).
+	const relationship =
+		fromParts.length > 1
+			? {
+					parent: fromParts.slice(0, -1).join("."),
+					name: fromParts[fromParts.length - 1],
+				}
+			: undefined;
 	const alias = fromClause[2];
 	const objectOffset = fromClause.index + fromClause[0].indexOf(object, 4);
 	// The alias is the clause's last word, whatever whitespace precedes it.
@@ -143,15 +155,50 @@ export function soqlAt(
 	// The top-level query and semi-joins (`Id IN (SELECT …)`) read an object.
 	const readsObject =
 		start === 0 || /\bin\s*\(\s*$/i.test(query.slice(0, start));
+	// `Parent.Relationship` is only written in a child subquery.
+	if (readsObject && relationship !== undefined) {
+		return OTHER;
+	}
 	// A child-relationship subquery reads a relationship of the parent's object.
-	const parent = readsObject
+	// A dotted FROM names both; one whose outer FROM is dotted has no object to
+	// read, because the relationship's child object is not in the text.
+	const outerFrom = readsObject
 		? undefined
-		: /\bfrom\s+([A-Za-z_]\w*)/i.exec(blankSubqueries(query))?.[1];
+		: /\bfrom\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)/i.exec(
+				blankSubqueries(query),
+			)?.[1];
+	const parent =
+		relationship?.parent ??
+		(outerFrom === undefined || outerFrom.includes(".")
+			? undefined
+			: outerFrom);
 	if (!readsObject && parent === undefined) {
 		return OTHER;
 	}
 
+	// Which segment of a dotted FROM the offset is in, counting dots before it.
+	const fromSegment =
+		left === objectOffset && name === object
+			? ownQuery.slice(left, localOffset).split(".").length - 1
+			: -1;
+
 	if (left === objectOffset && name === object) {
+		if (relationship !== undefined) {
+			if (ownQuery[localOffset] === ".") {
+				return OTHER;
+			}
+			if (fromSegment === fromParts.length - 1) {
+				return {
+					kind: "relationship",
+					parent: relationship.parent,
+					relationship: relationship.name,
+				};
+			}
+			// Only the first segment names an object on its own.
+			return fromSegment === 0
+				? { kind: "object", object: fromParts[0] }
+				: OTHER;
+		}
 		return parent === undefined
 			? { kind: "object", object }
 			: { kind: "relationship", parent, relationship: object };
@@ -190,6 +237,15 @@ export function soqlAt(
 		return OTHER;
 	}
 
+	if (relationship !== undefined) {
+		return {
+			kind: "field",
+			object: relationship.name,
+			path,
+			segment,
+			parent: relationship.parent,
+		};
+	}
 	return parent === undefined
 		? { kind: "field", object, path, segment }
 		: { kind: "field", object, path, segment, parent };
