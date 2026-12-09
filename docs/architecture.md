@@ -111,9 +111,10 @@ commits, with more coming close to the limit.
   users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
   current releases). `--vsix` runs a suite against an installed VSIX.
 - CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
-  tests, packed npm packages, accuracy on pinned public projects, and the VSIX
-  tested installed with `default` on Linux, plus `salesforce-native` as a check
-  that is not required. `verify.yml`, by hand before a release: four systems,
+  tests, packed npm packages (also on the oldest Node they support), accuracy
+  on pinned public projects, and the VSIX tested installed with `default` on
+  Linux (also on the oldest VS Code it supports), plus `salesforce-native` as a
+  check that is not required. `verify.yml`, by hand before a release: four systems,
   `default` on macOS and Windows, `coexistence`, `native`, `salesforce-native`
   on three systems and with current releases. See
   [releasing](releasing.md).
