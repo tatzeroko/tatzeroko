@@ -1,7 +1,7 @@
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
+import { matchBrackets } from "../syntax/brackets";
 import { isWord, readInlineQuery } from "../syntax/read-bodies";
 import { Clause, Flag, Syntax, type SyntaxTree } from "../syntax/tree";
-import { matchBrackets } from "./infer";
 
 /** What a name in an inline SOQL query stands for. */
 export type SoqlPlace =

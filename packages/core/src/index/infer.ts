@@ -1,12 +1,14 @@
 import type { ApexMember, ApexType } from "../apex/facts";
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
+import { matchBrackets } from "../syntax/brackets";
+import { readInlineQuery } from "../syntax/read-bodies";
+import { Flag } from "../syntax/tree";
 import type {
 	ApexIndex,
 	IndexedType,
 	MemberOf,
 	TypeResolution,
 } from "./apex-index";
-
 import { isPlatformClass, isSObjectName, platformMember } from "./platform";
 
 const DOT = 46;
@@ -100,16 +102,6 @@ const NOTHING: ReferenceResult = { references: [] };
 const ELEMENT_METHODS = new Set(["get", "remove", "next"]);
 /** Collection methods that return the collection's own type. */
 const SAME_METHODS = new Set(["clone", "deepclone"]);
-/** SOQL's aggregate functions, whose queries return `AggregateResult` rows. */
-const AGGREGATE_FUNCTIONS = new Set([
-	"avg",
-	"count",
-	"count_distinct",
-	"max",
-	"min",
-	"sum",
-]);
-
 /** Collection methods whose result does not depend on the element type. */
 const COLLECTION_RETURNS: Record<string, string> = {
 	size: "Integer",
@@ -732,7 +724,7 @@ export class FileResolver {
 		}
 		if (tokenKind === RBRACKET) {
 			if (/^(select|find)$/.test(this.word(open + 1))) {
-				return this.soql(open, end);
+				return this.soql(open);
 			}
 			const base = this.evaluate(open - 1);
 			const element = base && elementType(base.use.type);
@@ -1124,56 +1116,33 @@ export class FileResolver {
 	}
 
 	/**
-	 * Type of an inline query: `List<Account>` for rows of the object after the
-	 * first `FROM` outside parentheses; `List<AggregateResult>` when the select
-	 * list calls an aggregate function or the query groups; `Integer` for
-	 * `SELECT COUNT() FROM …`. Undefined without a `FROM`, as in SOSL.
+	 * Type of an inline query, read by the shared SOQL reader: `Integer` for
+	 * `SELECT COUNT() FROM …`; `List<AggregateResult>` when the select list
+	 * calls an aggregate function, at any depth outside subqueries, or the
+	 * query groups; otherwise `List<T>` of the object after `FROM`. Undefined
+	 * without one, as in SOSL, and for a dotted or unfinished `FROM`, which
+	 * names no object of a top-level query.
 	 */
-	private soql(open: number, close: number): Value | undefined {
-		let parenDepth = 0;
-		let from = -1;
-		let isAggregate = false;
-		for (let i = open + 1; i < close; i++) {
-			const tokenKind = this.kind(i);
-			if (tokenKind === LPAREN) {
-				parenDepth++;
-			} else if (tokenKind === RPAREN) {
-				parenDepth--;
-			} else if (parenDepth > 0) {
-			} else if (from < 0 && this.word(i) === "from") {
-				from = i;
-			} else if (
-				from < 0 &&
-				AGGREGATE_FUNCTIONS.has(this.word(i)) &&
-				this.kind(i + 1) === LPAREN
-			) {
-				isAggregate = true;
-			} else if (
-				from >= 0 &&
-				this.word(i) === "group" &&
-				this.word(i + 1) === "by"
-			) {
-				isAggregate = true;
-			}
+	private soql(open: number): Value | undefined {
+		if (this.word(open + 1) !== "select") {
+			return undefined;
 		}
-		if (from < 0) {
+		const tree = readInlineQuery(this.tokens, this.pairs, open);
+		const object = tree.a[0];
+		if (object < 0) {
 			return undefined;
 		}
 
-		// `SELECT COUNT() FROM …` is the number of rows.
-		const isRowCount =
-			this.word(open + 1) === "select" &&
-			this.word(open + 2) === "count" &&
-			this.kind(open + 3) === LPAREN &&
-			this.kind(open + 4) === RPAREN &&
-			from === open + 5;
-		if (isRowCount) {
+		if (tree.has(0, Flag.RowCount)) {
 			return this.instance("Integer");
 		}
-		if (isAggregate) {
+		if (tree.has(0, Flag.Aggregate)) {
 			return this.instance("List<AggregateResult>");
 		}
-		return this.instance(`List<${this.raw(from + 1)}>`);
+		if (this.kind(object - 1) === DOT || this.kind(object + 1) === DOT) {
+			return undefined;
+		}
+		return this.instance(`List<${this.raw(object)}>`);
 	}
 
 	/** Types of this file whose declaration spans an offset, innermost first. */
@@ -1773,67 +1742,4 @@ function collectionReturn(type: string, method: string): string | undefined {
 	return Object.hasOwn(COLLECTION_RETURNS, method)
 		? COLLECTION_RETURNS[method]
 		: undefined;
-}
-
-/**
- * Partner index of every bracket token, -1 where there is none, in one pass
- * with a stack of open brackets.
- *
- * Half-typed code is often unbalanced, so a closer that does not match the
- * innermost opener is handled as follows. A stray `)` or `]` stays unmatched
- * and changes nothing. A `}` discards the openers above the nearest `{`,
- * leaving them unmatched, and pairs with that `{`: a missing `)` inside a
- * block then spoils only that block, not the rest of the file. A `}` with no
- * open `{` empties the stack and stays unmatched. Openers still on the stack
- * at the end stay unmatched.
- */
-export function matchBrackets({ count, kind }: ReadonlyTokens): Int32Array {
-	const pairs = new Int32Array(count).fill(-1);
-	const openers: number[] = [];
-	for (let i = 0; i < count; i++) {
-		const tokenKind = kind[i];
-		if (
-			tokenKind === LPAREN ||
-			tokenKind === LBRACKET ||
-			tokenKind === LBRACE
-		) {
-			openers.push(i);
-		} else if (
-			tokenKind === RPAREN ||
-			tokenKind === RBRACKET ||
-			tokenKind === RBRACE
-		) {
-			// The opener this closer needs.
-			let open: number;
-			if (tokenKind === RPAREN) {
-				open = LPAREN;
-			} else if (tokenKind === RBRACKET) {
-				open = LBRACKET;
-			} else {
-				open = LBRACE;
-			}
-			const top = openers[openers.length - 1];
-			if (top !== undefined && kind[top] === open) {
-				openers.pop();
-				pairs[i] = top;
-				pairs[top] = i;
-			} else if (tokenKind === RBRACE) {
-				// Unbalanced input: discard the openers above the nearest `{`,
-				// leaving them unmatched, and pair with that `{` if there is one.
-				while (
-					openers.length > 0 &&
-					kind[openers[openers.length - 1]] !== LBRACE
-				) {
-					openers.pop();
-				}
-				const brace = openers.pop();
-				if (brace !== undefined) {
-					pairs[i] = brace;
-					pairs[brace] = i;
-				}
-			}
-		}
-	}
-
-	return pairs;
 }

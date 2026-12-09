@@ -296,6 +296,26 @@ describe("FileResolver: SObject fields and inline SOQL", () => {
 			"List<AggregateResult>",
 		],
 		[
+			"an aggregate inside another function",
+			"[SELECT FORMAT(MIN(Total__c)) m FROM Order__c].|size();",
+			"List<AggregateResult>",
+		],
+		[
+			"a grouped query",
+			"[SELECT Parent__c FROM Order__c GROUP BY Parent__c].|size();",
+			"List<AggregateResult>",
+		],
+		[
+			"a query whose subquery aggregates",
+			"[SELECT Id, (SELECT COUNT() FROM Kids__r) FROM Order__c].|size();",
+			"List<Order__c>",
+		],
+		[
+			"a query with a comment naming another object",
+			"[SELECT Id /* FROM Account */ FROM Order__c].|size();",
+			"List<Order__c>",
+		],
+		[
 			"a loop over a query",
 			"for (Order__c o : [SELECT Id FROM Order__c]) { o.|Total__c; }",
 			"Order__c",
@@ -307,6 +327,13 @@ describe("FileResolver: SObject fields and inline SOQL", () => {
 		],
 	])("types %s", (_, body, expected) => {
 		expect(valueBefore(body)).toBe(expected);
+	});
+	it.each([
+		["SOSL", "[FIND 'a' RETURNING Order__c].|size();"],
+		["a dotted FROM", "[SELECT Id FROM Order__c.Kids__r].|size();"],
+		["a FROM ending in a dot", "[SELECT Id FROM Order__c.].|size();"],
+	])("does not type %s", (_, body) => {
+		expect(valueBefore(body)).toBeUndefined();
 	});
 });
 

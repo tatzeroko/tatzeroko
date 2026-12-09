@@ -1340,7 +1340,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "Integer s = [SELECT FORMAT(MIN(Amount__c)) m FROM Invoice__c].|size();",
 		expect: "List<AggregateResult>",
 		note: "aggregate nested in FORMAT(); documented: SELECT FORMAT(MIN(closedate)) Amt FROM opportunity",
-		known: "#132",
 	},
 	{
 		id: "I8",

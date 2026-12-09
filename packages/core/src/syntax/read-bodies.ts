@@ -1,5 +1,5 @@
 import type { ReadonlyTokens } from "../apex/lexer";
-import { matchBrackets } from "../index/infer";
+import { matchBrackets } from "./brackets";
 import { BodyKind, Clause, Flag, Syntax, SyntaxTree } from "./tree";
 
 /*
