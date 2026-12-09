@@ -2,7 +2,7 @@ name: CI
 
 # Every pull request and every commit on main. Broader checks (other systems,
 # Salesforce's extensions and TypeScript 7 separately and at their current
-# releases, public projects) are in verify.yml.
+# releases) are in verify.yml.
 on:
   pull_request:
   push:
@@ -37,6 +37,64 @@ jobs:
       - run: pnpm --filter tatzeroko-vscode test:isolation
       # The npm packages, packed and installed outside the workspace.
       - run: node scripts/smoke-packages.mjs
+
+  # Resolution accuracy on pinned public projects, with floors that may only
+  # be tightened; see scripts/accuracy.mjs. It clones the projects at pinned
+  # commits, so an outage at GitHub can fail it.
+  accuracy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tatzeroko/core build
+      - run: node scripts/accuracy.mjs "$RUNNER_TEMP/corpora"
+
+  # The npm packages on the oldest Node their `engines` allows, and on the
+  # newest release of that major version. They are packed as a release packs
+  # them; this job's own scripts run on Node 24, the packages on the old Node.
+  node-minimum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [oldest, newest]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Node version under test, from the language server's engines
+        id: floor
+        env:
+          RELEASE: ${{ matrix.release }}
+        run: |
+          RANGE=$(jq -r .engines.node packages/language-server/package.json)
+          [[ "$RANGE" =~ ^\>=([0-9]+)$ ]] || { echo "::error::unexpected engines.node: $RANGE"; exit 1; }
+          MAJOR=${BASH_REMATCH[1]}
+          if [ "$RELEASE" = oldest ]; then VERSION="$MAJOR.0.0"; else VERSION="$MAJOR"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.floor.outputs.version }}
+      - run: echo "NODE_UNDER_TEST=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r --filter "@tatzeroko/*" --if-present run build
+      - name: Pack the npm packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          for name in language-server typescript-plugin; do
+            pnpm --dir "packages/$name" pack --pack-destination "$RUNNER_TEMP/tarballs"
+          done
+      - run: node scripts/smoke-packages.mjs --tarballs "$RUNNER_TEMP/tarballs" --node "$NODE_UNDER_TEST"
 
   # The VSIX, built as the release builds it, installed into a throwaway VS Code
   # and tested there; the source tree is not loaded. Kept as an artifact for
@@ -89,3 +147,29 @@ jobs:
       - run: pnpm --filter tatzeroko-vscode test:compile
       - working-directory: packages/tatzeroko-vscode
         run: xvfb-run -a node scripts/vscode-test.mjs salesforce-native --vsix ../../vsix/tatzeroko-vscode.vsix
+
+  # The VSIX on the oldest VS Code its `engines` allows.
+  vscode-minimum:
+    needs: vscode
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: VS Code version under test, from the extension's engines
+        run: |
+          RANGE=$(jq -r .engines.vscode packages/tatzeroko-vscode/package.json)
+          [[ "$RANGE" =~ ^\^([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "::error::unexpected engines.vscode: $RANGE"; exit 1; }
+          echo "TZ_VSCODE_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+      - run: pnpm --filter tatzeroko-vscode test:compile
+      - working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs default --vsix ../../vsix/tatzeroko-vscode.vsix
