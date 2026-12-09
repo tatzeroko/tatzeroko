@@ -1,4 +1,4 @@
-import { Kind, type Tokens, tokenize } from "../apex/lexer";
+import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import type { Position } from "../apex/position";
 
 /**
@@ -317,7 +317,7 @@ export function namedUsesInMarkup(text: string): NamedUse[] {
  */
 export function labelUsesInApex(
 	text: string,
-	tokens: Tokens = tokenize(text),
+	tokens: ReadonlyTokens = tokenize(text),
 ): {
 	readonly uses: NamedUse[];
 	/** Offsets of `Label.get(...)` calls whose arguments are not literals. */
