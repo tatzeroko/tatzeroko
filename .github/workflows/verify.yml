@@ -104,19 +104,3 @@ jobs:
         env:
           TZ_EXTENSIONS: ${{ matrix.extensions }}
         run: node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix ../../vsix/tatzeroko-vscode.vsix
-
-  # Resolution accuracy on pinned public projects, with floors that may only
-  # be tightened; see scripts/accuracy.mjs.
-  accuracy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @tatzeroko/core build
-      - run: node scripts/accuracy.mjs "$RUNNER_TEMP/corpora"

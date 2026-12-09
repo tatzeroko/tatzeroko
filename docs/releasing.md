@@ -7,8 +7,8 @@ request is merged (step 3).
 
 | Workflow | Runs | Does |
 |---|---|---|
-| `ci.yml` | every pull request, every commit on `main` | lint, build, typecheck, unit tests, packed npm packages; the VSIX built by `scripts/package-vsix.mjs`, installed into a throwaway VS Code and tested (`default` suite, Linux); beside Salesforce's extensions and TypeScript 7 at pinned versions (`salesforce-native`, Linux, not a required check) |
-| `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`); with both (`salesforce-native`) on Linux, macOS and Windows at pinned versions, and on Linux at their current releases; accuracy on pinned public projects |
+| `ci.yml` | every pull request, every commit on `main` | lint, build, typecheck, unit tests, packed npm packages; accuracy on pinned public projects (`scripts/accuracy.mjs`); the VSIX built by `scripts/package-vsix.mjs`, installed into a throwaway VS Code and tested (`default` suite, Linux); beside Salesforce's extensions and TypeScript 7 at pinned versions (`salesforce-native`, Linux, not a required check) |
+| `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`); with both (`salesforce-native`) on Linux, macOS and Windows at pinned versions, and on Linux at their current releases |
 | `release.yml` | every commit on `main` | Changesets: opens or updates the version pull request while changesets are pending; once it is merged, publishes `@tatzeroko/language-server` and `@tatzeroko/typescript-plugin` to npm |
 | `release.extensions.yml` | a tag `extension-X.Y.Z` on `main`; by hand for a dry run | builds the VSIX once, tests that file on Linux, macOS and Windows, publishes the same file (checked by SHA-256) to the Marketplace and attaches it to the GitHub release |
 
