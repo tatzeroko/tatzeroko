@@ -1,10 +1,5 @@
 import type { ApexMember, ApexType } from "../apex/facts";
-import {
-	Kind,
-	type ReadonlyTokens,
-	type Tokens,
-	tokenize,
-} from "../apex/lexer";
+import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import type {
 	ApexIndex,
 	IndexedType,
@@ -1788,7 +1783,7 @@ function collectionReturn(type: string, method: string): string | undefined {
  * open `{` empties the stack and stays unmatched. Openers still on the stack
  * at the end stay unmatched.
  */
-function matchBrackets({ count, kind }: Tokens): Int32Array {
+export function matchBrackets({ count, kind }: ReadonlyTokens): Int32Array {
 	const pairs = new Int32Array(count).fill(-1);
 	const openers: number[] = [];
 	for (let i = 0; i < count; i++) {
