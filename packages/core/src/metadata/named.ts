@@ -311,13 +311,40 @@ export function namedUsesInMarkup(text: string): NamedUse[] {
 }
 
 /**
+ * How many tokens before the one at an offset a label use covering it can
+ * start: `Label.get('ns', 'Name')` names its label six tokens after `Label`.
+ * Two more for safety.
+ */
+const LABEL_USE_REACH = 8;
+
+/** Index of the last token starting at or before an offset; -1 if none. */
+function lastTokenFrom(tokens: ReadonlyTokens, offset: number): number {
+	let low = 0;
+	let high = tokens.count - 1;
+	while (low <= high) {
+		const middle = (low + high) >> 1;
+		if (tokens.start[middle] <= offset) {
+			low = middle + 1;
+		} else {
+			high = middle - 1;
+		}
+	}
+	return high;
+}
+
+/**
  * Labels in Apex: `Label.Name`, `System.Label.Name`, and `Label.get('ns',
  * 'Name')` or `Label.translationExists(...)` with literal arguments. Uses with
  * other arguments are reported separately as dynamic.
+ *
+ * With `near`, only the tokens around that offset are read: every use that
+ * covers the offset is found, others may be left out. A caller that asks
+ * which use is at one offset saves reading the whole file.
  */
 export function labelUsesInApex(
 	text: string,
 	tokens: ReadonlyTokens = tokenize(text),
+	near?: number,
 ): {
 	readonly uses: NamedUse[];
 	/** Offsets of `Label.get(...)` calls whose arguments are not literals. */
@@ -339,7 +366,16 @@ export function labelUsesInApex(
 			? text.slice(start[i] + 1, end[i] - 1)
 			: undefined;
 
-	for (let i = 0; i < count; i++) {
+	let first = 0;
+	let last = count - 1;
+	if (near !== undefined) {
+		const at = lastTokenFrom(tokens, near);
+		first = Math.max(0, at - LABEL_USE_REACH);
+		// An offset touching the end of a token also covers the next one.
+		last = Math.min(count - 1, at + 1);
+	}
+
+	for (let i = first; i <= last; i++) {
 		// Apex that writes Visualforce: `'{!$Label.Name}'` is evaluated later.
 		const quoted =
 			kind[i] === Kind.String ? text.slice(start[i], end[i]) : undefined;

@@ -186,8 +186,8 @@ export function apexSymbolsOutsideSoql(
 	}
 
 	const { tokens } = resolver;
-	const use = labelUsesInApex(tokens.text, tokens).uses.find((candidate) =>
-		covers(candidate, offset),
+	const use = labelUsesInApex(tokens.text, tokens, offset).uses.find(
+		(candidate) => covers(candidate, offset),
 	);
 	return use ? namedOf(named, use, file) : [];
 }
