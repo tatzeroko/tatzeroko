@@ -369,6 +369,47 @@ describe("Apex names", () => {
 	});
 });
 
+describe("Apex names in field initializers", () => {
+	/** Completion at `|` in the members of a class. */
+	const inMembers = (members: string) => {
+		const text = `public class Init {\n\tstatic Integer seed = 1;\n\tInteger count;\n\tvoid run() {}\n\t${members}\n}`;
+		const offset = text.indexOf("|");
+		const source = text.replace("|", "");
+		const file = "/w/app/classes/Init.cls";
+		workspace.update(file, source);
+		const result = workspace.apexCompletion(file, source, offset);
+		workspace.update(file, "");
+		return (
+			result && {
+				context: result.context,
+				labels: result.items.map(({ label }) => label),
+			}
+		);
+	};
+
+	it("lists the names an initializer can use, static ones in a static field", () => {
+		const statics = inMembers("static final Integer LIMIT_TO = |;")?.labels;
+		expect(statics).toEqual(expect.arrayContaining(["seed", "Child"]));
+		expect(statics).not.toContain("count");
+		expect(statics).not.toContain("run");
+		expect(inMembers("Integer total = |;")?.labels).toEqual(
+			expect.arrayContaining(["count", "run", "seed"]),
+		);
+	});
+
+	it("completes a name being typed, also without the `;`", () => {
+		expect(inMembers("static Integer n = se|;")).toMatchObject({
+			context: "apex-name",
+		});
+		expect(inMembers("static Integer n = se|")?.labels).toContain("seed");
+	});
+
+	it("offers nothing after the field's `;` or after a literal", () => {
+		expect(inMembers("static Integer n = 1;|")).toBeUndefined();
+		expect(inMembers("static Integer n = 1|;")).toBeUndefined();
+	});
+});
+
 describe("Apex members", () => {
 	it("lists an instance's accessible members, overloads once, statics not", () => {
 		const result = complete("Child c; c.|");

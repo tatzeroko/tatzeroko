@@ -13,7 +13,12 @@ import type { ReadonlyTokens } from "../apex/lexer";
 
 /** Node kinds. Statements below 30, expressions 30–39, SOQL 40–49. */
 export const Syntax = {
-	/** `a`: the body's kind (`BodyKind`); `b`: its `{`. Children: parameters, then the block. */
+	/**
+	 * `a`: the body's kind (`BodyKind`); `b`: its `{`, or -1 for a field
+	 * initializer. Children: parameters, then the block; a field
+	 * initializer's span from its `=` to its `;` (excluded) holds the
+	 * expression's nodes.
+	 */
 	Body: 1,
 	Block: 2,
 	/** `a`/`b`: first and last token of the type. Children: declarators. */
@@ -77,6 +82,8 @@ export const BodyKind = {
 	Initializer: 2,
 	Accessor: 3,
 	Trigger: 4,
+	/** `= expression` of a field: an expression, not a block. */
+	Field: 5,
 } as const;
 
 export const Clause = {

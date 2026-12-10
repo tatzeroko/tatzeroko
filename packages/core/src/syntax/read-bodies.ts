@@ -218,7 +218,7 @@ function readMembers(reader: Reader, from: number, to: number, parent: number) {
 			// A field initializer runs to its `;`.
 			const end = skipFieldInitializer(reader, i + 1, to);
 			i = isAround(reader, headerStart, end)
-				? readFieldInitializer(reader, i + 1, to, parent)
+				? readFieldInitializer(reader, i, to, parent)
 				: end;
 			headerStart = i + 1;
 			continue;
@@ -318,27 +318,33 @@ function skipFieldInitializer(
 }
 
 /**
- * Reads a field initializer as an expression, so its calls, `new` and queries
- * get nodes as they do in a body; returns its `;`, or the `}` ending the
- * type when the `;` is missing. A stray closer is passed over.
+ * Reads a field initializer, from its `=`, as a body of kind `Field` holding
+ * an expression, so its calls, `new` and queries get nodes as they do in a
+ * body; returns its `;`, or the `}` ending the type when the `;` is missing.
+ * A stray closer is passed over.
  */
 function readFieldInitializer(
 	reader: Reader,
-	from: number,
+	equals: number,
 	to: number,
 	parent: number,
 ): number {
-	let i = from;
+	const { tree } = reader;
+	const body = tree.add(Syntax.Body, equals, parent);
+	tree.a[body] = BodyKind.Field;
+	let i = equals + 1;
 	while (i < to) {
-		i = readExpression(reader, i, to, parent, false);
+		i = readExpression(reader, i, to, body, false);
 		const tokenKind = kindAt(reader, i);
 		if (tokenKind === SEMI || tokenKind === RBRACE) {
-			return i;
+			break;
 		}
 		const close = reader.pairs[i];
 		i = tokenKind === LBRACE && close > i && close < to ? close + 1 : i + 1;
 	}
-	return to;
+	const end = Math.min(i, to);
+	tree.last[body] = end - 1;
+	return end;
 }
 
 /**
