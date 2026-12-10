@@ -669,7 +669,10 @@ class Parser {
 			}
 		}
 
-		this.p++;
+		// At the end of a truncated file there is no `)` to consume.
+		if (this.p < this.t.count) {
+			this.p++;
+		}
 		return parsed.length ? parsed.slice() : NONE;
 	}
 
