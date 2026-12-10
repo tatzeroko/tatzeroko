@@ -32,7 +32,9 @@ const CORPORA = [
 		commit: "2b45b37",
 		contradictions: 1,
 		resolved: 1150,
-		bareNames: 1264,
+		// 1264 until #173: it counted `NamespacePrefix` in a query's WHERE, an
+		// Organization field, as the class's member of that name.
+		bareNames: 1263,
 	},
 	{
 		name: "fflib-apex-common",
