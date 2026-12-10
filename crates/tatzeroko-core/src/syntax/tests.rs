@@ -219,3 +219,26 @@ fn recovery_keeps_later_structure() {
         );
     }
 }
+
+#[test]
+fn a_half_typed_new_leaves_the_next_statement_a_statement() {
+    // Found by retyping corpus code: `try {` read as a type with an initializer
+    // list ended the method early; `catch` became a constructor and `return x;`
+    // a field.
+    for next in [
+        "try { use(p); } catch (Exception e) { }",
+        "if (p > 0) { use(p); }",
+        "for (A a : as) { use(a); }",
+    ] {
+        let src = format!(
+            "class C {{\n void m(Integer p) {{\n Object x = new\n {next}\n return x;\n }}\n void n() {{ }}\n}}"
+        );
+        let t = parse_tree(&src);
+        assert_eq!(t.rebuild(&src), src);
+        let d = t.debug(&src);
+        assert!(d.contains("(RETURN_STMT return"), "{next}: {d}");
+        for wrong in ["FIELD_DECL", "CONSTRUCTOR_DECL", "(ERROR }"] {
+            assert!(!d.contains(wrong), "{next}: {d}");
+        }
+    }
+}
