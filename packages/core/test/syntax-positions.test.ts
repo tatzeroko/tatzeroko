@@ -185,6 +185,11 @@ describe("completionAt", () => {
 		expect(contextAt("/* x.| */ }}").context.kind).toBe("none");
 		expect(contextAt("/* done */ |").context.kind).toBe("statement");
 		expect(contextAt("String s = 'x.|'; }}").context.kind).toBe("none");
+		// A string still being typed, unclosed to the end of its line.
+		expect(contextAt("String s = 'abc|\n x = 1; }}").context.kind).toBe("none");
+		expect(contextAt("foo('a|").context.kind).toBe("none");
+		expect(contextAt("foo('a\\'|").context.kind).toBe("none");
+		expect(contextAt("foo('a', |").context.kind).toBe("argument");
 		expect(contextAt("|", "class C {\n Integer f").context.kind).toBe("none");
 		expect(contextAt("", "").context.kind).toBe("none");
 	});

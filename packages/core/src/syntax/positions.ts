@@ -8,6 +8,9 @@ import { Clause, Flag, Syntax, type SyntaxTree } from "./tree";
  */
 
 const IDENT = 1;
+const STRING = 3;
+const QUOTE = 39;
+const BACKSLASH = 92;
 const LPAREN = 40;
 const DOT = 46;
 const SLASH = 47;
@@ -304,6 +307,15 @@ function isInsideCommentOrLiteral(tree: SyntaxTree, offset: number): boolean {
 		// Inside a literal, or between the characters of `!=`.
 		return true;
 	}
+	if (
+		before >= 0 &&
+		tokens.kind[before] === STRING &&
+		tokens.end[before] === offset &&
+		!isClosedString(tokens.text, tokens.start[before], tokens.end[before])
+	) {
+		// At the end of a string still being typed: `'abc|`.
+		return true;
+	}
 	const text = tokens.text;
 	let at = before >= 0 ? tokens.end[before] : 0;
 	while (at < offset) {
@@ -335,4 +347,16 @@ function limitOf(tree: SyntaxTree, node: number): number {
 	}
 	const after = tree.last[node] + 1;
 	return after < tokens.count ? tokens.start[after] : tokens.text.length;
+}
+
+/** Whether a string token ends with its closing quote, not an escaped one. */
+function isClosedString(text: string, start: number, end: number): boolean {
+	if (end - start < 2 || text.charCodeAt(end - 1) !== QUOTE) {
+		return false;
+	}
+	let backslashes = 0;
+	for (let i = end - 2; i > start && text.charCodeAt(i) === BACKSLASH; i--) {
+		backslashes++;
+	}
+	return backslashes % 2 === 0;
 }
