@@ -16,7 +16,9 @@ const CORPORA = [
 		resolved: 41252,
 		// 43965 until e57cd8c: it counted 32 type names in type positions
 		// (`GiftBatch(GiftBatchId giftBatchId)`) read as same-named variables.
-		bareNames: 43933,
+		// 43933 until #173: it counted `Id` in `WHERE Id = :id`, a field, as the
+		// class's member `id`.
+		bareNames: 43932,
 	},
 	{
 		name: "NebulaLogger",
