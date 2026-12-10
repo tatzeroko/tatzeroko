@@ -214,4 +214,31 @@ describe("child relationships", () => {
 		expect(childOf(true, FROM_C)).toBeUndefined();
 		expect(childOf(true, OUTSIDE)).toBeUndefined();
 	});
+
+	it("do not come unprefixed from a dependency of another namespace", () => {
+		const sobjects = new SObjectIndex(
+			new WorkspaceModel([
+				project("/a", {
+					packageDirectories: [
+						{
+							path: "app",
+							package: "App",
+							dependencies: [{ package: "Managed" }],
+						},
+					],
+				}),
+				project("/n", {
+					namespace: "ns",
+					packageDirectories: [{ path: "src", package: "Managed" }],
+				}),
+			]),
+		);
+		sobjects.update(
+			"/n/src/objects/Line__c/fields/Order__c.field-meta.xml",
+			lookup,
+		);
+		expect(
+			sobjects.childRelationship("Order__c", "Lines__r", FROM_A),
+		).toBeUndefined();
+	});
 });
