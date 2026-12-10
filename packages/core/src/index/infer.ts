@@ -96,6 +96,25 @@ const PRIMITIVE_GROUPS: Record<string, string> = {
 /** A local variable's declared type and the offset of its name. */
 type Variable = { readonly type: string; readonly offset: number };
 
+/** A local variable or parameter in scope; a parameter's offset is its member's. */
+export type VariableInScope = Variable & {
+	readonly name: string;
+	readonly isParameter: boolean;
+};
+
+/** What `scopeAt` found: each block's declarations, outermost first. */
+type Scope = {
+	readonly scopes: ReadonlyArray<ReadonlyMap<string, Variable> | undefined>;
+	/** Header variables not yet given a block. */
+	readonly pending: ReadonlyMap<string, Variable> | undefined;
+	readonly parameters: ReadonlyArray<{ name: string; type: string }>;
+	readonly parameterOffset: number;
+	/** Offset of the `)` of the member's parameter list, or -1. */
+	readonly parameterListEnd: number;
+	/** With a wanted name, its declaration at the token itself. */
+	readonly declaredAt?: Variable;
+};
+
 const NOTHING: ReferenceResult = { references: [] };
 
 /** List and iterator methods that return an element. */
@@ -1201,40 +1220,112 @@ export class FileResolver {
 	}
 
 	/**
-	 * Local variable or parameter visible at a token, or undefined.
+	 * Local variable or parameter of a name visible at a token, or undefined:
+	 * a header variable not yet given a block first, then the innermost
+	 * block's, then a parameter (see `scopeAt`).
+	 */
+	private variable(name: string, token: number): Variable | undefined {
+		const wanted = name.toLowerCase();
+		const scope = this.scopeAt(token, this.tokens.start[token], wanted);
+		if (scope.declaredAt) {
+			return scope.declaredAt;
+		}
+		// A header variable is also visible in its header and one-line body.
+		const header = scope.pending?.get(wanted);
+		if (header) {
+			return header;
+		}
+		for (let i = scope.scopes.length - 1; i >= 0; i--) {
+			const declaration = scope.scopes[i]?.get(wanted);
+			if (declaration) {
+				return declaration;
+			}
+		}
+
+		const parameter = scope.parameters.find(
+			(candidate) => candidate.name.toLowerCase() === wanted,
+		);
+		return parameter && { type: parameter.type, offset: scope.parameterOffset };
+	}
+
+	/**
+	 * The local variables and parameters in scope at an offset, for
+	 * completion: each name once, as `variable` would resolve it there.
+	 * Declarations from the token at the offset on are not yet in scope.
+	 */
+	variablesAt(offset: number): ReadonlyArray<VariableInScope> {
+		// The first token that ends at or after the offset: the word being typed, or the next.
+		const { count, end } = this.tokens;
+		let low = 0;
+		let high = count;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (end[middle] < offset) {
+				low = middle + 1;
+			} else {
+				high = middle;
+			}
+		}
+		const scope = this.scopeAt(low, offset);
+		const found = new Map<string, VariableInScope>();
+		for (const parameter of scope.parameters) {
+			found.set(parameter.name.toLowerCase(), {
+				name: parameter.name,
+				type: parameter.type,
+				offset: scope.parameterOffset,
+				isParameter: true,
+			});
+		}
+		for (const declarations of [...scope.scopes, scope.pending]) {
+			for (const [word, declaration] of declarations ?? []) {
+				found.set(word, {
+					...declaration,
+					name: this.tokens.text.slice(
+						declaration.offset,
+						declaration.offset + word.length,
+					),
+					isParameter: declaration.offset < scope.parameterListEnd,
+				});
+			}
+		}
+		return [...found.values()];
+	}
+
+	/**
+	 * The local variables and parameters visible at a token: of one name, or,
+	 * with `wanted` undefined, of every name.
 	 *
 	 * The scan starts at the member of the innermost enclosing type that
 	 * starts last before the token, taken as the member the token is in (or
 	 * at the type itself when none does), or at token 0 when there is no
 	 * enclosing type, and walks forward to the token:
 	 *
-	 * - Each block on the way is one slot of a scope stack, holding the last
-	 *   declaration of `name` in it. `}` pops the slot, so declarations in
+	 * - Each block on the way is one slot of a scope stack, holding the
+	 *   last declaration of each name in it. `}` pops the slot, so declarations in
 	 *   closed blocks are forgotten. Initializer braces (`new Set<T>{…}`) open
 	 *   no block.
 	 * - A declaration is a type at the start of a statement or header,
 	 *   followed by a name and then `=`, `;`, `:`, `,`, the `)` of a one
 	 *   variable header, or `{` after `when T name`.
 	 * - Header variables (`for (T x : xs)`, `catch (T e)`, `when T x`) wait in
-	 *   `headerVariable` and become the first slot of the next block. A body
+	 *   `pending` and become the first slot of the next block. A body
 	 *   without braces ends at the first `;` after the header, at the header's
 	 *   depth, and the variable with it.
 	 * - A variable other than a header variable is not in scope in its own
 	 *   initializer.
 	 *
-	 * The innermost slot that holds a declaration wins; a header variable not
-	 * yet given a block is returned first. Failing those, a parameter of the
-	 * member, whose offset is then the member's, unless the walk has left the
-	 * member: an initializer block after it sees no parameters.
+	 * Parameters are the member's, whose offset is then the member's, unless
+	 * the walk has left the member: an initializer block after it sees no
+	 * parameters. With `wanted`, a declaration of it at the token itself ends
+	 * the scan as `declaredAt`.
 	 */
-	private variable(name: string, token: number): Variable | undefined {
-		const wanted = name.toLowerCase();
-		const offset = this.tokens.start[token];
+	private scopeAt(token: number, offset: number, wanted?: string): Scope {
 		const [type] = this.enclosingTypes(offset);
 
 		let scanStart = 0;
 		let parameters: ReadonlyArray<{ name: string; type: string }> = [];
 		let parameterOffset = 0;
+		let parameterListEnd = -1;
 		if (type) {
 			let currentMember: ApexMember | undefined;
 			for (const member of type.members) {
@@ -1249,6 +1340,10 @@ export class FileResolver {
 				scanStart = this.tokenAt(currentMember.offset);
 				parameters = currentMember.params;
 				parameterOffset = currentMember.offset;
+				const open = scanStart + 1;
+				if (this.kind(open) === LPAREN && this.pairs[open] > open) {
+					parameterListEnd = this.tokens.start[this.pairs[open]];
+				}
 			} else if (type.kind === "trigger") {
 				// `trigger T on Account (before insert)`: the events declare nothing.
 				scanStart = this.afterTriggerEvents(this.tokenAt(type.offset), token);
@@ -1257,9 +1352,9 @@ export class FileResolver {
 			}
 		}
 
-		const scopes: Array<Variable | undefined> = [undefined];
+		const scopes: Array<Map<string, Variable> | undefined> = [undefined];
 		// `for (T x : xs)` and `catch (T e)` variables live in the next block.
-		let headerVariable: Variable | undefined;
+		let pending: Map<string, Variable> | undefined;
 		// The header's `)` and the scope depth it is at; -1 for `when T x`.
 		let headerEnd = -1;
 		let headerDepth = 0;
@@ -1267,13 +1362,13 @@ export class FileResolver {
 			const tokenKind = this.kind(i);
 			if (
 				tokenKind === SEMI &&
-				headerVariable &&
+				pending &&
 				headerEnd >= 0 &&
 				i > headerEnd &&
 				scopes.length === headerDepth
 			) {
 				// `for (T x : xs) f(x);` ends here, and its variable with it.
-				headerVariable = undefined;
+				pending = undefined;
 			}
 			if (tokenKind === SEMI && scopes.length === 1) {
 				// Back in the type's body: a member without a body has ended.
@@ -1306,8 +1401,8 @@ export class FileResolver {
 				continue;
 			}
 			if (tokenKind === LBRACE) {
-				scopes.push(headerVariable);
-				headerVariable = undefined;
+				scopes.push(pending);
+				pending = undefined;
 				continue;
 			}
 			if (tokenKind === RBRACE) {
@@ -1370,7 +1465,12 @@ export class FileResolver {
 				this.moreDeclarators(nameToken, declaredNames);
 			}
 			for (const declaredName of declaredNames) {
-				if (declaredName > token || this.word(declaredName) !== wanted) {
+				const declaredWord = this.word(declaredName);
+				const isWanted =
+					wanted === undefined
+						? declaredName < token
+						: declaredName <= token && declaredWord === wanted;
+				if (!isWanted) {
 					continue;
 				}
 				const declaration = {
@@ -1379,7 +1479,14 @@ export class FileResolver {
 				};
 				// The name being declared is that variable, never a type spelled alike.
 				if (declaredName === token) {
-					return declaration;
+					return {
+						scopes: [],
+						pending: undefined,
+						parameters: [],
+						parameterOffset,
+						parameterListEnd,
+						declaredAt: declaration,
+					};
 				}
 				const isInHeader =
 					previousKind === LPAREN || this.word(i - 1) === "when";
@@ -1392,30 +1499,19 @@ export class FileResolver {
 					continue;
 				}
 				if (isInHeader) {
-					headerVariable = declaration;
+					pending ??= new Map();
+					pending.set(declaredWord, declaration);
 					headerEnd = previousKind === LPAREN ? this.pairs[i - 1] : -1;
 					headerDepth = scopes.length;
 				} else {
-					scopes[scopes.length - 1] = declaration;
+					const scope = scopes.length - 1;
+					scopes[scope] ??= new Map();
+					scopes[scope].set(declaredWord, declaration);
 				}
 			}
 		}
 
-		// A header variable is also visible in its header and one-line body.
-		if (headerVariable) {
-			return headerVariable;
-		}
-		for (let i = scopes.length - 1; i >= 0; i--) {
-			const declaration = scopes[i];
-			if (declaration) {
-				return declaration;
-			}
-		}
-
-		const parameter = parameters.find(
-			(candidate) => candidate.name.toLowerCase() === wanted,
-		);
-		return parameter && { type: parameter.type, offset: parameterOffset };
+		return { scopes, pending, parameters, parameterOffset, parameterListEnd };
 	}
 
 	/**
