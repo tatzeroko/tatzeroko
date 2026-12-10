@@ -195,7 +195,8 @@ function constructorFields(
 	return {
 		context: "constructor-field",
 		replace,
-		items: fieldItems(view).filter(({ kind }) => kind === "field"),
+		// `new Child__c(Parent__r = parent)` sets the relationship: both kinds.
+		items: fieldItems(view),
 	};
 }
 

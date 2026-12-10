@@ -189,14 +189,16 @@ describe("SOQL fields", () => {
 });
 
 describe("fields of new SObject(", () => {
-	it("lists field names where a name goes", () => {
+	it("lists field and relationship names where a name goes", () => {
+		// `Buyer__r = account` sets the relationship, which Apex allows.
 		expect(complete("Order__c o = new Order__c(|);")).toEqual({
 			context: "constructor-field",
-			labels: ["Buyer__c", "Total__c"],
+			labels: ["Buyer__c", "Buyer__r", "Total__c"],
 			typed: "",
 		});
 		expect(labels("Order__c o = new Order__c(Total__c = 1, Bu|);")).toEqual([
 			"Buyer__c",
+			"Buyer__r",
 			"Total__c",
 		]);
 	});
