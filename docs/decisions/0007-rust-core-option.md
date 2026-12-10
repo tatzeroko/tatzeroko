@@ -27,8 +27,8 @@ Their code, fixtures and benchmarks are kept runnable in the maintainer's checkp
 - **Speed.**
   - Indexing NPSP from memory takes 39–51 ms in Rust and 91–105 ms in TypeScript.
   - Rayon scales 6.8–8.1× at 8 threads.
-  - Queries take microseconds. The largest gaps to TypeScript were algorithmic and have been fixed in TypeScript
-    (#187, #190).
+  - Queries take microseconds. The largest gaps to TypeScript were algorithmic and are fixed
+    in TypeScript: #187, and #190 in progress.
 - **Delivery.**
   - Native: 0.73 MB per platform; loading in Electron has not been tested.
   - WebAssembly: 1.25 MB, one artifact, about 2× slower than native, and it runs in VS Code for the web.
