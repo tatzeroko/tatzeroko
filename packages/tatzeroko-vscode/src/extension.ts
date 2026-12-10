@@ -11,6 +11,7 @@ import {
 	findNativeTypeScriptPath,
 	usesNativeTypeScript,
 } from "./native-typescript";
+import { decorateOrgSync } from "./org-sync";
 import { decorateStatus } from "./status";
 import { decorateTypings, type TypingsState } from "./typings";
 
@@ -56,6 +57,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	decorateTypeScriptSwitch(wasNativeAtActivation, context.subscriptions);
 	decorateApexFeatureSettings(client, context.subscriptions);
 	decorateConnectedSchemas(client, context, output);
+	decorateOrgSync(context, output);
 	decorateStatus(context, client, output, () =>
 		describeTypeScriptMode(nativeTypeScript, wasNativeAtActivation),
 	);

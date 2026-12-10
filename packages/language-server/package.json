@@ -29,16 +29,20 @@
 		},
 		"./server": {
 			"default": "./bin/server.js"
+		},
+		"./org-sync": {
+			"default": "./bin/org-sync.js"
 		}
 	},
 	"bin": {
-		"tatzeroko-language-server": "./bin/server.js"
+		"tatzeroko-language-server": "./bin/server.js",
+		"tatzeroko-org-sync": "./bin/org-sync.js"
 	},
 	"engines": {
 		"node": ">=18"
 	},
 	"scripts": {
-		"build": "tsc --emitDeclarationOnly && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/index.js --allow-overwrite",
+		"build": "tsc --emitDeclarationOnly && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/index.js --allow-overwrite && esbuild src/org-sync/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/org-sync.js --allow-overwrite",
 		"prepublishOnly": "pnpm build",
 		"test": "vitest run"
 	},

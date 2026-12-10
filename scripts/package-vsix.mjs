@@ -147,6 +147,8 @@ try {
 		"node_modules/@tatzeroko/language-server/package.json",
 		"node_modules/@tatzeroko/language-server/bin/server.js",
 		"node_modules/@tatzeroko/language-server/dist/index.js",
+		"node_modules/@tatzeroko/language-server/bin/org-sync.js",
+		"node_modules/@tatzeroko/language-server/dist/org-sync.js",
 		"node_modules/vscode-languageserver/package.json",
 		"node_modules/vscode-languageserver-textdocument/package.json",
 		"node_modules/@tatzeroko/typescript-plugin/package.json",

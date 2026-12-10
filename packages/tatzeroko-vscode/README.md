@@ -69,6 +69,16 @@ versions may be offered an earlier preview without that API. Tatzeroko then answ
   extension is enabled but its server cannot start (no Java, say), choose `always`. Both take effect without a reload.
 - `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
   projects that the package does not declare as a dependency. Reload the window after changing it.
+- Org schemas (experimental): `tatzeroko.experimental.orgBindings` binds a project folder to a Salesforce CLI alias, for
+  example `{ ".": "dev" }`.
+  - **Tatzeroko: Sync Org Schemas** asks the Salesforce CLI (`sf`) for each bound alias's session and describes the
+    org's custom objects, plus the standard ones listed in `tatzeroko.experimental.orgSchemaObjects`. It only reads, can
+    be cancelled, and runs in its own process.
+  - The CLI keeps the credentials. Tatzeroko never stores them; it keeps the schema in its own storage, per org and user.
+  - Fields appear as that user can see them. Local metadata always comes first.
+  - An alias that later names another org or user is not followed until you confirm.
+  - A failed or cancelled sync keeps the schema the project had.
+  - Nothing contacts an org unless you run the command.
 
 ## Limits
 

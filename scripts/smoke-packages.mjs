@@ -1,5 +1,6 @@
 // Packs the publishable packages, installs them the way users do, outside the
-// workspace, and checks that the installed server generates declarations.
+// workspace, and checks that the installed server generates declarations and
+// that the org sync process starts.
 //
 //   node scripts/smoke-packages.mjs                      pack the workspace's packages
 //   node scripts/smoke-packages.mjs --tarballs <folder>  test tarballs packed earlier
@@ -9,7 +10,7 @@
 // very files a release publishes. With --node the installed server and plugin
 // run on another Node, such as the oldest the server supports, while this
 // script itself keeps the Node it was started with.
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import {
 	copyFileSync,
 	mkdirSync,
@@ -80,6 +81,19 @@ execFileSync(node, [
 	"-e",
 	`require(${JSON.stringify(path.join(installed, "typescript-plugin"))})`,
 ]);
+
+// The org sync process loads, and without arguments only prints its usage.
+const sync = spawnSync(node, [
+	path.join(installed, "language-server/bin/org-sync.js"),
+]);
+if (
+	sync.status !== 2 ||
+	!String(sync.stderr).includes("usage: tatzeroko-org-sync")
+) {
+	throw new Error(
+		`org-sync: exit ${sync.status}, ${String(sync.stderr).slice(0, 500)}`,
+	);
+}
 
 const server = spawn(node, [
 	path.join(installed, "language-server/bin/server.js"),

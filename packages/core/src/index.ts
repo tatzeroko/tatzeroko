@@ -21,15 +21,18 @@ export {
 	namedUsesInMarkup,
 } from "./metadata/named";
 export {
+	type AliasBinding,
 	aliasPath,
 	type CacheProblem,
 	type DescribedObject,
+	id15,
 	type OrgIdentity,
 	type Parsed,
 	parseAliasBinding,
 	parseSchemaGeneration,
 	parseSchemaPointer,
 	type SchemaPointer,
+	schemaFolder,
 	schemaGenerationPath,
 	schemaPointerPath,
 	serializeAliasBinding,

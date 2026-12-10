@@ -53,6 +53,24 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
   `TYPEOF`, dynamic SOQL, a class name declared by two dependencies), there is
   none rather than a likely one.
 
+## Org schemas
+
+Org schemas come from a separate process, never from the language server:
+
+1. **Tatzeroko: Sync Org Schemas** forks `tatzeroko-org-sync` (`language-server/src/org-sync/`) for each bound alias.
+2. That process asks the Salesforce CLI for the alias's session (`sf org display --target-org <alias> --json`) and
+   only reads: API versions, `userinfo`, Describe Global and object describes, conditional on the last capture. The
+   session stays in its memory. The org's `userinfo` must name the org the CLI's authorization names, and the user
+   the alias was bound to, before anything is written.
+3. It writes a generation, then the pointer to it, into the cache in the extension's global storage
+   (`core/src/metadata/schema-cache.ts`), under the org and user IDs. A failure or cancellation before the pointer is
+   replaced leaves the previous snapshot in use. One process at a time holds an org and user's lock.
+4. The extension then tells the server to reload, and the server reads the snapshots of bound projects
+   (`language-server/src/connected/`).
+
+The CLI keeps and refreshes the credentials. `@salesforce/core` was not bundled: bundled with esbuild, both 9.6.6
+and 8.32.6 failed to load on Node 20.19, which VS Code 1.100's extension host runs, and they add 3.4 MB.
+
 ## Beside Salesforce's extensions
 
 `language-server/src/routing.ts` decides per request whether Tatzeroko answers:

@@ -78,6 +78,16 @@
 						"type": "string"
 					},
 					"markdownDescription": "Experimental. Salesforce projects whose org schema Tatzeroko uses, by folder relative to the workspace folder (`.` for the folder itself), each with the Salesforce CLI alias of its org, for example `{ \".\": \"dev\" }`. Projects can use different orgs. Tatzeroko reads only snapshots its sync wrote for the org and user the alias meant when it was bound; changing the CLI's default org changes nothing. Fields from a snapshot are those the user could see; local metadata always comes first."
+				},
+				"tatzeroko.experimental.orgSchemaObjects": {
+					"type": "array",
+					"default": [],
+					"scope": "window",
+					"items": {
+						"type": "string",
+						"pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+					},
+					"markdownDescription": "Experimental. Standard objects that **Tatzeroko: Sync Org Schemas** describes besides every custom object, for example `[\"Account\", \"Contact\"]`. Each is one request per sync."
 				}
 			}
 		},
@@ -85,6 +95,11 @@
 			{
 				"command": "tatzeroko.showStatus",
 				"title": "Show Status",
+				"category": "Tatzeroko"
+			},
+			{
+				"command": "tatzeroko.syncOrgSchemas",
+				"title": "Sync Org Schemas",
 				"category": "Tatzeroko"
 			},
 			{
