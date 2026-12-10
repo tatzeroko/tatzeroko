@@ -149,3 +149,9 @@ dist
 
 # Public projects cloned by scripts/core-baseline.mjs and scripts/accuracy.mjs
 /.corpora/
+
+# Rust build output
+/target/
+
+# Rust bindings built by packages/native/scripts/build-rust.mjs
+/packages/native/artifacts/

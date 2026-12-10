@@ -1,3 +1,5 @@
 # Auto detect text files and perform LF normalization; check out LF everywhere,
 # as Biome expects (Windows would otherwise get CRLF).
 * text=auto eol=lf
+# Conformance inputs are compared byte for byte with recorded token offsets.
+packages/native/conformance/** -text

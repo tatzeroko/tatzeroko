@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/tatzeroko-core", "crates/tatzeroko-node", "crates/tatzeroko-wasm"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "Apache-2.0"
+repository = "https://github.com/tatzeroko/tatzeroko"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Offsets are u32 by design: files over 4 GiB are refused at the bindings.
+cast_possible_truncation = "allow"
+module_name_repetitions = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
