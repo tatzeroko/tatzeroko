@@ -249,6 +249,26 @@ describe("FileResolver: scope", () => {
 		expect(references("Case |c;")).toEqual(["variable Case"]);
 	});
 
+	it("declares no local in a trigger's event list", () => {
+		// `before insert` is an event, not a local `insert` of type `before` (#170).
+		const trigger = (body: string) =>
+			`trigger T on Account (before insert, after update) {\n\t${body}\n}`;
+		const file = "/w/app/triggers/T.trigger";
+		expect(
+			referencesAt(
+				"trigger T on Account (before |insert, after update) {\n}",
+				file,
+			),
+		).toEqual([]);
+		for (const dml of ["insert", "update", "delete", "undelete", "upsert"]) {
+			expect(referencesAt(trigger(`|${dml} new Account();`), file)).toEqual([]);
+		}
+		// A local declared in the body still resolves.
+		expect(referencesAt(trigger("Svc local; |local.id;"), file)).toEqual([
+			"variable Svc",
+		]);
+	});
+
 	it("ignores case, as Apex does", () => {
 		expect(valueBefore("ARG.|ID;")).toBe("Svc");
 		expect(references("ARG.|ID;")).toEqual(["field Base.id"]);

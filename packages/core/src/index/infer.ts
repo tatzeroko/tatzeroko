@@ -1243,6 +1243,9 @@ export class FileResolver {
 				scanStart = this.tokenAt(currentMember.offset);
 				parameters = currentMember.params;
 				parameterOffset = currentMember.offset;
+			} else if (type.kind === "trigger") {
+				// `trigger T on Account (before insert)`: the events declare nothing.
+				scanStart = this.afterTriggerEvents(this.tokenAt(type.offset), token);
 			} else {
 				scanStart = this.tokenAt(type.offset);
 			}
@@ -1685,6 +1688,19 @@ export class FileResolver {
 		return i >= 0 && i < this.tokens.count
 			? this.tokens.text.slice(this.tokens.start[i], this.tokens.end[i])
 			: "";
+	}
+
+	/**
+	 * The token after a trigger's event list, where its body may declare
+	 * locals. While the list is unclosed there is no body yet: `limit`.
+	 */
+	private afterTriggerEvents(name: number, limit: number): number {
+		for (let i = name; i < limit; i++) {
+			if (this.kind(i) === LPAREN) {
+				return this.pairs[i] > i ? this.pairs[i] + 1 : limit;
+			}
+		}
+		return limit;
 	}
 
 	/** Whether a `[` opens an inline query: SOQL or SOSL. */
