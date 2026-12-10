@@ -25,6 +25,8 @@ const FILES: Record<string, string> = {
 	public void take(Contact c) {}
 	public void pair(Integer i, Account a) {}
 	public void pair(String s, Contact c) {}
+	public void many(Map<String, Object> m) {}
+	public void many(Map<String, Object> m, Integer i) {}
 }`,
 	"/w/app/classes/Plain.cls": `public class Plain {
 	public void go() {}
@@ -123,6 +125,10 @@ describe("signature help: the arguments written so far", () => {
 	it("keeps the first with a parameter there when nothing is known", () => {
 		expect(active("p.take(o|")).toBe("void take(Account a)");
 		expect(active("p.pair(o, |")).toBe("void pair(Integer i, Account a)");
+		// Commas in type arguments still being written are not the call's.
+		expect(active("p.many(new Map<String,| ")).toBe(
+			"void many(Map<String,Object> m)",
+		);
 		// An argument whose brackets are still open is unknown.
 		expect(active("p.pair(new List<Object>{ o, person|")).toBe(
 			"void pair(Integer i, Account a)",

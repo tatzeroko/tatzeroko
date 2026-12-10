@@ -1937,8 +1937,8 @@ export class FileResolver {
 	/**
 	 * Types of the arguments between `(`, token `open`, and token `close`,
 	 * which ends the last one: the `)`, or, when `isCut`, the first token not
-	 * yet written. There an argument with a bracket still open is unknown, and
-	 * ends the arguments read.
+	 * yet written. There an argument with a bracket or type arguments still
+	 * open is unknown, and ends the arguments read.
 	 */
 	private argumentsBetween(
 		open: number,
@@ -1967,6 +1967,10 @@ export class FileResolver {
 				const end = this.typeEnd(i - 1);
 				if (end > i && end <= close) {
 					i = end - 1;
+				} else if (isCut) {
+					// `new Map<String,` while typing: its commas are not the call's.
+					argumentTypes.push(undefined);
+					return argumentTypes;
 				}
 			} else if (tokenKind === COMMA || i === close) {
 				argumentTypes.push(this.argumentType(argumentStart, i - 1));
