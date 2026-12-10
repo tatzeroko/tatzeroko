@@ -23,6 +23,12 @@
 // for builds that change executable code. Run two builds alternately on an
 // idle machine.
 //
+// With TATZEROKO_APEX_FACTS=native or wasm, `record` and `time` extract Apex
+// facts through that Rust build of packages/native, in batches as the
+// language server does; build it first (`pnpm -C packages/native build:rust
+// && pnpm -C packages/native build`). Compare such a recording with one
+// without the variable to check that the build answers every question alike.
+//
 // To compare against an earlier commit, build it in a separate worktree
 // (`git worktree add <dir> <commit> && pnpm -C <dir> install && pnpm -C <dir>
 // -F @tatzeroko/core build`) and pass its packages/core/dist/index.js.
@@ -48,6 +54,26 @@ const repositoryRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"..",
 );
+
+/** Apex files given to the Rust build at once, as the language server reads them. */
+const APEX_FACTS_BATCH = 32;
+/** Threads of the native build, as the language server uses at most. */
+const APEX_FACTS_THREADS = 4;
+
+/** The Rust build TATZEROKO_APEX_FACTS names, or undefined for TypeScript. */
+function apexFactsExtractor() {
+	const kind = process.env.TATZEROKO_APEX_FACTS;
+	if (kind === undefined || kind === "" || kind === "typescript") {
+		return undefined;
+	}
+	const native = createRequire(import.meta.url)(
+		path.join(repositoryRoot, "packages/native/dist/index.js"),
+	);
+	const extractor = native
+		.loadBackend(kind)
+		.createFactsExtractor(APEX_FACTS_THREADS);
+	return (texts) => extractor.extract(texts);
+}
 
 const FIXTURE = {
 	name: "vscode-fixture",
@@ -170,11 +196,31 @@ async function load(core, root) {
 	].sort();
 	const texts = new Map();
 	const updateSignals = [];
+	// With a Rust build, consecutive Apex files go to it in batches, each
+	// before any other file's update; `update` returns true for every Apex file.
+	const extract = apexFactsExtractor();
+	let pending = [];
+	const flush = () => {
+		if (pending.length > 0) {
+			workspace.updateAll(pending, extract);
+			pending = [];
+		}
+	};
 	for (const file of files) {
 		const text = core.isNamedByPath(file) ? "" : readFileSync(file, "utf8");
 		texts.set(file, text);
+		if (extract && core.isApexFile(file)) {
+			pending.push([file, text]);
+			updateSignals.push("1");
+			if (pending.length === APEX_FACTS_BATCH) {
+				flush();
+			}
+			continue;
+		}
+		flush();
 		updateSignals.push(workspace.update(file, text) ? "1" : "0");
 	}
+	flush();
 
 	return { scan, workspace, texts, updateSignals: updateSignals.join("") };
 }
@@ -236,6 +282,7 @@ function runDescription(corePath) {
 	return {
 		node: process.version,
 		core: coreHash.digest("hex").slice(0, 24),
+		apexFacts: process.env.TATZEROKO_APEX_FACTS || "typescript",
 		corpora: Object.fromEntries(
 			PUBLIC_CORPORA.map(({ name, commit }) => [name, commit]),
 		),

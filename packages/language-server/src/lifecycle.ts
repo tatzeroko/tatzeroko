@@ -8,6 +8,11 @@ import {
 	TextDocumentSyncKind,
 	WatchKind,
 } from "vscode-languageserver/node";
+import {
+	APEX_FACTS_BACKEND_KINDS,
+	type ApexFactsBackendKind,
+	loadApexFactsBackend,
+} from "./apex-facts-backend";
 import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
@@ -142,6 +147,10 @@ const decorateInitialize = ({
 			log: (message) => connection.console.error(message),
 			onState: (indexState) =>
 				void connection.sendNotification("tatzeroko/state", indexState),
+			apexFacts: loadApexFactsBackend(
+				options.apexFactsBackend ?? "typescript",
+				options.nativeArtifacts,
+			),
 		});
 
 		if (options.nativeTypeScript) {
@@ -299,8 +308,12 @@ const readServerOptions = (value: unknown): ServerOptions => {
 	return {
 		workspaceRoot: stringOption("workspaceRoot"),
 		nativeTypeScript: stringOption("nativeTypeScript"),
+		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
 		crossProjectApex: options.crossProjectApex === true,
+		apexFactsBackend: APEX_FACTS_BACKEND_KINDS.find(
+			(kind): kind is ApexFactsBackendKind => kind === options.apexFactsBackend,
+		),
 		...readFeatureSettings(options),
 	};
 };

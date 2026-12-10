@@ -163,8 +163,7 @@ export const loadScan = async (
 		// Labels and the like are declarations too, so they load first.
 		...scan.linkFiles.filter((file) => namedKindOf(file) !== undefined),
 	];
-	const { openDocuments } = context.state;
-	await loadFiles(workspace, declarationFiles, read, openDocuments);
+	await loadFiles(context, workspace, declarationFiles, read);
 
 	// Editors may have changed files while they were read from disk, or hold
 	// files not saved there yet.
@@ -177,7 +176,7 @@ export const loadScan = async (
 
 	const loaded = new Set(declarationFiles);
 	const remainingFiles = scan.linkFiles.filter((file) => !loaded.has(file));
-	await loadFiles(workspace, remainingFiles, read, openDocuments);
+	await loadFiles(context, workspace, remainingFiles, read);
 
 	return declarationFiles.length + remainingFiles.length;
 };
@@ -189,24 +188,57 @@ export const loadScan = async (
  * what was read: the editor may have changed it meanwhile.
  */
 const loadFiles = async (
+	context: WorkspaceContext,
 	workspace: SemanticWorkspace,
 	files: ReadonlyArray<string>,
 	read: ReadText,
-	openDocuments: ReadonlyMap<string, string>,
 ): Promise<void> => {
+	const { openDocuments } = context.state;
 	for (let start = 0; start < files.length; start += READ_CONCURRENCY) {
 		const batch = files.slice(start, start + READ_CONCURRENCY);
 		const texts = await Promise.all(
 			batch.map((file) => (isNamedByPath(file) ? "" : read(file))),
 		);
 
+		const loaded: [string, string][] = [];
 		for (const [index, textRead] of texts.entries()) {
 			const file = batch[index];
 			const text = openDocuments.get(file) ?? textRead;
 			if (text !== undefined) {
-				workspace.update(file, text);
+				loaded.push([file, text]);
 			}
 		}
+		updateFiles(context, workspace, loaded);
+	}
+};
+
+/**
+ * Gives loaded texts to the workspace, through the configured Apex facts
+ * backend while it works. Its first failure is logged and kept for the
+ * status, and TypeScript reads this batch and every later one: the two give
+ * the same facts, so answers stay consistent.
+ */
+const updateFiles = (
+	{ options, state }: WorkspaceContext,
+	workspace: SemanticWorkspace,
+	files: ReadonlyArray<readonly [string, string]>,
+): void => {
+	const backend = options.apexFacts;
+	if (backend && state.apexFactsFailure === undefined) {
+		try {
+			workspace.updateAll(files, backend.extract);
+			return;
+		} catch (error) {
+			state.apexFactsFailure =
+				error instanceof Error ? error.message : String(error);
+			options.log?.(
+				`[tatzeroko] the ${backend.name} Apex facts backend failed; TypeScript indexes Apex from now on: ${state.apexFactsFailure}`,
+			);
+		}
+	}
+
+	for (const [file, text] of files) {
+		workspace.update(file, text);
 	}
 };
 

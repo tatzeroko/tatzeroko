@@ -11,7 +11,19 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+parallel = ["dep:rayon"]
+
 [dependencies]
+# A fast non-cryptographic hash for per-file name sets (measured in facts extraction).
+rustc-hash = "2"
+# Extracts a batch of files in parallel; off for WebAssembly, which has no threads here.
+rayon = { version = "1", optional = true }
 
 [dev-dependencies]
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+
+[[bench]]
+name = "syntax"
+harness = false

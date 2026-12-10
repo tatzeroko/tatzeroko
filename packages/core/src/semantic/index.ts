@@ -1,3 +1,4 @@
+import type { ApexFactsExtractor } from "../apex/encoded-facts";
 import { ApexIndex } from "../index/apex-index";
 import type { FileResolver } from "../index/infer";
 import { lwcImports } from "../lwc/facts";
@@ -74,6 +75,56 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 */
 	update(path: string, text: string, isOpen = false): boolean {
 		const file = normalizePath(path);
+		const claimed = this.updateBesideApex(file, text);
+		if (claimed !== "apex") {
+			return claimed;
+		}
+
+		this.apex.update(file, text, isOpen);
+		// Offsets move with any edit, and declaration maps follow them.
+		return true;
+	}
+
+	/**
+	 * Gives the texts of files that are not open to the indexes, as `update`
+	 * would one after another, except that Apex files' facts are extracted
+	 * together by `extractApex`. Returns true when generated declarations may
+	 * have changed.
+	 *
+	 * @throws What `extractApex` throws; files other than Apex ones may have
+	 * been updated by then.
+	 */
+	updateAll(
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+		extractApex: ApexFactsExtractor,
+	): boolean {
+		let changed = false;
+		const apexFiles: [string, string][] = [];
+		for (const [path, text] of files) {
+			const file = normalizePath(path);
+			const claimed = this.updateBesideApex(file, text);
+			if (claimed === "apex") {
+				apexFiles.push([file, text]);
+			} else {
+				changed = claimed || changed;
+			}
+		}
+
+		if (apexFiles.length === 0) {
+			return changed;
+		}
+		// Only the Apex index's own symbol pool sees these files, so taking
+		// them after the others keeps its ids.
+		this.apex.updateAll(apexFiles, extractApex);
+		return true;
+	}
+
+	/**
+	 * Everything `update` does before the Apex index: returns "apex" when the
+	 * file is the Apex index's to take, otherwise whether generated
+	 * declarations may have changed.
+	 */
+	private updateBesideApex(file: string, text: string): boolean | "apex" {
 		if (metadataKind(file) !== undefined) {
 			this.links.update(file, text);
 		}
@@ -89,9 +140,7 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		}
 
 		if (isApexFile(file)) {
-			this.apex.update(file, text, isOpen);
-			// Offsets move with any edit, and declaration maps follow them.
-			return true;
+			return "apex";
 		}
 
 		if (isSObjectFile(file)) {

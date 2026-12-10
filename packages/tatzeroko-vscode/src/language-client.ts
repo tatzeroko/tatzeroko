@@ -51,10 +51,15 @@ const DOCUMENT_SELECTOR: LanguageClientOptions["documentSelector"] = [
 	{ scheme: "file", pattern: "**/*.{page,component}" },
 ];
 
-/** Creates the client for the language server, not yet started. */
+/**
+ * Creates the client for the language server, not yet started.
+ * `nativeArtifacts` is the extension's folder of Rust builds, which the
+ * experimental Apex facts backends load from.
+ */
 export const createLanguageClient = (
 	serverModule: string,
 	typeScript: TypeScriptOptions,
+	nativeArtifacts: string,
 ): LanguageClient => {
 	const serverProcess = {
 		module: serverModule,
@@ -72,6 +77,10 @@ export const createLanguageClient = (
 			crossProjectApex: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<boolean>("experimental.crossProjectApex", false),
+			apexFactsBackend: vscode.workspace
+				.getConfiguration("tatzeroko")
+				.get<string>("experimental.apexFactsBackend", "typescript"),
+			nativeArtifacts,
 			...readApexFeatureSettings(),
 			scriptNavigation: typeScript.isScriptNavigationEnabled,
 			nativeTypeScript: typeScript.nativeTypeScriptPath,

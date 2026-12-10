@@ -1,0 +1,18 @@
+type|class|EdgeCases|-|91|970|public,with sharing|IsTest("SeeAllData=false")|Base,Comparable
+member|field|CACHE|Map<String,List<Id>>|238|-|private,static,final||
+member|field|big|Long|284|-|||
+member|field|d|Decimal|320|-|||
+member|field|e|Double|336|-|||
+member|field|dot|Integer|356|-|||
+member|field|r|Object|373|-|||
+member|field|escaped|String|394|-|||
+member|field|unterminated|String|428|-|||
+member|field|block|String|484|-|||
+member|field|names|String|572|-|||
+member|field|caf|Integer|632|-|||
+member|field|na|Integer|650|-|||
+member|field|$dollar_and_underscore9|Integer|701|-|||
+member|field|x|Boolean|756|-|||
+member|field|rows|List<SObject>|798|-|||
+member|method|m|void|902|887-892|||
+ids|istest seealldata false public with sharing class edgecases extends base implements comparable private static final map string list id cache new long big decimal d double e integer dot object r escaped unterminated block names caf na ve $dollar_and_underscore9 a b c boolean x sobject rows select name from account where like limit void m obj call system debug back

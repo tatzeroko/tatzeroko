@@ -155,3 +155,10 @@ dist
 
 # Rust bindings built by packages/native/scripts/build-rust.mjs
 /packages/native/artifacts/
+# and their copy in the extension, made by its esbuild.mjs
+/packages/tatzeroko-vscode/artifacts/
+
+# cargo-fuzz output
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/

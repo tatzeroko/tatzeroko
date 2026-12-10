@@ -1,0 +1,274 @@
+name: VSIX targets
+
+# The per-platform VSIXs, each with its own Node-API addon, built as
+# scripts/package-vsix.mjs --target builds them and then installed where they
+# run:
+# - each addon is built on its own platform: Linux glibc builds in a
+#   manylinux_2_28 container, so that they need no glibc newer than 2.28,
+#   the oldest VS Code supports, and musl builds in Alpine. The glibc
+#   containers take Node's official tarball, checked against its SHA-256,
+#   not dnf: a slow mirror once spent the job's 30 minutes on metadata;
+# - each desktop VSIX is installed into a throwaway VS Code on a matching
+#   runner. The language server VS Code forks (Electron's Node) then loads
+#   its addon and indexes with it (`rust-native`);
+# - the binaries inside each VSIX are tested under plain Node, as a remote
+#   extension host runs them, Alpine's in Alpine (`test:conformance`);
+# - the universal VSIX, which VS Code installs where no target matches, has
+#   no addon: there the native backend must report that it cannot load, and
+#   TypeScript must answer (`rust-fallback`).
+# Nothing is published.
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - "packages/native/**"
+      - "packages/tatzeroko-vscode/**"
+      - "packages/language-server/src/apex-facts-backend.ts"
+      - "scripts/package-vsix.mjs"
+      - ".github/workflows/vsix-targets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vsix-targets-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  addon:
+    name: Addon ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: darwin-arm64, rust: aarch64-apple-darwin, runner: macos-latest }
+          - { name: darwin-x64, rust: x86_64-apple-darwin, runner: macos-15-intel }
+          - { name: win32-x64, rust: x86_64-pc-windows-msvc, runner: windows-latest }
+          - { name: win32-arm64, rust: aarch64-pc-windows-msvc, runner: windows-11-arm }
+          - name: linux-x64-gnu
+            rust: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+            image: quay.io/pypa/manylinux_2_28_x86_64
+            node: node-v22.24.0-linux-x64 d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+          - name: linux-arm64-gnu
+            rust: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            image: quay.io/pypa/manylinux_2_28_aarch64
+            node: node-v22.24.0-linux-arm64 2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
+          - name: linux-x64-musl
+            rust: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            image: alpine:3.22
+            setup: apk add --no-cache nodejs curl gcc musl-dev
+          - name: linux-arm64-musl
+            rust: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            image: alpine:3.22
+            setup: apk add --no-cache nodejs curl gcc musl-dev
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build in ${{ matrix.image }}
+        if: matrix.image
+        env:
+          IMAGE: ${{ matrix.image }}
+          SETUP: ${{ matrix.setup }}
+          NODE: ${{ matrix.node }}
+          TARGET: ${{ matrix.rust }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e SETUP -e NODE -e TARGET -e CARGO_HOME=/opt/cargo -e RUSTUP_HOME=/opt/rustup \
+            "$IMAGE" sh -euc '
+              if [ -n "$SETUP" ]; then eval "$SETUP"; fi
+              if [ -n "$NODE" ]; then
+                set -- $NODE
+                curl -sSfL -o /tmp/node.tar.xz "https://nodejs.org/dist/v22.24.0/$1.tar.xz"
+                echo "$2  /tmp/node.tar.xz" | sha256sum -c -
+                tar -xJf /tmp/node.tar.xz -C /opt
+                export PATH="/opt/$1/bin:$PATH"
+              fi
+              curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+              . /opt/cargo/env
+              rustup toolchain install
+              node packages/native/scripts/build-rust.mjs --target "$TARGET" --addon-only
+              chown -R "$(stat -c %u:%g /work)" target packages/native/artifacts'
+      # No symbol may need a glibc newer than VS Code's oldest supported one.
+      - name: Needs glibc 2.28 at most
+        if: endsWith(matrix.name, '-gnu')
+        run: |
+          newest=$(objdump -T "packages/native/artifacts/tatzeroko.${{ matrix.name }}.node" \
+            | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "newest glibc symbol: $newest"
+          test "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -1)" = "2.28"
+      - name: Install rustup
+        if: ${{ !matrix.image && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/$arch-pc-windows-msvc/rustup-init.exe" -OutFile rustup-init.exe
+            ./rustup-init.exe -y --profile minimal --default-toolchain none
+            "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - name: Build
+        if: ${{ !matrix.image }}
+        shell: bash
+        run: |
+          rustup toolchain install
+          node packages/native/scripts/build-rust.mjs --target "${{ matrix.rust }}" --addon-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addon-${{ matrix.name }}
+          path: packages/native/artifacts/tatzeroko.${{ matrix.name }}.node
+          if-no-files-found: error
+          retention-days: 7
+
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # The version Cargo.lock pins for the wasm-bindgen crate.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: node packages/native/scripts/build-rust.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: packages/native/artifacts/wasm/
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: [addon, wasm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: addon-*
+          path: packages/native/artifacts/
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: packages/native/artifacts/wasm/
+      - name: Package every target, then the universal VSIX
+        run: |
+          ls -l packages/native/artifacts packages/native/artifacts/wasm
+          build=""
+          for target in darwin-arm64 darwin-x64 linux-x64 linux-arm64 alpine-x64 alpine-arm64 win32-x64 win32-arm64; do
+            node scripts/package-vsix.mjs --version 0.0.0 --target "$target" $build --out "vsix/tatzeroko-vscode-$target.vsix"
+            build="--skip-build"
+          done
+          node scripts/package-vsix.mjs --version 0.0.0 --skip-build --out vsix/tatzeroko-vscode-universal.vsix
+          ls -l vsix/*.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix-targets
+          path: vsix/
+          retention-days: 7
+
+  # Installed into VS Code on the platform it is for. The universal VSIX goes
+  # where no target matches; Linux stands in for such a platform.
+  install:
+    name: Install ${{ matrix.target }}
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, runner: macos-latest, suite: rust-native }
+          - { target: darwin-x64, runner: macos-15-intel, suite: rust-native }
+          - { target: linux-x64, runner: ubuntu-latest, suite: rust-native }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, suite: rust-native }
+          - { target: win32-x64, runner: windows-latest, suite: rust-native }
+          - { target: win32-arm64, runner: windows-11-arm, suite: rust-native }
+          - { target: universal, runner: ubuntu-latest, suite: rust-fallback }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix-targets
+          path: vsix/
+      - name: The binaries inside, under plain Node
+        if: matrix.target != 'universal'
+        shell: bash
+        run: |
+          mkdir -p unpacked
+          vsix="vsix/tatzeroko-vscode-${{ matrix.target }}.vsix"
+          # Where unzip is missing (Windows on Arm), Windows' own bsdtar reads
+          # zip files; Git Bash's GNU tar first on the PATH does not.
+          if command -v unzip >/dev/null; then
+            unzip -q "$vsix" -d unpacked
+          else
+            "$SYSTEMROOT/System32/tar.exe" -xf "$vsix" -C unpacked
+          fi
+          ls -l unpacked/extension/artifacts
+          pnpm --filter @tatzeroko/core build
+          pnpm --filter @tatzeroko/native build
+          TATZEROKO_ARTIFACTS="$PWD/unpacked/extension/artifacts" pnpm --filter @tatzeroko/native test:conformance
+      - run: pnpm --filter tatzeroko-vscode test:compile
+      - if: runner.os == 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix "../../vsix/tatzeroko-vscode-${{ matrix.target }}.vsix"
+      - if: runner.os != 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix "../../vsix/tatzeroko-vscode-${{ matrix.target }}.vsix"
+
+  # Alpine has no VS Code desktop; its VSIXs serve remote extension hosts,
+  # which run the binaries under Alpine's own Node.
+  alpine:
+    name: Alpine ${{ matrix.target }}
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: alpine-x64, runner: ubuntu-latest }
+          - { target: alpine-arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix-targets
+          path: vsix/
+      - name: The binaries inside, under Alpine's Node
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p unpacked
+          unzip -q "vsix/tatzeroko-vscode-$TARGET.vsix" -d unpacked
+          ls -l unpacked/extension/artifacts
+          docker run --rm -v "$PWD:/work" -w /work -e HUSKY=0 -e CI=true node:24-alpine sh -euc '
+            corepack enable
+            pnpm install --frozen-lockfile
+            pnpm --filter @tatzeroko/core build
+            pnpm --filter @tatzeroko/native build
+            node -e "console.log(require(\"./packages/native/dist\").addonName())"
+            TATZEROKO_ARTIFACTS=/work/unpacked/extension/artifacts pnpm --filter @tatzeroko/native test:conformance'

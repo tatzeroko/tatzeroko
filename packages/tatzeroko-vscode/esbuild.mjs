@@ -1,4 +1,17 @@
+import { cpSync, existsSync, rmSync } from "node:fs";
 import esbuild from "esbuild";
+
+/**
+ * The Rust builds of packages/native, when `build:rust` made them, copied to
+ * where the extension passes the language server to load them from. Without
+ * them the experimental Apex facts backends report that they cannot load.
+ */
+const copyNativeArtifacts = () => {
+	rmSync("artifacts", { recursive: true, force: true });
+	if (existsSync("../native/artifacts")) {
+		cpSync("../native/artifacts", "artifacts", { recursive: true });
+	}
+};
 
 const production = process.argv.includes("--production");
 const watch = process.argv.includes("--watch");
@@ -26,6 +39,7 @@ const esbuildProblemMatcherPlugin = {
 };
 
 async function main() {
+	copyNativeArtifacts();
 	const ctx = await esbuild.context({
 		entryPoints: ["src/extension.ts"],
 		bundle: true,

@@ -115,6 +115,6 @@ export const createWorkspaceService = (
 
 		openText: (file) => state.openDocuments.get(file),
 		readText: (file) => readText(context, file),
-		status: () => createStatus(state),
+		status: () => createStatus(context),
 	};
 };

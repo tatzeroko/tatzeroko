@@ -69,6 +69,10 @@ versions may be offered an earlier preview without that API. Tatzeroko then answ
   extension is enabled but its server cannot start (no Java, say), choose `always`. Both take effect without a reload.
 - `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
   projects that the package does not declare as a dependency. Reload the window after changing it.
+- `tatzeroko.experimental.apexFactsBackend`: `typescript` (default), `native` or `wasm`, the build that reads
+  declarations from Apex files when the workspace is indexed. The builds give the same answers. If the chosen one cannot
+  load or fails, Tatzeroko logs why, shows it in **Tatzeroko: Show Status**, and continues with TypeScript. Reload the
+  window after changing it.
 - Org schemas (experimental): `tatzeroko.experimental.orgBindings` binds a project folder to a Salesforce CLI alias, for
   example `{ ".": "dev" }`.
   - **Tatzeroko: Sync Org Schemas** asks the Salesforce CLI (`sf`) for each bound alias's session and describes the
