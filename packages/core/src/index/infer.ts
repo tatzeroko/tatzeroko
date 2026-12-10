@@ -368,7 +368,12 @@ export class FileResolver {
 				};
 			}
 		}
-		return this.memberReferences(receiver.use, name, this.arguments(token));
+		return this.memberReferences(
+			receiver.use,
+			name,
+			this.arguments(token),
+			token,
+		);
 	}
 
 	/**
@@ -394,6 +399,7 @@ export class FileResolver {
 					{ type: qualifiedName(type), file: this.file },
 					name,
 					this.arguments(token),
+					token,
 				);
 				if (found.references.length > 0) {
 					return found;
@@ -434,6 +440,7 @@ export class FileResolver {
 						{ type: qualifiedName(type), file: this.file },
 						name,
 						undefined,
+						token,
 					);
 					if (found.references.length > 0) {
 						return found;
@@ -510,11 +517,15 @@ export class FileResolver {
 	 * Collections and types that do not resolve to exactly one workspace type
 	 * have no workspace members; there only an SObject field known from
 	 * metadata is found. The receiver type is reported either way.
+	 *
+	 * Members the code at token `at` cannot access (`memberAccess`) are
+	 * dropped first, so they never decide an overload.
 	 */
 	private memberReferences(
 		use: TypeUse,
 		name: string,
 		args: Arguments | undefined,
+		at: number,
 	): ReferenceResult {
 		const targets =
 			elementType(use.type) === undefined
@@ -531,12 +542,16 @@ export class FileResolver {
 			};
 		}
 		const [via] = targets;
+		const from = this.enclosingIndexed(this.tokens.start[at]);
 		const candidates = this.index
 			.resolveMember(via, name)
-			.filter(({ member }) =>
-				args === undefined
-					? member.kind !== "method" && member.kind !== "constructor"
-					: member.kind === "method",
+			.filter(
+				(found) =>
+					(args === undefined
+						? found.member.kind !== "method" &&
+							found.member.kind !== "constructor"
+						: found.member.kind === "method") &&
+					this.index.memberAccess(this.file, from, found) !== "inaccessible",
 			);
 		const found =
 			args === undefined
@@ -782,7 +797,7 @@ export class FileResolver {
 						return this.typeValue(inner[0]);
 					}
 				}
-				return this.memberType(receiver.use, this.raw(token), undefined);
+				return this.memberType(receiver.use, this.raw(token), undefined, token);
 			}
 			const chain = this.identChainEndingAt(token);
 			if (!chain) {
@@ -808,7 +823,7 @@ export class FileResolver {
 		}
 		for (const type of this.enclosingTypes(this.tokens.start[token])) {
 			const own = { type: qualifiedName(type), file: this.file };
-			const value = this.memberType(own, this.raw(token), undefined);
+			const value = this.memberType(own, this.raw(token), undefined, token);
 			if (value) {
 				return value;
 			}
@@ -902,11 +917,13 @@ export class FileResolver {
 			const accessor = receiver.isType
 				? this.sobjectStatic(receiver.use, this.word(name))
 				: undefined;
-			return accessor ?? this.memberType(receiver.use, this.raw(name), args);
+			return (
+				accessor ?? this.memberType(receiver.use, this.raw(name), args, name)
+			);
 		}
 		for (const type of this.enclosingTypes(this.tokens.start[name])) {
 			const own = { type: qualifiedName(type), file: this.file };
-			const value = this.memberType(own, this.raw(name), args);
+			const value = this.memberType(own, this.raw(name), args, name);
 			if (value) {
 				return value;
 			}
@@ -923,8 +940,9 @@ export class FileResolver {
 		use: TypeUse,
 		name: string,
 		args: Arguments | undefined,
+		at: number,
 	): Value | undefined {
-		const { references } = this.memberReferences(use, name, args);
+		const { references } = this.memberReferences(use, name, args, at);
 		const types = new Map<string, TypeUse>();
 		for (const reference of references) {
 			if (reference.kind === "member") {
@@ -1146,10 +1164,14 @@ export class FileResolver {
 
 	/** Types of this file whose declaration spans an offset, innermost first. */
 	private enclosingTypes(offset: number): ApexType[] {
+		return this.enclosingIndexed(offset).map(({ type }) => type);
+	}
+
+	/** `enclosingTypes`, with the file and unit each was indexed with. */
+	private enclosingIndexed(offset: number): IndexedType[] {
 		return this.types
-			.map(({ type }) => type)
-			.filter((type) => type.offset <= offset && offset < type.end)
-			.sort((a, b) => b.offset - a.offset);
+			.filter(({ type }) => type.offset <= offset && offset < type.end)
+			.sort((a, b) => b.type.offset - a.type.offset);
 	}
 
 	/** The type or member whose name starts at an offset, seen as own. */

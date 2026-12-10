@@ -106,7 +106,8 @@ function modulePrefix(
 		return "";
 	}
 	// Same namespace, so the same unprefixed name: only along a dependency.
-	if (namespace === project.namespace) {
+	// Namespaces ignore case, as in the org.
+	if (namespace.toLowerCase() === project.namespace.toLowerCase()) {
 		return model.reaches(project, file) ? "" : undefined;
 	}
 
