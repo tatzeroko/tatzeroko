@@ -356,6 +356,7 @@ export function parseSchemaGeneration(
 				missingObjects: pointer.missingObjects,
 				...(pointer.lastError ? { lastError: pointer.lastError } : {}),
 				file,
+				generation: pointer.generation,
 			},
 			objects,
 		},

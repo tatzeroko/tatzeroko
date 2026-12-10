@@ -6,7 +6,13 @@
 //! Validity: lexing is context-free at token boundaries, and a block starts
 //! with `{` and ends with `}` (single-character tokens), so if the re-lexed
 //! region ends with that `}` at the shifted end, every token outside it is
-//! unchanged; the parser reads a block the same way wherever it stands.
+//! unchanged; the parser reads a block the same way wherever it stands, as
+//! long as its nesting stays below the parser's limit. A block parsed alone
+//! counts its nesting from 0, where a full parse counts from the depth the
+//! block stands at, which the tree does not record. So the splice also bounds
+//! that depth: at most the tree's deepest nesting less the old block's own,
+//! which a parse of the old block gives. Where the block's new nesting on top
+//! of that could reach the limit, it falls back to a full parse.
 
 // Offsets are below 2^32 (the bindings refuse longer texts) and an edit's
 // byte delta fits in i64; a shifted offset lies inside the new text, so it is
@@ -19,7 +25,7 @@
 
 use crate::syntax::kinds::SyntaxKind::{BLOCK, R_BRACE};
 use crate::syntax::lexer::lex;
-use crate::syntax::parser::{Input, parse_block};
+use crate::syntax::parser::{Input, MAX_DEPTH, parse_block};
 use crate::syntax::sink::drive;
 use crate::syntax::tree::{NO_NODE, NodeId, Tree, TreeBuilder};
 use crate::syntax::{Document, Utf16Map};
@@ -65,7 +71,7 @@ pub fn edit(doc: &mut Document, start: u32, end: u32, insert: &str) -> Reparse {
     text.push_str(&doc.text[end as usize..]);
     let delta = insert.len() as i64 - i64::from(end - start);
     let how = if let Some((tree, tokens)) = enclosing_block(&doc.tree, start, end)
-        .and_then(|b| splice_block(&doc.tree, &text, b, delta))
+        .and_then(|b| splice_block(&doc.tree, &doc.text, &text, b, delta))
     {
         doc.tree = tree;
         Reparse::Block { tokens }
@@ -78,7 +84,13 @@ pub fn edit(doc: &mut Document, start: u32, end: u32, insert: &str) -> Reparse {
     how
 }
 
-fn splice_block(old: &Tree, text: &str, b: NodeId, delta: i64) -> Option<(Tree, usize)> {
+fn splice_block(
+    old: &Tree,
+    old_text: &str,
+    text: &str,
+    b: NodeId,
+    delta: i64,
+) -> Option<(Tree, usize)> {
     // Experiment D fix: the old block must itself have been closed by its own `}` (its last token
     // is a direct R_BRACE). A block that error recovery ended elsewhere shaped the parse around it,
     // which a block-local splice would keep stale (found by phase 4's undo-after-`{` script).
@@ -95,8 +107,23 @@ fn splice_block(old: &Tree, text: &str, b: NodeId, delta: i64) -> Option<(Tree, 
         return None;
     }
     let input = Input::new(slice, &lexed);
-    let (mut events, errors) = parse_block(&input)?;
+    let parsed = parse_block(&input)?;
+    let (mut events, errors) = (parsed.events, parsed.errors);
     if errors.iter().any(|&(_, m)| m == "expected '}'") {
+        return None;
+    }
+
+    // Fuzzing fix: the nesting limit (see the module comment). The tree's
+    // deepest nesting was below the limit, so the old block parses alone as it
+    // did in place, and it stood at most `old.max_depth - old_depth` deep.
+    if old.max_depth >= MAX_DEPTH {
+        return None;
+    }
+    let old_slice = &old_text[bs as usize..be as usize];
+    let old_lexed = lex(old_slice);
+    let old_depth = parse_block(&Input::new(old_slice, &old_lexed))?.max_depth;
+    let max_depth = old.max_depth.saturating_sub(old_depth) + parsed.max_depth;
+    if max_depth >= MAX_DEPTH {
         return None;
     }
     let mut builder = TreeBuilder::with_capacity(lexed.len(), slice.len() as u32);
@@ -127,7 +154,10 @@ fn splice_block(old: &Tree, text: &str, b: NodeId, delta: i64) -> Option<(Tree, 
         }
     };
 
-    let mut t = Tree::default();
+    let mut t = Tree {
+        max_depth: old.max_depth.max(max_depth),
+        ..Tree::default()
+    };
     let n_tok = (old.tok_kind.len() as i64 + dt) as usize;
     t.tok_kind.reserve_exact(n_tok);
     t.tok_start.reserve_exact(n_tok + 1);

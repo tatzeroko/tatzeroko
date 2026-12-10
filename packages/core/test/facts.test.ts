@@ -8,6 +8,15 @@ const summary = (text: string) =>
 	only(text).members.map((m) => `${m.kind} ${m.name}:${m.type}`);
 
 describe("extractApexFacts", () => {
+	it("gives a trigger a plain members array, as every other type has", () => {
+		// The resolver loops over members of every type; a frozen array among
+		// them slows those loops (see the trigger in facts.ts).
+		const trigger = only("trigger T on Account (before insert) { }");
+		expect(trigger.kind).toBe("trigger");
+		expect(trigger.members).toEqual([]);
+		expect(Object.isFrozen(trigger.members)).toBe(false);
+	});
+
 	it("reads headers, annotations, parameters and the preceding doc comment", () => {
 		const text = `/* license */
 @RestResource(urlMapping='/x/*')

@@ -98,6 +98,16 @@ Org schemas come from a separate process, never from the language server:
 4. The extension then tells the server to reload, and the server reads the snapshots of bound projects
    (`language-server/src/connected/`).
 
+A definition of a field only the org has opens a read-only document, `tatzeroko-org:/<org>/<user>/<generation>/<object>`
+(`core/src/metadata/org-documents.ts`). The server renders it from the generation that gave the answer, and the
+extension serves it through a content provider; nothing is written for it.
+- **One URI, one text:** the text depends only on what a generation fixes, never on the pointer's status, which a sync
+  rewrites in place. The offsets core computes while indexing therefore hold for the text the editor is served.
+- **Replacement and pruning:** the server keeps the generations it has read in memory, the current ones and the last
+  8 replaced (`REPLACED_GENERATIONS`). A definition given before a sync still opens on what it pointed at after the
+  sync process prunes that generation from the cache. Past that bound the document says it is no longer held, rather
+  than showing another generation.
+
 The CLI keeps and refreshes the credentials; the session lives only in the sync process's memory.
 - **Deadlines:** `sf org display` and each request have one (`CLI_TIMEOUT_MS`, `REQUEST_TIMEOUT_MS`), and a
   timeout ends the sync like a cancellation.
