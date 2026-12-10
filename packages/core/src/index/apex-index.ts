@@ -289,6 +289,66 @@ export class ApexIndex {
 	}
 
 	/**
+	 * Every member of a type and its resolvable supertypes, the nearest of
+	 * each signature, as `resolveMember` keeps them for one name. Members of
+	 * supertypes outside the workspace are not known, so not listed.
+	 */
+	membersOf(owner: IndexedType): MemberOf[] {
+		const found = new Map<string, MemberOf>();
+		for (const current of [owner, ...this.ancestors(owner).types]) {
+			for (const member of current.type.members) {
+				const memberSignature = this.signature(current, member);
+				if (!found.has(memberSignature)) {
+					found.set(memberSignature, { owner: current, member });
+				}
+			}
+		}
+		return [...found.values()];
+	}
+
+	/**
+	 * Types code in a file can name, each spelled as it would: its own inner
+	 * types and the top-level types of its namespace by name, those of other
+	 * namespaces as `ns.Name`. A spelling is kept only when `resolveType`
+	 * gives exactly that type, and the type is the file's own package's or a
+	 * declared dependency's: ambiguous types, and types of projects the file
+	 * does not depend on, which resolution still finds, are left out.
+	 */
+	typesNamedFrom(fromFile: string): { label: string; target: IndexedType }[] {
+		const fromPath = normalizePath(fromFile);
+		const project =
+			this.model.unitOf(fromPath)?.project ?? this.model.projectOf(fromPath);
+		const ownNamespace = (project?.namespace ?? "").toLowerCase();
+		const named: { label: string; target: IndexedType }[] = [];
+		for (const inner of this.typesIn(fromPath)) {
+			if (inner.type.outer !== undefined) {
+				named.push({ label: inner.type.name, target: inner });
+			}
+		}
+		for (const declarations of this.byName.values()) {
+			for (const declaration of declarations) {
+				if (declaration.type.outer !== undefined) {
+					continue;
+				}
+				const namespace = declaration.unit?.project.namespace ?? "";
+				const label =
+					namespace !== "" && namespace.toLowerCase() !== ownNamespace
+						? `${namespace}.${declaration.type.name}`
+						: declaration.type.name;
+				const resolved = this.resolveType(label, fromPath);
+				if (
+					resolved.length === 1 &&
+					resolved[0].type === declaration.type &&
+					resolved[0].visibility !== "undeclared"
+				) {
+					named.push({ label, target: declaration });
+				}
+			}
+		}
+		return named;
+	}
+
+	/**
 	 * Supertypes, nearest first and classes before interfaces at each level.
 	 *
 	 * Walks breadth first, one inheritance level at a time, resolving each

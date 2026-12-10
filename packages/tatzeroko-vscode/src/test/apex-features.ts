@@ -96,3 +96,24 @@ export const probeSoql = async (
 	const fields = await completionLabels(document, "WHERE ");
 	return { objects, fields };
 };
+
+/** The nested project's probe, which Salesforce's Apex server does not read. */
+export const openNestedProbe = async (): Promise<vscode.TextDocument> => {
+	const document = await vscode.workspace.openTextDocument(
+		path.join(root(), "multi/user/src/classes/MpProbe.cls"),
+	);
+	await vscode.window.showTextDocument(document);
+	return document;
+};
+
+/** Members completed after `after`, once some are, from every provider. */
+export const memberLabels = (
+	document: vscode.TextDocument,
+	after: string,
+	expected: string,
+): Promise<string[]> =>
+	poll(
+		() => completionLabels(document, after),
+		(labels) => labels.includes(expected),
+		120000,
+	);

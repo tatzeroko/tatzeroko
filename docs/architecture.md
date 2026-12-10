@@ -69,8 +69,8 @@ the declared name. Completions and hovers in templates are shown from both.
 
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
 Apex server can also lead to a same-named class of the first folder's project.
-Apex completion and hover on Apex types come only from Salesforce's server, so
-nested projects have neither.
+Hover on Apex types comes only from Salesforce's server, so nested projects
+have none. Apex completion there is Tatzeroko's (below).
 
 Apex signature help and completion each have a setting, `auto`, `always` or
 `off` (`tatzeroko.apex.signatureHelp`, `tatzeroko.apex.completion`). No server
@@ -84,9 +84,12 @@ can see another's answers, so `auto` decides from what is known locally:
 `routing.ts` (`shouldAnswerApexFeature`) holds the rule. Salesforce's server
 measured no signature help at all, so `auto` answers every call. It measured
 no completion in SOQL or of fields in `new SObject(`, so `auto` completes
-those everywhere. Variables, as in a bind, it completes in the project it
-reads (the first workspace folder's root) only, so `auto` completes them
-elsewhere or without that extension. Whether that
+those everywhere. Apex members, variables and types, a bind included, it
+completes in the project it reads (the first workspace folder's root) only,
+so `auto` completes them elsewhere or without that extension. Tatzeroko's
+Apex completion lists only workspace declarations the code can access, and
+the types of its own package and declared dependencies: platform members
+(`String.trim`) are not modelled and never offered. Whether that
 server actually started is not visible through a documented API, so it is not
 assumed: `always` answers everywhere. The extension sends the settings at
 start and in `tatzeroko/settings` when they, or the enabled extensions,

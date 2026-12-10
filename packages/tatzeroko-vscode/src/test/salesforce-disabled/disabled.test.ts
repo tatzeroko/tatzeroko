@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
+	memberLabels,
 	OVERLOADS,
 	openProbe,
 	probeOverloads,
@@ -21,6 +22,11 @@ suite("Apex signature help, Salesforce's Apex extension disabled", () => {
 			vscode.extensions.getExtension("salesforce.salesforcedx-vscode-core"),
 		);
 		assert.match(await readyStatus(), /Salesforce's Apex extension absent/);
-		assert.deepStrictEqual(await probeOverloads(await openProbe()), OVERLOADS);
+		const probe = await openProbe();
+		assert.deepStrictEqual(await probeOverloads(probe), OVERLOADS);
+		// Apex members too: with the extension disabled, nobody else gives them.
+		assert.ok(
+			(await memberLabels(probe, "CoverageProbe.", "twice")).includes("run"),
+		);
 	});
 });

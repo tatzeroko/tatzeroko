@@ -1,5 +1,5 @@
 import type { FileResolver } from "../index/infer";
-import type { SObjectIndex, SObjectView } from "../metadata/sobject-index";
+import type { SObjectIndex } from "../metadata/sobject-index";
 import {
 	type CompletionContext,
 	completionAt,
@@ -8,9 +8,14 @@ import {
 } from "../syntax/positions";
 import { readBodies } from "../syntax/read-bodies";
 import { Clause, Flag, Syntax, type SyntaxTree } from "../syntax/tree";
+import { fieldItems, memberItems, nameItems, typeItems } from "./apex-names";
 import type { WorkspaceIndexes } from "./types";
 
 const IDENT = 1;
+const NUMBER = 2;
+const STRING = 3;
+const RPAREN = 41;
+const RBRACKET = 93;
 const LPAREN = 40;
 const COMMA = 44;
 const DOT = 46;
@@ -19,8 +24,18 @@ const COLON = 58;
 /** One completion item in Apex. */
 export type ApexCompletionItem = {
 	readonly label: string;
-	readonly kind: "object" | "field" | "relationship" | "variable";
-	/** A field's metadata or Apex type, a variable's type. */
+	readonly kind:
+		| "object"
+		| "field"
+		| "relationship"
+		| "variable"
+		| "method"
+		| "type"
+		| "enumValue";
+	/**
+	 * A field's metadata or Apex type, a variable's type, a method's
+	 * signature, a type's kind.
+	 */
 	readonly detail?: string;
 };
 
@@ -28,10 +43,18 @@ export type ApexCompletionItem = {
 export type ApexCompletion = {
 	/**
 	 * Where the items apply. Salesforce's Apex server offers none of the
-	 * first three (the `salesforce-coverage` suite), and Apex variables in
-	 * binds like any Apex variables.
+	 * first three (the `salesforce-coverage` suite). The others are Apex:
+	 * members after a dot, names where an expression starts (`bind` in a
+	 * query), types after `new`.
 	 */
-	readonly context: "soql-object" | "soql-field" | "constructor-field" | "bind";
+	readonly context:
+		| "soql-object"
+		| "soql-field"
+		| "constructor-field"
+		| "bind"
+		| "apex-member"
+		| "apex-name"
+		| "apex-type";
 	/** The word being typed, replaced by the chosen item. */
 	readonly replace: { readonly offset: number; readonly length: number };
 	readonly items: ReadonlyArray<ApexCompletionItem>;
@@ -52,11 +75,12 @@ const FIELD_CLAUSES: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * Completion in an Apex file at an offset, for the contexts Tatzeroko
- * answers: in inline SOQL, the object after FROM (child relationships in a
- * relationship subquery) and fields along a relationship path; field names
- * of `new SObject(`; variables in a bind. Undefined anywhere else, and where
- * the syntax does not decide the context.
+ * Completion in an Apex file at an offset. In inline SOQL, the object after
+ * FROM (child relationships in a relationship subquery) and fields along a
+ * relationship path; field names of `new SObject(`. In Apex, members after
+ * a dot, types after `new`, and variables, members and types where an
+ * expression starts, a bind included. Undefined where the syntax does not
+ * decide the context, and after a receiver whose type is not decided.
  */
 export function apexCompletionAt(
 	indexes: Pick<WorkspaceIndexes, "apex" | "sobjects">,
@@ -74,13 +98,31 @@ export function apexCompletionAt(
 			return soqlObjects(sobjects, tree, context, file, replace);
 		case "soql-field":
 			return soqlFields(sobjects, tree, context, file, replace);
-		case "argument":
-			return constructorFields(indexes, tree, context, file, offset, replace);
+		case "argument": {
+			const fields = constructorFields(
+				indexes,
+				tree,
+				context,
+				file,
+				offset,
+				replace,
+			);
+			return fields === "expression"
+				? apexNames(indexes, resolver, tree, file, offset, replace)
+				: fields;
+		}
 		case "statement":
-		case "member":
-			return isInBind(tree, offset)
-				? bindVariables(resolver, context, offset, replace)
-				: undefined;
+			return apexNames(indexes, resolver, tree, file, offset, replace);
+		case "member": {
+			const items = memberItems(
+				indexes,
+				resolver,
+				file,
+				context.receiver[1],
+				offset,
+			);
+			return items && { context: "apex-member", replace, items };
+		}
 		default:
 			return undefined;
 	}
@@ -161,6 +203,10 @@ function soqlFields(
 	return { context: "soql-field", replace, items: fieldItems(view) };
 }
 
+/**
+ * Field names where one goes in `new SObject(`; `expression` where an
+ * argument expression goes instead; undefined where the type is unknown.
+ */
 function constructorFields(
 	{ apex, sobjects }: Pick<WorkspaceIndexes, "apex" | "sobjects">,
 	tree: SyntaxTree,
@@ -168,10 +214,10 @@ function constructorFields(
 	file: string,
 	offset: number,
 	replace: Replace,
-): ApexCompletion | undefined {
+): ApexCompletion | "expression" | undefined {
 	const { call } = context;
 	if (tree.kind[call.node] !== Syntax.New) {
-		return undefined;
+		return "expression";
 	}
 	// Only where a field name goes: right after `(` or `,`, not after `=`.
 	const { tokens } = tree;
@@ -181,13 +227,15 @@ function constructorFields(
 		(tokens.kind[before] !== LPAREN && tokens.kind[before] !== COMMA) ||
 		tokens.end[before] > offset
 	) {
-		return undefined;
+		return "expression";
 	}
+	// An Apex class's constructor, or a collection's, takes expressions.
 	const type = typeOfNew(tree, call.node);
 	if (!type || apex.resolveType(type, file).length > 0) {
-		return undefined;
+		return "expression";
 	}
-	// Unknown here may be a platform class (`new Http(`), not an SObject.
+	// Unknown here may be a platform class (`new Http(`), not an SObject:
+	// whether a field name or an expression goes here is not decided.
 	const view = sobjects.object(type, file);
 	if (!view) {
 		return undefined;
@@ -200,45 +248,32 @@ function constructorFields(
 	};
 }
 
-function bindVariables(
+/**
+ * Where an expression starts: types only right after `new`; otherwise
+ * variables, members and types, as `bind` inside a query. Undefined right
+ * after a name, literal or bracket that ends an expression.
+ */
+function apexNames(
+	indexes: Pick<WorkspaceIndexes, "apex" | "sobjects">,
 	resolver: FileResolver,
-	context: CompletionContext,
+	tree: SyntaxTree,
+	file: string,
 	offset: number,
 	replace: Replace,
 ): ApexCompletion | undefined {
-	if (context.kind !== "statement") {
-		// Members of a bind's receiver need Apex member completion.
+	const before = tokenBefore(tree, replace.offset);
+	const word = before >= 0 ? textOf(tree, before).toLowerCase() : "";
+	if (word === "new") {
+		return { context: "apex-type", replace, items: typeItems(indexes, file) };
+	}
+	if (before >= 0 && !startsExpression(tree.tokens.kind[before], word)) {
 		return undefined;
 	}
 	return {
-		context: "bind",
+		context: isInBind(tree, offset) ? "bind" : "apex-name",
 		replace,
-		items: resolver.variablesAt(offset).map(({ name, type }) => ({
-			label: name,
-			kind: "variable" as const,
-			detail: type,
-		})),
+		items: nameItems(indexes, resolver, file, offset),
 	};
-}
-
-/** A view's fields, then the relationship of each lookup that names one. */
-function fieldItems(view: SObjectView): ApexCompletionItem[] {
-	const items: ApexCompletionItem[] = [];
-	for (const field of view.fields.values()) {
-		items.push({
-			label: field.name,
-			kind: "field",
-			detail: field.type || field.apexType,
-		});
-		if (field.referenceTo && /__c$/i.test(field.name)) {
-			items.push({
-				label: `${field.name.slice(0, -1)}r`,
-				kind: "relationship",
-				detail: field.referenceTo,
-			});
-		}
-	}
-	return items.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 function unresolved(
@@ -298,6 +333,23 @@ function typeOfNew(tree: SyntaxTree, node: number): string | undefined {
 		first -= 2;
 	}
 	return tokens.text.slice(tokens.start[first], tokens.end[last]);
+}
+
+/** Words after which an expression or a statement starts. */
+const EXPRESSION_KEYWORDS = new Set(["return", "throw", "else", "do"]);
+
+/**
+ * Whether an expression may start after a token: after punctuation and
+ * operators, not after a name, literal, `)` or `]` that ends one, except the
+ * keywords that take one.
+ */
+function startsExpression(kind: number, word: string): boolean {
+	if (kind === IDENT) {
+		return EXPRESSION_KEYWORDS.has(word);
+	}
+	return (
+		kind !== NUMBER && kind !== STRING && kind !== RPAREN && kind !== RBRACKET
+	);
 }
 
 /** The query a subquery is in, or -1. */
