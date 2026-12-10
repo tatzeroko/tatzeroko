@@ -10,6 +10,7 @@ import {
 } from "vscode-languageserver/node";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
+import type { FeatureMode } from "./routing";
 import { createWorkspaceService } from "./workspace";
 
 /** Files whose changes on disk the workspace service follows. */
@@ -51,6 +52,23 @@ export const decorateLifecycle = (context: ServerContext): void => {
 	decorateInitialized(context);
 	decorateShutdown(context);
 	decorateFileSynchronization(context);
+	decorateSettings(context);
+};
+
+/**
+ * Takes the Apex feature settings the client sends when they, or Salesforce's
+ * extensions, change, so that the next request answers by them.
+ */
+const decorateSettings = ({ connection, state }: ServerContext) => {
+	connection.onNotification("tatzeroko/settings", (value: unknown) => {
+		if (typeof value !== "object" || value === null) {
+			return;
+		}
+		state.options = {
+			...state.options,
+			...readFeatureSettings(value as Record<string, unknown>),
+		};
+	});
 };
 
 /**
@@ -65,6 +83,9 @@ const decorateInitialize = ({
 	connection.onInitialize((params): InitializeResult => {
 		const options = readServerOptions(params.initializationOptions);
 		state.options = options;
+		state.canLabelParameterOffsets =
+			params.capabilities.textDocument?.signatureHelp?.signatureInformation
+				?.parameterInformation?.labelOffsetSupport === true;
 		state.canWatchFiles =
 			params.capabilities.workspace?.didChangeWatchedFiles
 				?.dynamicRegistration === true;
@@ -104,6 +125,7 @@ const decorateInitialize = ({
 				// Tags and attributes in templates, as completion is.
 				hoverProvider: true,
 				completionProvider: { triggerCharacters: ["<", "-", " "] },
+				signatureHelpProvider: { triggerCharacters: ["(", ","] },
 				referencesProvider: true,
 				...(state.canFollowWorkspaceFolders
 					? {
@@ -237,6 +259,33 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		nativeTypeScript: stringOption("nativeTypeScript"),
 		scriptNavigation: options.scriptNavigation === true,
 		crossProjectApex: options.crossProjectApex === true,
+		...readFeatureSettings(options),
+	};
+};
+
+const FEATURE_MODES: ReadonlyArray<FeatureMode> = ["auto", "always", "off"];
+const SALESFORCE_STATES = ["present", "absent"] as const;
+
+/**
+ * The Apex feature settings among a client's options, which it sends at
+ * start and again in `tatzeroko/settings` when they change. A missing or
+ * unknown value is left out, which means `auto`.
+ */
+const readFeatureSettings = (
+	options: Record<string, unknown>,
+): Pick<
+	ServerOptions,
+	"apexCompletion" | "apexSignatureHelp" | "salesforceApex"
+> => {
+	const mode = (name: string) =>
+		FEATURE_MODES.find((candidate) => candidate === options[name]);
+	const salesforceApex = options.salesforceApex;
+	return {
+		apexCompletion: mode("apexCompletion"),
+		apexSignatureHelp: mode("apexSignatureHelp"),
+		salesforceApex: SALESFORCE_STATES.find(
+			(candidate) => candidate === salesforceApex,
+		),
 	};
 };
 

@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { OVERLOADS, probeOverloads } from "../apex-features";
 import { hoverText, poll } from "../support";
 
 const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
@@ -163,6 +164,31 @@ suite("with the official Salesforce extensions", () => {
 		console.log(`references with Apex server: ${references}`);
 		assert.ok(references.some((name) => name.startsWith("contactViewer.js")));
 		assert.strictEqual(new Set(references).size, references.length);
+	});
+
+	// Salesforce's Apex extension active and its server answering: signature
+	// help is still Tatzeroko's alone, each overload once.
+	test("gives signature help beside Salesforce's answering Apex server", async function () {
+		this.timeout(240000);
+		const probe = await open("classes/CoverageProbe.cls");
+		const hover = hoverText(
+			await poll(
+				async () =>
+					(await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						probe.uri,
+						probe.positionAt(probe.getText().indexOf("ContactController")),
+					)) ?? [],
+				(list) => hoverText(list).trim() !== "",
+				180000,
+			),
+		);
+		assert.ok(hover.trim() !== "", "Salesforce's Apex server never answered");
+		assert.ok(
+			vscode.extensions.getExtension("salesforce.salesforcedx-vscode-apex")
+				?.isActive,
+		);
+		assert.deepStrictEqual(await probeOverloads(probe), OVERLOADS);
 	});
 
 	// Salesforce's Apex server reads the first folder's project only, so in a

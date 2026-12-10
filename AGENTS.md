@@ -28,9 +28,10 @@ pnpm -C packages/<name> test    # one package
 
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `native`,
-`coexistence`, `salesforce-native`), which isolates VS Code in a throw-away
-profile. `salesforce-coverage` is a measurement, run only by name: which Apex
-completions and signatures Salesforce's pinned server offers. Manual checks
+`coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
+Code in a throw-away profile. `salesforce-coverage` is a measurement, run only
+by name: which Apex completions and signatures Salesforce's pinned server
+offers. Rerun it when the Salesforce pin moves; `auto` routing depends on it. Manual checks
 follow [docs/manual-testing.md](docs/manual-testing.md).
 
 `scripts/core-baseline.mjs` records what core answers on pinned public

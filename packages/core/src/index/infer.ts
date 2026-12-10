@@ -603,6 +603,84 @@ export class FileResolver {
 	}
 
 	/**
+	 * Every method or constructor a call may mean, whatever its arguments,
+	 * for signature help: `name` is the callee's name token, or for `new T(`
+	 * the type's last token. Undefined when the callee does not resolve to
+	 * one workspace type, so nothing is listed for platform types.
+	 *
+	 * - `new T(`: the constructors `T` declares itself.
+	 * - `receiver.name(`: methods of the receiver's type and its supertypes,
+	 *   static ones for a type receiver and the others for an instance.
+	 * - `name(`: methods of the innermost enclosing type that has any of that
+	 *   name, as `resolveBare` resolves a call.
+	 *
+	 * Members the code at the call cannot access are left out.
+	 */
+	callTargets(
+		name: number,
+		isNew: boolean,
+	): ReadonlyArray<MemberOf> | undefined {
+		if (this.kind(name) !== Kind.Ident) {
+			return undefined;
+		}
+		const wanted = this.word(name);
+		const from = this.enclosingIndexed(this.tokens.start[name]);
+		const isAccessible = (found: MemberOf) =>
+			this.index.memberAccess(this.file, from, found) !== "inaccessible";
+
+		if (isNew) {
+			const chain = this.identChainEndingAt(name, true);
+			const types = chain
+				? this.index.resolveType(chain.join("."), this.file)
+				: [];
+			if (types.length !== 1) {
+				return undefined;
+			}
+			const [owner] = types;
+			return owner.type.members
+				.filter(({ kind }) => kind === "constructor")
+				.map((member) => ({ owner, member }))
+				.filter(isAccessible);
+		}
+
+		const isMethodNamed = ({ member }: MemberOf) =>
+			member.kind === "method" && member.name.toLowerCase() === wanted;
+		if (this.kind(name - 1) === DOT) {
+			const receiver = this.evaluate(this.beforeDot(name));
+			if (!receiver || elementType(receiver.use.type) !== undefined) {
+				return undefined;
+			}
+			const targets = this.index.resolveType(
+				receiver.use.type,
+				receiver.use.file,
+			);
+			if (targets.length !== 1) {
+				return undefined;
+			}
+			return this.index
+				.resolveMember(targets[0], wanted)
+				.filter(
+					(found) =>
+						isMethodNamed(found) &&
+						found.member.modifiers.includes("static") === receiver.isType &&
+						isAccessible(found),
+				);
+		}
+
+		for (const type of from) {
+			const found = this.index
+				.resolveMember(type, wanted)
+				.filter(
+					(candidate) => isMethodNamed(candidate) && isAccessible(candidate),
+				);
+			if (found.length > 0) {
+				return found;
+			}
+		}
+		return from.length > 0 ? [] : undefined;
+	}
+
+	/**
 	 * Overloads a call can mean. An overload is dropped only when an argument
 	 * certainly does not fit it; what remains undecided is returned whole.
 	 *

@@ -80,6 +80,8 @@ export const createWorkspaceService = (
 			references(context, file, text, offset, read),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
+		signatureHelp: (file, text, offset) =>
+			state.workspace.signatureHelp(file, text, offset),
 		apexHover: (file, text, offset) =>
 			state.workspace.apexHover(file, text, offset),
 		templateHover: (file, text, offset) =>

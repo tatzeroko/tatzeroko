@@ -27,6 +27,8 @@ type ServerState = {
 	overlay?: NativeOverlay;
 	options: ServerOptions;
 	canWatchFiles: boolean;
+	/** The client takes a signature's parameters as offsets into its label. */
+	canLabelParameterOffsets?: boolean;
 	/** The roots are the client's workspace folders, which it reports changing. */
 	canFollowWorkspaceFolders: boolean;
 };

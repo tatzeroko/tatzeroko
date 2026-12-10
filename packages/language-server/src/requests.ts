@@ -34,6 +34,11 @@ const decorateStatus = ({ connection, state }: ServerContext) => {
 				scriptNavigation: options.scriptNavigation === true,
 				nativeTypeScript: options.nativeTypeScript !== undefined,
 			},
+			apex: {
+				completion: options.apexCompletion ?? "auto",
+				signatureHelp: options.apexSignatureHelp ?? "auto",
+				salesforceApex: options.salesforceApex ?? "unknown",
+			},
 		};
 	});
 };

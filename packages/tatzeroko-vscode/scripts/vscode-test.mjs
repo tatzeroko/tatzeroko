@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native|salesforce-coverage> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -49,6 +49,13 @@ const cacheRoot = path.join(packageRoot, ".vscode-test");
 const SALESFORCE_VERSION = "68.16.0";
 const NATIVE_PREVIEW_VERSION = "1.0.2";
 
+/** Launch arguments a suite adds to the isolation's own. */
+const SUITE_ARGUMENTS = {
+	"salesforce-disabled": [
+		"--disable-extension=salesforce.salesforcedx-vscode-apex",
+	],
+};
+
 const SUITES = {
 	default: [],
 	native: ["TypeScriptTeam.native-preview"],
@@ -67,6 +74,14 @@ const SUITES = {
 		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-lwc@${SALESFORCE_VERSION}`,
 		`TypeScriptTeam.native-preview@${NATIVE_PREVIEW_VERSION}`,
+	],
+	// Salesforce's Apex extension installed but disabled at launch
+	// (`SUITE_ARGUMENTS`): what VS Code's API then reports, and Tatzeroko's
+	// answers in that state.
+	"salesforce-disabled": [
+		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
 	],
 	// A measurement, not a check, run only by name: which completions and
 	// signatures Salesforce's pinned Apex server offers (decides routing).
@@ -348,6 +363,7 @@ async function main() {
 		...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
 		`--extensionDevelopmentPath=${developmentPath}`,
 		`--extensionTestsPath=${path.join(packageRoot, "out/test/test/runner.js")}`,
+		...(SUITE_ARGUMENTS[label] ?? []),
 	];
 	assertIsolated({
 		executable,
