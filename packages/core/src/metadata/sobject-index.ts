@@ -59,6 +59,8 @@ export type SnapshotOrigin = {
 	/** False when some objects could not be described; see `missingObjects`. */
 	readonly isComplete: boolean;
 	readonly missingObjects: ReadonlyArray<string>;
+	/** The kind of the last sync's failure, when it kept this snapshot. */
+	readonly lastError?: string;
 	/** The snapshot's data file: definitions of its fields open it. */
 	readonly file: string;
 };
