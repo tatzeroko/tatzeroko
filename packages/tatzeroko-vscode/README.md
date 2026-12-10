@@ -80,14 +80,16 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
   `FROM`, `TYPEOF` clauses and dynamic queries in strings are not resolved.
 - Template expressions (`{property}`): completion and go to definition come from Salesforce's LWC extension, in the
   project it reads; Tatzeroko does not provide them, nor types for them.
-- Apex local variables and parameters, Apex completion and hover on Apex classes and methods are left to Salesforce's
-  Apex extension. Signature help in Apex is Tatzeroko's, for methods and constructors declared in the workspace;
-  platform methods (`String.valueOf`) get none.
+- Hover on Apex classes and methods is left to Salesforce's Apex extension. Signature help in Apex is Tatzeroko's, for
+  methods and constructors declared in the workspace; platform methods (`String.valueOf`) get none.
+- Apex completion (members after `.`, variables, members and types where an expression starts, types after `new`) is
+  left to Salesforce's Apex extension in the project it reads, and is Tatzeroko's elsewhere (nested projects, other
+  folders) or always with `tatzeroko.apex.completion` set to `always`. It lists workspace declarations the code can
+  access, and SObject fields from metadata; members of platform types (`String`, `Exception`) are not listed.
 - Completion in inline SOQL (objects after `FROM`, fields and relationship paths, child relationships in subqueries)
   and of field names in `new Account(` lists only what the project's metadata, or a describe file, declares: without
-  describe files, a standard object offers only its custom fields. Variables in a bind (`:name`) are left to Salesforce's
-  Apex extension in the project it reads, unless `tatzeroko.apex.completion` is `always`. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
-  and no type hover in Apex; go to definition works there.
+  describe files, a standard object offers only its custom fields. Salesforce's Apex extension reads only the first
+  workspace folder's project, so in nested projects there is no type hover in Apex; go to definition works there.
 - From a nested project, Salesforce's Apex server may also offer a same-named class of the first folder's project.
   Tatzeroko cannot remove another extension's answers.
 - When two declared dependencies both define a class of the same name, go to definition lists both, and members

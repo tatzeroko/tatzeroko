@@ -57,6 +57,8 @@ and the same options.
 | 19 | same query | Ctrl+Space after `WHERE ` | `Score__c` (`Number`) |
 | 20 | same file | on a new line type `Probe__c p = new Probe__c(` then Ctrl+Space | `Score__c`; after `Score__c = ` nothing from Tatzeroko |
 | 21 | same query | after `> ` type `:` then Ctrl+Space | Variables in scope (`counter`, `text`) |
+| 22 | `classes/CoverageProbe.cls`, Salesforce's Apex extension absent or `tatzeroko.apex.completion` = `always` | type `CoverageProbe.` | `run`, `twice` (one item, "+1 overload"); after `text.` nothing from Tatzeroko |
+| 23 | `multi/user/src/classes/MpProbe.cls` (nested project), with Salesforce's extension | type `MpUserHelper.` | `go`, once |
 
 ## 4. Beside Salesforce's extensions (optional)
 

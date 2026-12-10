@@ -1293,6 +1293,83 @@ export class FileResolver {
 			.sort((a, b) => b.type.offset - a.type.offset);
 	}
 
+	/**
+	 * The value of the expression ending at a token, for completion after
+	 * `expression.`: undefined where resolution cannot type it.
+	 */
+	valueEndingAt(last: number): Value | undefined {
+		return this.evaluate(last);
+	}
+
+	/** Types declared around an offset, innermost first. */
+	typesAt(offset: number): ReadonlyArray<IndexedType> {
+		return this.enclosingIndexed(offset);
+	}
+
+	/**
+	 * Whether code at an offset runs without an instance of the innermost
+	 * type: in a static member or field initializer, or a `static {}` block.
+	 * The member is the last one declared before the offset, as `scopeAt`
+	 * takes it. False outside every type.
+	 */
+	isStaticAt(offset: number): boolean {
+		const [innermost] = this.enclosingIndexed(offset);
+		if (!innermost) {
+			return false;
+		}
+		const block = this.memberBlockAt(innermost.type, offset);
+		if (block >= 0 && this.word(block - 1) === "static") {
+			return true;
+		}
+		let current: ApexMember | undefined;
+		for (const member of innermost.type.members) {
+			if (
+				member.offset <= offset &&
+				(!current || member.offset > current.offset)
+			) {
+				current = member;
+			}
+		}
+		// An initializer block after the member is the member's no longer.
+		const isAfterCurrent =
+			current !== undefined &&
+			block >= 0 &&
+			this.tokens.start[block] > current.offset &&
+			this.kind(block - 1) !== RPAREN &&
+			this.kind(block - 1) !== Kind.Ident;
+		return (
+			current !== undefined &&
+			!isAfterCurrent &&
+			current.modifiers.includes("static")
+		);
+	}
+
+	/**
+	 * The `{` of the block directly in a type's body that holds an offset:
+	 * a member's body or an initializer block; -1 when none does.
+	 */
+	private memberBlockAt(type: ApexType, offset: number): number {
+		let open = this.tokenAt(type.offset) + 1;
+		while (open < this.tokens.count && this.kind(open) !== LBRACE) {
+			open++;
+		}
+		const close = this.pairs[open];
+		if (open >= this.tokens.count || close < 0) {
+			return -1;
+		}
+		for (let i = open + 1; i < close; i++) {
+			if (this.kind(i) !== LBRACE || this.pairs[i] < 0) {
+				continue;
+			}
+			const end = this.pairs[i];
+			if (this.tokens.start[i] < offset && offset <= this.tokens.start[end]) {
+				return i;
+			}
+			i = end;
+		}
+		return -1;
+	}
+
 	/** The type or member whose name starts at an offset, seen as own. */
 	private declarationAt(offset: number): ApexReference | undefined {
 		for (const indexed of this.types) {

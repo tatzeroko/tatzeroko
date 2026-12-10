@@ -1,7 +1,14 @@
 import * as assert from "node:assert";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { OVERLOADS, probeOverloads, probeSoql } from "../apex-features";
+import {
+	completionLabels,
+	memberLabels,
+	OVERLOADS,
+	openNestedProbe,
+	probeOverloads,
+	probeSoql,
+} from "../apex-features";
 import { hoverText, poll } from "../support";
 
 const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
@@ -196,6 +203,19 @@ suite("with the official Salesforce extensions", () => {
 			fields.filter((label) => label === "Score__c").length,
 			1,
 		);
+		// Apex members in the project Salesforce's server reads are its own,
+		// labelled with parameters (`twice(value)`); under auto Tatzeroko adds
+		// none of its own (`twice`), so nothing is listed twice.
+		const members = await memberLabels(probe, "CoverageProbe.", "twice(value)");
+		assert.ok(!members.includes("twice"), members.join(", "));
+		// In a nested project, which that server does not read, Tatzeroko's, once.
+		const nested = await openNestedProbe();
+		const nestedMembers = await memberLabels(nested, "MpUserHelper.", "go");
+		assert.strictEqual(
+			nestedMembers.filter((label) => label === "go").length,
+			1,
+		);
+		assert.ok((await completionLabels(nested, "MpUserHelper.")).includes("go"));
 	});
 
 	// Salesforce's Apex server reads the first folder's project only, so in a

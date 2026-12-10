@@ -43,6 +43,35 @@ const FILES: Record<string, string> = {
 		"Lines",
 	),
 	"/w/app/classes/Svc.cls": "public class Svc { public Svc(Integer n) {} }",
+	"/w/app/classes/Base.cls": `public virtual class Base {
+	public Integer baseCount;
+	protected String guarded;
+	private String secret;
+	public static Integer created;
+	public virtual Integer total() { return 0; }
+	public static Base make() { return null; }
+}`,
+	"/w/app/classes/Child.cls": `public class Child extends Base {
+	public String name;
+	public Child() {}
+	public Integer total(Integer extra) { return extra; }
+	public static void helper() {}
+	public class Inner {
+		public Integer depth;
+		void inside() { INNER }
+	}
+	void instance() { INSTANCE }
+	static void shared() { STATIC }
+	static { INITIALIZER }
+}`,
+	"/w/app/classes/Other.cls":
+		"public class Other { private Integer hidden; public Integer shown; }",
+	"/w/app/classes/Color.cls": "public enum Color { RED, GREEN }",
+	// Another namespace's global members only are reachable from /w.
+	"/x/src/classes/Widget.cls":
+		"global class Widget { global Integer size; public Integer internal; }",
+	// Another org's class of the asker's namespace: not reachable.
+	"/y/src/classes/Ghost.cls": "public class Ghost { public Integer boo; }",
 	// Another org's package, by namespace: its objects are named prefixed.
 	"/x/src/objects/Widget__c/Widget__c.object-meta.xml": "<CustomObject/>",
 	"/x/src/objects/Widget__c/fields/Size__c.field-meta.xml": field(
@@ -95,6 +124,18 @@ function complete(body: string) {
 	);
 }
 const labels = (body: string) => complete(body)?.labels;
+
+/** Labels at the `MARK` placeholder of `Child.cls`, replaced by `marked`. */
+function labelsInChild(mark: string, marked: string) {
+	const file = "/w/app/classes/Child.cls";
+	const text = FILES[file].replace(mark, marked);
+	const offset = text.indexOf("|");
+	const source = text.replace("|", "");
+	workspace.update(file, source);
+	const result = workspace.apexCompletion(file, source, offset);
+	workspace.update(file, FILES[file]);
+	return result?.items.map(({ label }) => label);
+}
 
 describe("SOQL objects", () => {
 	it("lists the objects the file's project can name after FROM", () => {
@@ -203,12 +244,17 @@ describe("fields of new SObject(", () => {
 		]);
 	});
 
-	it("offers nothing for a value, an Apex class or a call", () => {
-		expect(
-			complete("Order__c o = new Order__c(Total__c = |);"),
-		).toBeUndefined();
-		expect(complete("Svc s = new Svc(|);")).toBeUndefined();
-		expect(complete("label.substring(|);")).toBeUndefined();
+	it("offers Apex names for a value, an Apex class's arguments or a call's", () => {
+		for (const body of [
+			"Order__c o = new Order__c(Total__c = |);",
+			"Svc s = new Svc(|);",
+			"label.substring(|);",
+		]) {
+			expect(complete(body)).toMatchObject({
+				context: "apex-name",
+				labels: expect.arrayContaining(["label", "limitTo"]),
+			});
+		}
 	});
 
 	it("offers nothing for a type without metadata, which may be a platform class", () => {
@@ -229,19 +275,149 @@ describe("binds", () => {
 		});
 	});
 
-	it("leaves members of a bind's receiver to Apex completion", () => {
+	it("lists members of a bind's receiver as in Apex, none of a platform type", () => {
 		expect(
 			complete(
 				"List<Order__c> r = [SELECT Id FROM Order__c WHERE Name = :label.|];",
 			),
 		).toBeUndefined();
+		expect(
+			complete(
+				"Child c; List<Order__c> r = [SELECT Id FROM Order__c WHERE Name = :c.|];",
+			)?.labels,
+		).toEqual(["baseCount", "name", "total"]);
+	});
+});
+
+describe("Apex names", () => {
+	it("lists variables, members of the enclosing type and the types the file can name", () => {
+		const names = labels("Integer n = 1; |");
+		expect(names).toEqual(
+			expect.arrayContaining([
+				"n",
+				"limitTo",
+				"label",
+				"m",
+				"Base",
+				"Child",
+				"Color",
+				"Other",
+				"Probe",
+				"Svc",
+			]),
+		);
+		// Not the classes of projects this one does not depend on, which
+		// resolution still finds: another namespace's, another org's.
+		expect(names).not.toContain("xns.Widget");
+		expect(names).not.toContain("Ghost");
+		expect(complete("Integer n = |")?.context).toBe("apex-name");
+	});
+
+	it("lists inherited, protected and static members inside a subclass, not private ones", () => {
+		const names = labelsInChild("INSTANCE", "|");
+		expect(names).toEqual(
+			expect.arrayContaining([
+				"name",
+				"baseCount",
+				"guarded",
+				"total",
+				"helper",
+				"created",
+				"make",
+				"instance",
+				"shared",
+				"Inner",
+			]),
+		);
+		expect(names).not.toContain("secret");
+	});
+
+	it("lists only static members in a static method or block", () => {
+		for (const mark of ["STATIC", "INITIALIZER"]) {
+			const names = labelsInChild(mark, "|");
+			expect(names).toEqual(
+				expect.arrayContaining(["helper", "created", "make", "shared"]),
+			);
+			expect(names).not.toContain("name");
+			expect(names).not.toContain("total");
+		}
+	});
+
+	it("lists an inner class's own members and the outer class's static ones only", () => {
+		const names = labelsInChild("INNER", "|");
+		expect(names).toEqual(
+			expect.arrayContaining(["depth", "inside", "helper", "created"]),
+		);
+		expect(names).not.toContain("name");
+		expect(names).not.toContain("instance");
+	});
+
+	it("lists types only after new", () => {
+		expect(complete("Base b = new |")).toMatchObject({
+			context: "apex-type",
+			labels: expect.arrayContaining(["Base", "Child", "Svc"]),
+		});
+		const typed = complete("Base b = new Ch|");
+		expect(typed?.typed).toBe("Ch");
+		expect(typed?.labels).not.toContain("label");
+	});
+
+	it("offers nothing where an expression has just ended", () => {
+		expect(complete("Integer n = limitTo|")?.context).toBe("apex-name");
+		expect(complete("m()|")).toBeUndefined();
+		expect(complete("Integer n = 1 |")).toBeUndefined();
+	});
+});
+
+describe("Apex members", () => {
+	it("lists an instance's accessible members, overloads once, statics not", () => {
+		const result = complete("Child c; c.|");
+		expect(result?.context).toBe("apex-member");
+		expect(result?.labels).toEqual(["baseCount", "name", "total"]);
+		const source = "public class Probe { void m() { Child c; c. } }";
+		workspace.update(PROBE, source);
+		expect(
+			workspace
+				.apexCompletion(PROBE, source, source.indexOf("c. ") + 2)
+				?.items.find(({ label }) => label === "total")?.detail,
+		).toBe("Integer total(Integer extra) (+1 overload)");
+	});
+
+	it("lists a type's static members and inner types", () => {
+		expect(labels("Child.|")).toEqual(["created", "helper", "Inner", "make"]);
+		expect(labels("Color.|")).toEqual(["GREEN", "RED"]);
+	});
+
+	it("replaces the member being typed, in unfinished code", () => {
+		expect(complete("Child c; c.na|")).toMatchObject({
+			typed: "na",
+			labels: ["baseCount", "name", "total"],
+		});
+		expect(complete("Child c; if (c.|")?.labels).toContain("name");
+	});
+
+	it("lists another namespace's global members only, once its type is written", () => {
+		expect(labels("xns.Widget w; w.|")).toEqual(["size"]);
+	});
+
+	it("lists an SObject's fields and relationships from metadata", () => {
+		expect(labels("Order__c o; o.|")).toEqual([
+			"Buyer__c",
+			"Buyer__r",
+			"Total__c",
+		]);
+		expect(labels("Order__c o; o.Buyer__r.|")).toEqual(["Tier__c"]);
+	});
+
+	it("offers nothing for platform types, collections and unknown receivers", () => {
+		expect(complete("label.|")).toBeUndefined();
+		expect(complete("List<Child> cs; cs.|")).toBeUndefined();
+		expect(complete("unknown.|")).toBeUndefined();
 	});
 });
 
 describe("elsewhere", () => {
-	it("offers nothing in Apex outside these contexts, comments and strings", () => {
-		expect(complete("Integer n = |")).toBeUndefined();
-		expect(complete("label.|")).toBeUndefined();
+	it("offers nothing in comments and strings", () => {
 		expect(complete("// [SELECT | FROM Order__c]")).toBeUndefined();
 		expect(complete("String q = '[SELECT | FROM Order__c]';")).toBeUndefined();
 	});

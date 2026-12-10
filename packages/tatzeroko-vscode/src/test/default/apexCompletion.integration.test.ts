@@ -1,6 +1,12 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
-import { completionLabels, openProbe, probeSoql } from "../apex-features";
+import {
+	completionLabels,
+	memberLabels,
+	openNestedProbe,
+	openProbe,
+	probeSoql,
+} from "../apex-features";
 import { poll } from "../support";
 
 // Without Salesforce's extensions: SOQL completion is Tatzeroko's alone.
@@ -52,6 +58,23 @@ suite("Apex SOQL completion, Salesforce's Apex extension absent", () => {
 		} finally {
 			await vscode.commands.executeCommand("workbench.action.files.revert");
 		}
+	});
+
+	test("completes Apex members and names, and nothing for platform types", async () => {
+		const document = await openProbe();
+		const members = await memberLabels(document, "CoverageProbe.", "twice");
+		assert.deepStrictEqual(
+			members.filter((label) => ["run", "twice"].includes(label)),
+			["run", "twice"],
+		);
+		// One item for both overloads.
+		assert.strictEqual(members.filter((label) => label === "twice").length, 1);
+		// String's methods are platform members: not modelled, not offered.
+		assert.deepStrictEqual(await completionLabels(document, "text."), []);
+		const nested = await openNestedProbe();
+		assert.ok(
+			(await memberLabels(nested, "MpUserHelper.", "go")).includes("go"),
+		);
 	});
 
 	test("follows tatzeroko.apex.completion without a reload", async () => {

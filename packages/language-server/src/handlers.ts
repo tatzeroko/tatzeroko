@@ -178,7 +178,16 @@ const APEX_ITEM_KINDS = {
 	field: CompletionItemKind.Field,
 	relationship: CompletionItemKind.Reference,
 	variable: CompletionItemKind.Variable,
+	method: CompletionItemKind.Method,
+	type: CompletionItemKind.Class,
+	enumValue: CompletionItemKind.EnumMember,
 } as const;
+
+/** A type item's kind, from its detail (`class`, `interface`, `enum`). */
+const TYPE_ITEM_KINDS: Readonly<Record<string, CompletionItemKind>> = {
+	interface: CompletionItemKind.Interface,
+	enum: CompletionItemKind.Enum,
+};
 
 /**
  * Apex completion where the setting and routing leave it to Tatzeroko:
@@ -222,7 +231,9 @@ const completeApex = (
 	};
 	return completion.items.map(({ label, kind, detail }) => ({
 		label,
-		kind: APEX_ITEM_KINDS[kind],
+		kind:
+			(kind === "type" && detail && TYPE_ITEM_KINDS[detail]) ||
+			APEX_ITEM_KINDS[kind],
 		...(detail ? { detail } : {}),
 		textEdit: { range, newText: label },
 	}));

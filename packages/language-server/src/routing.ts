@@ -1,3 +1,4 @@
+import type { ApexCompletion } from "@tatzeroko/core";
 import { isApexFile, type Span } from "@tatzeroko/core";
 
 /**
@@ -43,15 +44,24 @@ export type FeatureMode = "auto" | "always" | "off";
  * whose server cannot start is not visible through any documented API, so
  * `always` is the way to get every answer then.
  */
+/** Contexts that are plain Apex: members, names, types and binds. */
+const APEX_CONTEXTS: ReadonlySet<ApexCompletion["context"]> = new Set([
+	"bind",
+	"apex-member",
+	"apex-name",
+	"apex-type",
+]);
+
 /**
  * Whether Salesforce's pinned Apex server was measured to complete a context
  * (the `salesforce-coverage` suite): never in SOQL or in `new SObject(`;
- * Apex variables, as in a bind, in the project it reads only.
+ * Apex members, variables and types, a bind included, in the project it
+ * reads only.
  */
 export const isApexCompletionCoveredBySalesforce = (
-	context: "soql-object" | "soql-field" | "constructor-field" | "bind",
+	context: ApexCompletion["context"],
 	isInSalesforceProject: boolean,
-): boolean => context === "bind" && isInSalesforceProject;
+): boolean => APEX_CONTEXTS.has(context) && isInSalesforceProject;
 
 export const shouldAnswerApexFeature = (
 	mode: FeatureMode | undefined,
