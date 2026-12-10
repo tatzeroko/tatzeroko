@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import { redact } from "./errors";
 import { runSalesforceCli } from "./session";
 import {
@@ -61,32 +60,64 @@ export function runSyncProcess(): void {
 	process.once("disconnect", cancel);
 }
 
+/**
+ * The request a command line gives, or undefined when it is not one. Read by
+ * hand: `util.parseArgs` is missing from the oldest Node the server supports.
+ */
+function requestFromArguments(
+	args: ReadonlyArray<string>,
+): SyncRequest | undefined {
+	let cacheRoot: string | undefined;
+	let alias: string | undefined;
+	let rebind = false;
+	const objects: string[] = [];
+	for (let i = 0; i < args.length; i++) {
+		const value = args[i + 1];
+		switch (args[i]) {
+			case "--rebind":
+				rebind = true;
+				continue;
+			case "--cache-root":
+				cacheRoot = value;
+				break;
+			case "--alias":
+				alias = value;
+				break;
+			case "--object":
+				if (value !== undefined) {
+					objects.push(value);
+				}
+				break;
+			default:
+				return undefined;
+		}
+		if (value === undefined) {
+			return undefined;
+		}
+		i++;
+	}
+	if (!cacheRoot || !alias) {
+		return undefined;
+	}
+	return {
+		cacheRoot,
+		alias,
+		...(rebind ? { rebind: true } : {}),
+		...(objects.length > 0 ? { objects } : {}),
+	};
+}
+
 async function runFromArguments(signal: AbortSignal): Promise<void> {
-	const { values } = parseArgs({
-		options: {
-			"cache-root": { type: "string" },
-			alias: { type: "string" },
-			rebind: { type: "boolean" },
-			object: { type: "string", multiple: true },
-		},
-	});
-	const cacheRoot = values["cache-root"];
-	if (!cacheRoot || !values.alias) {
+	const request = requestFromArguments(process.argv.slice(2));
+	if (!request) {
 		process.stderr.write(
 			"usage: tatzeroko-org-sync --cache-root <folder> --alias <alias> [--rebind] [--object <Name>]...\n",
 		);
 		process.exitCode = 2;
 		return;
 	}
-	const result = await run(
-		{
-			cacheRoot,
-			alias: values.alias,
-			...(values.rebind ? { rebind: true } : {}),
-			...(values.object ? { objects: values.object } : {}),
-		},
-		signal,
-		(progress) => process.stderr.write(`${JSON.stringify(progress)}\n`),
+	const result = await run(request, signal, (progress) =>
+		process.stderr.write(`${JSON.stringify(progress)}\n`),
 	);
 	process.stdout.write(`${JSON.stringify(result)}\n`);
 	process.exitCode = result.state === "failed" ? 1 : 0;
