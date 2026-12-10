@@ -13,6 +13,48 @@ export type RoutingOptions = {
 
 	/** Enables Apex navigation across undeclared project dependencies. */
 	readonly crossProjectApex?: boolean;
+
+	/** `tatzeroko.apex.completion`; undefined means `auto`. */
+	readonly apexCompletion?: FeatureMode;
+	/** `tatzeroko.apex.signatureHelp`; undefined means `auto`. */
+	readonly apexSignatureHelp?: FeatureMode;
+	/**
+	 * Whether Salesforce's Apex extension is installed and enabled in the
+	 * client, as the client reports it. Undefined when it does not say.
+	 */
+	readonly salesforceApex?: "present" | "absent";
+};
+
+/**
+ * How an Apex editor feature answers: `auto` where Salesforce's Apex server
+ * does not, `always` everywhere Tatzeroko can, `off` never.
+ */
+export type FeatureMode = "auto" | "always" | "off";
+
+/**
+ * Whether Tatzeroko answers an Apex feature in a context.
+ *
+ * `auto` decides from facts available locally, never from another server's
+ * answers, which no server can see: `isCoveredBySalesforce` is what the
+ * `salesforce-coverage` suite measured for the pinned version of
+ * Salesforce's extensions, and the client reports whether that extension is
+ * installed and enabled. Where Salesforce's server does not answer, or its
+ * extension is not there, Tatzeroko does. An extension that is present but
+ * whose server cannot start is not visible through any documented API, so
+ * `always` is the way to get every answer then.
+ */
+export const shouldAnswerApexFeature = (
+	mode: FeatureMode | undefined,
+	isCoveredBySalesforce: boolean,
+	salesforceApex: RoutingOptions["salesforceApex"],
+): boolean => {
+	if (mode === "off") {
+		return false;
+	}
+	if (mode === "always" || !isCoveredBySalesforce) {
+		return true;
+	}
+	return salesforceApex !== "present";
 };
 
 /** Project ownership and dependency information for navigation routing. */

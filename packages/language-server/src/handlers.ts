@@ -8,6 +8,7 @@ import {
 	MarkupKind,
 	type Range,
 	ResponseError,
+	type SignatureHelp,
 } from "vscode-languageserver/node";
 import {
 	resolveDocumentPosition,
@@ -16,6 +17,7 @@ import {
 } from "./context";
 import {
 	isLwcTemplate,
+	shouldAnswerApexFeature,
 	shouldReturnNavigationResult,
 	shouldReturnReference,
 } from "./routing";
@@ -34,6 +36,7 @@ const REFERENCE_ATTEMPTS = 2;
 export const decorateLanguageHandlers = (context: ServerContext): void => {
 	decorateDefinition(context);
 	decorateCompletion(context);
+	decorateSignatureHelp(context);
 	decorateHover(context);
 	decorateReferences(context);
 };
@@ -101,6 +104,64 @@ const decorateCompletion = ({
 
 		return completion.items.map((item) => toCompletionItem(item, range));
 	});
+};
+
+/**
+ * Registers signature help in Apex: the overloads of workspace methods and
+ * constructors around the cursor. Salesforce's Apex server offers none (the
+ * `salesforce-coverage` suite), so `auto` answers wherever the setting is
+ * not `off`. Platform methods get none until a model of them exists.
+ */
+const decorateSignatureHelp = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
+	connection.onSignatureHelp(
+		({ textDocument, position }, token): SignatureHelp | null => {
+			const { service, options } = state;
+			if (
+				token.isCancellationRequested ||
+				!service ||
+				!shouldAnswerApexFeature(
+					options.apexSignatureHelp,
+					false,
+					options.salesforceApex,
+				)
+			) {
+				return null;
+			}
+			const request = resolveDocumentPosition(
+				documents,
+				textDocument.uri,
+				position,
+			);
+			if (!request || !isApexFile(request.file)) {
+				return null;
+			}
+
+			const help = service.signatureHelp(
+				request.file,
+				request.text,
+				request.offset,
+			);
+			if (!help) {
+				return null;
+			}
+			return {
+				signatures: help.signatures.map(({ label, parameters }) => ({
+					label,
+					parameters: parameters.map(([start, end]) => ({
+						label: state.canLabelParameterOffsets
+							? ([start, end] as [number, number])
+							: label.slice(start, end),
+					})),
+				})),
+				activeSignature: help.activeSignature,
+				activeParameter: help.activeParameter,
+			};
+		},
+	);
 };
 
 const toCompletionItem = (

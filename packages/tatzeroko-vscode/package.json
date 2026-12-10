@@ -32,6 +32,38 @@
 		"configuration": {
 			"title": "Tatzeroko",
 			"properties": {
+				"tatzeroko.apex.signatureHelp": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"always",
+						"off"
+					],
+					"enumDescriptions": [
+						"Where Salesforce's Apex extension does not answer, or is not installed and enabled. Today that is every Apex call.",
+						"Everywhere Tatzeroko can, beside Salesforce's answers.",
+						"Never."
+					],
+					"default": "auto",
+					"scope": "window",
+					"markdownDescription": "Signature help for calls to methods and constructors declared in the workspace's Apex. Platform methods are not described. `auto` decides from what the `salesforce-coverage` test suite measured Salesforce's Apex extension to answer, and from whether that extension is installed and enabled; Tatzeroko never sees another extension's answers."
+				},
+				"tatzeroko.apex.completion": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"always",
+						"off"
+					],
+					"enumDescriptions": [
+						"Where Salesforce's Apex extension does not answer, or is not installed and enabled.",
+						"Everywhere Tatzeroko can, beside Salesforce's answers.",
+						"Never."
+					],
+					"default": "auto",
+					"scope": "window",
+					"markdownDescription": "Completion in Apex files. `auto` decides from what the `salesforce-coverage` test suite measured Salesforce's Apex extension to answer, and from whether that extension is installed and enabled; Tatzeroko never sees another extension's answers. If that extension's server cannot start (no Java, say), choose `always`."
+				},
 				"tatzeroko.experimental.crossProjectApex": {
 					"type": "boolean",
 					"default": false,

@@ -50,6 +50,9 @@ and the same options.
 | 9 | `multi/other/src/classes/MpGuess.cls` | F12 on `MpUtil` | No answer: `multi/other` does not declare `mp-base` (setting `tatzeroko.experimental.crossProjectApex` and reloading makes it answer) |
 | 10 | `multi/base/src/classes/MpUtil.cls` | find all references (Shift+F12) on `MpUtil` | `multi/user/.../MpUse.cls` only: `multi/user` declares `mp-base`, `multi/other` does not |
 | 11 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
+| 14 | `classes/CoverageProbe.cls` | cursor after `CoverageProbe.twice(counter, `; Ctrl+Shift+Space | Two overloads; `Integer twice(Integer value, Integer times)` shown, `Integer times` highlighted |
+| 15 | same file | type `text.toUpperCase(` on a new line | No signature help: platform methods are not described |
+| 16 | Settings | `tatzeroko.apex.signatureHelp` to `off`, then check 14 again; set it back | No signature help while off; back without a reload |
 
 ## 4. Beside Salesforce's extensions (optional)
 
@@ -71,6 +74,7 @@ checks 4, 7 and 8 and:
 | 11 | `force-app/.../classes/ContactCaller.cls` | F12 on `search` (once Salesforce's server answers, which can take minutes) | One location, not two (Salesforce's server answers; Tatzeroko stays out) |
 | 12 | `multi/user/.../MpUse.cls` | F12 on `MpUserHelper` | Exactly one location: `MpUserHelper.cls` (Salesforce's server does not read nested projects; Tatzeroko answers) |
 | 13 | same file | Ctrl+Space after `MpUtil.`; hover on `MpUtil` | No Apex completion and no type hover: known limitation in nested projects |
+| 17 | `classes/CoverageProbe.cls` | check 14 again | The same two overloads, each once: Salesforce's server gives no signature help |
 
 ## 5. TypeScript 7 native preview (optional, experimental)
 

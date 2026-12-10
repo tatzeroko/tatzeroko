@@ -1,0 +1,26 @@
+import * as assert from "node:assert";
+import * as vscode from "vscode";
+import {
+	OVERLOADS,
+	openProbe,
+	probeOverloads,
+	readyStatus,
+} from "../apex-features";
+
+// Salesforce's Apex extension installed, then disabled at launch
+// (`--disable-extension`): VS Code's documented API does not list a disabled
+// extension, so it counts as absent, and Tatzeroko answers.
+suite("Apex signature help, Salesforce's Apex extension disabled", () => {
+	test("VS Code does not list the disabled extension, and Tatzeroko answers", async () => {
+		assert.strictEqual(
+			vscode.extensions.getExtension("salesforce.salesforcedx-vscode-apex"),
+			undefined,
+		);
+		// Its dependencies are installed and still listed.
+		assert.ok(
+			vscode.extensions.getExtension("salesforce.salesforcedx-vscode-core"),
+		);
+		assert.match(await readyStatus(), /Salesforce's Apex extension absent/);
+		assert.deepStrictEqual(await probeOverloads(await openProbe()), OVERLOADS);
+	});
+});

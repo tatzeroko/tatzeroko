@@ -23,6 +23,12 @@ type ServerStatus = IndexState & {
 	readonly memoryMB?: { readonly heap: number; readonly rss: number };
 	readonly node?: string;
 	readonly options?: Readonly<Record<string, boolean>>;
+	/** The Apex feature settings, as the server applies them. */
+	readonly apex?: {
+		readonly completion: string;
+		readonly signatureHelp: string;
+		readonly salesforceApex: string;
+	};
 };
 
 const SHOW_STATUS_COMMAND = "tatzeroko.showStatus";
@@ -150,6 +156,7 @@ const formatStatusReport = (
 		`  Labels and the like: ${formatCounts(status.named)}`,
 		`  Modules declared for scripts: ${status.modules ?? 0}`,
 		`  Options: ${enabledOptions.join(", ") || "defaults"}`,
+		`  Apex: completion ${status.apex?.completion ?? "?"}, signature help ${status.apex?.signatureHelp ?? "?"}; Salesforce's Apex extension ${status.apex?.salesforceApex ?? "?"}`,
 		`  Projects: ${status.projects}`,
 	);
 

@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { decorateApexFeatureSettings } from "./apex-features";
 import { createLanguageClient, resolveServerModule } from "./language-client";
 import {
 	activateNativeTypeScript,
@@ -52,6 +53,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		);
 	}
 	decorateTypeScriptSwitch(wasNativeAtActivation, context.subscriptions);
+	decorateApexFeatureSettings(client, context.subscriptions);
 	decorateStatus(context, client, output, () =>
 		describeTypeScriptMode(nativeTypeScript, wasNativeAtActivation),
 	);

@@ -9,6 +9,7 @@ import {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { ServerContext } from "../src/context";
+import { decorateLanguageHandlers } from "../src/handlers";
 import { decorateLifecycle } from "../src/lifecycle";
 import { decorateRequests } from "../src/requests";
 
@@ -55,6 +56,7 @@ export const startProtocolSession = async ({
 		},
 	};
 	decorateLifecycle(context);
+	decorateLanguageHandlers(context);
 	decorateRequests(context);
 	documents.listen(connection);
 	connection.listen();

@@ -20,7 +20,7 @@ export {
 	namedKindOf,
 	namedUsesInMarkup,
 } from "./metadata/named";
-export { SemanticWorkspace, type Span } from "./semantic";
+export { SemanticWorkspace, type SignatureHelp, type Span } from "./semantic";
 export {
 	expandTypings,
 	generateTypings,
