@@ -45,7 +45,11 @@ export function createResolver(
 		apex,
 		file,
 		text,
-		(object, field) => sobjects.fieldType(object.type, field, object.file),
+		(object, field) =>
+			sobjects.fieldType(object.type, field, object.file) ??
+			// A field whose metadata gives no type, as a retrieved standard field
+			// often has none, is still that field: named, not typed.
+			(sobjects.field(object.type, field, object.file) ? "" : undefined),
 		(type) => sobjects.object(type.type, type.file) !== undefined,
 	);
 }

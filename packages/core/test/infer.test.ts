@@ -27,6 +27,9 @@ const FILES: Record<string, string> = {
 		"Lookup",
 		"<referenceTo>Order__c</referenceTo><relationshipName>Kids</relationshipName>",
 	),
+	// A retrieved standard field often has no type.
+	"/w/app/objects/Order__c/fields/Title.field-meta.xml":
+		"<CustomField><fullName>Title</fullName></CustomField>",
 	"/w/app/objects/Order__c/fields/ns__Code__c.field-meta.xml": field(
 		"ns__Code__c",
 		"Text",
@@ -490,6 +493,19 @@ describe("FileResolver: SObject fields and inline SOQL", () => {
 		expect(references("Order__c o; o.|Total__c;")).toEqual([
 			"field Order__c.Total__c",
 		]);
+	});
+
+	it("names a field whose metadata gives no type, without typing it", () => {
+		expect(references("Order__c o; o.|Title;")).toEqual([
+			"field Order__c.Title",
+		]);
+		expect(references("Order__c o = new Order__c(|Title = 'x');")).toEqual([
+			"field Order__c.Title",
+		]);
+		expect(valueBefore("Order__c o; o.Title.|trim();")).toBeUndefined();
+		expect(valueBefore("Order__c.Title.|getDescribe();")).toBe(
+			"Schema.SObjectField",
+		);
 	});
 
 	it("follows a lookup's relationship to its object", () => {

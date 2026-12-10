@@ -194,7 +194,10 @@ export class FileResolver {
 		private readonly index: ApexIndex,
 		private readonly file: string,
 		text: string,
-		/** Type of `object.field`, for SObject fields known from metadata. */
+		/**
+		 * Type of `object.field`, for SObject fields known from metadata:
+		 * empty for a known field whose type is not, undefined for no field.
+		 */
 		private readonly fieldType?: (
 			object: TypeUse,
 			field: string,
