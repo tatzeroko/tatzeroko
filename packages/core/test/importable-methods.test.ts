@@ -41,4 +41,25 @@ describe("importableMethods", () => {
 			importableMethods(model, index, user).map(({ module }) => module),
 		).toEqual(["@salesforce/apex/Ctrl.hello"]);
 	});
+
+	it("keeps another spelling of the namespace out without a dependency, and other namespaces to global", () => {
+		const base = parseProject(
+			"/w/base/sfdx-project.json",
+			manifest("Acme", "base", []),
+		);
+		const unrelated = parseProject(
+			"/w/unrelated/sfdx-project.json",
+			manifest("acme", "unrelated", []),
+		);
+		const other = parseProject(
+			"/w/other/sfdx-project.json",
+			manifest("zeta", "other", ["base"]),
+		);
+		const model = new WorkspaceModel([base, unrelated, other]);
+		const index = new ApexIndex(model);
+		index.update("/w/base/src/classes/Ctrl.cls", CONTROLLER);
+
+		expect(importableMethods(model, index, unrelated)).toEqual([]);
+		expect(importableMethods(model, index, other)).toEqual([]);
+	});
 });
