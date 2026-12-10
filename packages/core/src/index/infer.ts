@@ -424,6 +424,10 @@ export class FileResolver {
 		if (this.isSoqlOutsideBinds(token)) {
 			return NOTHING;
 		}
+		const object = this.constructedObject(token);
+		if (object) {
+			return this.constructorField(object, token);
+		}
 		const name = this.raw(token);
 		const next = this.kind(token + 1);
 		const previous = this.word(token - 1);
@@ -1943,6 +1947,60 @@ export class FileResolver {
 			return innermost === Syntax.Query;
 		}
 		return false;
+	}
+
+	/**
+	 * The SObject of `new T(Field = value)` when a token is such a field
+	 * name: right after the `(` or a top-level `,` of a `new`, followed by
+	 * `=`, where `T` is not a workspace Apex class. Undefined otherwise.
+	 */
+	private constructedObject(token: number): TypeUse | undefined {
+		if (this.kind(token + 1) !== EQ) {
+			return undefined;
+		}
+		let open = token - 1;
+		if (this.kind(open) === COMMA) {
+			// Back over earlier arguments, skipping bracketed groups.
+			for (open--; open >= 0; open--) {
+				const tokenKind = this.kind(open);
+				if (
+					tokenKind === RPAREN ||
+					tokenKind === RBRACKET ||
+					tokenKind === RBRACE
+				) {
+					open = this.pairs[open];
+					if (open < 0) {
+						return undefined;
+					}
+				} else if (tokenKind === LPAREN) {
+					break;
+				} else if (
+					tokenKind === SEMI ||
+					tokenKind === LBRACE ||
+					tokenKind === LBRACKET
+				) {
+					return undefined;
+				}
+			}
+		}
+		if (open < 1 || this.kind(open) !== LPAREN) {
+			return undefined;
+		}
+		const chain = this.identChainEndingAt(open - 1, true);
+		if (!chain || this.word(open - 1 - 2 * (chain.length - 1) - 1) !== "new") {
+			return undefined;
+		}
+		const type = { type: chain.join("."), file: this.file };
+		const isApexClass = this.index.resolveType(type.type, this.file).length > 0;
+		return isApexClass ? undefined : type;
+	}
+
+	/** A field of `new Object(Field = value)`: the SObject's, or nothing unknown. */
+	private constructorField(object: TypeUse, token: number): ReferenceResult {
+		const field = this.raw(token);
+		return this.fieldType?.(object, field) === undefined
+			? NOTHING
+			: { references: [{ kind: "sobjectField", object, field }] };
 	}
 
 	/** Whether a `[` opens an inline query: SOQL or SOSL. */
