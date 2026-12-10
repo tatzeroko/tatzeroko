@@ -251,3 +251,66 @@ describe("org schema snapshot: answers", () => {
 		expect(completion?.items.map(({ label }) => label)).toContain("OrgOnly__c");
 	});
 });
+
+describe("org schema snapshot: provenance", () => {
+	const text =
+		"public class Probe { void m(Order__c o) { Object a = o.OrgOnly__c; Object b = o.Total__c; List<Order__c> q = [SELECT OrgOnly__c, Total__c FROM Order__c]; } }";
+
+	const hoverAt = (ws: SemanticWorkspace, needle: string, occurrence = 0) => {
+		let offset = -1;
+		for (let i = 0; i <= occurrence; i++) {
+			offset = text.indexOf(needle, offset + 1);
+		}
+		return ws.apexHover(BOUND, text, offset + 1);
+	};
+
+	it("says in hover which org and user a field came from, in Apex and SOQL", () => {
+		const ws = workspace();
+		ws.update(BOUND, text, true);
+		const origin =
+			"From the schema org `00DSIM000000001` showed user `005SIM000000001`, captured 2026-12-08T02:00:00Z.";
+		expect(hoverAt(ws, "OrgOnly__c")).toBe(
+			`\`Order__c.OrgOnly__c\`: Date\n\n${origin}`,
+		);
+		expect(hoverAt(ws, "OrgOnly__c", 1)).toBe(
+			`\`Order__c.OrgOnly__c\`: Date\n\n${origin}`,
+		);
+	});
+
+	it("leaves hover on workspace fields in Apex to Salesforce, and adds no origin in SOQL", () => {
+		const ws = workspace();
+		ws.update(BOUND, text, true);
+		expect(hoverAt(ws, "Total__c")).toBeUndefined();
+		expect(hoverAt(ws, "Total__c", 1)).toBe("`Order__c.Total__c`: Number");
+	});
+
+	it("marks an incomplete snapshot and a failed last sync", () => {
+		const ws = workspace();
+		ws.setSchemaSnapshot("/w", {
+			...SNAPSHOT,
+			origin: { ...SNAPSHOT.origin, isComplete: false, lastError: "rate" },
+		});
+		ws.update(BOUND, text, true);
+		expect(hoverAt(ws, "OrgOnly__c")).toContain(
+			"captured 2026-12-08T02:00:00Z (incomplete; last sync failed (rate)).",
+		);
+	});
+
+	it("lists a relationship once, and marks fields from the org in completion", () => {
+		const ws = workspace();
+		const source = "public class Probe { void m(Order__c o) { o. } }";
+		ws.update(BOUND, source, true);
+		const items =
+			ws.apexCompletion(BOUND, source, source.indexOf("o.") + 2)?.items ?? [];
+		expect(items.filter(({ label }) => label === "Widget__r")).toHaveLength(1);
+		expect(items.find(({ label }) => label === "OrgOnly__c")?.detail).toBe(
+			"Date (org schema)",
+		);
+		expect(items.find(({ label }) => label === "Total__c")?.detail).toBe(
+			"Number",
+		);
+		expect(items.find(({ label }) => label === "Data__c")?.detail).toBe(
+			"(org schema)",
+		);
+	});
+});
