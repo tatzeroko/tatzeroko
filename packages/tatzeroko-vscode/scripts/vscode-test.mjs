@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native|salesforce-coverage> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -67,6 +67,13 @@ const SUITES = {
 		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-lwc@${SALESFORCE_VERSION}`,
 		`TypeScriptTeam.native-preview@${NATIVE_PREVIEW_VERSION}`,
+	],
+	// A measurement, not a check, run only by name: which completions and
+	// signatures Salesforce's pinned Apex server offers (decides routing).
+	"salesforce-coverage": [
+		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
 	],
 };
 
