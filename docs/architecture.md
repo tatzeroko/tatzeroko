@@ -80,8 +80,11 @@ universal, with no addon: VS Code installs it where no target matches, and
 there `native` reports that it cannot load. Linux addons name their C library
 (`tatzeroko.linux-x64-gnu.node`, `-musl`), as a glibc build does not load on
 musl, and the server picks by what Node reports. Glibc builds need 2.28 at
-most. Releases still publish the universal VSIX without Rust builds
-(`--no-rust`) until per-platform publishing is decided.
+most. A release publishes all nine: `release.extensions.yml` calls
+`vsix-targets.yml`, which builds and tests them, and publishes the same files,
+checked against the `SHA256SUMS` packaging wrote. Each VSIX's build record
+(`<vsix>.json`) names its revision, the Rust toolchain, the `Cargo.lock` hash
+and each Rust build's SHA-256.
 
 ## Org schemas
 

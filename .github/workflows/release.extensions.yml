@@ -1,10 +1,13 @@
 name: Release extensions
 
 # A tag `extension-X.Y.Z` on main publishes version X.Y.Z of the VS Code
-# extension. The VSIX is built once, from the tagged revision with the frozen
-# lockfile and the workspace's own packages (scripts/package-vsix.mjs); the
-# same file, checked by its SHA-256, is tested on three systems and then
-# published. Nothing is fetched from npm by version range.
+# extension: a VSIX for each of eight platforms, each with that platform's
+# Node-API addon, and a universal VSIX, which VS Code installs where no
+# platform's matches. vsix-targets.yml builds them once, from the tagged
+# revision with the frozen lockfile and the workspace's own packages
+# (scripts/package-vsix.mjs), lists their SHA-256s in SHA256SUMS, and installs
+# and tests each one where it runs. Publishing takes those same files, checked
+# against that list. Nothing is fetched from npm by version range.
 #
 # Run it by hand (workflow_dispatch) for a dry run: build and test only. Or,
 # with `tested-run`, to publish the file an earlier tag run built and tested
@@ -29,7 +32,7 @@ on:
         required: false
         default: ""
       tested-sha256:
-        description: The SHA-256 that run built and tested, from its log
+        description: The SHA-256 of that run's SHA256SUMS, from its log
         required: false
         default: ""
 
@@ -40,26 +43,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  version:
     # Safety guard: only release from the canonical repository.
     if: github.repository == 'tatzeroko/tatzeroko' && !inputs.tested-run
-    name: Build VSIX
+    name: Version
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
-      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
       - name: Version from the tag, or the dry run's input
         id: version
         env:
@@ -72,68 +68,28 @@ jobs:
           else
             VERSION="$INPUT_VERSION"
           fi
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::not MAJOR.MINOR.PATCH: $VERSION"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - run: pnpm install --frozen-lockfile
-
-      - name: Package
-        id: package
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          node scripts/package-vsix.mjs --version "$VERSION" --no-rust --out "vsix/tatzeroko-vscode-$VERSION.vsix"
-          echo "sha256=$(cut -d' ' -f1 "vsix/tatzeroko-vscode-$VERSION.vsix.sha256")" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vsix
-          path: vsix/
-          retention-days: 30
-
-  test:
-    needs: build
-    name: Test VSIX
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # Builds every VSIX once and tests each where it runs; see vsix-targets.yml.
+  targets:
+    needs: version
+    name: Targets
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: vsix
-          path: vsix/
-      - name: Same file as built
-        shell: bash
-        env:
-          VSIX: vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix
-          EXPECTED: ${{ needs.build.outputs.sha256 }}
-        run: node -e 'const h=require("crypto").createHash("sha256").update(require("fs").readFileSync(process.env.VSIX)).digest("hex"); if(h!==process.env.EXPECTED){console.error(h);process.exit(1)}'
-      - run: pnpm --filter tatzeroko-vscode test:compile
-      - if: runner.os == 'Linux'
-        working-directory: packages/tatzeroko-vscode
-        run: xvfb-run -a node scripts/vscode-test.mjs default --vsix "../../vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix"
-      - if: runner.os != 'Linux'
-        working-directory: packages/tatzeroko-vscode
-        shell: bash
-        run: node scripts/vscode-test.mjs default --vsix "../../vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix"
+    uses: ./.github/workflows/vsix-targets.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      # Long enough to publish a tested run later with `tested-run`.
+      retention-days: 30
 
   publish:
-    needs: [build, test]
+    needs: [version, targets]
     # A tag's run publishes what it built and tested; a dispatch with
     # `tested-run` publishes what that earlier tag run built and tested.
     if: >-
       always() && github.repository == 'tatzeroko/tatzeroko' &&
-      ((github.event_name == 'push' && needs.test.result == 'success') ||
+      ((github.event_name == 'push' && needs.targets.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.tested-run != ''))
     name: Publish VSIX
     runs-on: ubuntu-latest
@@ -169,10 +125,13 @@ jobs:
             and .event == "push" and .head_repository.full_name == $repo
             and (.head_branch | test("^extension-[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$RUN" >/dev/null \
             || fail "run $TESTED_RUN is not a release tag run of this workflow"
-          # Its build and all three tests passed.
-          PASSED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.name == "Build VSIX" or (.name | startswith("Test VSIX"))) | select(.conclusion == "success")] | length')
-          [ "$PASSED" = 4 ] || fail "the run's build and three tests did not all pass"
+          # Every job but publishing passed: the version, all builds, and every
+          # install and Alpine test (8 addons, WebAssembly, packaging, 7
+          # installs, 2 Alpine runs, and the version: 20).
+          JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name != "Publish VSIX")]')
+          [ "$(jq length <<<"$JOBS")" -ge 20 ] || fail "the run has fewer jobs than a release builds and tests"
+          jq -e 'all(.conclusion == "success")' <<<"$JOBS" >/dev/null || fail "not every build and test of the run passed"
           # The tag still names the revision that run built, and it is on main.
           TAG=$(jq -r .head_branch <<<"$RUN")
           REVISION=$(jq -r .head_sha <<<"$RUN")
@@ -183,32 +142,49 @@ jobs:
           { echo "tag=$TAG"; echo "version=${TAG#extension-}"; echo "revision=$REVISION"; } >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          name: vsix
+          name: vsix-targets
           path: vsix/
           # From this run as before, or through the API from the earlier one.
           run-id: ${{ inputs.tested-run || github.run_id }}
           github-token: ${{ inputs.tested-run != '' && github.token || '' }}
-      - name: The earlier run's build record agrees
-        if: inputs.tested-run != ''
+      - name: The files packaged and tested, and their build records
         env:
-          VSIX: vsix/tatzeroko-vscode-${{ steps.tested.outputs.version }}.vsix
-          VERSION: ${{ steps.tested.outputs.version }}
-          REVISION: ${{ steps.tested.outputs.revision }}
+          VERSION: ${{ steps.tested.outputs.version || needs.version.outputs.version }}
+          REVISION: ${{ steps.tested.outputs.revision || github.sha }}
           TESTED_SHA256: ${{ inputs.tested-sha256 }}
         run: |
-          # Written by the build next to the VSIX: its checksum, version and source.
-          [ "$(cut -d' ' -f1 "$VSIX.sha256")" = "$TESTED_SHA256" ] || { echo "::error::tested-sha256 differs from the build's"; exit 1; }
-          jq -e --arg v "$VERSION" --arg r "$REVISION" --arg s "$TESTED_SHA256" \
-            '.version == $v and .revision == $r and .dirty == false and .sha256 == $s' "$VSIX.json" >/dev/null \
-            || { echo "::error::the build record does not match the tag run"; exit 1; }
-      - name: Publish the tested file to the Marketplace
+          fail() { echo "::error::$1"; exit 1; }
+          SUMS_SHA256=$(sha256sum vsix/SHA256SUMS | cut -d' ' -f1)
+          echo "SHA256SUMS: $SUMS_SHA256"
+          [ -z "$TESTED_SHA256" ] || [ "$SUMS_SHA256" = "$TESTED_SHA256" ] || fail "tested-sha256 differs from the run's SHA256SUMS"
+          # Eight platforms and the universal VSIX, every one as listed.
+          [ "$(wc -l < vsix/SHA256SUMS)" = 9 ] || fail "SHA256SUMS does not list nine VSIXs"
+          node scripts/check-sha256.mjs vsix/SHA256SUMS
+          # Each was built from this revision and version, from a clean tree.
+          for record in vsix/*.vsix.json; do
+            VSIX="vsix/$(jq -r .vsix "$record")"
+            jq -e --arg v "$VERSION" --arg r "$REVISION" --arg s "$(sha256sum "$VSIX" | cut -d' ' -f1)" \
+              '.version == $v and .revision == $r and .dirty == false and .sha256 == $s' "$record" >/dev/null \
+              || fail "$record does not match the release"
+          done
+      - name: Publish the platforms' VSIXs to the Marketplace
         env:
-          VSIX: vsix/tatzeroko-vscode-${{ steps.tested.outputs.version || needs.build.outputs.version }}.vsix
-          EXPECTED: ${{ inputs.tested-sha256 || needs.build.outputs.sha256 }}
+          VERSION: ${{ steps.tested.outputs.version || needs.version.outputs.version }}
         run: |
-          echo "$EXPECTED  $VSIX" | sha256sum --check
-          packages/tatzeroko-vscode/node_modules/.bin/vsce publish --packagePath "$VSIX" --oidc
-      - name: Attach it to the GitHub release
+          # Each VSIX names its own target; vsce publishes them in turn.
+          # --skip-duplicate lets a later attempt finish what one began.
+          platforms=()
+          for vsix in vsix/tatzeroko-vscode-*.vsix; do
+            [ "$vsix" = vsix/tatzeroko-vscode-universal.vsix ] || platforms+=("$vsix")
+          done
+          [ "${#platforms[@]}" = 8 ] || { echo "::error::expected eight platform VSIXs"; exit 1; }
+          packages/tatzeroko-vscode/node_modules/.bin/vsce publish --oidc --skip-duplicate \
+            --packagePath "${platforms[@]}"
+      - name: Publish the universal VSIX, for platforms without their own
+        run: |
+          packages/tatzeroko-vscode/node_modules/.bin/vsce publish --oidc --skip-duplicate \
+            --packagePath vsix/tatzeroko-vscode-universal.vsix
+      - name: Attach them to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tested.outputs.tag || github.ref_name }}
