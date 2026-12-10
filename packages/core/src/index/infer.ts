@@ -1667,10 +1667,6 @@ export class FileResolver {
 			if (!startsStatement) {
 				continue;
 			}
-			const typeWord = this.word(i);
-			if (NOT_A_TYPE.has(typeWord) || ACCESS_MODIFIERS.has(typeWord)) {
-				continue;
-			}
 
 			// `typeEnd` returns the token after the type: the declared name.
 			const nameToken = this.typeEnd(i);
@@ -1690,6 +1686,12 @@ export class FileResolver {
 				(afterName === RPAREN && previousKind === LPAREN) ||
 				(afterName === LBRACE && this.word(i - 1) === "when");
 			if (!isDeclaration) {
+				continue;
+			}
+			// Last: it lowercases a copy of the word, which the token kinds
+			// above spare most statements.
+			const typeWord = this.word(i);
+			if (NOT_A_TYPE.has(typeWord) || ACCESS_MODIFIERS.has(typeWord)) {
 				continue;
 			}
 
