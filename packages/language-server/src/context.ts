@@ -27,6 +27,11 @@ type ServerState = {
 	overlay?: NativeOverlay;
 	options: ServerOptions;
 	canWatchFiles: boolean;
+	/**
+	 * Root of the first workspace folder at start. Salesforce's Apex server
+	 * reads the project there only (measured; see `routing.ts`).
+	 */
+	salesforceRoot?: string;
 	/** The client takes a signature's parameters as offsets into its label. */
 	canLabelParameterOffsets?: boolean;
 	/** The roots are the client's workspace folders, which it reports changing. */

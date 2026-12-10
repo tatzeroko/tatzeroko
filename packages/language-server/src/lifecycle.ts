@@ -94,8 +94,10 @@ const decorateInitialize = ({
 			params.capabilities.workspace?.workspaceFolders === true &&
 			typeof options.workspaceRoot !== "string";
 
+		const roots = workspaceRoots(params, options);
+		state.salesforceRoot = roots[0] && normalizePath(roots[0]);
 		state.service = createWorkspaceService({
-			roots: workspaceRoots(params, options),
+			roots,
 			onTypings: (projects) => {
 				state.overlay?.setTypings(projects);
 				void connection.sendNotification("tatzeroko/typings", { projects });
@@ -124,7 +126,10 @@ const decorateInitialize = ({
 				definitionProvider: true,
 				// Tags and attributes in templates, as completion is.
 				hoverProvider: true,
-				completionProvider: { triggerCharacters: ["<", "-", " "] },
+				// Tags and attributes in templates; SOQL, constructor fields and binds in Apex.
+				completionProvider: {
+					triggerCharacters: ["<", "-", " ", ".", ":", "(", ","],
+				},
 				signatureHelpProvider: { triggerCharacters: ["(", ","] },
 				referencesProvider: true,
 				...(state.canFollowWorkspaceFolders

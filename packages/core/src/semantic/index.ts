@@ -13,6 +13,7 @@ import {
 import { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { isApexFile, isLwcFile } from "../workspace/scan";
+import { type ApexCompletion, apexCompletionAt } from "./apex-completion";
 import { apexHoverAt, templateHoverAt } from "./hovers";
 import { componentUses, referencesAt } from "./references";
 import { createResolver, importAt, symbolsAt } from "./resolution";
@@ -26,6 +27,7 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
+export type { ApexCompletion, ApexCompletionItem } from "./apex-completion";
 export type { Signature, SignatureHelp } from "./signatures";
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
@@ -185,6 +187,28 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 */
 	apexHover(path: string, text: string, offset: number): string | undefined {
 		return apexHoverAt(this, normalizePath(path), text, offset);
+	}
+
+	/**
+	 * Completion in an Apex file where Tatzeroko answers it: SOQL objects,
+	 * fields and relationship paths, fields of `new SObject(`, and variables
+	 * in a bind. Undefined elsewhere.
+	 */
+	apexCompletion(
+		path: string,
+		text: string,
+		offset: number,
+	): ApexCompletion | undefined {
+		const file = normalizePath(path);
+		if (!isApexFile(file)) {
+			return undefined;
+		}
+		return apexCompletionAt(
+			this,
+			file,
+			createResolver(this, file, text),
+			offset,
+		);
 	}
 
 	/**

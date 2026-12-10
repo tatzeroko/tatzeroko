@@ -80,6 +80,8 @@ export const createWorkspaceService = (
 			references(context, file, text, offset, read),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
+		apexCompletion: (file, text, offset) =>
+			state.workspace.apexCompletion(file, text, offset),
 		signatureHelp: (file, text, offset) =>
 			state.workspace.signatureHelp(file, text, offset),
 		apexHover: (file, text, offset) =>
@@ -89,6 +91,7 @@ export const createWorkspaceService = (
 		signature: (file, text, offset) =>
 			describeScriptImport(state, file, text, offset),
 
+		projectRootOf: (file) => state.workspace.model.projectOf(file)?.root,
 		sameProject: (sourceFile, targetFile) =>
 			sameProject(state, sourceFile, targetFile),
 		declaresDependency: (sourceFile, targetFile) =>

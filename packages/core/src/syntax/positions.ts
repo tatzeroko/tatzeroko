@@ -13,6 +13,7 @@ const QUOTE = 39;
 const BACKSLASH = 92;
 const LPAREN = 40;
 const DOT = 46;
+const COLON = 58;
 const SLASH = 47;
 const STAR = 42;
 
@@ -212,6 +213,13 @@ function soqlContextAt(
 		}
 	}
 	if (query < 0) {
+		return undefined;
+	}
+	// Right after a bind's `:`, before its expression is typed: Apex.
+	if (
+		tree.tokens.kind[anchor] === COLON ||
+		tree.tokens.kind[before] === COLON
+	) {
 		return undefined;
 	}
 	// Just after a query's closing bracket is Apex again.

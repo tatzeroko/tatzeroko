@@ -4,6 +4,7 @@ import {
 	OVERLOADS,
 	openProbe,
 	probeOverloads,
+	probeSoql,
 	readyStatus,
 } from "../apex-features";
 
@@ -18,5 +19,12 @@ suite("Apex signature help, Salesforce's Apex extension enabled", () => {
 		);
 		assert.match(await readyStatus(), /Salesforce's Apex extension present/);
 		assert.deepStrictEqual(await probeOverloads(await openProbe()), OVERLOADS);
+	});
+
+	test("completes SOQL objects and fields beside Salesforce's extension", async function () {
+		this.timeout(120000);
+		const { objects, fields } = await probeSoql(await openProbe());
+		assert.ok(objects.includes("Probe__c"), objects.join(", "));
+		assert.ok(fields.includes("Score__c"), fields.join(", "));
 	});
 });

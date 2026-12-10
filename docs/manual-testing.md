@@ -53,6 +53,10 @@ and the same options.
 | 14 | `classes/CoverageProbe.cls` | cursor after `CoverageProbe.twice(counter, `; Ctrl+Shift+Space | Two overloads; `Integer twice(Integer value, Integer times)` shown, `Integer times` highlighted |
 | 15 | same file | type `text.toUpperCase(` on a new line | No signature help: platform methods are not described |
 | 16 | Settings | `tatzeroko.apex.signatureHelp` to `off`, then check 14 again; set it back | No signature help while off; back without a reload |
+| 18 | `classes/CoverageProbe.cls` | in the query, Ctrl+Space after `FROM ` | `Probe__c` among the objects |
+| 19 | same query | Ctrl+Space after `WHERE ` | `Score__c` (`Number`) |
+| 20 | same file | on a new line type `Probe__c p = new Probe__c(` then Ctrl+Space | `Score__c`; after `Score__c = ` nothing from Tatzeroko |
+| 21 | same query | after `> ` type `:` then Ctrl+Space | Variables in scope (`counter`, `text`) |
 
 ## 4. Beside Salesforce's extensions (optional)
 

@@ -82,7 +82,11 @@ can see another's answers, so `auto` decides from what is known locally:
   once installed and enabled, and drops it when disabled.
 
 `routing.ts` (`shouldAnswerApexFeature`) holds the rule. Salesforce's server
-measured no signature help at all, so `auto` answers every call. Whether that
+measured no signature help at all, so `auto` answers every call. It measured
+no completion in SOQL or of fields in `new SObject(`, so `auto` completes
+those everywhere. Variables, as in a bind, it completes in the project it
+reads (the first workspace folder's root) only, so `auto` completes them
+elsewhere or without that extension. Whether that
 server actually started is not visible through a documented API, so it is not
 assumed: `always` answers everywhere. The extension sends the settings at
 start and in `tatzeroko/settings` when they, or the enabled extensions,

@@ -16,6 +16,7 @@ import {
 	toLocations,
 } from "./context";
 import {
+	isApexCompletionCoveredBySalesforce,
 	isLwcTemplate,
 	shouldAnswerApexFeature,
 	shouldReturnNavigationResult,
@@ -68,13 +69,16 @@ const decorateDefinition = ({
 	});
 };
 
-/** Registers completion of component tags and `@api` attributes in templates. */
+/**
+ * Registers completion of component tags and `@api` attributes in templates,
+ * and in Apex, SOQL and SObject fields and variables in binds.
+ */
 const decorateCompletion = ({
 	connection,
 	documents,
 	state,
 }: ServerContext) => {
-	connection.onCompletion(({ textDocument, position }) => {
+	connection.onCompletion(({ textDocument, position }, token) => {
 		const { service } = state;
 		const request = resolveDocumentPosition(
 			documents,
@@ -86,6 +90,11 @@ const decorateCompletion = ({
 		}
 
 		const { file, text, offset } = request;
+		if (isApexFile(file)) {
+			return token.isCancellationRequested
+				? null
+				: completeApex(state, documents, textDocument.uri, file, text, offset);
+		}
 		if (!isLwcTemplate(file)) {
 			return null;
 		}
@@ -162,6 +171,61 @@ const decorateSignatureHelp = ({
 			};
 		},
 	);
+};
+
+const APEX_ITEM_KINDS = {
+	object: CompletionItemKind.Class,
+	field: CompletionItemKind.Field,
+	relationship: CompletionItemKind.Reference,
+	variable: CompletionItemKind.Variable,
+} as const;
+
+/**
+ * Apex completion where the setting and routing leave it to Tatzeroko:
+ * SOQL objects and fields, fields of `new SObject(`, variables in a bind.
+ * Nothing where metadata does not decide the items.
+ */
+const completeApex = (
+	state: ServerContext["state"],
+	documents: ServerContext["documents"],
+	uri: string,
+	file: string,
+	text: string,
+	offset: number,
+): CompletionItem[] | null => {
+	const { service, options, salesforceRoot } = state;
+	const completion = service?.apexCompletion(file, text, offset);
+	const document = documents.get(uri);
+	if (!service || !completion || completion.items.length === 0 || !document) {
+		return null;
+	}
+	const isInSalesforceProject =
+		salesforceRoot !== undefined &&
+		service.projectRootOf(file) === salesforceRoot;
+	if (
+		!shouldAnswerApexFeature(
+			options.apexCompletion,
+			isApexCompletionCoveredBySalesforce(
+				completion.context,
+				isInSalesforceProject,
+			),
+			options.salesforceApex,
+		)
+	) {
+		return null;
+	}
+
+	const { replace } = completion;
+	const range: Range = {
+		start: document.positionAt(replace.offset),
+		end: document.positionAt(replace.offset + replace.length),
+	};
+	return completion.items.map(({ label, kind, detail }) => ({
+		label,
+		kind: APEX_ITEM_KINDS[kind],
+		...(detail ? { detail } : {}),
+		textEdit: { range, newText: label },
+	}));
 };
 
 const toCompletionItem = (

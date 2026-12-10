@@ -1,7 +1,7 @@
 import * as assert from "node:assert";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { OVERLOADS, probeOverloads } from "../apex-features";
+import { OVERLOADS, probeOverloads, probeSoql } from "../apex-features";
 import { hoverText, poll } from "../support";
 
 const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
@@ -189,6 +189,13 @@ suite("with the official Salesforce extensions", () => {
 				?.isActive,
 		);
 		assert.deepStrictEqual(await probeOverloads(probe), OVERLOADS);
+		// SOQL fields, which Salesforce's server does not complete, come from Tatzeroko.
+		const { fields } = await probeSoql(probe);
+		assert.ok(fields.includes("Score__c"), fields.join(", "));
+		assert.strictEqual(
+			fields.filter((label) => label === "Score__c").length,
+			1,
+		);
 	});
 
 	// Salesforce's Apex server reads the first folder's project only, so in a

@@ -63,3 +63,36 @@ export const probeOverloads = async (
 		(labels) => labels.length > 0,
 		60000,
 	);
+
+/**
+ * Completion labels VS Code collects after `after` from every provider, but
+ * its word-based suggestions (kind `Text`, which Tatzeroko never gives).
+ */
+export const completionLabels = async (
+	document: vscode.TextDocument,
+	after: string,
+): Promise<string[]> => {
+	const offset = document.getText().indexOf(after);
+	assert.ok(offset >= 0, `${after} is not in ${document.fileName}`);
+	const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+		"vscode.executeCompletionItemProvider",
+		document.uri,
+		document.positionAt(offset + after.length),
+	);
+	return (list?.items ?? [])
+		.filter(({ kind }) => kind !== vscode.CompletionItemKind.Text)
+		.map(({ label }) => (typeof label === "string" ? label : label.label));
+};
+
+/** Tatzeroko's SOQL completion on the probe's query, once indexed: objects, then fields. */
+export const probeSoql = async (
+	document: vscode.TextDocument,
+): Promise<{ objects: string[]; fields: string[] }> => {
+	const objects = await poll(
+		() => completionLabels(document, "FROM "),
+		(labels) => labels.includes("Probe__c"),
+		60000,
+	);
+	const fields = await completionLabels(document, "WHERE ");
+	return { objects, fields };
+};

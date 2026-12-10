@@ -1,4 +1,5 @@
 import type {
+	ApexCompletion,
 	ProjectTypings,
 	SemanticWorkspace,
 	SignatureHelp,
@@ -100,6 +101,12 @@ export type WorkspaceService = {
 		text: string,
 		offset: number,
 	) => SignatureHelp | undefined;
+	/** Completion in Apex where Tatzeroko answers it, as core answers it. */
+	readonly apexCompletion: (
+		file: string,
+		text: string,
+		offset: number,
+	) => ApexCompletion | undefined;
 	readonly apexHover: (
 		file: string,
 		text: string,
@@ -118,6 +125,8 @@ export type WorkspaceService = {
 
 	/** True when both files belong to the same Salesforce project. */
 	readonly sameProject: (sourceFile: string, targetFile: string) => boolean;
+	/** Root folder of the Salesforce project a file belongs to, if any. */
+	readonly projectRootOf: (file: string) => string | undefined;
 	/**
 	 * True when the package of `sourceFile` declares a dependency on the package
 	 * of `targetFile` in its `sfdx-project.json`.

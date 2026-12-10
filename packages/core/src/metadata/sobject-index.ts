@@ -404,6 +404,69 @@ export class SObjectIndex {
 		return { name: displayName, file: objectFile, fields };
 	}
 
+	/**
+	 * Every object code in `fromFile` can name, as `object` names it there,
+	 * sorted. Built from the indexed files' objects, each looked up as the
+	 * asker would write it: prefixed with the namespace of another one's
+	 * custom object, and from the asker's own describe files.
+	 */
+	objectNames(fromFile: string): string[] {
+		const from = this.model.projectOf(fromFile);
+		const ownNamespace = from?.namespace.toLowerCase() ?? "";
+		const candidates = new Set<string>();
+		for (const [object, files] of this.byObject) {
+			for (const file of files) {
+				const namespace =
+					this.model.projectOf(file)?.namespace.toLowerCase() ?? "";
+				const isPrefixed =
+					namespace !== "" &&
+					namespace !== ownNamespace &&
+					/__\w+$/.test(object) &&
+					!object.startsWith(`${namespace}__`);
+				candidates.add(isPrefixed ? `${namespace}__${object}` : object);
+			}
+		}
+		if (from) {
+			const prefix = `${from.root}\0`;
+			for (const key of this.describedBy.keys()) {
+				if (key.startsWith(prefix)) {
+					candidates.add(key.slice(prefix.length));
+				}
+			}
+		}
+
+		const names = new Set<string>();
+		for (const candidate of candidates) {
+			const view = this.object(candidate, fromFile);
+			if (view) {
+				names.add(view.name);
+			}
+		}
+		return [...names].sort((a, b) => a.localeCompare(b));
+	}
+
+	/**
+	 * The child relationships of an object (`Children__r`) that
+	 * `childRelationship` resolves from `fromFile`: each given by exactly one
+	 * lookup in the asker's project or a dependency of its namespace. Sorted.
+	 */
+	childRelationshipNames(object: string, fromFile: string): string[] {
+		const target = object.toLowerCase();
+		const names = new Set<string>();
+		for (const { field } of this.files.values()) {
+			if (
+				field?.relationshipName &&
+				field.referenceTo?.toLowerCase() === target
+			) {
+				const name = `${field.relationshipName}__r`;
+				if (this.childRelationship(object, name, fromFile)) {
+					names.add(name);
+				}
+			}
+		}
+		return [...names].sort((a, b) => a.localeCompare(b));
+	}
+
 	/** A field, also reached by relationship name (`Parent__r`). */
 	field(
 		object: string,

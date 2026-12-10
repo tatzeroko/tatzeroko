@@ -20,7 +20,12 @@ export {
 	namedKindOf,
 	namedUsesInMarkup,
 } from "./metadata/named";
-export { SemanticWorkspace, type SignatureHelp, type Span } from "./semantic";
+export {
+	type ApexCompletion,
+	SemanticWorkspace,
+	type SignatureHelp,
+	type Span,
+} from "./semantic";
 export {
 	expandTypings,
 	generateTypings,

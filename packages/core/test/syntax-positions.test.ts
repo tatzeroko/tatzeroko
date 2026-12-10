@@ -175,6 +175,13 @@ describe("completionAt", () => {
 		).not.toMatch(/^soql/);
 	});
 
+	it("reads the position right after a bind's colon as Apex", () => {
+		expect(
+			contextAt("r = [SELECT Id FROM Account WHERE Name = :|]; }}").context
+				.kind,
+		).toBe("statement");
+	});
+
 	it("reads a dot in a query as a field path, not an Apex member", () => {
 		const { context } = contextAt("r = [SELECT Account.| FROM Contact]; }}");
 		expect(context.kind).toBe("soql-field");

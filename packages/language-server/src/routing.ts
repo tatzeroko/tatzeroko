@@ -43,6 +43,16 @@ export type FeatureMode = "auto" | "always" | "off";
  * whose server cannot start is not visible through any documented API, so
  * `always` is the way to get every answer then.
  */
+/**
+ * Whether Salesforce's pinned Apex server was measured to complete a context
+ * (the `salesforce-coverage` suite): never in SOQL or in `new SObject(`;
+ * Apex variables, as in a bind, in the project it reads only.
+ */
+export const isApexCompletionCoveredBySalesforce = (
+	context: "soql-object" | "soql-field" | "constructor-field" | "bind",
+	isInSalesforceProject: boolean,
+): boolean => context === "bind" && isInSalesforceProject;
+
 export const shouldAnswerApexFeature = (
 	mode: FeatureMode | undefined,
 	isCoveredBySalesforce: boolean,

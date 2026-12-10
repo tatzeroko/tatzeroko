@@ -82,7 +82,11 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
   project it reads; Tatzeroko does not provide them, nor types for them.
 - Apex local variables and parameters, Apex completion and hover on Apex classes and methods are left to Salesforce's
   Apex extension. Signature help in Apex is Tatzeroko's, for methods and constructors declared in the workspace;
-  platform methods (`String.valueOf`) get none. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
+  platform methods (`String.valueOf`) get none.
+- Completion in inline SOQL (objects after `FROM`, fields and relationship paths, child relationships in subqueries)
+  and of field names in `new Account(` lists only what the project's metadata, or a describe file, declares: without
+  describe files, a standard object offers only its custom fields. Variables in a bind (`:name`) are left to Salesforce's
+  Apex extension in the project it reads, unless `tatzeroko.apex.completion` is `always`. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
   and no type hover in Apex; go to definition works there.
 - From a nested project, Salesforce's Apex server may also offer a same-named class of the first folder's project.
   Tatzeroko cannot remove another extension's answers.
