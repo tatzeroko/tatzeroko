@@ -39,7 +39,8 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 - **Projects:** every `sfdx-project.json` is a project with its own namespace and
   package directories. Answers stay inside a project, except along a
   package's declared `dependencies` (on by default) and, with
-  `tatzeroko.experimental.crossProjectApex`, into any project.
+  `tatzeroko.experimental.crossProjectApex`, into any project. What each
+  index lets a file see is in [visibility.md](visibility.md).
 - **Workspace folders and files on disk:** every workspace folder is indexed,
   including folders added later, and a removed folder's files and projects
   are forgotten; only the folder that changed is scanned. The index follows

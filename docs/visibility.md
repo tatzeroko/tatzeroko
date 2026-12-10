@@ -1,0 +1,69 @@
+# What each index lets a file see
+
+Each semantic index decides which declarations code may refer to. Salesforce's
+packaging rules differ by metadata kind, so the indexes do not all share one
+rule. This page records each rule, so that a difference is a choice rather than
+an accident (#88). Paths are relative to `packages/core/src`.
+
+## The shared base
+
+`WorkspaceModel` (`workspace/model.ts`) answers two questions. Neither looks at
+namespaces.
+
+- **`visibility(from, to)`**: how one package directory sees another.
+  - `own`: the same package directory, or unpackaged source of the same project.
+  - `declared`: `from` lists `to`'s package, by name or by package ID, among its
+    `dependencies`. With `calculateTransitiveDependencies`, the packages those
+    depend on count too.
+  - `undeclared`: anything else. A directory without a package name is never
+    `declared`.
+- **`reaches(project, file)`**: whether the file is in the project, or any
+  package directory of the project declares the file's package.
+
+Dependencies say which packages are installed together. Whether code may use
+something in them is a separate question, answered by the index (and, for Apex
+members, by `ApexIndex.memberAccess`).
+
+## Rules by index
+
+The five cases asked are:
+- **Own:** the asker's own project.
+- **Declared:** a project the asker declares as a dependency.
+- **Same namespace:** an unrelated project with the asker's namespace and no
+  dependency. It stands for another org: its names would pass for the asker's own.
+- **Other namespace:** a project with another namespace.
+- **Several:** more than one equal candidate.
+
+| Index | Own | Declared | Same namespace, unrelated | Other namespace | Several |
+|---|---|---|---|---|---|
+| Apex types: `ApexIndex.resolveType` (`index/apex-index.ts`) | `own`; a sibling package it does not declare is `undeclared` | `declared` | `undeclared`, and only `global` or `@NamespaceAccessible` types | written `ns.Name`, `global` types only; `declared` or `undeclared` | all of the best rank (`own`, then `declared`, then `undeclared`); callers must not pick |
+| Apex members: `ApexIndex.memberAccess` | the access modifier decides | the type's rule, then the modifier | as declared | `global` members only | overloads the compiler would see; then `selectOverloads` |
+| SObjects and fields: `SObjectIndex.object` (`metadata/sobject-index.ts`) | yes | yes, through `reaches` | no | yes, prefixed `ns__`, no dependency needed | merged into one view |
+| Child relationships: `SObjectIndex.childRelationship` | yes | **no** (see below) | no | no | none unless exactly one |
+| LWC modules: `LwcIndex.components` (`lwc/lwc-index.ts`) | `c/name`, preferred | `c/name` | no | `ns/name` from any project of that namespace; never from a project without one | the own project's; otherwise none |
+| Named metadata: `NamedIndex.resolve` (`metadata/named-index.ts`) | yes, preferred | yes | no | only with the namespace written, and not `protected` | all; only the own project's when it has any |
+| Apex in generated typings (`typings/generate.ts`, `typings/apex-types.ts`) | unprefixed | unprefixed, through `reaches` | no | `ns.` when class and method are `global`; no dependency needed | the own project's; otherwise none |
+
+Notes:
+- Only `ApexIndex` asks which package directory a file is in. The other indexes
+  work per project, and `reaches` counts a dependency declared by any package
+  directory of it.
+- The language server keeps Apex navigation and references to `own` and
+  `declared` unless `tatzeroko.experimental.crossProjectApex` is on
+  (`language-server/src/routing.ts`).
+- Across namespaces, metadata needs no declared dependency. A namespace written
+  in the reference says which package is meant, and an org with the package
+  installed has it.
+
+## Differences judged unintended
+
+- **Child relationships ignore declared dependencies.** A lookup declared in a
+  dependency's object is not found from a dependent project. Every other
+  metadata rule follows `reaches` (#165).
+- **Typings compare namespaces with their case.** `modulePrefix` compares
+  `namespace === project.namespace`; every other index ignores case, as
+  Salesforce does (#166).
+- **`isExposed` is not read** for components of other packages (#55).
+
+Inner Apex types are judged by their own modifiers only, not their outer
+type's (#59).
