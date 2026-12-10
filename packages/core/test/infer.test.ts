@@ -242,6 +242,49 @@ describe("FileResolver: scope", () => {
 		).toBe("Svc");
 	});
 
+	it("binds no SOQL field name to a local of the same name", () => {
+		// `Total__c = :total__c`: the field is SOQL, the bind is Apex (#173).
+		const query = (marked: string) =>
+			`Decimal total__c; List<Order__c> r = [SELECT Id FROM Order__c WHERE ${marked}];`;
+		expect(references(query("|Total__c = :total__c"))).toEqual([]);
+		expect(references(query("Total__c = :|total__c"))).toEqual([
+			"variable Decimal",
+		]);
+		// In a subquery, and in a query inside a bind, too.
+		expect(
+			references(
+				"Integer n; List<Order__c> r = [SELECT Id, (SELECT |N FROM Kids__r) FROM Order__c];",
+			),
+		).toEqual([]);
+		expect(
+			references(
+				"Integer n; List<Order__c> r = [SELECT Id FROM Order__c WHERE Id IN :new Set<Id>{ [SELECT |N FROM Order__c][0].Id }];",
+			),
+		).toEqual([]);
+		// Nor a member or type of the same name, as a child relationship
+		// named like a class.
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Svc.cls",
+				"void inside() {",
+				"void inside() { List<Order__c> r = [SELECT Id FROM |Svc]; ",
+			),
+		).toEqual([]);
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Svc.cls",
+				"void inside() {",
+				"void inside() { List<Order__c> r = [SELECT Id FROM Order__c WHERE |state = null]; ",
+			),
+		).toEqual([]);
+		// The query's value is still typed, and a local after it still resolves.
+		expect(
+			valueBefore(
+				"Decimal total__c; List<Order__c> r = [SELECT Id FROM Order__c WHERE Total__c = :total__c]; total__c.|scale();",
+			),
+		).toBe("Decimal");
+	});
+
 	it("types locals and loop variables of type Case", () => {
 		// `Case` is a standard object; `case` starts no Apex statement (#149).
 		expect(valueBefore("Case c; c.|Subject;")).toBe("Case");
