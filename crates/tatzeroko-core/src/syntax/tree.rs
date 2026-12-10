@@ -32,6 +32,9 @@ pub struct Tree {
     pub node_tok_end: Vec<u32>,
     /// (byte offset, message)
     pub errors: Vec<(u32, &'static str)>,
+    /// The deepest nesting the parser reached, or a bound on it after
+    /// block-local reparses; incremental reparsing reads it.
+    pub max_depth: u32,
 }
 
 #[derive(Default)]
@@ -55,6 +58,7 @@ impl TreeBuilder {
                 node_first_tok: Vec::with_capacity(nodes),
                 node_tok_end: Vec::with_capacity(nodes),
                 errors: Vec::new(),
+                max_depth: 0,
             },
             stack: Vec::new(),
             text_len,
@@ -270,11 +274,14 @@ pub fn parse_tree(text: &str) -> Tree {
 /// Parses a text already lexed.
 pub fn build_tree(text: &str, lexed: &crate::syntax::lexer::Lexed) -> Tree {
     let input = crate::syntax::parser::Input::new(text, lexed);
-    let (mut events, errors) = crate::syntax::parser::parse(&input);
+    let parsed = crate::syntax::parser::parse(&input);
+    let mut events = parsed.events;
     let mut b = TreeBuilder::with_capacity(lexed.len(), text.len() as u32);
     crate::syntax::sink::drive(lexed, &input, &mut events, &mut b);
     let mut tree = b.finish();
-    tree.errors = errors
+    tree.max_depth = parsed.max_depth;
+    tree.errors = parsed
+        .errors
         .into_iter()
         .map(|(tok, msg)| {
             let raw = input.raw[tok as usize] as usize;
