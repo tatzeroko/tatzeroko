@@ -20,7 +20,7 @@ import type {
 } from "./types";
 import { publishTypings } from "./typings";
 
-export type { WorkspaceService } from "./types";
+export type { DocumentVersion, WorkspaceService } from "./types";
 
 /**
  * Creates a service that keeps a semantic workspace in step with files and
@@ -56,6 +56,7 @@ export const createWorkspaceService = (
 		dispose: () => {
 			state.isDisposed = true;
 			clearTimeout(state.publishTimer);
+			options.apexFacts?.documents?.dispose();
 		},
 
 		idle: async () => {
@@ -68,7 +69,8 @@ export const createWorkspaceService = (
 			}
 		},
 
-		documentChanged: (path, text) => documentChanged(context, path, text),
+		documentChanged: (path, text, version) =>
+			documentChanged(context, path, text, version),
 		documentClosed: (path) => documentClosed(context, path),
 		filesChanged: (paths) => filesChanged(context, paths),
 		workspaceFoldersChanged: (added, removed) =>

@@ -172,6 +172,24 @@ export class ApexIndex {
 	}
 
 	/**
+	 * Re-indexes an open document's text, as `update(path, text, true)`
+	 * would, with its facts extracted by `extract`: the facts of a store
+	 * that keeps the document parsed between edits.
+	 *
+	 * @throws What `extract` throws, before anything changes.
+	 */
+	updateOpen(path: string, text: string, extract: ApexFactsExtractor): boolean {
+		const file = normalizePath(path);
+		const [facts] = decodeApexFacts(extract([text]), [text], this.pool);
+		if (!facts) {
+			throw new Error(`no Apex facts for ${file}`);
+		}
+
+		this.lexed.keep(file, text, tokenize(text));
+		return this.replace(file, facts);
+	}
+
+	/**
 	 * Re-indexes the texts of files that are not open, as `update` would one
 	 * after another, with their facts extracted together by `extract`.
 	 * Returns true when any file's declarations changed.

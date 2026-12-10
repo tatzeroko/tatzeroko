@@ -8,6 +8,7 @@ import type {
 	Span,
 	TemplateCompletion,
 } from "@tatzeroko/core";
+import type { ApexDocuments, OffsetChange } from "@tatzeroko/native";
 
 /** Stable dependencies of a workspace service, fixed at creation. */
 export type WorkspaceServiceOptions = {
@@ -22,8 +23,8 @@ export type WorkspaceServiceOptions = {
 	readonly onState?: (state: IndexState) => void;
 	/**
 	 * Extracts the Apex facts of files read from disk in batches, in place of
-	 * core's TypeScript one file at a time. Open documents always use
-	 * TypeScript, which keeps their tokens.
+	 * core's TypeScript one file at a time, and keeps open Apex documents
+	 * parsed when it has a store for them.
 	 */
 	readonly apexFacts?: ApexFactsBackend;
 };
@@ -33,6 +34,20 @@ export type ApexFactsBackend = {
 	/** Its name in the status, such as `native (4 threads)`. */
 	readonly name: string;
 	readonly extract: ApexFactsExtractor;
+	/**
+	 * Open Apex documents, kept parsed between changes. The service owns it
+	 * and frees it on dispose.
+	 */
+	readonly documents?: ApexDocuments;
+};
+
+/**
+ * An open document's version and, when an edit made it, the edit's changes:
+ * UTF-16 offset ranges into the text before each change, applied in order.
+ */
+export type DocumentVersion = {
+	readonly version: number;
+	readonly changes?: ReadonlyArray<OffsetChange>;
 };
 
 export type IndexState = {
@@ -85,6 +100,8 @@ export type ServiceStatus = IndexState & {
 		readonly backend: string;
 		/** Why TypeScript took over from the configured build, if it did. */
 		readonly failure?: string;
+		/** Open Apex documents the build keeps parsed, while it works. */
+		readonly openDocuments?: number;
 	};
 	readonly memoryMB: { readonly heap: number; readonly rss: number };
 };
@@ -110,7 +127,11 @@ export type WorkspaceService = {
 	 */
 	readonly idle: () => Promise<void>;
 
-	readonly documentChanged: (path: string, text: string) => void;
+	readonly documentChanged: (
+		path: string,
+		text: string,
+		version?: DocumentVersion,
+	) => void;
 	readonly documentClosed: (path: string) => void;
 	readonly filesChanged: (paths: ReadonlyArray<string>) => void;
 	/** Indexes folders added after start and forgets those removed. */

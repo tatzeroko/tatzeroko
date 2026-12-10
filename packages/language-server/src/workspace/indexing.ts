@@ -167,11 +167,11 @@ export const loadScan = async (
 
 	// Editors may have changed files while they were read from disk, or hold
 	// files not saved there yet.
-	for (const [file, text] of context.state.openDocuments) {
-		if (isScanned(file)) {
-			workspace.update(file, text);
-		}
-	}
+	updateFiles(
+		context,
+		workspace,
+		[...context.state.openDocuments].filter(([file]) => isScanned(file)),
+	);
 	onDeclarationsLoaded();
 
 	const loaded = new Set(declarationFiles);
@@ -218,28 +218,39 @@ const loadFiles = async (
  * status, and TypeScript reads this batch and every later one: the two give
  * the same facts, so answers stay consistent.
  */
-const updateFiles = (
-	{ options, state }: WorkspaceContext,
+export const updateFiles = (
+	context: WorkspaceContext,
 	workspace: SemanticWorkspace,
 	files: ReadonlyArray<readonly [string, string]>,
 ): void => {
-	const backend = options.apexFacts;
-	if (backend && state.apexFactsFailure === undefined) {
+	const backend = context.options.apexFacts;
+	if (backend && context.state.apexFactsFailure === undefined) {
 		try {
 			workspace.updateAll(files, backend.extract);
 			return;
 		} catch (error) {
-			state.apexFactsFailure =
-				error instanceof Error ? error.message : String(error);
-			options.log?.(
-				`[tatzeroko] the ${backend.name} Apex facts backend failed; TypeScript indexes Apex from now on: ${state.apexFactsFailure}`,
-			);
+			recordBackendFailure(context, error);
 		}
 	}
 
 	for (const [file, text] of files) {
 		workspace.update(file, text);
 	}
+};
+
+/**
+ * Keeps the Apex facts backend's first failure for the status and logs it;
+ * TypeScript indexes Apex from then on.
+ */
+export const recordBackendFailure = (
+	{ options, state }: WorkspaceContext,
+	error: unknown,
+): void => {
+	state.apexFactsFailure =
+		error instanceof Error ? error.message : String(error);
+	options.log?.(
+		`[tatzeroko] the ${options.apexFacts?.name} Apex facts backend failed; TypeScript indexes Apex from now on: ${state.apexFactsFailure}`,
+	);
 };
 
 /** True when a project root lies at or below `folder`. */
@@ -307,7 +318,7 @@ export const refreshFile = async (
 	if (text === undefined) {
 		state.workspace.remove(file);
 	} else {
-		state.workspace.update(file, text);
+		updateFiles(context, state.workspace, [[file, text]]);
 	}
 
 	schedulePublish(context);

@@ -86,6 +86,29 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	}
 
 	/**
+	 * Gives an open document's text to the indexes, as `update(path, text,
+	 * true)` would, except that an Apex file's facts are extracted by
+	 * `extractApex`. Returns true when generated declarations may have
+	 * changed.
+	 *
+	 * @throws What `extractApex` throws, before the Apex index changes.
+	 */
+	updateOpen(
+		path: string,
+		text: string,
+		extractApex: ApexFactsExtractor,
+	): boolean {
+		const file = normalizePath(path);
+		const claimed = this.updateBesideApex(file, text);
+		if (claimed !== "apex") {
+			return claimed;
+		}
+
+		this.apex.updateOpen(file, text, extractApex);
+		return true;
+	}
+
+	/**
 	 * Gives the texts of files that are not open to the indexes, as `update`
 	 * would one after another, except that Apex files' facts are extracted
 	 * together by `extractApex`. Returns true when generated declarations may

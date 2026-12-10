@@ -67,10 +67,19 @@ reference), the native addon or WebAssembly.
 - Core decodes that into the same objects, interned strings and symbol ids
   that `extractApexFacts` gives (`decodeApexFacts`). The index and every
   question after it are unchanged.
-- Open editors' texts always go through TypeScript, which keeps their tokens.
+- With a Rust build, open Apex editors are kept parsed in it
+  (`crates/tatzeroko-core/src/documents.rs`). The server's `TextDocuments`
+  reads each change into UTF-16 offsets with its own `offsetAt`
+  (`document-edits.ts`), so that the store reads every position as the
+  server does. The store re-parses one block when it can, and its facts are
+  indexed as the document's (`workspace/open-documents.ts`). It also says
+  whether generated declarations changed, so that an edit inside a body
+  does not republish them. TypeScript still tokenizes the text for the
+  resolver. Without a Rust build, open editors go through TypeScript.
 - A build that cannot load, or throws, is logged and shown in the status.
-  TypeScript then indexes from that batch on. The answers stay the same,
-  because the two builds give the same facts.
+  TypeScript then indexes from that batch on. On complete files the answers
+  stay the same, because the two builds give the same facts there; only an
+  open editor's unfinished code is read differently.
 
 **Packaging.** `scripts/package-vsix.mjs --target <vsce target>` makes one
 VSIX per platform, holding that platform's addon only and the WebAssembly

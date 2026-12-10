@@ -70,9 +70,10 @@ versions may be offered an earlier preview without that API. Tatzeroko then answ
 - `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
   projects that the package does not declare as a dependency. Reload the window after changing it.
 - `tatzeroko.experimental.apexFactsBackend`: `typescript` (default), `native` or `wasm`, the build that reads
-  declarations from Apex files when the workspace is indexed. The builds give the same answers. If the chosen one cannot
-  load or fails, Tatzeroko logs why, shows it in **Tatzeroko: Show Status**, and continues with TypeScript. Reload the
-  window after changing it.
+  declarations from Apex files when the workspace is indexed. The Rust builds also keep open Apex editors parsed between
+  edits. On complete code the builds give the same answers; on code still being typed, the Rust parser recovers more of
+  the file. If the chosen one cannot load or fails, Tatzeroko logs why, shows it in **Tatzeroko: Show Status**, and
+  continues with TypeScript. Reload the window after changing it.
 - Org schemas (experimental): `tatzeroko.experimental.orgBindings` binds a project folder to a Salesforce CLI alias, for
   example `{ ".": "dev" }`.
   - **Tatzeroko: Sync Org Schemas** asks the Salesforce CLI (`sf`) for each bound alias's session and describes the
