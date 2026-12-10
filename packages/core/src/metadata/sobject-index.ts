@@ -429,9 +429,29 @@ export class SObjectIndex {
 	}
 
 	/**
+	 * Whether metadata in a file is named without prefix from a project: the
+	 * project's own, or a dependency's of the same namespace. Outside every
+	 * project, only files outside every project.
+	 */
+	private isUnprefixed(
+		project: SalesforceProject | undefined,
+		file: string,
+	): boolean {
+		const owner = this.model.projectOf(file);
+		if (!project || !owner) {
+			return owner === project;
+		}
+		return (
+			owner.namespace.toLowerCase() === project.namespace.toLowerCase() &&
+			this.model.reaches(project, file)
+		);
+	}
+
+	/**
 	 * The lookup behind a child relationship (`parent.Children__r`), and the
-	 * child object it is on. Undefined unless exactly one lookup of the
-	 * asker's project gives the parent that relationship.
+	 * child object it is on. Undefined unless exactly one lookup gives the
+	 * parent that relationship, in the asker's project or a dependency of its
+	 * namespace (`isUnprefixed`).
 	 */
 	childRelationship(
 		object: string,
@@ -450,7 +470,7 @@ export class SObjectIndex {
 			if (
 				field?.relationshipName?.toLowerCase() === wanted &&
 				field.referenceTo?.toLowerCase() === target &&
-				this.model.projectOf(field.file) === project
+				this.isUnprefixed(project, field.file)
 			) {
 				found.push({ object: child, field });
 			}
