@@ -246,30 +246,26 @@ function readAccessors(
 	}
 }
 
-/** Reads to a field initializer's `;`, recording only its queries; returns the `;`. */
+/**
+ * Reads a field initializer as an expression, so its calls, `new` and queries
+ * get nodes as they do in a body; returns its `;`, or the `}` ending the
+ * type when the `;` is missing. A stray closer is passed over.
+ */
 function readFieldInitializer(
 	reader: Reader,
 	from: number,
 	to: number,
 	parent: number,
 ): number {
-	for (let i = from; i < to; i++) {
+	let i = from;
+	while (i < to) {
+		i = readExpression(reader, i, to, parent, false);
 		const tokenKind = kindAt(reader, i);
 		if (tokenKind === SEMI || tokenKind === RBRACE) {
 			return i;
 		}
-		if (tokenKind === LBRACKET && isQueryStart(reader, i)) {
-			i = readBracketed(reader, i, to, parent) - 1;
-		} else if (
-			tokenKind === LPAREN ||
-			tokenKind === LBRACKET ||
-			tokenKind === LBRACE
-		) {
-			const close = reader.pairs[i];
-			if (close > i && close < to) {
-				i = close;
-			}
-		}
+		const close = reader.pairs[i];
+		i = tokenKind === LBRACE && close > i && close < to ? close + 1 : i + 1;
 	}
 	return to;
 }

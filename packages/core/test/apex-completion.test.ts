@@ -388,6 +388,16 @@ describe("Apex members", () => {
 		expect(labels("Color.|")).toEqual(["GREEN", "RED"]);
 	});
 
+	it("lists members in a field initializer", () => {
+		const source = "public class Probe { static Integer n = Child. ; }";
+		workspace.update(PROBE, source);
+		expect(
+			workspace
+				.apexCompletion(PROBE, source, source.indexOf("Child.") + 6)
+				?.items.map(({ label }) => label),
+		).toEqual(["created", "helper", "Inner", "make"]);
+	});
+
 	it("replaces the member being typed, in unfinished code", () => {
 		expect(complete("Child c; c.na|")).toMatchObject({
 			typed: "na",

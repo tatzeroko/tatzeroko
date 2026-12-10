@@ -95,6 +95,21 @@ describe("signature help: overloads and the active one", () => {
 });
 
 describe("signature help: kinds of call", () => {
+	it("answers in a field initializer, as in a body", () => {
+		const twice = "Integer twice(Integer value, Integer times)";
+		expect(
+			helpAt("", "static final Integer N = Lib.twice(3, |);")?.active,
+		).toBe(twice);
+		expect(
+			helpAt("", "List<Integer> all = new List<Integer>{ Lib.twice(3, |) };")
+				?.active,
+		).toBe(twice);
+		expect(helpAt("", "Lib made = new Lib(|);")?.labels).toEqual([
+			"Lib()",
+			"Lib(Integer size, String name)",
+		]);
+	});
+
 	it("lists the accessible constructors of `new T(`", () => {
 		expect(helpAt("Lib made = new Lib(1, |);")).toEqual({
 			labels: ["Lib()", "Lib(Integer size, String name)"],
