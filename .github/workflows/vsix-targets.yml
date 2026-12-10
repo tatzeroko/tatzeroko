@@ -220,8 +220,13 @@ jobs:
         run: |
           mkdir -p unpacked
           vsix="vsix/tatzeroko-vscode-${{ matrix.target }}.vsix"
-          # bsdtar reads zip files where unzip is missing (Windows on Arm).
-          if command -v unzip >/dev/null; then unzip -q "$vsix" -d unpacked; else tar -xf "$vsix" -C unpacked; fi
+          # Where unzip is missing (Windows on Arm), Windows' own bsdtar reads
+          # zip files; Git Bash's GNU tar first on the PATH does not.
+          if command -v unzip >/dev/null; then
+            unzip -q "$vsix" -d unpacked
+          else
+            "$SYSTEMROOT/System32/tar.exe" -xf "$vsix" -C unpacked
+          fi
           ls -l unpacked/extension/artifacts
           pnpm --filter @tatzeroko/core build
           pnpm --filter @tatzeroko/native build
