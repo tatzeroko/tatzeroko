@@ -1,7 +1,7 @@
 import type { MemberOf } from "../index/apex-index";
 import type { FileResolver } from "../index/infer";
 import { openCallAt } from "../syntax/positions";
-import { readBodies } from "../syntax/read-bodies";
+import { readBodyAt } from "../syntax/read-bodies";
 import { Syntax } from "../syntax/tree";
 
 /** One overload, as signature help shows it. */
@@ -36,7 +36,7 @@ export function signatureHelpAt(
 	resolver: FileResolver,
 	offset: number,
 ): SignatureHelp | undefined {
-	const tree = readBodies(resolver.tokens, resolver.pairs);
+	const tree = readBodyAt(resolver.tokens, resolver.pairs, offset);
 	const call = openCallAt(tree, offset);
 	if (!call) {
 		return undefined;

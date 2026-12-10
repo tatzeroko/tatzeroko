@@ -6,7 +6,7 @@ import {
 	nodeAt,
 	tokenBefore,
 } from "../syntax/positions";
-import { readBodies } from "../syntax/read-bodies";
+import { readBodyAt } from "../syntax/read-bodies";
 import { Clause, Flag, Syntax, type SyntaxTree } from "../syntax/tree";
 import { fieldItems, memberItems, nameItems, typeItems } from "./apex-names";
 import type { WorkspaceIndexes } from "./types";
@@ -88,7 +88,7 @@ export function apexCompletionAt(
 	resolver: FileResolver,
 	offset: number,
 ): ApexCompletion | undefined {
-	const tree = readBodies(resolver.tokens, resolver.pairs);
+	const tree = readBodyAt(resolver.tokens, resolver.pairs, offset);
 	const context = completionAt(tree, offset);
 	const replace = wordBefore(tree, offset);
 	const { sobjects } = indexes;

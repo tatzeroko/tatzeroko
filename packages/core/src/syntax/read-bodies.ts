@@ -124,6 +124,8 @@ type Reader = {
 	readonly pairs: Int32Array;
 	readonly tree: SyntaxTree;
 	depth: number;
+	/** The offset whose member alone is read, or -1 to read every member. */
+	readonly focus: number;
 };
 
 /**
@@ -134,11 +136,34 @@ export function readBodies(
 	tokens: ReadonlyTokens,
 	pairs: Int32Array = matchBrackets(tokens),
 ): SyntaxTree {
+	return readMembersAround(tokens, pairs, -1);
+}
+
+/**
+ * Reads only the body or field initializer whose member spans an offset, and
+ * the types around it: every node that holds the offset, as `readBodies`
+ * gives it, without reading the rest of a large file. Other members' bodies
+ * are passed over by their bracket pairs.
+ */
+export function readBodyAt(
+	tokens: ReadonlyTokens,
+	pairs: Int32Array,
+	offset: number,
+): SyntaxTree {
+	return readMembersAround(tokens, pairs, offset);
+}
+
+function readMembersAround(
+	tokens: ReadonlyTokens,
+	pairs: Int32Array,
+	focus: number,
+): SyntaxTree {
 	const reader: Reader = {
 		tokens,
 		pairs,
 		tree: new SyntaxTree(tokens),
 		depth: 0,
+		focus,
 	};
 	readMembers(reader, 0, tokens.count, -1);
 	reader.tree.seal();
@@ -159,6 +184,7 @@ export function readInlineQuery(
 		pairs,
 		tree: new SyntaxTree(tokens),
 		depth: 0,
+		focus: -1,
 	};
 	readQuery(reader, open, tokens.count, -1, 0);
 	reader.tree.seal();
@@ -189,8 +215,11 @@ function readMembers(reader: Reader, from: number, to: number, parent: number) {
 			continue;
 		}
 		if (tokenKind === EQ) {
-			// A field initializer runs to its `;`; queries in it are still read.
-			i = readFieldInitializer(reader, i + 1, to, parent);
+			// A field initializer runs to its `;`.
+			const end = skipFieldInitializer(reader, i + 1, to);
+			i = isAround(reader, headerStart, end)
+				? readFieldInitializer(reader, i + 1, to, parent)
+				: end;
 			headerStart = i + 1;
 			continue;
 		}
@@ -199,6 +228,11 @@ function readMembers(reader: Reader, from: number, to: number, parent: number) {
 		}
 
 		const close = pairs[i] > i && pairs[i] < to ? pairs[i] : to;
+		if (!isAround(reader, headerStart, close)) {
+			i = close;
+			headerStart = close + 1;
+			continue;
+		}
 		const headerEnd = i - 1;
 		if (headerHas(reader, headerStart, headerEnd, "trigger")) {
 			readBody(reader, BodyKind.Trigger, headerStart, i, to, parent);
@@ -244,6 +278,43 @@ function readAccessors(
 			headerStart = i + 1;
 		}
 	}
+}
+
+/** Whether the focus, if any, lies in the tokens `first` to `last` (either may be past the end). */
+function isAround(reader: Reader, first: number, last: number): boolean {
+	const { focus, tokens } = reader;
+	if (focus < 0) {
+		return true;
+	}
+	const start =
+		first < tokens.count ? tokens.start[first] : Number.POSITIVE_INFINITY;
+	const end = last < tokens.count ? tokens.end[last] : Number.POSITIVE_INFINITY;
+	return start <= focus && focus <= end;
+}
+
+/** The `;` ending a field initializer, or the `}` ending the type, without reading it. */
+function skipFieldInitializer(
+	reader: Reader,
+	from: number,
+	to: number,
+): number {
+	for (let i = from; i < to; i++) {
+		const tokenKind = kindAt(reader, i);
+		if (tokenKind === SEMI || tokenKind === RBRACE) {
+			return i;
+		}
+		if (
+			tokenKind === LPAREN ||
+			tokenKind === LBRACKET ||
+			tokenKind === LBRACE
+		) {
+			const close = reader.pairs[i];
+			if (close > i && close < to) {
+				i = close;
+			}
+		}
+	}
+	return to;
 }
 
 /**

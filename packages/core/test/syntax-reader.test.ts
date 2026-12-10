@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tokenize } from "../src/apex/lexer";
+import { matchBrackets } from "../src/syntax/brackets";
 import { checkCoverage } from "../src/syntax/coverage";
-import { readBodies } from "../src/syntax/read-bodies";
+import { readBodies, readBodyAt } from "../src/syntax/read-bodies";
 import { Clause, Flag, Syntax, SyntaxTree } from "../src/syntax/tree";
 import { cases } from "./soql-coverage/cases";
 
@@ -395,5 +396,67 @@ describe("malformed and incomplete source", () => {
 		expect(failures).toEqual([]);
 		// Guards the test itself: the fixtures and cases were found.
 		expect(checked).toBeGreaterThan(10_000);
+	});
+});
+
+describe("readBodyAt", () => {
+	const SOURCES = [
+		[
+			"public class Outer {",
+			"\tstatic final Map<String, Integer> SIZES = new Map<String, Integer>{ 'å' => 1 };",
+			"\tList<Account> rows = [SELECT Id, (SELECT Id FROM Contacts) FROM Account];",
+			"\tInteger count { get { return rows.size(); } set; }",
+			"\tvoid first(Integer p) { if (p > 0) { second(p - 1, 'ø'); } }",
+			"\tclass Inner { String s = String.valueOf(1); void m() { Outer o; o.first(2); } }",
+			"\tvoid broken( { first(",
+			"\tInteger after = 3;",
+			"}",
+		].join("\n"),
+		"trigger T on Account (before insert) { for (Account a : Trigger.new) { a.Name = 'x'; } }",
+		"public class Cut { void m() { first(1 ; } Integer f = ",
+	];
+
+	/** Every node whose tokens span the offset, by kind, flags and tokens. */
+	const around = (tree: SyntaxTree, offset: number) => {
+		const { start, end } = tree.tokens;
+		const nodes: string[] = [];
+		for (let node = 0; node < tree.count; node++) {
+			const { first, last } = {
+				first: tree.first[node],
+				last: tree.last[node],
+			};
+			const from =
+				first < tree.tokens.count ? start[first] : Number.POSITIVE_INFINITY;
+			const to = last >= first && last < tree.tokens.count ? end[last] : from;
+			if (from <= offset && offset <= to) {
+				nodes.push(
+					`${NAMES[tree.kind[node]]} ${tree.flags[node]} ${first}-${last}`,
+				);
+			}
+		}
+		return nodes;
+	};
+
+	it("gives every node around each offset that readBodies gives", () => {
+		for (const source of SOURCES) {
+			const tokens = tokenize(source);
+			const pairs = matchBrackets(tokens);
+			const whole = readBodies(tokens, pairs);
+			for (let offset = 0; offset <= source.length; offset++) {
+				expect(
+					around(readBodyAt(tokens, pairs, offset), offset),
+					`${offset} in ${source}`,
+				).toEqual(around(whole, offset));
+			}
+		}
+	});
+
+	it("reads only the member around the offset", () => {
+		const tokens = tokenize(SOURCES[0]);
+		const pairs = matchBrackets(tokens);
+		const offset = SOURCES[0].indexOf("second(");
+		expect(readBodyAt(tokens, pairs, offset).count).toBeLessThan(
+			readBodies(tokens, pairs).count / 2,
+		);
 	});
 });
