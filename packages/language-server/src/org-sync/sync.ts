@@ -68,6 +68,9 @@ export type SyncDependencies = {
 	readonly now?: () => Date;
 	readonly maxRequests?: number;
 	readonly concurrency?: number;
+	/** Overrides of the CLI and request timeouts, for tests. */
+	readonly cliTimeoutMs?: number;
+	readonly requestTimeoutMs?: number;
 };
 
 /**
@@ -91,6 +94,7 @@ const FATAL_KINDS = new Set<SyncErrorKind>([
 	"identity",
 	"rate",
 	"network",
+	"timeout",
 	"cancelled",
 ]);
 
@@ -106,8 +110,11 @@ export async function syncSchema(
 ): Promise<SyncResult> {
 	const { signal, onProgress } = dependencies;
 	const now = dependencies.now ?? (() => new Date());
-	const writer = createCacheWriter(request.cacheRoot);
 	let client: OrgClient | undefined;
+	const writer = createCacheWriter(
+		request.cacheRoot,
+		() => client?.secrets() ?? [],
+	);
 	let identity: OrgIdentity | undefined;
 	let previous: SchemaPointer | undefined;
 	let lock: SyncLock | undefined;
@@ -119,13 +126,23 @@ export async function syncSchema(
 			request.alias,
 			dependencies.run,
 			signal,
+			dependencies.cliTimeoutMs,
 		);
 		client = createOrgClient({
 			session,
-			refresh: () => readCliSession(request.alias, dependencies.run, signal),
+			refresh: () =>
+				readCliSession(
+					request.alias,
+					dependencies.run,
+					signal,
+					dependencies.cliTimeoutMs,
+				),
 			fetch: dependencies.fetch,
 			signal,
 			maxRequests: dependencies.maxRequests ?? MAX_SYNC_REQUESTS,
+			...(dependencies.requestTimeoutMs === undefined
+				? {}
+				: { requestTimeoutMs: dependencies.requestTimeoutMs }),
 		});
 		const version = await apiVersion(client);
 		identity = await whoAmI(client, session);

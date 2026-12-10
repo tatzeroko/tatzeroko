@@ -68,7 +68,13 @@ Org schemas come from a separate process, never from the language server:
 4. The extension then tells the server to reload, and the server reads the snapshots of bound projects
    (`language-server/src/connected/`).
 
-The CLI keeps and refreshes the credentials. `@salesforce/core` was not bundled: bundled with esbuild, both 9.6.6
+The CLI keeps and refreshes the credentials; the session lives only in the sync process's memory.
+- **Deadlines:** `sf org display` and each request have one (`CLI_TIMEOUT_MS`, `REQUEST_TIMEOUT_MS`), and a
+  timeout ends the sync like a cancellation.
+- **Redaction:** messages lose anything shaped like a credential and the session's tokens by value.
+- **Cache writes:** text holding either is refused.
+
+Local-only features never run the CLI. `@salesforce/core` was not bundled: bundled with esbuild, both 9.6.6
 and 8.32.6 failed to load on Node 20.19, which VS Code 1.100's extension host runs, and they add 3.4 MB.
 
 ## Beside Salesforce's extensions

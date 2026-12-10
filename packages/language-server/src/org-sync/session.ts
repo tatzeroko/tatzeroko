@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { aliasPath, id15 } from "@tatzeroko/core";
+import { withDeadline } from "./deadline";
 import { SyncError } from "./errors";
 
 /**
@@ -30,6 +31,13 @@ export type RunCli = (
  * anything far larger is not that answer.
  */
 const MAX_CLI_OUTPUT = 1_048_576;
+
+/**
+ * How long one `sf org display` may take. A cold start of the CLI takes
+ * seconds and a refresh asks the org; a CLI that waits for input or a
+ * network that never answers is stopped here.
+ */
+export const CLI_TIMEOUT_MS = 120_000;
 
 /**
  * Runs `sf` from the PATH, as a terminal would. On Windows it is `sf.cmd`,
@@ -65,20 +73,28 @@ export async function readCliSession(
 	alias: string,
 	run: RunCli,
 	signal: AbortSignal,
+	timeoutMs: number = CLI_TIMEOUT_MS,
 ): Promise<OrgSession> {
 	if (!aliasPath(alias)) {
 		throw new SyncError("cli", `alias ${JSON.stringify(alias)} cannot be used`);
 	}
 
 	let output: CliOutput;
+	const deadline = withDeadline(signal, timeoutMs);
 	try {
 		output = await run(
 			["org", "display", "--target-org", alias, "--json"],
-			signal,
+			deadline.signal,
 		);
 	} catch (error) {
 		if (signal.aborted) {
 			throw new SyncError("cancelled", "cancelled");
+		}
+		if (deadline.hasTimedOut()) {
+			throw new SyncError(
+				"timeout",
+				`sf org display gave no answer in ${timeoutMs / 1000} s`,
+			);
 		}
 		const code = (error as NodeJS.ErrnoException).code;
 		throw new SyncError(
@@ -87,6 +103,8 @@ export async function readCliSession(
 				? "the Salesforce CLI (sf) was not found on the PATH"
 				: `the Salesforce CLI could not run (${code ?? "unknown error"})`,
 		);
+	} finally {
+		deadline.dispose();
 	}
 
 	let answer: unknown;
@@ -103,6 +121,8 @@ export async function readCliSession(
 	if (record.status !== 0 || !result) {
 		const name = typeof record.name === "string" ? record.name : "error";
 		const message = typeof record.message === "string" ? record.message : "";
+		// The CLI's own message is kept for the user, without anything it
+		// might quote that looks like a credential (SyncError redacts).
 		throw new SyncError(
 			"auth",
 			`sf org display --target-org ${alias}: ${name}${message ? `: ${message}` : ""}`,

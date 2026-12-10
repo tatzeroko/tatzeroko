@@ -1,4 +1,5 @@
-import { classifyResponse, SyncError } from "./errors";
+import { withDeadline } from "./deadline";
+import { classifyResponse, redact, SyncError } from "./errors";
 import type { OrgSession } from "./session";
 
 /** An answer of the org: its status, the `Date` header and the body's text. */
@@ -14,7 +15,16 @@ export type OrgClient = {
 	get(path: string, headers?: Record<string, string>): Promise<OrgResponse>;
 	/** Requests sent so far, retries included. */
 	readonly requests: () => number;
+	/** Every access token this client has held, for redaction by value. */
+	readonly secrets: () => ReadonlyArray<string>;
 };
+
+/**
+ * How long one request may take, answer included. The slowest describe
+ * measured on a real org took under 2 s; a stalled connection is stopped
+ * here rather than holding the sync, and its lock, indefinitely.
+ */
+export const REQUEST_TIMEOUT_MS = 120_000;
 
 type ClientOptions = {
 	readonly session: OrgSession;
@@ -24,6 +34,7 @@ type ClientOptions = {
 	readonly signal: AbortSignal;
 	/** Most requests one sync may send. */
 	readonly maxRequests: number;
+	readonly requestTimeoutMs?: number;
 };
 
 /** Hosts that may be reached over plain HTTP: this machine only. */
@@ -62,7 +73,12 @@ function instanceOrigin(instanceUrl: string): string {
  */
 export function createOrgClient(options: ClientOptions): OrgClient {
 	const { fetch, signal, maxRequests } = options;
+	const timeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
 	let session = options.session;
+	const secrets = [session.accessToken];
+	/** An error whose message cannot carry a token this client holds. */
+	const failure = (kind: "network" | "timeout", message: string) =>
+		new SyncError(kind, redact(message, secrets));
 	let origin = instanceOrigin(session.instanceUrl);
 	let requests = 0;
 	let hasRefreshed = false;
@@ -79,35 +95,43 @@ export function createOrgClient(options: ClientOptions): OrgClient {
 		}
 		requests++;
 
-		let response: Response;
-		try {
-			response = await fetch(`${origin}${path}`, {
-				method: "GET",
-				headers: {
-					...headers,
-					Accept: "application/json",
-					Authorization: `Bearer ${session.accessToken}`,
-				},
-				redirect: "error",
-				signal,
-			});
-		} catch (error) {
+		const deadline = withDeadline(signal, timeoutMs);
+		const failed = (error: unknown, what: string) => {
 			if (signal.aborted) {
-				throw new SyncError("cancelled", "cancelled");
+				return new SyncError("cancelled", "cancelled");
 			}
-			throw new SyncError(
-				"network",
-				(error as Error).message ?? "fetch failed",
-			);
-		}
+			if (deadline.hasTimedOut()) {
+				return failure(
+					"timeout",
+					`${path}: no answer in ${timeoutMs / 1000} s`,
+				);
+			}
+			return failure("network", (error as Error)?.message ?? what);
+		};
+		let response: Response;
 		let text: string;
 		try {
-			text = await response.text();
-		} catch (error) {
-			if (signal.aborted) {
-				throw new SyncError("cancelled", "cancelled");
+			try {
+				response = await fetch(`${origin}${path}`, {
+					method: "GET",
+					headers: {
+						...headers,
+						Accept: "application/json",
+						Authorization: `Bearer ${session.accessToken}`,
+					},
+					redirect: "error",
+					signal: deadline.signal,
+				});
+			} catch (error) {
+				throw failed(error, "fetch failed");
 			}
-			throw new SyncError("network", (error as Error).message ?? "read failed");
+			try {
+				text = await response.text();
+			} catch (error) {
+				throw failed(error, "read failed");
+			}
+		} finally {
+			deadline.dispose();
 		}
 		const date = response.headers.get("date");
 		return {
@@ -127,6 +151,7 @@ export function createOrgClient(options: ClientOptions): OrgClient {
 				// The CLI refreshes an expired session when asked for it again.
 				hasRefreshed = true;
 				session = await options.refresh();
+				secrets.push(session.accessToken);
 				origin = instanceOrigin(session.instanceUrl);
 				response = await send(path, headers);
 			}
@@ -137,5 +162,6 @@ export function createOrgClient(options: ClientOptions): OrgClient {
 			return response;
 		},
 		requests: () => requests,
+		secrets: () => secrets,
 	};
 }

@@ -49,12 +49,16 @@ export type SyncLock = { release(): Promise<void> };
  * the pointer names it, and the pointer is replaced by rename, so readers
  * see the previous generation until the commit and never a partial one.
  */
-export function createCacheWriter(cacheRoot: string) {
+export function createCacheWriter(
+	cacheRoot: string,
+	/** Tokens the sync holds: text containing one is refused, whatever its shape. */
+	secrets: () => ReadonlyArray<string> = () => [],
+) {
 	const resolve = (relative: string) => path.join(cacheRoot, relative);
 
 	/** Writes a file by rename, refusing text that holds a credential. */
 	async function writeAtomically(file: string, text: string): Promise<void> {
-		if (holdsCredential(text)) {
+		if (holdsCredential(text, secrets())) {
 			throw new Error("refusing to write a credential to the cache");
 		}
 		await mkdir(path.dirname(file), { recursive: true });

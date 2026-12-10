@@ -418,6 +418,86 @@ describe("org schema sync", () => {
 	});
 });
 
+describe("sync deadlines", () => {
+	/** Never answers; ends only when its signal aborts, as a stalled peer would. */
+	const stall = (signal: AbortSignal | null | undefined) =>
+		new Promise<never>((_, reject) => {
+			if (signal?.aborted) {
+				reject(new Error("aborted"));
+			}
+			signal?.addEventListener("abort", () => reject(new Error("aborted")));
+		});
+
+	it("stops a Salesforce CLI that never answers, and contacts no org", async () => {
+		const org = fakeOrg();
+		const result = await syncSchema(
+			{ cacheRoot, alias: "dev" },
+			{
+				run: (_args, signal) => stall(signal),
+				fetch: org.fetch,
+				signal: new AbortController().signal,
+				cliTimeoutMs: 20,
+			},
+		);
+
+		expect(result).toMatchObject({
+			state: "failed",
+			error: { kind: "timeout" },
+		});
+		expect(org.requests).toEqual([]);
+		expect([...cacheFiles().keys()]).toEqual([]);
+	});
+
+	it("stops at a request that never answers and keeps the previous snapshot", async () => {
+		const { org, cli, sync } = setup();
+		await sync();
+		const before = cacheFiles();
+		(org.objects.get("Invoice__c") as FakeObject).changedAt = org.tick();
+		const stalling: typeof fetch = (input, init) =>
+			String(input).endsWith("Invoice__c/describe")
+				? stall(init?.signal)
+				: org.fetch(input, init);
+
+		const result = await syncSchema(
+			{ cacheRoot, alias: "dev", objects: ["Account"] },
+			{
+				run: cli.run,
+				fetch: stalling,
+				signal: new AbortController().signal,
+				concurrency: 1,
+				requestTimeoutMs: 20,
+			},
+		);
+
+		expect(result).toMatchObject({
+			state: "failed",
+			error: { kind: "timeout" },
+			keptPrevious: true,
+		});
+		const after = cacheFiles();
+		expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+	});
+
+	it("tells cancelling from running out of time", async () => {
+		const org = fakeOrg();
+		const controller = new AbortController();
+		const result = await syncSchema(
+			{ cacheRoot, alias: "dev" },
+			{
+				run: (_args, signal) => {
+					controller.abort();
+					return stall(signal);
+				},
+				fetch: org.fetch,
+				signal: controller.signal,
+				cliTimeoutMs: 60_000,
+			},
+		);
+
+		expect(result).toMatchObject({ state: "cancelled" });
+	});
+});
+
 describe("credentials in sync messages", () => {
 	it("removes session IDs from messages", () => {
 		expect(redact(`failed with ${TOKEN} here`)).toBe(
@@ -428,5 +508,66 @@ describe("credentials in sync messages", () => {
 		expect(holdsCredential('{"name":"Session__c","type":"string"}')).toBe(
 			false,
 		);
+	});
+
+	it("removes every credential shape, and the session by value", () => {
+		// Built here, so no token-shaped literal is in the repository.
+		const refresh = ["5Aep", "0".repeat(40)].join("");
+		const jwt = [{ alg: "none" }, { sub: "user" }]
+			.map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+			.join(".");
+		const message = [
+			`refresh ${refresh}`,
+			`jwt ${jwt}`,
+			"Authorization: Bearer opaque-value",
+			'{"access_token":"abc123","instance_url":"https://x.test"}',
+			"https://x.test/cb?refresh_token=xyz&state=1",
+			"token opaque0123456789 in an odd shape",
+		].join("\n");
+
+		const redacted = redact(message, ["opaque0123456789"]);
+
+		for (const secret of [
+			refresh,
+			jwt,
+			"opaque-value",
+			"abc123",
+			"xyz",
+			"opaque0123456789",
+		]) {
+			expect(redacted).not.toContain(secret);
+		}
+		expect(redacted).toContain('"instance_url":"https://x.test"');
+		expect(redacted).toContain("state=1");
+	});
+
+	it("refuses to cache a credential, but not schema text that only names one", () => {
+		expect(holdsCredential(`x ${["5Aep", "0".repeat(24)].join("")}`)).toBe(
+			true,
+		);
+		expect(holdsCredential("opaque0123456789", ["opaque0123456789"])).toBe(
+			true,
+		);
+		expect(
+			holdsCredential(
+				'{"name":"Password__c","inlineHelpText":"password: at least 8 characters"}',
+			),
+		).toBe(false);
+	});
+
+	// The refusal is a guard against a defect, so it throws, and the sync
+	// process reports it as an internal error.
+	it("refuses a snapshot that holds the session's token, whatever its shape", async () => {
+		const { org, sync } = setup();
+		org.token = "opaque0123456789";
+		(org.objects.get("Invoice__c") as FakeObject).fields.push({
+			name: "opaque0123456789",
+			type: "string",
+		});
+
+		await expect(sync()).rejects.toThrow("refusing to write a credential");
+		for (const text of cacheFiles().values()) {
+			expect(text).not.toContain("opaque0123456789");
+		}
 	});
 });
