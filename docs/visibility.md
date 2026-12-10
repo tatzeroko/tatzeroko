@@ -59,7 +59,7 @@ Notes:
 
 - **Child relationships ignore declared dependencies.** A lookup declared in a
   dependency's object is not found from a dependent project. Every other
-  metadata rule follows `reaches` (#165).
+  metadata rule follows `reaches` (#152; #169 fixes it within a namespace).
 - **Typings compare namespaces with their case.** `modulePrefix` compares
   `namespace === project.namespace`; every other index ignores case, as
   Salesforce does (#166).
