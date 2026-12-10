@@ -21,6 +21,12 @@ export {
 	namedUsesInMarkup,
 } from "./metadata/named";
 export {
+	ORG_DOCUMENT_SCHEME,
+	type OrgDocumentAddress,
+	parseOrgDocumentUri,
+	renderSnapshotObject,
+} from "./metadata/org-documents";
+export {
 	type AliasBinding,
 	aliasPath,
 	type CacheProblem,

@@ -4,6 +4,7 @@ import { SymbolPool } from "../apex/symbol-pool";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { blankXmlComments } from "./named";
+import { orgObjectUri, renderSnapshotObject } from "./org-documents";
 
 /** A field from source metadata or from a describe file. */
 export type SObjectField = {
@@ -61,8 +62,13 @@ export type SnapshotOrigin = {
 	readonly missingObjects: ReadonlyArray<string>;
 	/** The kind of the last sync's failure, when it kept this snapshot. */
 	readonly lastError?: string;
-	/** The snapshot's data file: definitions of its fields open it. */
+	/** The snapshot's data file in the cache. */
 	readonly file: string;
+	/**
+	 * The cache generation it was read from. Definitions of its fields open
+	 * that generation's read-only object documents (`orgObjectUri`).
+	 */
+	readonly generation: number;
 };
 
 /** A field of an object, as an org's describe gives it. */
@@ -767,7 +773,12 @@ function snapshotView(
 ): SnapshotView {
 	const fields = new Map<string, SObjectField>();
 	const relationships: SObjectField[] = [];
-	for (const field of object.fields) {
+	// Definitions open the object's document, whose text is rendered again
+	// identically when the editor asks for it.
+	const file = orgObjectUri(origin, object.name);
+	const { fields: located } = renderSnapshotObject(object, origin);
+	for (const [index, field] of object.fields.entries()) {
+		const { offset, position } = located[index];
 		const only =
 			field.referenceTo?.length === 1 ? field.referenceTo[0] : undefined;
 		const apexType = DESCRIBE_APEX_TYPES.get(field.type.toLowerCase());
@@ -776,9 +787,9 @@ function snapshotView(
 			type: "",
 			...(apexType ? { apexType } : {}),
 			...(only ? { referenceTo: only } : {}),
-			file: origin.file,
-			offset: field.offset,
-			position: field.position,
+			file,
+			offset,
+			position,
 			origin,
 		});
 		// A polymorphic relationship gets an entry too, without a type, so that
@@ -788,9 +799,9 @@ function snapshotView(
 				name: field.relationshipName,
 				type: "",
 				...(only ? { apexType: only, referenceTo: only } : {}),
-				file: origin.file,
-				offset: field.offset,
-				position: field.position,
+				file,
+				offset,
+				position,
 				origin,
 			});
 		}
