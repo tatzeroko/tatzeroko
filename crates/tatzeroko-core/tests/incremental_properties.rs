@@ -68,3 +68,21 @@ proptest! {
         }
     }
 }
+
+/// Found by fuzzing: a block parsed alone counts its nesting from 0, so near
+/// the parser's limit it read deep blocks that a full parse reads flat.
+#[test]
+fn an_edit_in_deeply_nested_blocks_equals_a_fresh_parse() {
+    for depth in [100, 127, 128, 129, 200, 255, 256, 300] {
+        let text = format!(
+            "class C {{ void m() {}x;{} }}",
+            "{".repeat(depth),
+            "}".repeat(depth)
+        );
+        let at = u32::try_from(text.find('x').unwrap()).unwrap();
+        let mut doc = Document::open(text);
+        edit(&mut doc, at, at + 1, "y");
+        let fresh = parse_tree(&doc.text);
+        assert!(same_tree(&doc.tree, &fresh), "{depth} blocks deep");
+    }
+}

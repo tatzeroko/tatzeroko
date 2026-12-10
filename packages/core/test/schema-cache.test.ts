@@ -81,7 +81,7 @@ describe("schema cache: generations", () => {
 		);
 	});
 
-	it("takes the origin from the pointer: its capture, status and file", () => {
+	it("takes the origin from the pointer: its capture, status, file and generation", () => {
 		const { value } = parseSchemaGeneration(generation(), FILE, POINTER);
 		expect(value?.origin).toEqual({
 			...IDENTITY,
@@ -90,6 +90,7 @@ describe("schema cache: generations", () => {
 			missingObjects: ["Hidden__c"],
 			lastError: "rate",
 			file: FILE,
+			generation: POINTER.generation,
 		});
 	});
 

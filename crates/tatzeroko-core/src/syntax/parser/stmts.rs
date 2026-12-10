@@ -42,7 +42,9 @@ pub(super) fn statement(p: &mut Parser) {
     p.leave();
 }
 
-fn is_statement_keyword(kw: Kw) -> bool {
+/// Keywords that start a statement or a primary expression; Apex reserves them
+/// all, so none names a type or a variable.
+pub(super) fn is_statement_keyword(kw: Kw) -> bool {
     matches!(
         kw,
         Kw::If

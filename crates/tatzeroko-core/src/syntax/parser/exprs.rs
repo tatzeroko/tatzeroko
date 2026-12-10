@@ -1,6 +1,6 @@
 //! Expressions: a Pratt parser with Apex (Java) precedence.
 
-use super::{Completed, Kw, MAX_DEPTH, Parser, items, soql};
+use super::{Completed, Kw, MAX_DEPTH, Parser, items, soql, stmts};
 use crate::syntax::kinds::SyntaxKind::{
     self, AMP, AMP2, AMPEQ, ARG_LIST, ASSIGN_EXPR, BANG, BIN_EXPR, CALL_EXPR, CARET, CARETEQ,
     CAST_EXPR, COLON, COMMA, DOT, EOF, EQ, EQ2, EQ3, FAT_ARROW, FIELD_ASSIGN, FIELD_EXPR, GT, GTEQ,
@@ -393,6 +393,12 @@ fn arg_list(p: &mut Parser, field_assignments: bool) {
 fn new_expr(p: &mut Parser) -> Completed {
     let m = p.start();
     p.bump(); // new
+    // A reserved word is not a type: while `new` is being typed, the next
+    // statement (`try {`, `if (`) follows it and must stay a statement.
+    if stmts::is_statement_keyword(p.nth_kw(0)) {
+        p.error("expected type");
+        return m.complete(p, NEW_EXPR);
+    }
     items::type_ref(p);
     match p.current() {
         L_PAREN => arg_list(p, true),
