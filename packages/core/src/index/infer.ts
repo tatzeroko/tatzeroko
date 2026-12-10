@@ -1667,10 +1667,6 @@ export class FileResolver {
 			if (!startsStatement) {
 				continue;
 			}
-			const typeWord = this.word(i);
-			if (NOT_A_TYPE.has(typeWord) || ACCESS_MODIFIERS.has(typeWord)) {
-				continue;
-			}
 
 			// `typeEnd` returns the token after the type: the declared name.
 			const nameToken = this.typeEnd(i);
@@ -1690,6 +1686,12 @@ export class FileResolver {
 				(afterName === RPAREN && previousKind === LPAREN) ||
 				(afterName === LBRACE && this.word(i - 1) === "when");
 			if (!isDeclaration) {
+				continue;
+			}
+			// Last: it lowercases a copy of the word, which the token kinds
+			// above spare most statements.
+			const typeWord = this.word(i);
+			if (NOT_A_TYPE.has(typeWord) || ACCESS_MODIFIERS.has(typeWord)) {
 				continue;
 			}
 
@@ -1916,8 +1918,36 @@ export class FileResolver {
 		if (close === open + 1) {
 			return [];
 		}
+		return this.argumentsBetween(open, close, false);
+	}
 
-		// Split at top-level commas; the closing parenthesis ends the last one.
+	/**
+	 * Types of the arguments of a call being typed: those after its `(`, token
+	 * `open`, written before an offset, the last one up to the offset. A token
+	 * the offset is inside is not read. For signature help, which has no
+	 * closing parenthesis to read up to.
+	 */
+	argumentsBefore(open: number, offset: number): Arguments {
+		const { count, end } = this.tokens;
+		let stop = open + 1;
+		while (stop < count && end[stop] <= offset) {
+			stop++;
+		}
+		return this.argumentsBetween(open, stop, true);
+	}
+
+	/**
+	 * Types of the arguments between `(`, token `open`, and token `close`,
+	 * which ends the last one: the `)`, or, when `isCut`, the first token not
+	 * yet written. There an argument with a bracket or type arguments still
+	 * open is unknown, and ends the arguments read.
+	 */
+	private argumentsBetween(
+		open: number,
+		close: number,
+		isCut: boolean,
+	): Arguments {
+		// Split at top-level commas; `close` ends the last argument.
 		const argumentTypes: Array<TypeUse | undefined> = [];
 		let argumentStart = open + 1;
 		for (let i = argumentStart; i <= close; i++) {
@@ -1926,15 +1956,23 @@ export class FileResolver {
 				i < close &&
 				(tokenKind === LPAREN || tokenKind === LBRACKET || tokenKind === LBRACE)
 			) {
+				if (isCut && (this.pairs[i] < 0 || this.pairs[i] > close)) {
+					argumentTypes.push(undefined);
+					return argumentTypes;
+				}
 				if (this.pairs[i] > 0) {
 					i = this.pairs[i];
 				}
-			} else if (tokenKind === LT && this.isAfterNewType(i)) {
+			} else if (tokenKind === LT && i < close && this.isAfterNewType(i)) {
 				// Skip generics so `new Map<A, B>()` counts as one argument;
 				// elsewhere `a < b, c > d` is two comparisons.
 				const end = this.typeEnd(i - 1);
-				if (end > i) {
+				if (end > i && end <= close) {
 					i = end - 1;
+				} else if (isCut) {
+					// `new Map<String,` while typing: its commas are not the call's.
+					argumentTypes.push(undefined);
+					return argumentTypes;
 				}
 			} else if (tokenKind === COMMA || i === close) {
 				argumentTypes.push(this.argumentType(argumentStart, i - 1));
@@ -1946,12 +1984,61 @@ export class FileResolver {
 	}
 
 	/**
+	 * Whether arguments may be passed to an overload's first parameters:
+	 * `no` when one certainly does not fit, `exact` when every known one
+	 * matches exactly, `maybe` otherwise. An overload with fewer parameters
+	 * than arguments does not fit.
+	 */
+	fitsArguments(
+		{ owner, member }: MemberOf,
+		args: Arguments,
+	): "exact" | "maybe" | "no" {
+		if (member.params.length < args.length) {
+			return "no";
+		}
+		let result: "exact" | "maybe" = "exact";
+		for (let i = 0; i < args.length; i++) {
+			const argument = args[i];
+			if (!argument) {
+				continue;
+			}
+			const fit = this.fit(argument, {
+				type: member.params[i].type,
+				file: owner.file,
+			});
+			if (fit === "no") {
+				return "no";
+			}
+			if (fit === "maybe") {
+				result = "maybe";
+			}
+		}
+		return result;
+	}
+
+	/**
 	 * Type of one argument spanning `first` to `last`. Undefined unless it is
-	 * a single postfix expression of a known instance type; `true` and
-	 * `false` are `Boolean`, and `null` is unknown since it fits any type.
+	 * a single postfix expression of a known instance type, or a cast of one;
+	 * `true` and `false` are `Boolean`, and `null` is unknown since it fits
+	 * any type.
 	 */
 	private argumentType(first: number, last: number): TypeUse | undefined {
-		// Only a whole postfix expression; operators and casts change the type.
+		if (first > last) {
+			return undefined;
+		}
+		// `(Type) operand`: the cast's type, whatever the operand's.
+		if (this.kind(first) === LPAREN) {
+			const castEnd = this.pairs[first];
+			if (
+				castEnd > first + 1 &&
+				castEnd < last &&
+				this.typeEnd(first + 1) === castEnd &&
+				this.expressionStart(last) === castEnd + 1
+			) {
+				return { type: this.join(first + 1, castEnd - 1), file: this.file };
+			}
+		}
+		// Only a whole postfix expression; operators change the type.
 		if (this.expressionStart(last) !== first) {
 			return undefined;
 		}

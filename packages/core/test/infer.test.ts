@@ -496,6 +496,17 @@ describe("FileResolver: members and overloads", () => {
 		["a String literal", "arg.|run('s');", ["method Base.run(String)"]],
 		["no arguments", "arg.|run();", ["method Base.run()"]],
 		["a typed variable", "arg.|run(n);", ["method Base.run(Integer)"]],
+		["a cast", "arg.|run((String) o);", ["method Base.run(String)"]],
+		[
+			"a cast of null",
+			"arg.|run((Integer) null);",
+			["method Base.run(Integer)"],
+		],
+		[
+			"a cast inside a sum, which may change its type",
+			"arg.|run((Integer) a + b);",
+			["method Base.run(Integer)", "method Base.run(String)"],
+		],
 	])("selects the overload for %s", (_, body, expected) => {
 		expect(references(body)).toEqual(expected);
 	});
