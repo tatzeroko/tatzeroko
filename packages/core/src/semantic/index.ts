@@ -8,6 +8,7 @@ import { NamedIndex } from "../metadata/named-index";
 import {
 	isDescribeFile,
 	isSObjectFile,
+	type SchemaSnapshot,
 	SObjectIndex,
 } from "../metadata/sobject-index";
 import { WorkspaceModel } from "../workspace/model";
@@ -99,6 +100,18 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		}
 
 		return isLwcFile(file) && this.lwc.update(file, text);
+	}
+
+	/**
+	 * Gives the project at `root` an org schema snapshot, or takes it away
+	 * with undefined. Returns true: generated declarations may have changed.
+	 */
+	setSchemaSnapshot(
+		root: string,
+		snapshot: SchemaSnapshot | undefined,
+	): boolean {
+		this.sobjects.setSnapshot(root, snapshot);
+		return true;
 	}
 
 	/** Forgets a file in every index. */

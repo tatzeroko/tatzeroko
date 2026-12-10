@@ -38,6 +38,62 @@ export type SObjectField = {
 	 */
 	readonly nameLength?: number;
 	readonly position: Position;
+	/**
+	 * Where the field came from when not from the workspace: an org schema
+	 * snapshot. Absent for source metadata and `.sfdx` describes.
+	 */
+	readonly origin?: SnapshotOrigin;
+};
+
+/**
+ * The org, user and capture of a schema snapshot. A describe shows what the
+ * authenticated user can see, so a field or object it lacks may still exist.
+ */
+export type SnapshotOrigin = {
+	/** The org's 15-character ID. */
+	readonly orgId: string;
+	/** The user's 15-character ID. */
+	readonly userId: string;
+	/** When the snapshot was taken, as an ISO 8601 or HTTP date. */
+	readonly capturedAt: string;
+	/** False when some objects could not be described; see `missingObjects`. */
+	readonly isComplete: boolean;
+	readonly missingObjects: ReadonlyArray<string>;
+	/** The snapshot's data file: definitions of its fields open it. */
+	readonly file: string;
+};
+
+/** A field of an object, as an org's describe gives it. */
+export type SnapshotField = {
+	readonly name: string;
+	/** The describe's field type: `string`, `double`, `reference`, … */
+	readonly type: string;
+	/** The objects a reference may point to; several for a polymorphic one. */
+	readonly referenceTo?: ReadonlyArray<string>;
+	/** The parent relationship a reference gives its object: `Account`, `Parent__r`. */
+	readonly relationshipName?: string;
+	/** Offset of the field's entry in the snapshot's file. */
+	readonly offset: number;
+	readonly position: Position;
+};
+
+/** An object of a schema snapshot. */
+export type SnapshotObject = {
+	readonly name: string;
+	readonly fields: ReadonlyArray<SnapshotField>;
+	/** Relationships other objects' lookups give this one: `Children__r`. */
+	readonly childRelationships?: ReadonlyArray<{
+		readonly name: string;
+		readonly childObject: string;
+		/** The lookup on the child object. */
+		readonly field: string;
+	}>;
+};
+
+/** An org's schema as one user saw it, for the project bound to that org. */
+export type SchemaSnapshot = {
+	readonly origin: SnapshotOrigin;
+	readonly objects: ReadonlyArray<SnapshotObject>;
 };
 
 /** An object as one project sees it, its fields merged from every source. */
@@ -54,6 +110,16 @@ type Described = {
 	readonly root: string;
 	readonly name: string;
 	readonly fields: ReadonlyMap<string, SObjectField>;
+};
+
+type SnapshotChild = NonNullable<SnapshotObject["childRelationships"]>[number];
+
+/** A snapshot object's fields by lower-case name, relationships included. */
+type SnapshotView = {
+	readonly name: string;
+	readonly fields: ReadonlyMap<string, SObjectField>;
+	/** Child relationships by lower-case name, with `__r`. */
+	readonly children: ReadonlyMap<string, SnapshotChild>;
 };
 
 /** What one object or field metadata file declares. */
@@ -99,6 +165,8 @@ export class SObjectIndex {
 	private readonly described = new Map<string, Described>();
 	/** Project root and lower-case object name to the describe file. */
 	private readonly describedBy = new Map<string, string>();
+	/** Project root to its org snapshot's objects, by lower-case name. */
+	private readonly snapshots = new Map<string, Map<string, SnapshotView>>();
 	private readonly pool = new SymbolPool();
 	/** Lower-case object name to the files that mention it. */
 	private readonly byObject = new Map<string, Set<string>>();
@@ -130,6 +198,28 @@ export class SObjectIndex {
 	setModel(model: WorkspaceModel) {
 		this.model = model;
 		this.forgetViews();
+	}
+
+	/**
+	 * Gives the project at `root` an org schema snapshot, or takes it away
+	 * with undefined. While a project has one, its `.sfdx` describes are not
+	 * used: they come from an org Tatzeroko cannot identify.
+	 */
+	setSnapshot(root: string, snapshot: SchemaSnapshot | undefined) {
+		const key = normalizePath(root);
+		this.forgetViews();
+		if (!snapshot) {
+			this.snapshots.delete(key);
+			return;
+		}
+		const objects = new Map<string, SnapshotView>();
+		for (const object of snapshot.objects) {
+			objects.set(
+				this.pool.intern(object.name.toLowerCase()),
+				snapshotView(object, snapshot.origin),
+			);
+		}
+		this.snapshots.set(key, objects);
 	}
 
 	*paths(): Generator<string> {
@@ -376,10 +466,14 @@ export class SObjectIndex {
 			}
 		}
 
-		// Describe files belong to a project; a file outside all has none.
+		// Describes belong to a project; a file outside all has none. An org
+		// snapshot replaces the project's `.sfdx` describes.
+		const snapshot = from && this.snapshots.get(from.root);
 		const describeFile =
-			from && this.describedBy.get(`${from.root}\0${wanted}`);
-		const described = describeFile && this.described.get(describeFile);
+			from && !snapshot && this.describedBy.get(`${from.root}\0${wanted}`);
+		const described =
+			snapshot?.get(wanted) ??
+			(describeFile ? this.described.get(describeFile) : undefined);
 		if (described) {
 			displayName ??= described.name;
 			// Source metadata is nearer to the code than the last describe, but
@@ -426,7 +520,12 @@ export class SObjectIndex {
 				candidates.add(isPrefixed ? `${namespace}__${object}` : object);
 			}
 		}
-		if (from) {
+		const snapshot = from && this.snapshots.get(from.root);
+		if (snapshot) {
+			for (const object of snapshot.keys()) {
+				candidates.add(object);
+			}
+		} else if (from) {
 			const prefix = `${from.root}\0`;
 			for (const key of this.describedBy.keys()) {
 				if (key.startsWith(prefix)) {
@@ -462,6 +561,12 @@ export class SObjectIndex {
 				if (this.childRelationship(object, name, fromFile)) {
 					names.add(name);
 				}
+			}
+		}
+		const children = this.snapshotOf(fromFile)?.get(target)?.children;
+		for (const child of children?.values() ?? []) {
+			if (this.childRelationship(object, child.name, fromFile)) {
+				names.add(child.name);
 			}
 		}
 		return [...names].sort((a, b) => a.localeCompare(b));
@@ -540,7 +645,25 @@ export class SObjectIndex {
 		}
 		// Two lookups with the same relationship name cannot both be meant,
 		// whether on two objects or on one.
-		return found.length === 1 ? found[0] : undefined;
+		if (found.length > 0) {
+			return found.length === 1 ? found[0] : undefined;
+		}
+
+		// Without one in the workspace, the project's org snapshot may know it.
+		const child = this.snapshotOf(fromFile)
+			?.get(target)
+			?.children.get(`${wanted}__r`);
+		if (!child) {
+			return undefined;
+		}
+		const field = this.field(child.childObject, child.field, fromFile);
+		return field ? { object: child.childObject, field } : undefined;
+	}
+
+	/** The org snapshot of the project a file belongs to. */
+	private snapshotOf(fromFile: string) {
+		const project = this.model.projectOf(fromFile);
+		return project && this.snapshots.get(project.root);
 	}
 
 	/** `parent.Children__r`, from the child's lookup. */
@@ -630,6 +753,93 @@ export class SObjectIndex {
 		return MIN_MAX_TYPES.has(type.toLowerCase()) ? type : "";
 	}
 }
+
+/**
+ * A snapshot object's fields as `object` merges them: each field typed by its
+ * describe type, and each reference also under its relationship name
+ * (`Account`, `Parent__r`), typed as its object when it names only one.
+ */
+function snapshotView(
+	object: SnapshotObject,
+	origin: SnapshotOrigin,
+): SnapshotView {
+	const fields = new Map<string, SObjectField>();
+	const relationships: SObjectField[] = [];
+	for (const field of object.fields) {
+		const only =
+			field.referenceTo?.length === 1 ? field.referenceTo[0] : undefined;
+		const apexType = DESCRIBE_APEX_TYPES.get(field.type.toLowerCase());
+		fields.set(field.name.toLowerCase(), {
+			name: field.name,
+			type: "",
+			...(apexType ? { apexType } : {}),
+			...(only ? { referenceTo: only } : {}),
+			file: origin.file,
+			offset: field.offset,
+			position: field.position,
+			origin,
+		});
+		// A polymorphic relationship gets an entry too, without a type, so that
+		// it is not read as its lookup's `Id`.
+		if (field.relationshipName) {
+			relationships.push({
+				name: field.relationshipName,
+				type: "",
+				...(only ? { apexType: only, referenceTo: only } : {}),
+				file: origin.file,
+				offset: field.offset,
+				position: field.position,
+				origin,
+			});
+		}
+	}
+	// A field of the relationship's name outranks it.
+	for (const relationship of relationships) {
+		const key = relationship.name.toLowerCase();
+		if (!fields.has(key)) {
+			fields.set(key, relationship);
+		}
+	}
+
+	const children = new Map<string, SnapshotChild>();
+	for (const child of object.childRelationships ?? []) {
+		if (/__r$/i.test(child.name)) {
+			children.set(child.name.toLowerCase(), child);
+		}
+	}
+	return { name: object.name, fields, children };
+}
+
+/**
+ * Apex types of describe field types, by lower-case type. A type not listed
+ * gets none rather than a likely one.
+ */
+const DESCRIBE_APEX_TYPES = new Map([
+	["id", "Id"],
+	["reference", "Id"],
+	["string", "String"],
+	["textarea", "String"],
+	["picklist", "String"],
+	["multipicklist", "String"],
+	["combobox", "String"],
+	["email", "String"],
+	["phone", "String"],
+	["url", "String"],
+	["encryptedstring", "String"],
+	["boolean", "Boolean"],
+	["int", "Integer"],
+	["long", "Long"],
+	["double", "Decimal"],
+	["currency", "Decimal"],
+	["percent", "Decimal"],
+	["date", "Date"],
+	["datetime", "Datetime"],
+	["time", "Time"],
+	["base64", "Blob"],
+	["location", "Location"],
+	["address", "Address"],
+	["anytype", "Object"],
+]);
 
 /** Field types MIN and MAX roll-ups take, by lower-case type. */
 const MIN_MAX_TYPES = new Set([
