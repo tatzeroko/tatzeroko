@@ -1,7 +1,8 @@
 # 7. A shared Rust core as a future option
 
 Status: **accepted as a future option** (2026-12-11). It is not an approved migration. Core stays in TypeScript
-until a separate decision adopts Rust for a specific part.
+until a separate decision adopts Rust for a specific part. [Decision 8](0008-rust-workspace.md) sets up the
+workspace and its conformance contract.
 
 ## Decision
 

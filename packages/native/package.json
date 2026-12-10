@@ -1,0 +1,25 @@
+{
+	"name": "@tatzeroko/native",
+	"private": true,
+	"description": "One TypeScript API over tatzeroko-core's Node-API addon and its WebAssembly build.",
+	"version": "0.0.0",
+	"author": "Tatzeroko Contributors",
+	"license": "Apache-2.0",
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"files": [
+		"dist",
+		"artifacts"
+	],
+	"scripts": {
+		"build": "tsc",
+		"build:rust": "node scripts/build-rust.mjs",
+		"record:conformance": "node scripts/record-conformance.mjs",
+		"test:conformance": "vitest run"
+	},
+	"devDependencies": {
+		"@tatzeroko/core": "workspace:*",
+		"@types/node": "^25.0.3",
+		"typescript": "^5.9.3"
+	}
+}

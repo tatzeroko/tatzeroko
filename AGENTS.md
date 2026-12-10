@@ -13,6 +13,7 @@ components and metadata. How the packages fit together is in
 | `packages/core` | Everything Salesforce-specific; no editor or LSP code. Bundled into the server. |
 | `packages/language-server` | LSP server over core; also answers the extension's TypeScript 7 requests. |
 | `packages/typescript-plugin` | tsserver plugin serving declarations from memory. |
+| `packages/native` | One TypeScript API over the Rust crates' Node-API and WebAssembly builds ([decision 8](docs/decisions/0008-rust-workspace.md)). |
 | `packages/tatzeroko-vscode` | The VS Code extension. |
 
 ## Commands
@@ -24,6 +25,8 @@ pnpm test                       # unit tests, without the extension
 pnpm typecheck
 pnpm lint                       # Biome lint and format; pnpm lint:fix applies fixes
 pnpm -C packages/<name> test    # one package
+cargo test --workspace          # Rust crates; fmt and clippy as in ci.yml
+pnpm -C packages/native build:rust && pnpm -C packages/native test:conformance
 ```
 
 Extension integration suites run only through

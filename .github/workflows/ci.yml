@@ -96,6 +96,49 @@ jobs:
           done
       - run: node scripts/smoke-packages.mjs --tarballs "$RUNNER_TEMP/tarballs" --node "$NODE_UNDER_TEST"
 
+  # The Rust workspace: format, lints and Cargo's tests, which compare the
+  # lexer with recordings of core's (packages/native/conformance).
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      # rustup installs the toolchain rust-toolchain.toml pins, with its components and targets.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p tatzeroko-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  # Both bindings, built and loaded on each system, against core's TypeScript
+  # lexer: the conformance inputs and generated text with lone surrogates.
+  rust-bindings:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # The version Cargo.lock pins for the wasm-bindgen crate.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tatzeroko/core build
+      - run: pnpm --filter @tatzeroko/native build:rust
+      - run: pnpm --filter @tatzeroko/native build
+      - run: pnpm --filter @tatzeroko/native test:conformance
+
   # The VSIX, built as the release builds it, installed into a throwaway VS Code
   # and tested there; the source tree is not loaded. Kept as an artifact for
   # trying a change by hand.
