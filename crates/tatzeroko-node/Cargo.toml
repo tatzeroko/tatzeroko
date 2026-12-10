@@ -15,7 +15,8 @@ crate-type = ["cdylib"]
 workspace = true
 
 [dependencies]
-tatzeroko-core = { path = "../tatzeroko-core" }
+tatzeroko-core = { path = "../tatzeroko-core", features = ["parallel"] }
+rayon = "1"
 napi = { version = "3", default-features = false, features = ["napi4"] }
 napi-derive = "3"
 

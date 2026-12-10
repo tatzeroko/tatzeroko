@@ -92,7 +92,8 @@ const MAX_TYPE_DEPTH = 32;
 /** Apex allows one level; the slack keeps half-typed code navigable. */
 const MAX_CLASS_DEPTH = 8;
 /** One frozen empty list shared by every empty field, so empty fields allocate nothing. */
-const NONE: readonly never[] = Object.freeze([]);
+/** The one empty list facts share, rather than an array per empty field. */
+export const NONE: readonly never[] = Object.freeze([]);
 
 const LPAREN = 40;
 const RPAREN = 41;
@@ -125,13 +126,24 @@ export function extractApexFacts(
 	parser.compilationUnit();
 
 	return {
-		types: parser.types.map((type) =>
-			type.members.some(isAuraEnabled)
-				? { ...type, members: expose(type.members, text) }
-				: type,
-		),
+		types: exposeTypes(parser.types, text),
 		symbols: collectSymbols(tokens, pool),
 	};
+}
+
+/**
+ * Types with their `@AuraEnabled` members' `exposed` set, as the last step
+ * of extraction wherever the declarations were read.
+ */
+export function exposeTypes(
+	types: ReadonlyArray<ApexType>,
+	text: string,
+): ApexType[] {
+	return types.map((type) =>
+		type.members.some(isAuraEnabled)
+			? { ...type, members: expose(type.members, text) }
+			: type,
+	);
 }
 
 /** Records what declarations need, so they never have to read the file again. */
@@ -669,7 +681,10 @@ class Parser {
 			}
 		}
 
-		this.p++;
+		// At the end of a truncated file there is no `)` to consume.
+		if (this.p < this.t.count) {
+			this.p++;
+		}
 		return parsed.length ? parsed.slice() : NONE;
 	}
 

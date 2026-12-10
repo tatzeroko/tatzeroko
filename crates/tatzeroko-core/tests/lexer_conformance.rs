@@ -1,5 +1,5 @@
 //! The Rust lexer against what core's TypeScript lexer recorded for each
-//! input in `packages/native/conformance/lexer` (see `record-conformance.mjs`).
+//! input in `packages/native/conformance/apex` (see `record-conformance.mjs`).
 
 use std::fmt::Write as _;
 use std::fs;
@@ -28,13 +28,13 @@ fn describe(text: &str) -> String {
 #[test]
 fn matches_the_typescript_lexer_on_every_recorded_input() {
     let folder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/native/conformance/lexer");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/native/conformance/apex");
     let mut compared = 0;
     for entry in fs::read_dir(&folder).unwrap() {
         let path = entry.unwrap().path();
         if path
             .extension()
-            .is_some_and(|extension| extension == "tokens")
+            .is_some_and(|extension| extension == "tokens" || extension == "facts")
         {
             continue;
         }

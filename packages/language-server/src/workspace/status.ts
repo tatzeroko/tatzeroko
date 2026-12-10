@@ -7,7 +7,6 @@ import type {
 	DependencyStatus,
 	ServiceStatus,
 	WorkspaceContext,
-	WorkspaceState,
 } from "./types";
 
 const BYTES_PER_MEGABYTE = 1048576;
@@ -65,7 +64,10 @@ const dependenciesOf = (
 	);
 
 /** Counts, timings and manifest problems, for people diagnosing a problem. */
-export const createStatus = (state: WorkspaceState): ServiceStatus => {
+export const createStatus = ({
+	options,
+	state,
+}: WorkspaceContext): ServiceStatus => {
 	const { model, named } = state.workspace;
 	const memory = process.memoryUsage();
 
@@ -88,6 +90,10 @@ export const createStatus = (state: WorkspaceState): ServiceStatus => {
 		named: countBy(named.all(), ({ kind }) => kind),
 		modules: moduleCount,
 		...(state.lastScan ? { lastScan: state.lastScan } : {}),
+		apexFacts: {
+			backend: options.apexFacts?.name ?? "typescript",
+			...(state.apexFactsFailure ? { failure: state.apexFactsFailure } : {}),
+		},
 		memoryMB: {
 			heap: toMegabytes(memory.heapUsed),
 			rss: toMegabytes(memory.rss),

@@ -1,0 +1,39 @@
+# Fuzz targets for tatzeroko-core, run by cargo-fuzz on a nightly toolchain in
+# the scheduled fuzz workflow. Not a workspace member, so the production
+# toolchain stays stable.
+[package]
+name = "tatzeroko-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tatzeroko-core = { path = "../crates/tatzeroko-core" }
+
+[[bin]]
+name = "lexers"
+path = "fuzz_targets/lexers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "facts"
+path = "fuzz_targets/facts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reparse"
+path = "fuzz_targets/reparse.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

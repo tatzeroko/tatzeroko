@@ -1,7 +1,7 @@
 # 8. A maintained Rust workspace beside TypeScript core
 
-Status: **accepted** for the workspace, bindings and conformance contract (2026-12-10). The first subsystem to
-answer in editors is **proposed** below and needs its own approval. Builds on [decision 7](0007-rust-core-option.md).
+Status: **accepted** (2026-12-10): the workspace, bindings and conformance contract, and Apex facts as the
+first subsystem. Builds on [decision 7](0007-rust-core-option.md).
 
 ## Decision
 
@@ -12,12 +12,16 @@ answer in editors is **proposed** below and needs its own approval. Builds on [d
   - `crates/tatzeroko-node` is the Node-API binding, built with napi-rs 3.
   - `crates/tatzeroko-wasm` is the WebAssembly binding, built with wasm-bindgen.
   - Both bindings only convert values.
-- `packages/native` is one TypeScript API over both builds (`loadBackend`, `loadPreferredBackend`). It prefers the
-  addon and falls back to WebAssembly. When neither was built it returns nothing, and callers keep TypeScript.
+- `packages/native` is one TypeScript API over both builds (`loadBackend`). It loads the build it is asked for, or
+  throws. Choosing a build and falling back to TypeScript belong to the caller, which reports the failure.
 - Offsets are UTF-16 code units, as JavaScript counts them, on both sides of the boundary.
-- **TypeScript core is the reference.** Rust code answers nothing in editors until it matches core:
-  - on recorded conformance inputs (`packages/native/conformance`), in `cargo test`;
+- **TypeScript core is the reference for well-formed code.** Rust code answers nothing in editors until it
+  matches core:
+  - on recorded conformance inputs (`packages/native/conformance/apex`), in `cargo test`;
   - through both bindings, on generated text and, locally, the corpora of `scripts/core-baseline.mjs`.
+
+  On damaged code the two recover differently, and core is not assumed right: differences are scored against
+  the undamaged file (see the facts evidence below).
 
 ## Evidence
 
@@ -48,21 +52,99 @@ Node 24, over 1,497 Apex files and 18.5 M UTF-16 units of the five corpora; medi
 - **A defect the contract caught.** napi-rs keeps Node-API's NUL terminator in the UTF-16 buffer, so a comment
   running to the end of a file ended one unit late. The corpora missed it; a recorded edge case did not.
 
-## Proposed: the first subsystem
+## The first subsystem: Apex facts
 
-**Apex facts for workspace indexing**: `tokenize` plus `extractApexFacts`, as one call per batch of files.
+**Apex facts for workspace indexing**: what `extractApexFacts` reads, from a syntax tree.
 - **Why it comes first.**
-  - It is the coarse operation decision 7 measured: 39–51 ms against 91–105 ms for NPSP, before Rayon.
-  - Its inputs and outputs are already pure data.
+  - It is the coarse operation decision 7 measured.
+  - Its inputs and outputs are pure data.
   - The baseline compares its answers record by record.
-- **Prerequisites before it answers in editors:**
-  - a facts port with conformance on the corpora;
-  - interning that keeps the symbol pool's ids;
-  - per-platform addons in the VSIX, with the WebAssembly fallback;
-  - a setting that keeps TypeScript as the default until the measurements hold.
-- **Not yet:** incremental parsing and the syntax tree of experiments C and D. They keep their
-  differential tests and follow once facts conform, since a tree no TypeScript code reads cannot be checked
-  against core.
+- **The syntax tree of experiments C and D is part of it** (`crates/tatzeroko-core/src/syntax`):
+  - a lossless lexer: every byte belongs to exactly one token, trivia included;
+  - an event parser with error recovery and a nesting limit;
+  - a compact tree of parallel arrays with explicit syntax kinds;
+  - block-local incremental reparsing.
+
+  `facts::extract` reads the tree. It returns names as written and offsets in UTF-16 code units. TypeScript
+  keeps interning into the symbol pool and the `@AuraEnabled` exposure step.
+- **Checks.**
+  - `cargo test`:
+    - the facts core recorded for each conformance input;
+    - recovery cases;
+    - properties: names lie at their offsets, results are deterministic, the tree rebuilds its text, and
+      incremental reparsing equals a full parse;
+    - 20,000 levels of nesting.
+  - Both bindings against core on the conformance inputs (`test:conformance`) and, locally, every corpus file
+    (`TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora`); against each other on damaged text.
+  - `.github/workflows/fuzz.yml` fuzzes the lexers, facts and reparsing nightly.
+- **Answering in editors**, behind `tatzeroko.experimental.apexFactsBackend` (see
+  [architecture](../architecture.md#rust-builds-experimental)):
+  - done:
+    - batched calls;
+    - decoding into the symbol pool's own ids;
+    - an explicit setting, with TypeScript the default;
+    - failures logged and shown in the status, never masked;
+  - still open: per-platform addons in the VSIX.
+- **Fallback.** A build that is missing or fails falls back to TypeScript, not to WebAssembly. TypeScript is the
+  faster of the two and the reference. WebAssembly stays selectable, for comparison.
+
+### Facts evidence
+
+Apple M5 Pro, Node 24; the 1,497 Apex files and 18.5 M UTF-16 units of the five corpora.
+
+- **Well-formed files.** All 1,497 give the same facts as core, through both bindings.
+- **Damaged files.** 5,975 truncations and insertions, scored against the facts of the undamaged file:
+
+  | | Real declarations lost | Declarations invented | Files where it does worse |
+  |---|---|---|---|
+  | core | 20,700 of 98,770 | 2,323 | 1,371 |
+  | Rust | 8,829 | 1,874 | 118 |
+
+  - Core's remaining advantages are mostly fields invented from locals, such as `ex` in a `catch`.
+  - Rust's are recovery trade-offs: an unterminated quote, an inserted brace, comment prose read as fields.
+  - Core also gives `end: 0` for a type in a truncated file; Rust ends it at its last token.
+- **Speed** (criterion in Rust; medians of 9 passes through Node):
+
+  | Work, whole corpus | Time |
+  |---|---|
+  | Rust: core-compatible tokens / lossless lexing | 28 ms / 17 ms |
+  | Rust: lexing and parsing | 46 ms |
+  | Rust: facts, from text | 74 ms |
+  | Core: `extractApexFacts`, interning included | 119 ms |
+  | Addon: `extractFacts`, one file per call, objects | 100 ms |
+  | WebAssembly: `extractFacts`, one file per call, JSON | 138 ms |
+
+  - The addon spends about 26 ms building objects. Hence the batched, Rust-owned design: per-file calls are
+    for conformance.
+  - Within Rust's 74 ms, the identifier set takes 22 ms.
+- **Batches, end to end.** Each pass extracts, crosses the boundary once per batch, decodes and interns into a
+  symbol pool, so the result is what the index stores. Medians of 9 passes; the M5 Pro has 18 cores.
+
+  | Build | Batches of 32 (as the server reads) | Batches of 256 |
+  |---|---|---|
+  | Core, one file at a time | 120 ms | 118 ms |
+  | Native, 1 thread | 114 ms | 107 ms |
+  | Native, 2 threads | 85 ms | 77 ms |
+  | Native, 4 threads | 70 ms | 61 ms |
+  | Native, 8 threads | 68 ms | 54 ms |
+  | WebAssembly | 155 ms | 150 ms |
+
+  - At 8 threads and batches of 64, extraction and transfer take 30 ms, and decoding and interning 26 ms. The
+    decoding builds the JavaScript objects the index keeps, so it is the floor for any build.
+  - The server uses at most four threads: at its batch size they give nearly all of eight's gain.
+- **Same answers.** The Rust encoding equals core's reference encoding (`encodeApexFacts`), string for string and
+  number for number, on every corpus file through both builds.
+
+  `scripts/core-baseline.mjs` records with `TATZEROKO_APEX_FACTS=native` and without it. On the five corpora and
+  the extension's fixture, the two recordings are identical: 64,922 records, among them the resolution of every
+  Apex identifier, definitions, hovers, references and generated typings.
+- **In VS Code.** The `rust-native` suite sets the backend to native. On VS Code 1.150 on macOS, the forked
+  language server loaded the addon, indexed through it and answered go to definition. CI runs the suite on Linux,
+  macOS and Windows.
+- **Memory.** A retained document (text, tree and UTF-16 map) is 3.1× its source: 58 MB for the corpora, 2.6 M
+  tokens and 1.3 M nodes.
+- **Sizes.** The addon is 0.66 MB on darwin-arm64; the WebAssembly module is 155 kB (51 kB gzip), against 26 kB
+  for the lexer alone.
 
 ## Packaging, still open
 

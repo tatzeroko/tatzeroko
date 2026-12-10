@@ -1,0 +1,2 @@
+type|trigger|AccountTrigger|-|8|104|||Account
+ids|trigger accounttrigger on account before insert after update accounthandler run new
