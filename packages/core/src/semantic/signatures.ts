@@ -29,7 +29,8 @@ export type SignatureHelp = {
  * workspace declarations: platform methods are not described.
  *
  * The active signature is the overload the resolver selects for a closed
- * call when it selects exactly one; otherwise the first, in declaration
+ * call when it selects exactly one; otherwise the one the arguments written
+ * so far fit best (`preferredOverload`); otherwise the first, in declaration
  * order, with a parameter at the active position, or the first.
  */
 export function signatureHelpAt(
@@ -61,6 +62,14 @@ export function signatureHelpAt(
 		}
 	}
 	if (activeSignature < 0) {
+		activeSignature = preferredOverload(
+			resolver,
+			targets,
+			tree.a[call.node],
+			offset,
+		);
+	}
+	if (activeSignature < 0) {
 		activeSignature = targets.findIndex(
 			({ member }) => member.params.length > activeParameter,
 		);
@@ -70,6 +79,24 @@ export function signatureHelpAt(
 		activeSignature: Math.max(0, activeSignature),
 		activeParameter,
 	};
+}
+
+/**
+ * The overload the arguments written before the offset fit best: the first
+ * that every known one matches exactly, else the first none certainly
+ * misfits; -1 when all do. Only overloads with a parameter for each argument,
+ * the one being written included, are considered.
+ */
+function preferredOverload(
+	resolver: FileResolver,
+	targets: ReadonlyArray<MemberOf>,
+	open: number,
+	offset: number,
+): number {
+	const args = resolver.argumentsBefore(open, offset);
+	const fits = targets.map((target) => resolver.fitsArguments(target, args));
+	const exact = fits.indexOf("exact");
+	return exact >= 0 ? exact : fits.indexOf("maybe");
 }
 
 function toSignature({ owner, member }: MemberOf): Signature {

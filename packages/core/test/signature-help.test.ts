@@ -20,6 +20,12 @@ const FILES: Record<string, string> = {
 	"/w/app/classes/Child.cls": `public class Child extends Lib {
 	public void own(Decimal amount) {}
 }`,
+	"/w/app/classes/Picker.cls": `public class Picker {
+	public void take(Account a) {}
+	public void take(Contact c) {}
+	public void pair(Integer i, Account a) {}
+	public void pair(String s, Contact c) {}
+}`,
 	"/w/app/classes/Plain.cls": `public class Plain {
 	public void go() {}
 }`,
@@ -91,6 +97,36 @@ describe("signature help: overloads and the active one", () => {
 			active: "Integer twice(Integer value, Integer times)",
 			parameter: 1,
 		});
+	});
+});
+
+describe("signature help: the arguments written so far", () => {
+	const active = (body: string) =>
+		helpAt(body, "Picker p; Contact person; Object o;")?.active;
+
+	it("prefers the overload a cast argument fits, open or closed", () => {
+		for (const body of ["p.take((Contact) null|", "p.take((Contact) null|)"]) {
+			expect(active(body), body).toBe("void take(Contact c)");
+		}
+		expect(active("p.take((Account) null|")).toBe("void take(Account a)");
+	});
+
+	it("prefers the overload earlier arguments fit in an open call", () => {
+		expect(active("p.take(person|")).toBe("void take(Contact c)");
+		expect(active("p.pair('s', |")).toBe("void pair(String s, Contact c)");
+		expect(active("p.pair((String) o, |")).toBe(
+			"void pair(String s, Contact c)",
+		);
+		expect(active("p.pair(1, |")).toBe("void pair(Integer i, Account a)");
+	});
+
+	it("keeps the first with a parameter there when nothing is known", () => {
+		expect(active("p.take(o|")).toBe("void take(Account a)");
+		expect(active("p.pair(o, |")).toBe("void pair(Integer i, Account a)");
+		// An argument whose brackets are still open is unknown.
+		expect(active("p.pair(new List<Object>{ o, person|")).toBe(
+			"void pair(Integer i, Account a)",
+		);
 	});
 });
 
