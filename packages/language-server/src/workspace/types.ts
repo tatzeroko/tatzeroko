@@ -1,6 +1,7 @@
 import type {
 	ApexCompletion,
 	ProjectTypings,
+	SchemaSnapshot,
 	SemanticWorkspace,
 	SignatureHelp,
 	Span,
@@ -136,6 +137,14 @@ export type WorkspaceService = {
 		targetFile: string,
 	) => boolean;
 
+	/**
+	 * Gives projects their org schema snapshots, or takes them away with
+	 * undefined, by project root. They outlive rescans.
+	 */
+	readonly setSchemaSnapshots: (
+		snapshots: ReadonlyMap<string, SchemaSnapshot | undefined>,
+	) => void;
+
 	/** Unsaved text of an open file, keyed by normalized path. */
 	readonly openText: (file: string) => string | undefined;
 	/** Unsaved text of a file, or its text on disk. */
@@ -155,6 +164,8 @@ export type WorkspaceState = {
 	workspace: SemanticWorkspace;
 	/** Unsaved editor text, which outranks the file on disk. */
 	readonly openDocuments: Map<string, string>;
+	/** Org schema snapshots by project root, applied to every workspace built. */
+	readonly schemaSnapshots: Map<string, SchemaSnapshot>;
 	/**
 	 * Files whose last read failed other than by being missing, so that each
 	 * failure is logged once. A file leaves when it is next read or found

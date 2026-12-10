@@ -7,6 +7,7 @@ import type {
 	TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import type { ConnectedSchemas } from "./connected";
 import type { NativeOverlay } from "./native-overlay";
 import type { RoutingOptions } from "./routing";
 import type { WorkspaceService } from "./workspace";
@@ -24,6 +25,8 @@ export type ServerOptions = RoutingOptions & {
  */
 type ServerState = {
 	service?: WorkspaceService;
+	/** Org schema snapshots of bound projects, read from the client's cache. */
+	readonly connected: ConnectedSchemas;
 	overlay?: NativeOverlay;
 	options: ServerOptions;
 	canWatchFiles: boolean;

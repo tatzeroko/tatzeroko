@@ -11,7 +11,7 @@ import {
 	templateCompletion,
 	templateHover,
 } from "./queries";
-import { enqueue } from "./schedule";
+import { enqueue, schedulePublish } from "./schedule";
 import { createStatus } from "./status";
 import type {
 	WorkspaceContext,
@@ -39,6 +39,7 @@ export const createWorkspaceService = (
 			roots: options.roots.map(normalizePath),
 			workspace: new SemanticWorkspace(),
 			openDocuments: new Map(),
+			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),
 			publishedJson: "",
 			typings: [],
@@ -96,6 +97,21 @@ export const createWorkspaceService = (
 			sameProject(state, sourceFile, targetFile),
 		declaresDependency: (sourceFile, targetFile) =>
 			declaresDependency(state, sourceFile, targetFile),
+
+		setSchemaSnapshots: (snapshots) => {
+			for (const [root, snapshot] of snapshots) {
+				const key = normalizePath(root);
+				if (snapshot) {
+					state.schemaSnapshots.set(key, snapshot);
+				} else {
+					state.schemaSnapshots.delete(key);
+				}
+				state.workspace.setSchemaSnapshot(key, snapshot);
+			}
+			if (snapshots.size > 0) {
+				schedulePublish(context);
+			}
+		},
 
 		openText: (file) => state.openDocuments.get(file),
 		readText: (file) => readText(context, file),

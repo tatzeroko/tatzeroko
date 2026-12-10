@@ -39,6 +39,7 @@ const decorateStatus = ({ connection, state }: ServerContext) => {
 				signatureHelp: options.apexSignatureHelp ?? "auto",
 				salesforceApex: options.salesforceApex ?? "unknown",
 			},
+			connected: state.connected.status(),
 		};
 	});
 };

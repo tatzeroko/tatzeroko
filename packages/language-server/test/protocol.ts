@@ -8,6 +8,7 @@ import {
 	TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { createConnectedSchemas } from "../src/connected";
 import type { ServerContext } from "../src/context";
 import { decorateLanguageHandlers } from "../src/handlers";
 import { decorateLifecycle } from "../src/lifecycle";
@@ -51,6 +52,7 @@ export const startProtocolSession = async ({
 		documents,
 		state: {
 			options: {},
+			connected: createConnectedSchemas(),
 			canWatchFiles: false,
 			canFollowWorkspaceFolders: false,
 		},

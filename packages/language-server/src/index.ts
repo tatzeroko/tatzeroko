@@ -4,6 +4,7 @@ import {
 	TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { createConnectedSchemas } from "./connected";
 import type { ServerContext } from "./context";
 import { decorateLanguageHandlers } from "./handlers";
 import { decorateLifecycle } from "./lifecycle";
@@ -22,6 +23,9 @@ export const startServer = (): void => {
 		documents,
 		state: {
 			options: {},
+			connected: createConnectedSchemas({
+				log: (message) => connection.console.error(message),
+			}),
 			canWatchFiles: false,
 			canFollowWorkspaceFolders: false,
 		},
