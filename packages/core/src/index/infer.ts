@@ -26,6 +26,7 @@ const SEMI = 59;
 const EQ = 61;
 const COLON = 58;
 const PLUS = 43;
+const AT = 64;
 
 /** A type as written in `file`, whose names resolve from there. */
 export type TypeUse = { readonly type: string; readonly file: string };
@@ -109,7 +110,8 @@ type Scope = {
 	readonly pending: ReadonlyMap<string, Variable> | undefined;
 	readonly parameters: ReadonlyArray<{ name: string; type: string }>;
 	readonly parameterOffset: number;
-	/** Offset of the `)` of the member's parameter list, or -1. */
+	/** Offsets of the `(` and `)` of the member's parameter list, or -1. */
+	readonly parameterListStart: number;
 	readonly parameterListEnd: number;
 	/** With a wanted name, its declaration at the token itself. */
 	readonly declaredAt?: Variable;
@@ -154,6 +156,18 @@ const NOT_A_TYPE = new Set([
  * is an accessor, never a local `set` of type `private`.
  */
 const ACCESS_MODIFIERS = new Set(["private", "protected", "public", "global"]);
+
+/** Modifiers that may precede a method declared in anonymous Apex. */
+const METHOD_MODIFIERS = new Set([
+	...ACCESS_MODIFIERS,
+	"static",
+	"final",
+	"virtual",
+	"override",
+	"abstract",
+	"testmethod",
+	"webservice",
+]);
 
 /** Words before `(` that open a statement header, not a call. */
 const KEYWORDS_BEFORE_PAREN = new Set([
@@ -1517,7 +1531,9 @@ export class FileResolver {
 						declaration.offset,
 						declaration.offset + word.length,
 					),
-					isParameter: declaration.offset < scope.parameterListEnd,
+					isParameter:
+						declaration.offset > scope.parameterListStart &&
+						declaration.offset < scope.parameterListEnd,
 				});
 			}
 		}
@@ -1558,6 +1574,7 @@ export class FileResolver {
 		let scanStart = 0;
 		let parameters: ReadonlyArray<{ name: string; type: string }> = [];
 		let parameterOffset = 0;
+		let parameterListStart = -1;
 		let parameterListEnd = -1;
 		if (type) {
 			let currentMember: ApexMember | undefined;
@@ -1575,6 +1592,7 @@ export class FileResolver {
 				parameterOffset = currentMember.offset;
 				const open = scanStart + 1;
 				if (this.kind(open) === LPAREN && this.pairs[open] > open) {
+					parameterListStart = this.tokens.start[open];
 					parameterListEnd = this.tokens.start[this.pairs[open]];
 				}
 			} else if (type.kind === "trigger") {
@@ -1650,13 +1668,71 @@ export class FileResolver {
 				}
 				continue;
 			}
+			if (
+				tokenKind === LPAREN &&
+				!type &&
+				scopes.length === 1 &&
+				this.isAnonymousMethodHeader(i)
+			) {
+				// Anonymous Apex declares methods outside any type: their
+				// parameters are header variables of the method's body.
+				const close = this.pairs[i];
+				parameterListStart = this.tokens.start[i];
+				parameterListEnd = this.tokens.start[close];
+				let typeStart = i + 1;
+				while (typeStart < close) {
+					const nameToken = this.typeEnd(typeStart);
+					const afterName = this.kind(nameToken + 1);
+					if (
+						nameToken < 0 ||
+						this.kind(nameToken) !== Kind.Ident ||
+						(afterName !== COMMA && afterName !== RPAREN)
+					) {
+						break;
+					}
+					const declaredWord = this.word(nameToken);
+					const isWanted =
+						wanted === undefined
+							? nameToken < token
+							: nameToken <= token && declaredWord === wanted;
+					if (isWanted) {
+						const declaration = {
+							type: this.join(typeStart, nameToken - 1),
+							offset: this.tokens.start[nameToken],
+						};
+						if (nameToken === token) {
+							return {
+								scopes: [],
+								pending: undefined,
+								parameters: [],
+								parameterOffset,
+								parameterListStart,
+								parameterListEnd,
+								declaredAt: declaration,
+							};
+						}
+						pending ??= new Map();
+						pending.set(declaredWord, declaration);
+					}
+					typeStart = nameToken + 2;
+				}
+				headerEnd = close;
+				headerDepth = scopes.length;
+				if (close >= token) {
+					break;
+				}
+				i = close;
+				continue;
+			}
 			if (tokenKind !== Kind.Ident) {
 				continue;
 			}
 
 			// A declaration's type starts a statement or a header.
 			const previousKind = this.kind(i - 1);
+			// `Eof` before the first token: an anonymous script's first statement.
 			const startsStatement =
+				previousKind === Kind.Eof ||
 				previousKind === LBRACE ||
 				previousKind === RBRACE ||
 				previousKind === SEMI ||
@@ -1719,6 +1795,7 @@ export class FileResolver {
 						pending: undefined,
 						parameters: [],
 						parameterOffset,
+						parameterListStart,
 						parameterListEnd,
 						declaredAt: declaration,
 					};
@@ -1746,7 +1823,61 @@ export class FileResolver {
 			}
 		}
 
-		return { scopes, pending, parameters, parameterOffset, parameterListEnd };
+		return {
+			scopes,
+			pending,
+			parameters,
+			parameterOffset,
+			parameterListStart,
+			parameterListEnd,
+		};
+	}
+
+	/**
+	 * Whether a `(` opens the parameter list of a method declared at the top
+	 * level of anonymous Apex: `[annotations] [modifiers] Type name(…) {`,
+	 * the declaration starting the statement.
+	 */
+	private isAnonymousMethodHeader(open: number): boolean {
+		const close = this.pairs[open];
+		const name = open - 1;
+		if (
+			close <= open ||
+			this.kind(close + 1) !== LBRACE ||
+			this.kind(name) !== Kind.Ident ||
+			KEYWORDS_BEFORE_PAREN.has(this.word(name))
+		) {
+			return false;
+		}
+
+		let start = name;
+		while (start > 0) {
+			const previous = this.kind(start - 1);
+			if (previous === SEMI || previous === LBRACE || previous === RBRACE) {
+				break;
+			}
+			start--;
+		}
+		// Skip modifiers and annotations, `@Future(callout=true)` included.
+		for (;;) {
+			if (
+				this.kind(start) === Kind.Ident &&
+				METHOD_MODIFIERS.has(this.word(start))
+			) {
+				start++;
+			} else if (
+				this.kind(start) === AT &&
+				this.kind(start + 1) === Kind.Ident
+			) {
+				start += 2;
+				if (this.kind(start) === LPAREN && this.pairs[start] > start) {
+					start = this.pairs[start] + 1;
+				}
+			} else {
+				break;
+			}
+		}
+		return start < name && this.typeEnd(start) === name;
 	}
 
 	/**

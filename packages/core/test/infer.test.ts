@@ -461,6 +461,84 @@ describe("FileResolver: variables in scope", () => {
 	});
 });
 
+describe("FileResolver: methods of anonymous Apex", () => {
+	const SCRIPT = "/w/scripts/anon.cls";
+	/** `name type` of each variable in scope at `|` in a script. */
+	function variablesInScript(text: string): string[] {
+		const offset = text.indexOf("|");
+		const source = text.replace("|", "");
+		workspace.update(SCRIPT, source);
+		return workspace
+			.resolver(SCRIPT, source)
+			.variablesAt(offset)
+			.map(
+				({ name, type, isParameter }) =>
+					`${name} ${type}${isParameter ? " (parameter)" : ""}`,
+			)
+			.sort();
+	}
+	/** The declaration offset and type of the variable at `|` in a script. */
+	function variableInScript(text: string): string[] {
+		const { resolver, offset } = at(text, SCRIPT);
+		return resolver
+			.at(offset)
+			.references.map((reference) =>
+				reference.kind === "variable"
+					? `${reference.use.type} at ${reference.offset}`
+					: describeReference(reference),
+			);
+	}
+
+	it("puts every parameter of a top-level method in scope of its body", () => {
+		expect(
+			variablesInScript(
+				"void helper(Integer count, Map<String, Svc> byName, String label) { | }",
+			),
+		).toEqual([
+			"byName Map<String,Svc> (parameter)",
+			"count Integer (parameter)",
+			"label String (parameter)",
+		]);
+	});
+
+	it("resolves a later parameter to its own declaration", () => {
+		const script =
+			"static void helper(Integer count, String label) { System.debug(|label); }";
+		expect(variableInScript(script)).toEqual([
+			`String at ${script.indexOf("label")}`,
+		]);
+	});
+
+	it("reads methods after modifiers and annotations", () => {
+		expect(
+			variablesInScript(
+				"@TestVisible\nprivate static List<Svc> load(Id first, Id second) { | }",
+			),
+		).toEqual(["first Id (parameter)", "second Id (parameter)"]);
+	});
+
+	it("keeps parameters to their method's body", () => {
+		expect(
+			variablesInScript(
+				"void helper(Integer count, String label) { }\nString after;\n|",
+			),
+		).toEqual(["after String"]);
+	});
+
+	it("reads a declaration that starts the script", () => {
+		expect(variablesInScript("Svc first;\n|")).toEqual(["first Svc"]);
+	});
+
+	it("reads no parameters from calls or statement headers", () => {
+		expect(
+			variablesInScript("Integer n = 1;\nif (n > 0) { | }\nhelper(n, label) ;"),
+		).toEqual(["n Integer"]);
+		expect(
+			variablesInScript("Svc s;\nwhile (s != null) { System.runAs(u) { | } }"),
+		).toEqual(["s Svc"]);
+	});
+});
+
 describe("FileResolver: a static field and an inner type of one name", () => {
 	it("reads the name as the field in an expression", () => {
 		expect(references("String n = Holder.|state.lastName;")).toEqual([
