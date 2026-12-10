@@ -27,6 +27,10 @@ const FILES: Record<string, string> = {
 		"Lookup",
 		"<referenceTo>Order__c</referenceTo><relationshipName>Kids</relationshipName>",
 	),
+	"/w/app/objects/Order__c/fields/ns__Code__c.field-meta.xml": field(
+		"ns__Code__c",
+		"Text",
+	),
 	"/w/app/classes/Base.cls": `public virtual class Base {
 	public String id;
 	public virtual Base self() { return this; }
@@ -240,6 +244,77 @@ describe("FileResolver: scope", () => {
 				"List<Order__c> r = [SELECT Id FROM Order__c]; Svc after; after.|id;",
 			),
 		).toBe("Svc");
+	});
+
+	it("binds no SOQL field name to a local of the same name", () => {
+		// `Total__c = :total__c`: the field is SOQL, the bind is Apex (#173).
+		const query = (marked: string) =>
+			`Decimal total__c; List<Order__c> r = [SELECT Id FROM Order__c WHERE ${marked}];`;
+		expect(references(query("|Total__c = :total__c"))).toEqual([]);
+		expect(references(query("Total__c = :|total__c"))).toEqual([
+			"variable Decimal",
+		]);
+		// In a subquery, and in a query inside a bind, too.
+		expect(
+			references(
+				"Integer n; List<Order__c> r = [SELECT Id, (SELECT |N FROM Kids__r) FROM Order__c];",
+			),
+		).toEqual([]);
+		expect(
+			references(
+				"Integer n; List<Order__c> r = [SELECT Id FROM Order__c WHERE Id IN :new Set<Id>{ [SELECT |N FROM Order__c][0].Id }];",
+			),
+		).toEqual([]);
+		// Nor a member or type of the same name, as a child relationship
+		// named like a class.
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Svc.cls",
+				"void inside() {",
+				"void inside() { List<Order__c> r = [SELECT Id FROM |Svc]; ",
+			),
+		).toEqual([]);
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Svc.cls",
+				"void inside() {",
+				"void inside() { List<Order__c> r = [SELECT Id FROM Order__c WHERE |state = null]; ",
+			),
+		).toEqual([]);
+		// The query's value is still typed, and a local after it still resolves.
+		expect(
+			valueBefore(
+				"Decimal total__c; List<Order__c> r = [SELECT Id FROM Order__c WHERE Total__c = :total__c]; total__c.|scale();",
+			),
+		).toBe("Decimal");
+	});
+
+	it("reads a field of `new SObject(Field = value)` as the field, not a local", () => {
+		// `Total__c = total__c`: the field left of `=`, the local right of it (#172).
+		const make = (marked: string) =>
+			`Decimal total__c; String ns__code__c; Order__c o = new Order__c(${marked});`;
+		expect(references(make("|Total__c = total__c"))).toEqual([
+			"field Order__c.Total__c",
+		]);
+		expect(references(make("Total__c = |total__c"))).toEqual([
+			"variable Decimal",
+		]);
+		// After other arguments, nested groups included; custom and namespaced.
+		expect(
+			references(
+				make("Parent__c = list.get(0, 1), |ns__Code__c = ns__code__c"),
+			),
+		).toEqual(["field Order__c.ns__Code__c"]);
+		// Without metadata, nothing rather than the local.
+		expect(
+			references(
+				"String lastName; Contact c = new Contact(|LastName = lastName);",
+			),
+		).toEqual([]);
+		// An Apex class's constructor takes expressions: unchanged.
+		expect(references("Svc made = new Svc(|n = 1);")).toEqual([
+			"variable Integer",
+		]);
 	});
 
 	it("types locals and loop variables of type Case", () => {

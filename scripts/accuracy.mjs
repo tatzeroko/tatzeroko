@@ -16,7 +16,9 @@ const CORPORA = [
 		resolved: 41252,
 		// 43965 until e57cd8c: it counted 32 type names in type positions
 		// (`GiftBatch(GiftBatchId giftBatchId)`) read as same-named variables.
-		bareNames: 43933,
+		// 43933 until #173: it counted `Id` in `WHERE Id = :id`, a field, as the
+		// class's member `id`.
+		bareNames: 43932,
 	},
 	{
 		name: "NebulaLogger",
@@ -32,7 +34,9 @@ const CORPORA = [
 		commit: "2b45b37",
 		contradictions: 1,
 		resolved: 1150,
-		bareNames: 1264,
+		// 1264 until #173: it counted `NamespacePrefix` in a query's WHERE, an
+		// Organization field, as the class's member of that name.
+		bareNames: 1263,
 	},
 	{
 		name: "fflib-apex-common",

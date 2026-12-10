@@ -2,7 +2,7 @@ import type { ApexMember, ApexType } from "../apex/facts";
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import { matchBrackets } from "../syntax/brackets";
 import { isWord, readInlineQuery } from "../syntax/read-bodies";
-import { Flag } from "../syntax/tree";
+import { Flag, Syntax } from "../syntax/tree";
 import type {
 	ApexIndex,
 	IndexedType,
@@ -234,6 +234,10 @@ export class FileResolver {
 	 * Names in strings and labels never reach this; declared variables do not.
 	 */
 	isUndecided(token: number, isType: boolean): boolean {
+		// A bare name in SOQL is decided: it names no Apex declaration.
+		if (this.kind(token - 1) !== DOT && this.isSoqlOutsideBinds(token)) {
+			return false;
+		}
 		const afterDot = this.kind(token - 1) === DOT;
 		if (isType) {
 			return !afterDot || this.evaluate(this.beforeDot(token)) === undefined;
@@ -415,6 +419,15 @@ export class FileResolver {
 	 * one that ends in an expression.
 	 */
 	private resolveBare(token: number): ReferenceResult {
+		// A bare name in SOQL outside binds is a field, object or keyword:
+		// never an Apex variable, member or type (#173). `soqlAt` answers it.
+		if (this.isSoqlOutsideBinds(token)) {
+			return NOTHING;
+		}
+		const object = this.constructedObject(token);
+		if (object) {
+			return this.constructorField(object, token);
+		}
 		const name = this.raw(token);
 		const next = this.kind(token + 1);
 		const previous = this.word(token - 1);
@@ -1885,6 +1898,109 @@ export class FileResolver {
 			}
 		}
 		return limit;
+	}
+
+	/** `[` and `]` of each closed inline SOQL query outside others, read once. */
+	private queryRanges: number[] | undefined;
+
+	/**
+	 * Whether a token is SOQL rather than Apex: in a closed inline query, and
+	 * not in one of its binds. SOSL (`[FIND …]`) is left to the Apex rules.
+	 */
+	private isSoqlOutsideBinds(token: number): boolean {
+		if (!this.queryRanges) {
+			const ranges: number[] = [];
+			for (let i = 0; i < this.tokens.count; i++) {
+				if (
+					this.kind(i) === LBRACKET &&
+					this.pairs[i] > i &&
+					isWord(this, i + 1, "select")
+				) {
+					ranges.push(i, this.pairs[i]);
+					i = this.pairs[i];
+				}
+			}
+			this.queryRanges = ranges;
+		}
+
+		const ranges = this.queryRanges;
+		for (let i = 0; i < ranges.length; i += 2) {
+			if (token <= ranges[i]) {
+				return false;
+			}
+			if (token >= ranges[i + 1]) {
+				continue;
+			}
+			// Pre-order: the last query or bind holding the token is the innermost.
+			const tree = readInlineQuery(this.tokens, this.pairs, ranges[i]);
+			let innermost = -1;
+			for (let node = 0; node < tree.count; node++) {
+				const kind = tree.kind[node];
+				if (
+					(kind === Syntax.Query || kind === Syntax.Bind) &&
+					tree.first[node] <= token &&
+					token <= tree.last[node]
+				) {
+					innermost = kind;
+				}
+			}
+			return innermost === Syntax.Query;
+		}
+		return false;
+	}
+
+	/**
+	 * The SObject of `new T(Field = value)` when a token is such a field
+	 * name: right after the `(` or a top-level `,` of a `new`, followed by
+	 * `=`, where `T` is not a workspace Apex class. Undefined otherwise.
+	 */
+	private constructedObject(token: number): TypeUse | undefined {
+		if (this.kind(token + 1) !== EQ) {
+			return undefined;
+		}
+		let open = token - 1;
+		if (this.kind(open) === COMMA) {
+			// Back over earlier arguments, skipping bracketed groups.
+			for (open--; open >= 0; open--) {
+				const tokenKind = this.kind(open);
+				if (
+					tokenKind === RPAREN ||
+					tokenKind === RBRACKET ||
+					tokenKind === RBRACE
+				) {
+					open = this.pairs[open];
+					if (open < 0) {
+						return undefined;
+					}
+				} else if (tokenKind === LPAREN) {
+					break;
+				} else if (
+					tokenKind === SEMI ||
+					tokenKind === LBRACE ||
+					tokenKind === LBRACKET
+				) {
+					return undefined;
+				}
+			}
+		}
+		if (open < 1 || this.kind(open) !== LPAREN) {
+			return undefined;
+		}
+		const chain = this.identChainEndingAt(open - 1, true);
+		if (!chain || this.word(open - 1 - 2 * (chain.length - 1) - 1) !== "new") {
+			return undefined;
+		}
+		const type = { type: chain.join("."), file: this.file };
+		const isApexClass = this.index.resolveType(type.type, this.file).length > 0;
+		return isApexClass ? undefined : type;
+	}
+
+	/** A field of `new Object(Field = value)`: the SObject's, or nothing unknown. */
+	private constructorField(object: TypeUse, token: number): ReferenceResult {
+		const field = this.raw(token);
+		return this.fieldType?.(object, field) === undefined
+			? NOTHING
+			: { references: [{ kind: "sobjectField", object, field }] };
 	}
 
 	/** Whether a `[` opens an inline query: SOQL or SOSL. */
