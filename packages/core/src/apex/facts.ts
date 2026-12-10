@@ -429,7 +429,10 @@ class Parser {
 			name: name.value,
 			...head,
 			superTypes: target ? [target] : NONE,
-			members: NONE,
+			// A plain array, as every other type's members are, not the frozen
+			// NONE: with frozen arrays among them, the resolver's loops over
+			// members ran about 20% slower on NebulaLogger.
+			members: [],
 			offset: name.offset,
 			end: this.t.end[Math.max(0, this.p - 1)],
 		});
