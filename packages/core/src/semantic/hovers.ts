@@ -2,6 +2,7 @@ import { soqlAt } from "../index/soql";
 import { propertyOfAttribute } from "../lwc/facts";
 import { attributeOfProperty } from "../lwc/template-completion";
 import { apiDeclaration } from "../lwc/template-hover";
+import type { SObjectField } from "../metadata/sobject-index";
 import { fieldKind } from "../typings/generate";
 import { isApexFile } from "../workspace/scan";
 import {
@@ -70,6 +71,21 @@ export async function templateHoverAt(
 	return undefined;
 }
 
+/** A field's name and kind, and the org snapshot it came from, if any. */
+function fieldHover(object: string, field: SObjectField): string {
+	const line = `\`${object}.${field.name}\`: ${fieldKind(field)}`;
+	const { origin } = field;
+	if (!origin) {
+		return line;
+	}
+	const notes = [
+		origin.isComplete ? "" : "incomplete",
+		origin.lastError ? `last sync failed (${origin.lastError})` : "",
+	].filter(Boolean);
+	const status = notes.length > 0 ? ` (${notes.join("; ")})` : "";
+	return `${line}\n\nFrom the schema org \`${origin.orgId}\` showed user \`${origin.userId}\`, captured ${origin.capturedAt}${status}.`;
+}
+
 /** Answers `SemanticWorkspace.apexHover` for a normalised path. */
 export function apexHoverAt(
 	indexes: WorkspaceIndexes,
@@ -107,9 +123,15 @@ export function apexHoverAt(
 		}
 
 		const found = soqlField(sobjects, place, file);
-		return found
-			? `\`${found.object}.${found.field.name}\`: ${fieldKind(found.field)}`
-			: undefined;
+		return found ? fieldHover(found.object, found.field) : undefined;
+	}
+
+	// Salesforce's server describes workspace fields; a field only an org
+	// snapshot gives is described here, with where it came from.
+	const [reference, ...others] = resolver.at(offset).references;
+	if (reference?.kind === "sobjectField" && others.length === 0) {
+		const field = sobjects.field(reference.object.type, reference.field, file);
+		return field?.origin ? fieldHover(reference.object.type, field) : undefined;
 	}
 
 	const symbols = apexSymbolsOutsideSoql(indexes, file, offset, resolver);

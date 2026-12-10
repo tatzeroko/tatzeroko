@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { connectedCacheRoot } from "./connected";
 
 /** What the server reports while it indexes; see `tatzeroko/state`. */
 type IndexState = { readonly indexing: boolean; readonly projects: number };
@@ -23,6 +24,18 @@ type ServerStatus = IndexState & {
 	readonly memoryMB?: { readonly heap: number; readonly rss: number };
 	readonly node?: string;
 	readonly options?: Readonly<Record<string, boolean>>;
+	/** Org bindings and their schema snapshots; see BindingStatus in the server. */
+	readonly connected?: ReadonlyArray<{
+		readonly project: string;
+		readonly alias: string;
+		readonly orgId?: string;
+		readonly userId?: string;
+		readonly capturedAt?: string;
+		readonly isComplete?: boolean;
+		readonly lastError?: string;
+		readonly problem?: string;
+		readonly isKept?: boolean;
+	}>;
 	/** The Apex feature settings, as the server applies them. */
 	readonly apex?: {
 		readonly completion: string;
@@ -168,6 +181,25 @@ const formatStatusReport = (
 		);
 		for (const problem of manifest.problems) {
 			lines.push(`      ! ${problem}`);
+		}
+	}
+
+	lines.push(`  Org schema cache: ${connectedCacheRoot(context)}`);
+	for (const binding of status.connected ?? []) {
+		lines.push(`  Org schema of ${binding.project}: alias ${binding.alias}`);
+		if (binding.orgId && binding.capturedAt) {
+			const notes = [
+				binding.isComplete === false ? "incomplete" : "",
+				binding.lastError ? `last sync failed (${binding.lastError})` : "",
+			].filter(Boolean);
+			lines.push(
+				`    org ${binding.orgId}, user ${binding.userId}, as that user sees it, captured ${binding.capturedAt}${notes.length ? `; ${notes.join("; ")}` : ""}`,
+			);
+		}
+		if (binding.problem) {
+			lines.push(
+				`      ! ${binding.problem}${binding.isKept ? "; the snapshot read before is still used" : ""}`,
+			);
 		}
 	}
 

@@ -8,6 +8,7 @@ import {
 	TextDocumentSyncKind,
 	WatchKind,
 } from "vscode-languageserver/node";
+import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
 import type { FeatureMode } from "./routing";
@@ -53,6 +54,42 @@ export const decorateLifecycle = (context: ServerContext): void => {
 	decorateShutdown(context);
 	decorateFileSynchronization(context);
 	decorateSettings(context);
+	decorateConnected(context);
+};
+
+/**
+ * Takes the client's org bindings and cache folder, sent at start, when the
+ * bindings change and after a sync, and reads the bound projects' schema
+ * snapshots again. Reading the cache never contacts an org.
+ */
+const decorateConnected = ({ connection, state }: ServerContext) => {
+	connection.onNotification("tatzeroko/connected", async (value: unknown) => {
+		const { cacheRoot, bindings } = readConnectedOptions(value);
+		const changes = await state.connected.refresh(cacheRoot, bindings);
+		state.service?.setSchemaSnapshots(changes);
+	});
+};
+
+/**
+ * The cache folder and bindings of a `tatzeroko/connected` notification.
+ * Bindings that are not a project folder and an alias are left out.
+ */
+const readConnectedOptions = (
+	value: unknown,
+): { cacheRoot?: string; bindings: OrgBinding[] } => {
+	if (typeof value !== "object" || value === null) {
+		return { bindings: [] };
+	}
+	const { cacheRoot, bindings } = value as Record<string, unknown>;
+	const isBinding = (binding: unknown): binding is OrgBinding =>
+		typeof binding === "object" &&
+		binding !== null &&
+		typeof (binding as OrgBinding).project === "string" &&
+		typeof (binding as OrgBinding).alias === "string";
+	return {
+		...(typeof cacheRoot === "string" ? { cacheRoot } : {}),
+		bindings: Array.isArray(bindings) ? bindings.filter(isBinding) : [],
+	};
 };
 
 /**

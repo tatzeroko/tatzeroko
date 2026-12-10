@@ -199,14 +199,21 @@ function sobjectFieldItems(
 export function fieldItems(view: SObjectView): ApexCompletionItem[] {
 	const items: ApexCompletionItem[] = [];
 	for (const field of view.fields.values()) {
+		const type = field.type || field.apexType;
 		items.push({
 			label: field.name,
 			kind: "field",
-			detail: field.type || field.apexType,
+			detail: field.origin ? `${type ? `${type} ` : ""}(org schema)` : type,
 		});
-		if (field.referenceTo && /__c$/i.test(field.name)) {
+		// An org snapshot lists the relationship itself.
+		const relationship = `${field.name.slice(0, -1)}r`;
+		if (
+			field.referenceTo &&
+			/__c$/i.test(field.name) &&
+			!view.fields.has(relationship.toLowerCase())
+		) {
 			items.push({
-				label: `${field.name.slice(0, -1)}r`,
+				label: relationship,
 				kind: "relationship",
 				detail: field.referenceTo,
 			});

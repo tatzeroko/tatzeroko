@@ -21,6 +21,23 @@ export {
 	namedUsesInMarkup,
 } from "./metadata/named";
 export {
+	aliasPath,
+	type CacheProblem,
+	type DescribedObject,
+	type OrgIdentity,
+	type Parsed,
+	parseAliasBinding,
+	parseSchemaGeneration,
+	parseSchemaPointer,
+	type SchemaPointer,
+	schemaGenerationPath,
+	schemaPointerPath,
+	serializeAliasBinding,
+	serializeSchemaGeneration,
+	serializeSchemaPointer,
+} from "./metadata/schema-cache";
+export type { SchemaSnapshot } from "./metadata/sobject-index";
+export {
 	type ApexCompletion,
 	SemanticWorkspace,
 	type SignatureHelp,

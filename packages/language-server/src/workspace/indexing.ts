@@ -115,6 +115,10 @@ const indexWorkspace = async (
 	const scan = await scanWorkspace(state.roots);
 	const workspace = new SemanticWorkspace();
 	workspace.setModel(scan.model);
+	// Org snapshots belong to the service, not to one workspace instance.
+	for (const [root, snapshot] of state.schemaSnapshots) {
+		workspace.setSchemaSnapshot(root, snapshot);
+	}
 
 	let declarationsMs = 0;
 	const files = await loadScan(

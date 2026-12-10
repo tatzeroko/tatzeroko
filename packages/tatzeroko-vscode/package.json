@@ -69,6 +69,15 @@
 					"default": false,
 					"scope": "window",
 					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace that its package does not declare as a dependency. Packages listed under `dependencies` in `sfdx-project.json` are followed without this. Reload the window after changing this."
+				},
+				"tatzeroko.experimental.orgBindings": {
+					"type": "object",
+					"default": {},
+					"scope": "resource",
+					"additionalProperties": {
+						"type": "string"
+					},
+					"markdownDescription": "Experimental. Salesforce projects whose org schema Tatzeroko uses, by folder relative to the workspace folder (`.` for the folder itself), each with the Salesforce CLI alias of its org, for example `{ \".\": \"dev\" }`. Projects can use different orgs. Tatzeroko reads only snapshots its sync wrote for the org and user the alias meant when it was bound; changing the CLI's default org changes nothing. Fields from a snapshot are those the user could see; local metadata always comes first."
 				}
 			}
 		},
@@ -76,6 +85,11 @@
 			{
 				"command": "tatzeroko.showStatus",
 				"title": "Show Status",
+				"category": "Tatzeroko"
+			},
+			{
+				"command": "tatzeroko.reloadOrgSchemas",
+				"title": "Reload Org Schemas",
 				"category": "Tatzeroko"
 			}
 		]
