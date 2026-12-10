@@ -104,6 +104,35 @@ describe("calculateTransitiveDependencies", () => {
 		expect(model.reaches(list, "/w/base/src/Util.cls")).toBe(false);
 	});
 
+	it("reads only `true`, and only for the package directory that sets it", () => {
+		const explicitlyOff = parseProject(
+			"/w/off/sfdx-project.json",
+			JSON.stringify({
+				packageDirectories: [
+					{
+						path: "src",
+						package: "off",
+						dependencies: [{ package: "mid" }],
+						calculateTransitiveDependencies: false,
+					},
+				],
+			}),
+		);
+		const model = new WorkspaceModel([
+			project("base", []),
+			project("mid", ["base"]),
+			project("top", ["mid"], true),
+			explicitlyOff,
+		]);
+		const unit = (name: string) =>
+			present(model.unitOf(`/w/${name}/src/X.cls`), name);
+		expect(model.visibility(unit("off"), unit("base"))).toBe("undeclared");
+		expect(model.visibility(unit("top"), unit("base"))).toBe("declared");
+		// `mid` lists `base` itself; `base` reaches nothing.
+		expect(model.visibility(unit("mid"), unit("base"))).toBe("declared");
+		expect(model.visibility(unit("base"), unit("mid"))).toBe("undeclared");
+	});
+
 	it("ends on circular dependencies", () => {
 		const model = new WorkspaceModel([
 			project("a", ["b"], true),
