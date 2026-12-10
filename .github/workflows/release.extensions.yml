@@ -81,7 +81,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          node scripts/package-vsix.mjs --version "$VERSION" --out "vsix/tatzeroko-vscode-$VERSION.vsix"
+          node scripts/package-vsix.mjs --version "$VERSION" --no-rust --out "vsix/tatzeroko-vscode-$VERSION.vsix"
           echo "sha256=$(cut -d' ' -f1 "vsix/tatzeroko-vscode-$VERSION.vsix.sha256")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4

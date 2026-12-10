@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 /** Which build of tatzeroko-core answers: the Node-API addon or WebAssembly. */
@@ -98,11 +97,30 @@ export type Backend = {
 /** Where `build:rust` puts the addon and the WebAssembly module. */
 export const ARTIFACTS = join(__dirname, "..", "artifacts");
 
-/** The addon's file name for this platform, as `build:rust` names it. */
+/** The C library a Linux addon links against; one build runs on one only. */
+export type Libc = "gnu" | "musl";
+
+/**
+ * This process's C library on Linux. Node reports the glibc version it runs
+ * on and nothing under musl, as on Alpine.
+ */
+export const linuxLibc = (): Libc => {
+	const report = process.report?.getReport() as
+		| { header?: { glibcVersionRuntime?: string } }
+		| undefined;
+	return report?.header?.glibcVersionRuntime ? "gnu" : "musl";
+};
+
+/**
+ * The addon's file name for a platform, as `build:rust` names it:
+ * `tatzeroko.darwin-arm64.node`, `tatzeroko.linux-x64-musl.node`. A Linux
+ * name carries the C library, as builds for glibc and musl differ.
+ */
 export const addonName = (
 	platform: string = process.platform,
 	arch: string = process.arch,
-) => `tatzeroko.${platform}-${arch}.node`;
+	libc: Libc | undefined = platform === "linux" ? linuxLibc() : undefined,
+) => `tatzeroko.${platform}-${arch}${libc ? `-${libc}` : ""}.node`;
 
 type AddonExports = {
 	tokenize(text: string): NativeTokens;
@@ -183,24 +201,4 @@ export function loadBackend(
 			},
 		}),
 	};
-}
-
-/**
- * The addon when this platform has one, otherwise WebAssembly, or undefined
- * when neither was built: callers then keep their TypeScript implementation.
- */
-export function loadPreferredBackend(
-	artifacts: string = ARTIFACTS,
-): Backend | undefined {
-	if (existsSync(join(artifacts, addonName()))) {
-		try {
-			return loadBackend("native", artifacts);
-		} catch {
-			// An addon built for another Node-API or libc: fall back to WebAssembly.
-		}
-	}
-	if (existsSync(join(artifacts, "wasm", "tatzeroko_wasm.js"))) {
-		return loadBackend("wasm", artifacts);
-	}
-	return undefined;
 }

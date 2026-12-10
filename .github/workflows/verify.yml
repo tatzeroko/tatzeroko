@@ -47,7 +47,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/package-vsix.mjs --version 0.0.0 --out vsix/tatzeroko-vscode.vsix
+      - run: node scripts/package-vsix.mjs --version 0.0.0 --no-rust --out vsix/tatzeroko-vscode.vsix
       - uses: actions/upload-artifact@v4
         with:
           name: vsix

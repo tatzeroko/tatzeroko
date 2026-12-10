@@ -72,6 +72,17 @@ reference), the native addon or WebAssembly.
   TypeScript then indexes from that batch on. The answers stay the same,
   because the two builds give the same facts.
 
+**Packaging.** `scripts/package-vsix.mjs --target <vsce target>` makes one
+VSIX per platform, holding that platform's addon only and the WebAssembly
+build: `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `alpine-x64`,
+`alpine-arm64`, `win32-x64` and `win32-arm64`. Without `--target` the VSIX is
+universal, with no addon: VS Code installs it where no target matches, and
+there `native` reports that it cannot load. Linux addons name their C library
+(`tatzeroko.linux-x64-gnu.node`, `-musl`), as a glibc build does not load on
+musl, and the server picks by what Node reports. Glibc builds need 2.28 at
+most. Releases still publish the universal VSIX without Rust builds
+(`--no-rust`) until per-platform publishing is decided.
+
 ## Org schemas
 
 Org schemas come from a separate process, never from the language server:
@@ -174,7 +185,8 @@ commits, with more coming close to the limit.
   `core/test/adversarial.test.ts`.
 - VS Code integration suites (`packages/tatzeroko-vscode/scripts/vscode-test.mjs`),
   each in a throw-away profile: `default`; `rust-native` (the Rust build
-  extracting Apex facts, after `build:rust`); `coexistence` (Salesforce's Apex and
+  extracting Apex facts, after `build:rust`); `rust-fallback` (the same setting
+  in a universal VSIX, which has no addon; only with `--vsix`); `coexistence` (Salesforce's Apex and
   LWC extensions); `native` (TypeScript 7); `salesforce-native` (both, as
   users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
   current releases); `salesforce-disabled` (Salesforce's Apex extension
@@ -186,7 +198,9 @@ commits, with more coming close to the limit.
   on pinned public projects, and the VSIX tested installed with `default` on
   Linux (also on the oldest VS Code it supports), plus `salesforce-native` as a
   check that is not required, and the Rust bindings with `rust-native` on three
-  systems. `verify.yml`, by hand before a release: four systems,
+  systems. `vsix-targets.yml`, on pull requests that touch the Rust builds or
+  the extension: every per-platform VSIX built, installed and tested where it
+  runs. `verify.yml`, by hand before a release: four systems,
   `default` on macOS and Windows, `coexistence`, `native`, `salesforce-native`
   on three systems and with current releases. See
   [releasing](releasing.md).

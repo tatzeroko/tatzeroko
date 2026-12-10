@@ -3,7 +3,17 @@
 // range. CI, the release workflow and release candidates all use this script,
 // so the VSIX that is tested is the VSIX that is published.
 //
-//   node scripts/package-vsix.mjs --version 0.3.0 [--out file.vsix] [--skip-build]
+//   node scripts/package-vsix.mjs --version 0.3.0 [--target linux-x64]
+//     [--out file.vsix] [--skip-build]
+//
+// --target makes a platform-specific VSIX (vsce's targets, as in TARGETS)
+// with that platform's Node-API addon from packages/native/artifacts, which
+// `build:rust` fills. Without it the VSIX is universal and has no addon: it
+// is what VS Code installs where no target matches, and there the
+// experimental native backend reports that it cannot load. Every VSIX has
+// the WebAssembly build. Build the artifacts first; this script does not.
+// --no-rust leaves the Rust builds out altogether, as releases did before
+// them; it cannot be combined with --target.
 //
 // Steps:
 //  1. pnpm build, then the extension's production bundle (unless --skip-build;
@@ -14,6 +24,7 @@
 //     taken from the lockfile.
 //  3. In that copy only: the bundle, the version, exact dependency versions,
 //     no prepublish step.
+//  3a. The target's addon and the WebAssembly build into artifacts/.
 //  4. vsce package, then checks that every file the extension loads at run
 //     time is inside, and writes <vsix>.sha256 and <vsix>.json.
 import { execFileSync } from "node:child_process";
@@ -37,8 +48,32 @@ const { values } = parseArgs({
 		out: { type: "string" },
 		"skip-build": { type: "boolean", default: false },
 		"keep-folder": { type: "boolean", default: false },
+		target: { type: "string" },
+		"no-rust": { type: "boolean", default: false },
 	},
 });
+
+/** vsce's targets this script packages, and the addon each one carries. */
+const TARGETS = {
+	"darwin-arm64": "tatzeroko.darwin-arm64.node",
+	"darwin-x64": "tatzeroko.darwin-x64.node",
+	"linux-x64": "tatzeroko.linux-x64-gnu.node",
+	"linux-arm64": "tatzeroko.linux-arm64-gnu.node",
+	"alpine-x64": "tatzeroko.linux-x64-musl.node",
+	"alpine-arm64": "tatzeroko.linux-arm64-musl.node",
+	"win32-x64": "tatzeroko.win32-x64.node",
+	"win32-arm64": "tatzeroko.win32-arm64.node",
+};
+const target = values.target;
+if (target !== undefined && !(target in TARGETS)) {
+	throw new Error(`--target must be one of ${Object.keys(TARGETS).join(", ")}`);
+}
+const withRust = !values["no-rust"];
+if (target !== undefined && !withRust) {
+	throw new Error("--target needs the Rust builds; leave out --no-rust");
+}
+/** The WebAssembly build's files, which every VSIX with Rust carries. */
+const WASM_FILES = ["tatzeroko_wasm.js", "tatzeroko_wasm_bg.wasm"];
 const version = values.version;
 if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
 	throw new Error(
@@ -48,7 +83,12 @@ if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
 const repo = path.resolve(import.meta.dirname, "..");
 const extension = path.join(repo, "packages", "tatzeroko-vscode");
 const out = path.resolve(
-	values.out ?? path.join(repo, "vsix", `tatzeroko-vscode-${version}.vsix`),
+	values.out ??
+		path.join(
+			repo,
+			"vsix",
+			`tatzeroko-vscode-${target ? `${target}-` : ""}${version}.vsix`,
+		),
 );
 const windows = process.platform === "win32";
 
@@ -127,6 +167,24 @@ try {
 	}
 	writeJson(path.join(copy, "package.json"), manifest);
 
+	// 3a. The Rust builds the language server loads from the extension's
+	// artifacts/ folder: one addon at most, and WebAssembly.
+	const built = path.join(repo, "packages", "native", "artifacts");
+	const shipped = path.join(copy, "artifacts");
+	rmSync(shipped, { recursive: true, force: true });
+	if (withRust) {
+		mkdirSync(path.join(shipped, "wasm"), { recursive: true });
+	}
+	for (const file of withRust ? WASM_FILES : []) {
+		cpSync(path.join(built, "wasm", file), path.join(shipped, "wasm", file));
+	}
+	if (target) {
+		cpSync(
+			path.join(built, TARGETS[target]),
+			path.join(shipped, TARGETS[target]),
+		);
+	}
+
 	// 4. Package with the workspace's pinned vsce.
 	const vsce = path.join(
 		extension,
@@ -135,7 +193,11 @@ try {
 		windows ? "vsce.cmd" : "vsce",
 	);
 	mkdirSync(path.dirname(out), { recursive: true });
-	run(vsce, ["package", "--out", out], copy);
+	run(
+		vsce,
+		["package", ...(target ? ["--target", target] : []), "--out", out],
+		copy,
+	);
 	const listing = run(vsce, ["ls"], copy)
 		.split(/\r?\n/)
 		.map((line) => line.trim().replace(/\\/g, "/"))
@@ -153,12 +215,18 @@ try {
 		"node_modules/vscode-languageserver-textdocument/package.json",
 		"node_modules/@tatzeroko/typescript-plugin/package.json",
 		"node_modules/@tatzeroko/typescript-plugin/dist/index.js",
+		...(withRust ? WASM_FILES.map((file) => `artifacts/wasm/${file}`) : []),
+		...(target ? [`artifacts/${TARGETS[target]}`] : []),
 	];
 	const missing = required.filter((file) => !listing.includes(file));
 	if (missing.length > 0)
 		throw new Error(`the VSIX lacks runtime files: ${missing.join(", ")}`);
-	const forbidden = listing.filter((file) =>
-		/^(src|test-fixtures|scripts|out)\/|\.map$|\.ts$/.test(file),
+	// Another platform's addon would only add size; one at all in a
+	// universal VSIX would be loaded where it may not belong.
+	const forbidden = listing.filter(
+		(file) =>
+			/^(src|test-fixtures|scripts|out)\/|\.map$|\.ts$/.test(file) ||
+			(file.endsWith(".node") && file !== `artifacts/${TARGETS[target]}`),
 	);
 	if (forbidden.length > 0)
 		throw new Error(
@@ -171,6 +239,8 @@ try {
 		vsix: path.basename(out),
 		sha256,
 		version,
+		target: target ?? "universal",
+		rust: withRust,
 		revision,
 		dirty,
 		dependencies: installed,

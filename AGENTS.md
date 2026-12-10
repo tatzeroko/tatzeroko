@@ -32,7 +32,7 @@ TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora  # every corpus 
 
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `rust-native`,
-`native`, `coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
+`rust-fallback` (only with `--vsix` of a universal VSIX), `native`, `coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
 Code in a throw-away profile. `salesforce-coverage` is a measurement, run only
 by name: which Apex completions and signatures Salesforce's pinned server
 offers. Rerun it when the Salesforce pin moves; `auto` routing depends on it. Manual checks
