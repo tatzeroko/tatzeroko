@@ -5,7 +5,9 @@ name: VSIX targets
 # run:
 # - each addon is built on its own platform: Linux glibc builds in a
 #   manylinux_2_28 container, so that they need no glibc newer than 2.28,
-#   the oldest VS Code supports, and musl builds in Alpine;
+#   the oldest VS Code supports, and musl builds in Alpine. The glibc
+#   containers take Node's official tarball, checked against its SHA-256,
+#   not dnf: a slow mirror once spent the job's 30 minutes on metadata;
 # - each desktop VSIX is installed into a throwaway VS Code on a matching
 #   runner. The language server VS Code forks (Electron's Node) then loads
 #   its addon and indexes with it (`rust-native`);
@@ -53,12 +55,12 @@ jobs:
             rust: x86_64-unknown-linux-gnu
             runner: ubuntu-latest
             image: quay.io/pypa/manylinux_2_28_x86_64
-            setup: dnf module enable -y nodejs:20 && dnf install -y nodejs
+            node: node-v22.24.0-linux-x64 d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
           - name: linux-arm64-gnu
             rust: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
             image: quay.io/pypa/manylinux_2_28_aarch64
-            setup: dnf module enable -y nodejs:20 && dnf install -y nodejs
+            node: node-v22.24.0-linux-arm64 2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
           - name: linux-x64-musl
             rust: x86_64-unknown-linux-musl
             runner: ubuntu-latest
@@ -76,12 +78,20 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           SETUP: ${{ matrix.setup }}
+          NODE: ${{ matrix.node }}
           TARGET: ${{ matrix.rust }}
         run: |
           docker run --rm -v "$PWD:/work" -w /work \
-            -e SETUP -e TARGET -e CARGO_HOME=/opt/cargo -e RUSTUP_HOME=/opt/rustup \
+            -e SETUP -e NODE -e TARGET -e CARGO_HOME=/opt/cargo -e RUSTUP_HOME=/opt/rustup \
             "$IMAGE" sh -euc '
-              eval "$SETUP"
+              if [ -n "$SETUP" ]; then eval "$SETUP"; fi
+              if [ -n "$NODE" ]; then
+                set -- $NODE
+                curl -sSfL -o /tmp/node.tar.xz "https://nodejs.org/dist/v22.24.0/$1.tar.xz"
+                echo "$2  /tmp/node.tar.xz" | sha256sum -c -
+                tar -xJf /tmp/node.tar.xz -C /opt
+                export PATH="/opt/$1/bin:$PATH"
+              fi
               curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
               . /opt/cargo/env
               rustup toolchain install
