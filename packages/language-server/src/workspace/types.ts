@@ -1,6 +1,7 @@
 import type {
 	ProjectTypings,
 	SemanticWorkspace,
+	SignatureHelp,
 	Span,
 	TemplateCompletion,
 } from "@tatzeroko/core";
@@ -93,6 +94,12 @@ export type WorkspaceService = {
 		text: string,
 		offset: number,
 	) => TemplateCompletion | undefined;
+	/** Overloads of the call around an offset in Apex, as core answers them. */
+	readonly signatureHelp: (
+		file: string,
+		text: string,
+		offset: number,
+	) => SignatureHelp | undefined;
 	readonly apexHover: (
 		file: string,
 		text: string,

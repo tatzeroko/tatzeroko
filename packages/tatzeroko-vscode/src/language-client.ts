@@ -6,6 +6,7 @@ import {
 	type ServerOptions,
 	TransportKind,
 } from "vscode-languageclient/node";
+import { readApexFeatureSettings } from "./apex-features";
 
 /** What the extension tells the server about the editor's TypeScript. */
 export type TypeScriptOptions = {
@@ -71,6 +72,7 @@ export const createLanguageClient = (
 			crossProjectApex: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<boolean>("experimental.crossProjectApex", false),
+			...readApexFeatureSettings(),
 			scriptNavigation: typeScript.isScriptNavigationEnabled,
 			nativeTypeScript: typeScript.nativeTypeScriptPath,
 		},

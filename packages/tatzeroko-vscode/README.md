@@ -63,6 +63,10 @@ versions may be offered an earlier preview without that API. Tatzeroko then answ
 - **Tatzeroko: Show Status** lists the projects found, their namespaces and package directories, file counts and any
   problems in `sfdx-project.json`.
 - Declared package dependencies are followed by default, with no setting.
+- `tatzeroko.apex.signatureHelp` and `tatzeroko.apex.completion`: `auto` (default), `always` or `off`. `auto` answers
+  where Salesforce's Apex extension does not, or wherever it is not installed and enabled. What it does not answer comes
+  from a test suite that measures its pinned version; Tatzeroko never sees another extension's answers. If that
+  extension is enabled but its server cannot start (no Java, say), choose `always`. Both take effect without a reload.
 - `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
   projects that the package does not declare as a dependency. Reload the window after changing it.
 
@@ -77,7 +81,8 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
 - Template expressions (`{property}`): completion and go to definition come from Salesforce's LWC extension, in the
   project it reads; Tatzeroko does not provide them, nor types for them.
 - Apex local variables and parameters, Apex completion and hover on Apex classes and methods are left to Salesforce's
-  Apex extension. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
+  Apex extension. Signature help in Apex is Tatzeroko's, for methods and constructors declared in the workspace;
+  platform methods (`String.valueOf`) get none. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
   and no type hover in Apex; go to definition works there.
 - From a nested project, Salesforce's Apex server may also offer a same-named class of the first folder's project.
   Tatzeroko cannot remove another extension's answers.

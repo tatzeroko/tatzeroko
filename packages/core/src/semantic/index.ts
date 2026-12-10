@@ -16,6 +16,7 @@ import { isApexFile, isLwcFile } from "../workspace/scan";
 import { apexHoverAt, templateHoverAt } from "./hovers";
 import { componentUses, referencesAt } from "./references";
 import { createResolver, importAt, symbolsAt } from "./resolution";
+import { type SignatureHelp, signatureHelpAt } from "./signatures";
 import { spanOf } from "./symbols";
 import type {
 	ReadText,
@@ -25,6 +26,7 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
+export type { Signature, SignatureHelp } from "./signatures";
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /**
@@ -183,6 +185,23 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 */
 	apexHover(path: string, text: string, offset: number): string | undefined {
 		return apexHoverAt(this, normalizePath(path), text, offset);
+	}
+
+	/**
+	 * Signature help in an Apex file: the overloads of the call around an
+	 * offset. Undefined outside calls and for callees that do not resolve to
+	 * workspace declarations, such as platform methods.
+	 */
+	signatureHelp(
+		path: string,
+		text: string,
+		offset: number,
+	): SignatureHelp | undefined {
+		const file = normalizePath(path);
+		if (!isApexFile(file)) {
+			return undefined;
+		}
+		return signatureHelpAt(createResolver(this, file, text), offset);
 	}
 
 	/**

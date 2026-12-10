@@ -72,6 +72,22 @@ Apex server can also lead to a same-named class of the first folder's project.
 Apex completion and hover on Apex types come only from Salesforce's server, so
 nested projects have neither.
 
+Apex signature help and completion each have a setting, `auto`, `always` or
+`off` (`tatzeroko.apex.signatureHelp`, `tatzeroko.apex.completion`). No server
+can see another's answers, so `auto` decides from what is known locally:
+- the kind of position, as Tatzeroko reads it;
+- what the `salesforce-coverage` suite measured Salesforce's pinned Apex
+  server to answer there;
+- whether VS Code lists Salesforce's Apex extension. It lists an extension
+  once installed and enabled, and drops it when disabled.
+
+`routing.ts` (`shouldAnswerApexFeature`) holds the rule. Salesforce's server
+measured no signature help at all, so `auto` answers every call. Whether that
+server actually started is not visible through a documented API, so it is not
+assumed: `always` answers everywhere. The extension sends the settings at
+start and in `tatzeroko/settings` when they, or the enabled extensions,
+change. Rerun `salesforce-coverage` whenever the Salesforce pin moves.
+
 ## TypeScript 7
 
 Experimental. TypeScript 7's native server loads no tsserver plugins, so the
@@ -110,7 +126,10 @@ commits, with more coming close to the limit.
   each in a throw-away profile: `default`; `coexistence` (Salesforce's Apex and
   LWC extensions); `native` (TypeScript 7); `salesforce-native` (both, as
   users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
-  current releases). `--vsix` runs a suite against an installed VSIX.
+  current releases); `salesforce-disabled` (Salesforce's Apex extension
+  installed and disabled at launch); `salesforce-coverage`, a measurement run
+  only by name, of what Salesforce's pinned Apex server completes and
+  signs. `--vsix` runs a suite against an installed VSIX.
 - CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
   tests, packed npm packages (also on the oldest Node they support), accuracy
   on pinned public projects, and the VSIX tested installed with `default` on
