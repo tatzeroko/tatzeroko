@@ -1,5 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Span } from "@tatzeroko/core";
+import { ORG_DOCUMENT_SCHEME, type Span } from "@tatzeroko/core";
 import type {
 	Connection,
 	Location,
@@ -7,6 +7,7 @@ import type {
 	TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import type { ApexFactsBackendKind } from "./apex-facts-backend";
 import type { ConnectedSchemas } from "./connected";
 import type { NativeOverlay } from "./native-overlay";
 import type { RoutingOptions } from "./routing";
@@ -15,6 +16,10 @@ import type { WorkspaceService } from "./workspace";
 /** Initialization options the client sends. */
 export type ServerOptions = RoutingOptions & {
 	readonly workspaceRoot?: string;
+	/** Which build extracts Apex facts of files read from disk; TypeScript when absent. */
+	readonly apexFactsBackend?: ApexFactsBackendKind;
+	/** Folder of the Rust builds `apexFactsBackend` loads, laid out as `build:rust` does. */
+	readonly nativeArtifacts?: string;
 	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
 	readonly nativeTypeScript?: string;
 };
@@ -89,7 +94,9 @@ export const resolveDocumentPosition = (
 
 /**
  * Converts spans to LSP locations, reading each target file once. Spans in
- * files that cannot be read are left out.
+ * files that cannot be read are left out. A span in an org document keeps
+ * its `tatzeroko-org:` URI; give `readText` from `readSpanText` so that its
+ * text is the one the editor will be served.
  */
 export const toLocations = async (
 	spans: ReadonlyArray<Span>,
@@ -99,7 +106,9 @@ export const toLocations = async (
 	const targetDocuments = new Map<string, TextDocument>();
 
 	for (const span of spans) {
-		const uri = pathToFileURL(span.file).href;
+		const uri = isOrgDocument(span.file)
+			? span.file
+			: pathToFileURL(span.file).href;
 
 		let targetDocument = targetDocuments.get(uri);
 		if (!targetDocument) {
@@ -122,3 +131,20 @@ export const toLocations = async (
 
 	return locations;
 };
+
+const isOrgDocument = (file: string): boolean =>
+	file.startsWith(`${ORG_DOCUMENT_SCHEME}:`);
+
+/**
+ * Reads span targets: org documents from the generation the server holds,
+ * any other file with `readText`.
+ */
+export const readSpanText =
+	(
+		state: Pick<ServerState, "connected">,
+		readText: (file: string) => Promise<string | undefined>,
+	) =>
+	(file: string): Promise<string | undefined> =>
+		isOrgDocument(file)
+			? Promise.resolve(state.connected.document(file))
+			: readText(file);

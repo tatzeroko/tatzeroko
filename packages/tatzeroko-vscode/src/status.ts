@@ -33,6 +33,8 @@ type ServerStatus = IndexState & {
 		readonly totalMs: number;
 	};
 	readonly memoryMB?: { readonly heap: number; readonly rss: number };
+	/** Which build extracts Apex facts, and why TypeScript took over if it did. */
+	readonly apexFacts?: { readonly backend: string; readonly failure?: string };
 	readonly node?: string;
 	readonly options?: Readonly<Record<string, boolean>>;
 	/** Org bindings and their schema snapshots; see BindingStatus in the server. */
@@ -169,6 +171,15 @@ const formatStatusReport = (
 	if (lastScan) {
 		lines.push(
 			`  Last scan: ${lastScan.files} files; navigation and types after ${lastScan.declarationsMs} ms, everything after ${lastScan.totalMs} ms`,
+		);
+	}
+
+	const { apexFacts } = status;
+	if (apexFacts && apexFacts.backend !== "typescript") {
+		lines.push(
+			apexFacts.failure === undefined
+				? `  Apex facts: ${apexFacts.backend} (experimental)`
+				: `  Apex facts: TypeScript, as ${apexFacts.backend} failed: ${apexFacts.failure}`,
 		);
 	}
 

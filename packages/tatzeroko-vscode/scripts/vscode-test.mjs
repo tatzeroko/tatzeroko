@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|rust-native|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -58,6 +58,14 @@ const SUITE_ARGUMENTS = {
 
 const SUITES = {
 	default: [],
+	// The Rust build extracting Apex facts (test-fixtures/user/rust-native),
+	// loaded by the language server from the extension's artifacts: run after
+	// `pnpm -C packages/native build:rust`.
+	"rust-native": [],
+	// The same setting where the extension has no addon: the universal VSIX,
+	// or a build without one. The server reports it and indexes with
+	// TypeScript.
+	"rust-fallback": [],
 	native: ["TypeScriptTeam.native-preview"],
 	coexistence: [
 		"salesforce.salesforcedx-vscode-core",
@@ -304,6 +312,10 @@ async function main() {
 	}
 	if (!(label in SUITES)) {
 		throw new Error(`suite must be one of ${Object.keys(SUITES).join(", ")}`);
+	}
+	// The development build has every addon build:rust made.
+	if (label === "rust-fallback" && vsix === undefined) {
+		throw new Error("rust-fallback runs only with --vsix <universal VSIX>");
 	}
 	const files = globSync(`out/test/test/${label}/**/*.test.js`, {
 		cwd: packageRoot,

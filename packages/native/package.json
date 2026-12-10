@@ -15,7 +15,8 @@
 		"build": "tsc",
 		"build:rust": "node scripts/build-rust.mjs",
 		"record:conformance": "node scripts/record-conformance.mjs",
-		"test:conformance": "vitest run"
+		"test:conformance": "vitest run test/conformance.test.ts",
+		"test:corpora": "vitest run test/corpora.test.ts"
 	},
 	"devDependencies": {
 		"@tatzeroko/core": "workspace:*",

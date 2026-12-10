@@ -70,6 +70,22 @@
 					"scope": "window",
 					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace that its package does not declare as a dependency. Packages listed under `dependencies` in `sfdx-project.json` are followed without this. Reload the window after changing this."
 				},
+				"tatzeroko.experimental.apexFactsBackend": {
+					"type": "string",
+					"enum": [
+						"typescript",
+						"native",
+						"wasm"
+					],
+					"enumDescriptions": [
+						"Tatzeroko's TypeScript, the reference.",
+						"The Rust build for this platform, on up to four threads.",
+						"The Rust build as WebAssembly, on one thread: for comparison, as it is slower than TypeScript."
+					],
+					"default": "typescript",
+					"scope": "window",
+					"markdownDescription": "Experimental. Which build reads declarations from Apex files when the workspace is indexed; open editors always use TypeScript. The builds give the same answers. If the chosen build cannot load or fails, Tatzeroko logs why, shows it in **Tatzeroko: Show Status**, and continues with TypeScript. Reload the window after changing this."
+				},
 				"tatzeroko.experimental.orgBindings": {
 					"type": "object",
 					"default": {},

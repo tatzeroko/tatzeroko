@@ -71,9 +71,10 @@ proptest! {
     }
 
     #[test]
-    fn identifiers_are_lower_case_sorted_and_unique(text in source()) {
+    fn identifiers_are_lower_case_and_unique(text in source()) {
         let ids = extract(&text).identifiers;
-        prop_assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        let unique: std::collections::HashSet<&String> = ids.iter().collect();
+        prop_assert_eq!(unique.len(), ids.len());
         prop_assert!(ids.iter().all(|id| *id == id.to_ascii_lowercase()));
     }
 }

@@ -63,6 +63,32 @@ const writeSnapshot = (cache: string) => {
 
 const bindings = () => vscode.workspace.getConfiguration("tatzeroko");
 
+/** Definitions at the end of `needle` that open an org document. */
+const orgDefinitions = (document: vscode.TextDocument, needle: string) => {
+	const offset = document.getText().indexOf(needle);
+	assert.ok(offset >= 0, `${needle} is not in ${document.fileName}`);
+	return poll(
+		async () =>
+			(
+				(await vscode.commands.executeCommand<
+					Array<vscode.Location | vscode.LocationLink>
+				>(
+					"vscode.executeDefinitionProvider",
+					document.uri,
+					document.positionAt(offset + needle.length - 1),
+				)) ?? []
+			)
+				.map((found) =>
+					"targetUri" in found
+						? new vscode.Location(found.targetUri, found.targetRange)
+						: found,
+				)
+				.filter(({ uri }) => uri.scheme === "tatzeroko-org"),
+		(found) => found.length > 0,
+		120000,
+	);
+};
+
 suite("Org schema snapshots", () => {
 	test("answer in the bound project once bound, and stop when unbound", async () => {
 		const status = await readyStatus();
@@ -74,7 +100,10 @@ suite("Org schema snapshots", () => {
 		const editor = await vscode.window.showTextDocument(document);
 		const anchor = document.getText().indexOf("\t\tContact person");
 		await editor.edit((edit) =>
-			edit.insert(document.positionAt(anchor), "\t\tProbe__c bound; bound.\n"),
+			edit.insert(
+				document.positionAt(anchor),
+				"\t\tProbe__c seen; Object value = seen.OrgOnly__c;\n\t\tProbe__c bound; bound.\n",
+			),
 		);
 		try {
 			const before = await memberLabels(document, "bound.", "Score__c");
@@ -90,6 +119,20 @@ suite("Org schema snapshots", () => {
 			assert.match(
 				await vscode.commands.executeCommand<string>("tatzeroko.showStatus"),
 				new RegExp(`org ${ORG}, user ${USER}, as that user sees it`),
+			);
+
+			// The definition opens a read-only document of the generation that
+			// answered, at the field's name; nothing is written for it.
+			const [target] = await orgDefinitions(document, "seen.OrgOnly__c");
+			assert.strictEqual(
+				target.uri.toString(true),
+				`tatzeroko-org:/${ORG}/${USER}/1/Probe__c`,
+			);
+			const shown = await vscode.workspace.openTextDocument(target.uri);
+			assert.strictEqual(shown.getText(target.range), "OrgOnly__c");
+			assert.match(
+				shown.getText(),
+				new RegExp(`Org ${ORG}, user ${USER}, generation 1`),
 			);
 
 			await bindings().update(

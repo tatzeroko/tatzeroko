@@ -4,6 +4,7 @@ import type {
 	TextDocumentPositionParams,
 } from "vscode-languageserver/node";
 import {
+	readSpanText,
 	resolveDocumentPosition,
 	type ServerContext,
 	toLocations,
@@ -13,11 +14,13 @@ import type { OriginalDefinition } from "./native-overlay";
 
 /**
  * Registers Tatzeroko's own requests: `tatzeroko/status` for diagnosing the
- * server, and `tatzeroko/script` and `tatzeroko/diagnostics` for clients that
- * replace TypeScript 7's own answers in scripts.
+ * server, `tatzeroko/orgDocument` for the text of the read-only documents
+ * definitions open, and `tatzeroko/script` and `tatzeroko/diagnostics` for
+ * clients that replace TypeScript 7's own answers in scripts.
  */
 export const decorateRequests = (context: ServerContext): void => {
 	decorateStatus(context);
+	decorateOrgDocuments(context);
 	decorateScript(context);
 	decorateDiagnostics(context);
 };
@@ -42,6 +45,16 @@ const decorateStatus = ({ connection, state }: ServerContext) => {
 			connected: state.connected.status(),
 		};
 	});
+};
+
+/**
+ * Registers `tatzeroko/orgDocument`: the text of a `tatzeroko-org:` URI, or
+ * null when the server no longer holds the generation it names.
+ */
+const decorateOrgDocuments = ({ connection, state }: ServerContext) => {
+	connection.onRequest("tatzeroko/orgDocument", ({ uri }: { uri: unknown }) =>
+		typeof uri === "string" ? (state.connected.document(uri) ?? null) : null,
+	);
 };
 
 /**
@@ -71,7 +84,7 @@ const decorateScript = ({ connection, documents, state }: ServerContext) => {
 			const documentation = described?.documentation ?? null;
 			const definitions = await toLocations(
 				service.definitions(file, text, offset),
-				service.readText,
+				readSpanText(state, service.readText),
 			);
 			if (signature || definitions.length > 0) {
 				return { definitions, signature, documentation, hover: null };

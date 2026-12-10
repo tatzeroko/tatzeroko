@@ -5,6 +5,12 @@
  * Core's own tests import any other name from the module that defines it.
  */
 
+export {
+	type ApexFactsExtractor,
+	decodeApexFacts,
+	type EncodedApexFacts,
+	encodeApexFacts,
+} from "./apex/encoded-facts";
 export { extractApexFacts } from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
 export { FileResolver } from "./index/infer";
@@ -20,6 +26,12 @@ export {
 	namedKindOf,
 	namedUsesInMarkup,
 } from "./metadata/named";
+export {
+	ORG_DOCUMENT_SCHEME,
+	type OrgDocumentAddress,
+	parseOrgDocumentUri,
+	renderSnapshotObject,
+} from "./metadata/org-documents";
 export {
 	type AliasBinding,
 	aliasPath,

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 /** Which build of tatzeroko-core answers: the Node-API addon or WebAssembly. */
@@ -56,33 +55,82 @@ export type NativeType = {
 
 /**
  * One file's facts in the shape of core's `extractApexFacts` before
- * interning: identifiers are strings, lower case, sorted by UTF-16 code unit
- * and unique, where core gives their symbol ids.
+ * interning: identifiers are strings, lower case and unique, in order of
+ * first appearance, where core gives their symbol ids.
  */
 export type NativeFacts = {
 	readonly types: ReadonlyArray<NativeType>;
 	readonly identifiers: ReadonlyArray<string>;
 };
 
+/**
+ * Facts of a batch of files as `crates/tatzeroko-core/src/batch.rs` encodes
+ * them; core's `decodeApexFacts` reads them.
+ */
+export type EncodedFacts = {
+	readonly text: string;
+	readonly lengths: Uint32Array;
+	readonly data: Uint32Array;
+};
+
+/** Extracts facts of many files in one call. */
+export type FactsExtractor = {
+	/** How many threads it extracts on; 1 for WebAssembly. */
+	readonly threads: number;
+	/** The facts of every text, in order; blocks until the batch is done. */
+	extract(texts: ReadonlyArray<string>): EncodedFacts;
+};
+
 /** The operations both builds offer, with identical results. */
 export type Backend = {
 	readonly kind: BackendKind;
 	tokenize(text: string): NativeTokens;
+	/** One file's facts, for conformance: indexing uses `createFactsExtractor`. */
 	extractFacts(text: string): NativeFacts;
+	/**
+	 * An extractor with its own threads: `threads` of them, or one per core
+	 * when absent. WebAssembly always uses one.
+	 */
+	createFactsExtractor(threads?: number): FactsExtractor;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
 export const ARTIFACTS = join(__dirname, "..", "artifacts");
 
-/** The addon's file name for this platform, as `build:rust` names it. */
+/** The C library a Linux addon links against; one build runs on one only. */
+export type Libc = "gnu" | "musl";
+
+/**
+ * This process's C library on Linux. Node reports the glibc version it runs
+ * on and nothing under musl, as on Alpine.
+ */
+export const linuxLibc = (): Libc => {
+	const report = process.report?.getReport() as
+		| { header?: { glibcVersionRuntime?: string } }
+		| undefined;
+	return report?.header?.glibcVersionRuntime ? "gnu" : "musl";
+};
+
+/**
+ * The addon's file name for a platform, as `build:rust` names it:
+ * `tatzeroko.darwin-arm64.node`, `tatzeroko.linux-x64-musl.node`. A Linux
+ * name carries the C library, as builds for glibc and musl differ.
+ */
 export const addonName = (
 	platform: string = process.platform,
 	arch: string = process.arch,
-) => `tatzeroko.${platform}-${arch}.node`;
+	libc: Libc | undefined = platform === "linux" ? linuxLibc() : undefined,
+) => `tatzeroko.${platform}-${arch}${libc ? `-${libc}` : ""}.node`;
 
 type AddonExports = {
 	tokenize(text: string): NativeTokens;
 	extractFacts(text: string): NativeFacts;
+	FactsExtractor: new (
+		threads?: number,
+	) => {
+		readonly threads: number;
+		extract(texts: ReadonlyArray<string>): EncodedFacts;
+	};
 };
 
 /** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
@@ -90,6 +138,12 @@ type WasmExports = {
 	tokenize(text: string): NativeTokens & { free(): void };
 	/** JSON: one string crosses the boundary instead of a call per value. */
 	extractFacts(text: string): string;
+	extractEncodedFacts(texts: ReadonlyArray<string>): {
+		readonly text: string;
+		readonly lengths: Uint32Array;
+		readonly data: Uint32Array;
+		free(): void;
+	};
 };
 
 /**
@@ -107,6 +161,13 @@ export function loadBackend(
 			kind,
 			tokenize: (text) => addon.tokenize(text),
 			extractFacts: (text) => addon.extractFacts(text),
+			createFactsExtractor(threads) {
+				const extractor = new addon.FactsExtractor(threads);
+				return {
+					threads: extractor.threads,
+					extract: (texts) => extractor.extract(texts),
+				};
+			},
 		};
 	}
 
@@ -126,25 +187,18 @@ export function loadBackend(
 			}
 		},
 		extractFacts: (text) => JSON.parse(wasm.extractFacts(text)) as NativeFacts,
+		createFactsExtractor: () => ({
+			threads: 1,
+			extract(texts) {
+				const encoded = wasm.extractEncodedFacts(texts);
+				try {
+					// Each getter copies its value out of WebAssembly memory.
+					const { text, lengths, data } = encoded;
+					return { text, lengths, data };
+				} finally {
+					encoded.free();
+				}
+			},
+		}),
 	};
-}
-
-/**
- * The addon when this platform has one, otherwise WebAssembly, or undefined
- * when neither was built: callers then keep their TypeScript implementation.
- */
-export function loadPreferredBackend(
-	artifacts: string = ARTIFACTS,
-): Backend | undefined {
-	if (existsSync(join(artifacts, addonName()))) {
-		try {
-			return loadBackend("native", artifacts);
-		} catch {
-			// An addon built for another Node-API or libc: fall back to WebAssembly.
-		}
-	}
-	if (existsSync(join(artifacts, "wasm", "tatzeroko_wasm.js"))) {
-		return loadBackend("wasm", artifacts);
-	}
-	return undefined;
 }

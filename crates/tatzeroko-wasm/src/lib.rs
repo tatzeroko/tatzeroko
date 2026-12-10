@@ -4,7 +4,7 @@
 #![allow(unsafe_code)]
 
 use serde::Serialize;
-use tatzeroko_core::{facts, lexer};
+use tatzeroko_core::{batch, facts, lexer};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Tokens in the shape of core's `Tokens`; each getter copies its array out
@@ -112,7 +112,7 @@ struct JsType<'a> {
     end: u32,
 }
 
-/// One file's facts: its types, and its identifiers lower case, sorted and unique.
+/// One file's facts: its types, and its identifiers lower case and unique in order of first appearance.
 #[derive(Serialize)]
 struct JsFacts<'a> {
     types: Vec<JsType<'a>>,
@@ -179,4 +179,48 @@ fn to_js(extracted: &facts::Facts) -> JsFacts<'_> {
 #[must_use]
 pub fn extract_facts(text: &str) -> String {
     serde_json::to_string(&to_js(&facts::extract(text))).expect("facts serialize")
+}
+
+/// A batch of files' facts, encoded as `tatzeroko_core::batch` describes;
+/// each getter copies its value out of WebAssembly memory once.
+#[wasm_bindgen]
+pub struct EncodedFacts {
+    encoded: batch::Encoded,
+}
+
+#[wasm_bindgen]
+impl EncodedFacts {
+    /// Every distinct string, concatenated.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.encoded.text.clone()
+    }
+
+    /// Each string's length in UTF-16 code units.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn lengths(&self) -> Vec<u32> {
+        self.encoded.lengths.clone()
+    }
+
+    /// The files' facts, referring to strings by index.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn data(&self) -> Vec<u32> {
+        self.encoded.data.clone()
+    }
+}
+
+/// The facts of every text, in order, extracted one after another: this
+/// build has no threads.
+#[wasm_bindgen(js_name = extractEncodedFacts)]
+#[must_use]
+// wasm-bindgen passes a JavaScript array of strings only as an owned `Vec`.
+#[allow(clippy::needless_pass_by_value)]
+pub fn extract_encoded_facts(texts: Vec<String>) -> EncodedFacts {
+    let references: Vec<&str> = texts.iter().map(String::as_str).collect();
+    EncodedFacts {
+        encoded: batch::extract_encoded(&references),
+    }
 }

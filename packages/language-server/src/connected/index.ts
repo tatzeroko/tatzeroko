@@ -1,6 +1,8 @@
 import {
 	normalizePath,
 	type OrgIdentity,
+	parseOrgDocumentUri,
+	renderSnapshotObject,
 	type SchemaSnapshot,
 } from "@tatzeroko/core";
 import {
@@ -56,7 +58,23 @@ export type ConnectedSchemas = {
 		bindings: ReadonlyArray<OrgBinding>,
 	) => Promise<ReadonlyMap<string, SchemaSnapshot | undefined>>;
 	readonly status: () => ReadonlyArray<BindingStatus>;
+	/**
+	 * The text of an org document (`tatzeroko-org:`), rendered from the
+	 * generation its URI names, as this server read it. Undefined for another
+	 * URI, or for a generation no longer held.
+	 */
+	readonly document: (uri: string) => string | undefined;
 };
+
+/**
+ * How many generations replaced since they were read stay in memory, so
+ * that an answer given from one still opens after the sync process moved on
+ * and pruned it from the cache. Each holds one org's describe data.
+ */
+const REPLACED_GENERATIONS = 8;
+
+const generationKey = (orgId: string, userId: string, generation: number) =>
+	`${orgId}/${userId}/${generation}`;
 
 /**
  * Keeps the org schema snapshot of each bound project, read from the cache a
@@ -73,7 +91,38 @@ export const createConnectedSchemas = (
 	} = {},
 ): ConnectedSchemas => {
 	const entries = new Map<string, Entry>();
+	// Every generation read, current or replaced, oldest first. A generation
+	// never changes once written, so any read of it serves.
+	const generations = new Map<string, SchemaSnapshot>();
 	let queue: Promise<unknown> = Promise.resolve();
+
+	const hold = (snapshot: SchemaSnapshot) => {
+		const { orgId, userId, generation } = snapshot.origin;
+		const key = generationKey(orgId, userId, generation);
+		generations.delete(key);
+		generations.set(key, snapshot);
+	};
+
+	/** Forgets the oldest replaced generations beyond the bound. */
+	const release = () => {
+		const current = new Set<string>();
+		for (const { snapshot } of entries.values()) {
+			if (snapshot) {
+				const { orgId, userId, generation } = snapshot.origin;
+				current.add(generationKey(orgId, userId, generation));
+			}
+		}
+		let replaced = generations.size - current.size;
+		for (const key of generations.keys()) {
+			if (replaced <= REPLACED_GENERATIONS) {
+				break;
+			}
+			if (!current.has(key)) {
+				generations.delete(key);
+				replaced--;
+			}
+		}
+	};
 
 	const readEntry = async (
 		cacheRoot: string,
@@ -143,10 +192,14 @@ export const createConnectedSchemas = (
 				};
 			}
 			entries.set(project, entry);
+			if (entry.snapshot && entry.snapshot !== previous?.snapshot) {
+				hold(entry.snapshot);
+			}
 			if (entry.snapshot !== previous?.snapshot) {
 				changes.set(project, entry.snapshot);
 			}
 		}
+		release();
 		return changes;
 	};
 
@@ -174,5 +227,19 @@ export const createConnectedSchemas = (
 					...(entry.isKept ? { isKept: true } : {}),
 				};
 			}),
+		document: (uri) => {
+			const address = parseOrgDocumentUri(uri);
+			if (!address) {
+				return undefined;
+			}
+			const { orgId, userId, generation } = address;
+			const snapshot = generations.get(
+				generationKey(orgId, userId, generation),
+			);
+			const object = snapshot?.objects.find(
+				({ name }) => name === address.object,
+			);
+			return object && renderSnapshotObject(object, address).text;
+		},
 	};
 };
