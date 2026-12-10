@@ -19,6 +19,11 @@ export type SourceUnit = {
 	/** Package name; undefined for unpackaged (org) source. */
 	readonly packageName?: string;
 	readonly dependencies: ReadonlyArray<PackageDependencyRef>;
+	/**
+	 * `calculateTransitiveDependencies`: the dependencies list only direct
+	 * ones, and Salesforce works out the packages they depend on in turn.
+	 */
+	readonly transitive?: true;
 	/** IDs that `packageAliases` give this package and its versions (15 characters). */
 	readonly packageIds: ReadonlySet<string>;
 };
@@ -107,6 +112,9 @@ export function parseProject(
 			project,
 			...(packageName !== undefined ? { packageName } : {}),
 			dependencies,
+			...(entry.calculateTransitiveDependencies === true
+				? { transitive: true as const }
+				: {}),
 			packageIds,
 		});
 	}
@@ -237,6 +245,11 @@ export class WorkspaceModel {
 		SalesforceProject | undefined
 	>();
 	private readonly unitByPath = new Map<string, SourceUnit | undefined>();
+	/**
+	 * Units each `transitive` unit reaches through its dependencies, followed
+	 * to the end. Filled in as asked; valid for the model's lifetime.
+	 */
+	private readonly indirect = new Map<SourceUnit, ReadonlySet<SourceUnit>>();
 
 	constructor(projects: Iterable<SalesforceProject>) {
 		this.projects = [...projects].sort((a, b) => b.root.length - a.root.length);
@@ -304,22 +317,19 @@ export class WorkspaceModel {
 	/**
 	 * How code in `from` sees code in `to`: `own` for the same unit, or for
 	 * unpackaged source of the same project; `declared` when `from` declares a
-	 * dependency on `to`; `undeclared` otherwise. A dependency matches `to` by
-	 * package name or by any of its package IDs.
+	 * dependency on `to`, or on a package that depends on `to` when `from`
+	 * sets `calculateTransitiveDependencies`; `undeclared` otherwise.
+	 * Dependencies say which packages are installed with `from`, not which of
+	 * their code it may use: that is for the access rules.
 	 */
 	visibility(from: SourceUnit, to: SourceUnit): Visibility {
 		if (from === to) {
 			return "own";
 		}
 
-		const targetPackage = to.packageName;
 		const isDeclared =
-			targetPackage !== undefined &&
-			from.dependencies.some(
-				(dependency) =>
-					dependency.name === targetPackage ||
-					(dependency.id !== undefined && to.packageIds.has(dependency.id)),
-			);
+			from.dependencies.some((dependency) => names(dependency, to)) ||
+			(from.transitive === true && this.indirectOf(from).has(to));
 		if (from.project === to.project) {
 			// Unpackaged source sees everything; a package sees what it declares.
 			if (from.packageName === undefined) {
@@ -330,4 +340,41 @@ export class WorkspaceModel {
 
 		return isDeclared ? "declared" : "undeclared";
 	}
+
+	/**
+	 * Packaged units reached from `from`'s dependencies by following theirs,
+	 * breadth first. Every unit is visited once, so cycles end.
+	 */
+	private indirectOf(from: SourceUnit): ReadonlySet<SourceUnit> {
+		const known = this.indirect.get(from);
+		if (known) {
+			return known;
+		}
+
+		const units = this.projects.flatMap((project) => project.units);
+		const reached = new Set<SourceUnit>();
+		let level: ReadonlyArray<PackageDependencyRef> = from.dependencies;
+		while (level.length > 0) {
+			const next: PackageDependencyRef[] = [];
+			for (const unit of units) {
+				if (
+					unit !== from &&
+					!reached.has(unit) &&
+					level.some((dependency) => names(dependency, unit))
+				) {
+					reached.add(unit);
+					next.push(...unit.dependencies);
+				}
+			}
+			level = next;
+		}
+		this.indirect.set(from, reached);
+		return reached;
+	}
 }
+
+/** Whether a dependency names a unit's package, by name or by any of its IDs. */
+const names = (dependency: PackageDependencyRef, unit: SourceUnit) =>
+	unit.packageName !== undefined &&
+	(dependency.name === unit.packageName ||
+		(dependency.id !== undefined && unit.packageIds.has(dependency.id)));
