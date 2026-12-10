@@ -1,4 +1,8 @@
 import {
+	type ApexFactsExtractor,
+	decodeApexFacts,
+} from "../apex/encoded-facts";
+import {
 	type ApexFacts,
 	type ApexMember,
 	type ApexType,
@@ -164,7 +168,34 @@ export class ApexIndex {
 		} else {
 			this.lexed.forget(file);
 		}
-		const facts = extractApexFacts(text, this.pool, tokens);
+		return this.replace(file, extractApexFacts(text, this.pool, tokens));
+	}
+
+	/**
+	 * Re-indexes the texts of files that are not open, as `update` would one
+	 * after another, with their facts extracted together by `extract`.
+	 * Returns true when any file's declarations changed.
+	 *
+	 * @throws What `extract` throws, before any file changes.
+	 */
+	updateAll(
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+		extract: ApexFactsExtractor,
+	): boolean {
+		const texts = files.map(([, text]) => text);
+		const facts = decodeApexFacts(extract(texts), texts, this.pool);
+
+		let changed = false;
+		for (const [index, [path]] of files.entries()) {
+			const file = normalizePath(path);
+			this.lexed.forget(file);
+			changed = this.replace(file, facts[index]) || changed;
+		}
+		return changed;
+	}
+
+	/** Stores a file's new facts; true when its declarations changed. */
+	private replace(file: string, facts: ApexFacts): boolean {
 		const previous = this.files.get(file);
 		const changed = !previous || signature(previous.facts) !== signature(facts);
 

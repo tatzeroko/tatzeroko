@@ -1,12 +1,13 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ProjectTypings } from "@tatzeroko/core";
+import { encodeApexFacts, type ProjectTypings } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createWorkspaceService,
 	type WorkspaceService,
 } from "../src/workspace";
+import type { ApexFactsBackend } from "../src/workspace/types";
 
 const CLASS = `public with sharing class Ctl implements Schedulable {
 	/**
@@ -727,5 +728,91 @@ describe("WorkspaceService and files outside its folders", () => {
 		await service.idle();
 		expect(ask()).toEqual(before);
 		expect(service.openText(outside)).toBeUndefined();
+	});
+});
+
+describe("WorkspaceService with an Apex facts backend", () => {
+	const CALLER = "public class Caller { void go() { Ctl.search('x'); } }";
+	let root: string;
+
+	beforeEach(() => {
+		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz facts ")));
+		const write = (file: string, text: string) => {
+			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+			fs.writeFileSync(path.join(root, file), text);
+		};
+		write("sfdx-project.json", '{"packageDirectories":[{"path":"app"}]}');
+		write("app/classes/Ctl.cls", CLASS);
+		write("app/classes/Caller.cls", CALLER);
+	});
+
+	afterEach(() => {
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+
+	/** What a service answers about the workspace, and its status. */
+	const indexWith = async (apexFacts?: ApexFactsBackend) => {
+		const logged: string[] = [];
+		const published: ReadonlyArray<ProjectTypings>[] = [];
+		const service = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => published.push(projects),
+			log: (message) => logged.push(message),
+			apexFacts,
+		});
+		await service.initialize();
+		const caller = path.join(root, "app/classes/Caller.cls");
+		const answers = {
+			definitions: service.definitions(
+				caller,
+				CALLER,
+				CALLER.indexOf("search"),
+			),
+			typings: published.at(-1),
+		};
+		const status = service.status();
+		service.dispose();
+		return { answers, status, logged };
+	};
+
+	it("answers as TypeScript does, extracting files read in batches", async () => {
+		const batches: number[] = [];
+		const typescript = await indexWith();
+		const batched = await indexWith({
+			name: "reference",
+			extract: (texts) => {
+				batches.push(texts.length);
+				return encodeApexFacts(texts);
+			},
+		});
+
+		expect(batches).toEqual([2]);
+		expect(batched.answers).toEqual(typescript.answers);
+		expect(typescript.answers.definitions).toHaveLength(1);
+		expect(batched.status.apexFacts).toEqual({ backend: "reference" });
+		expect(typescript.status.apexFacts).toEqual({ backend: "typescript" });
+		expect(batched.logged).toEqual([]);
+	});
+
+	it("reports a failing backend and indexes with TypeScript from then on", async () => {
+		const typescript = await indexWith();
+		let calls = 0;
+		const failing = await indexWith({
+			name: "broken",
+			extract: () => {
+				calls++;
+				throw new Error("addon refused");
+			},
+		});
+
+		expect(calls).toBe(1);
+		expect(failing.answers).toEqual(typescript.answers);
+		expect(failing.status.apexFacts).toEqual({
+			backend: "broken",
+			failure: "addon refused",
+		});
+		expect(failing.logged).toEqual([
+			"[tatzeroko] the broken Apex facts backend failed; TypeScript indexes Apex from now on: addon refused",
+		]);
 	});
 });

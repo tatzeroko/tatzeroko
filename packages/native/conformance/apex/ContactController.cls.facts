@@ -1,3 +1,3 @@
 type|class|ContactController|-|26|299|global,with sharing||
 member|method|search|List<Contact>|242|47-182|public,static|AuraEnabled("cacheable=true")|String query
-ids|auraenabled cacheable class contact contactcontroller global list new public query return search sharing static string true with
+ids|global with sharing class contactcontroller auraenabled cacheable true public static list contact search string query return new

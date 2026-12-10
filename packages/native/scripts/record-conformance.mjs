@@ -64,8 +64,8 @@ function factsLines(text) {
 			identifiers.add(text.slice(tokens.start[i], tokens.end[i]).toLowerCase());
 		}
 	}
-	// Sorted by UTF-16 code unit, which for ASCII identifiers is byte order.
-	lines.push(`ids|${[...identifiers].sort().join(" ")}`);
+	// In order of first appearance, the order in which the symbol pool assigns ids.
+	lines.push(`ids|${[...identifiers].join(" ")}`);
 	return lines;
 }
 

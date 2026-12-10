@@ -1,23 +1,18 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { extractApexFacts, SymbolPool } from "@tatzeroko/core";
-import {
-	tokenize as coreTokenize,
-	Kind,
-} from "@tatzeroko/core/dist/apex/lexer";
 import { describe, expect, it } from "vitest";
+import { type BackendKind, loadBackend } from "../src";
 import {
-	type BackendKind,
-	loadBackend,
-	type NativeFacts,
-	type NativeTokens,
-} from "../src";
+	expectBatchesAsCore,
+	plain,
+	reference,
+	referenceFacts,
+} from "./reference";
 
 /**
- * Both builds against core's TypeScript lexer, which is the reference. Run
- * after `build:rust`; a missing build fails here rather than being skipped.
- * Set TATZEROKO_CORPORA to a folder of projects to compare every Apex file
- * in it as well.
+ * Both builds against core's TypeScript, which is the reference: tokens,
+ * facts and batches. Run after `build:rust`; a missing build fails here
+ * rather than being skipped. `test:corpora` compares whole projects.
  */
 const CONFORMANCE = join(__dirname, "..", "conformance", "apex");
 /** Enough random texts to reach lone surrogates and unterminated literals often. */
@@ -27,38 +22,6 @@ const RANDOM_LENGTH = 300;
 const DAMAGE_POINTS = 40;
 /** Apex-like code units, weighted so that literals and comments occur often. */
 const ALPHABET = "ab_$09 .\n'\\/*<>=(){};é";
-
-const plain = ({ count, kind, start, end, docs }: NativeTokens) => ({
-	count,
-	kind: Array.from(kind.subarray(0, count)),
-	start: Array.from(start.subarray(0, count)),
-	end: Array.from(end.subarray(0, count)),
-	docs: Array.from(docs),
-});
-
-const reference = (text: string) => {
-	const { count, kind, start, end, docs } = coreTokenize(text);
-	return plain({ count, kind, start, end, docs });
-};
-
-/**
- * Core's facts in the backends' shape: without `exposed`, which core derives
- * afterwards, and with identifiers as strings rather than symbol ids.
- */
-const referenceFacts = (text: string): NativeFacts => {
-	const types = extractApexFacts(text, new SymbolPool()).types.map((type) => ({
-		...type,
-		members: type.members.map(({ exposed: _exposed, ...member }) => member),
-	}));
-	const tokens = coreTokenize(text);
-	const identifiers = new Set<string>();
-	for (let i = 0; i < tokens.count; i++) {
-		if (tokens.kind[i] === Kind.Ident) {
-			identifiers.add(text.slice(tokens.start[i], tokens.end[i]).toLowerCase());
-		}
-	}
-	return { types, identifiers: [...identifiers].sort() };
-};
 
 /**
  * Damaged versions of a text: cut at regular points, and with a brace,
@@ -97,20 +60,6 @@ function* randomTexts(): Generator<string> {
 			);
 		}
 		yield String.fromCharCode(...units);
-	}
-}
-
-function* apexFiles(folder: string): Generator<string> {
-	for (const name of readdirSync(folder)) {
-		const path = join(folder, name);
-		if (name === ".git" || name === "node_modules") {
-			continue;
-		}
-		if (statSync(path).isDirectory()) {
-			yield* apexFiles(path);
-		} else if (/\.(cls|trigger|apex)$/i.test(name)) {
-			yield path;
-		}
 	}
 }
 
@@ -177,6 +126,13 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		expect(texts).toBeGreaterThan(1000);
 	});
 
+	it("decodes a batch into core's facts, symbol ids included", () => {
+		const texts = inputs().map((name) =>
+			readFileSync(join(CONFORMANCE, name), "utf8"),
+		);
+		expectBatchesAsCore(backend, [...texts, ...texts.toReversed()], 4);
+	});
+
 	it("gives the same facts on every call", () => {
 		const text = readFileSync(join(CONFORMANCE, "declarations.cls"), "utf8");
 		const first = backend.extractFacts(text);
@@ -184,31 +140,4 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			expect(backend.extractFacts(text)).toEqual(first);
 		}
 	});
-
-	const corpora = process.env.TATZEROKO_CORPORA;
-	it.runIf(corpora)(
-		"tokenizes every Apex file in TATZEROKO_CORPORA as core does",
-		() => {
-			let files = 0;
-			for (const path of apexFiles(corpora ?? "")) {
-				const text = readFileSync(path, "utf8");
-				expect(plain(backend.tokenize(text)), path).toEqual(reference(text));
-				files++;
-			}
-			expect(files).toBeGreaterThan(0);
-		},
-	);
-
-	it.runIf(corpora)(
-		"extracts the facts core extracts from every Apex file in TATZEROKO_CORPORA",
-		() => {
-			let files = 0;
-			for (const path of apexFiles(corpora ?? "")) {
-				const text = readFileSync(path, "utf8");
-				expect(backend.extractFacts(text), path).toEqual(referenceFacts(text));
-				files++;
-			}
-			expect(files).toBeGreaterThan(0);
-		},
-	);
 });

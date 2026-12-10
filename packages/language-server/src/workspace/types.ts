@@ -1,5 +1,6 @@
 import type {
 	ApexCompletion,
+	ApexFactsExtractor,
 	ProjectTypings,
 	SchemaSnapshot,
 	SemanticWorkspace,
@@ -19,6 +20,19 @@ export type WorkspaceServiceOptions = {
 	readonly delayMs?: number;
 	/** Called when indexing starts and ends. */
 	readonly onState?: (state: IndexState) => void;
+	/**
+	 * Extracts the Apex facts of files read from disk in batches, in place of
+	 * core's TypeScript one file at a time. Open documents always use
+	 * TypeScript, which keeps their tokens.
+	 */
+	readonly apexFacts?: ApexFactsBackend;
+};
+
+/** An experimental build that extracts Apex facts for indexing. */
+export type ApexFactsBackend = {
+	/** Its name in the status, such as `native (4 threads)`. */
+	readonly name: string;
+	readonly extract: ApexFactsExtractor;
 };
 
 export type IndexState = {
@@ -66,6 +80,12 @@ export type ServiceStatus = IndexState & {
 	readonly named: Readonly<Record<string, number>>;
 	readonly modules: number;
 	readonly lastScan?: ScanTimings;
+	/** Which build extracts Apex facts of files read from disk. */
+	readonly apexFacts: {
+		readonly backend: string;
+		/** Why TypeScript took over from the configured build, if it did. */
+		readonly failure?: string;
+	};
 	readonly memoryMB: { readonly heap: number; readonly rss: number };
 };
 
@@ -201,6 +221,11 @@ export type WorkspaceState = {
 	isDisposed: boolean;
 	isIndexing: boolean;
 	lastScan?: ScanTimings;
+	/**
+	 * Set when the configured Apex facts backend failed: TypeScript extracts
+	 * from then on, so that every file is read the same way.
+	 */
+	apexFactsFailure?: string;
 };
 
 export type WorkspaceContext = {

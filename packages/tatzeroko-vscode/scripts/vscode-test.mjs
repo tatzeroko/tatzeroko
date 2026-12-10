@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|rust-native|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -58,6 +58,10 @@ const SUITE_ARGUMENTS = {
 
 const SUITES = {
 	default: [],
+	// The Rust build extracting Apex facts (test-fixtures/user/rust-native),
+	// loaded by the language server from the extension's artifacts: run after
+	// `pnpm -C packages/native build:rust`.
+	"rust-native": [],
 	native: ["TypeScriptTeam.native-preview"],
 	coexistence: [
 		"salesforce.salesforcedx-vscode-core",

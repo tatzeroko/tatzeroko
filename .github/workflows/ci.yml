@@ -111,11 +111,11 @@ jobs:
       - run: cargo clippy -p tatzeroko-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  # Both bindings, built and loaded on each system, against core's TypeScript
-  # lexer: the conformance inputs and generated text with lone surrogates.
+  # Both bindings, built and loaded on each system, against core's TypeScript:
+  # the conformance inputs, generated and damaged text; then in VS Code.
   rust-bindings:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +138,16 @@ jobs:
       - run: pnpm --filter @tatzeroko/native build:rust
       - run: pnpm --filter @tatzeroko/native build
       - run: pnpm --filter @tatzeroko/native test:conformance
+      # The extension's build copies the Rust builds in; the suite then checks
+      # that the language server, forked by VS Code, loads and indexes with them.
+      - run: pnpm build
+      - run: pnpm --filter tatzeroko-vscode test:compile
+      - if: runner.os == 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs rust-native
+      - if: runner.os != 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: node scripts/vscode-test.mjs rust-native
 
   # The VSIX, built as the release builds it, installed into a throwaway VS Code
   # and tested there; the source tree is not loaded. Kept as an artifact for

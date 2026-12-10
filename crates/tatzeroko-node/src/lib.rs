@@ -6,7 +6,7 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
-use tatzeroko_core::{facts, lexer};
+use tatzeroko_core::{batch, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
 /// without copying, and `docs` as triples.
@@ -116,7 +116,7 @@ pub struct JsType {
     pub end: u32,
 }
 
-/// One file's facts: its types, and its identifiers lower case, sorted and unique.
+/// One file's facts: its types, and its identifiers lower case and unique in order of first appearance.
 #[napi(object)]
 pub struct JsFacts {
     /// Its types, outer before inner.
@@ -175,12 +175,89 @@ fn to_js(extracted: facts::Facts) -> JsFacts {
     }
 }
 
+/// Refuses a text whose offsets would not fit in 32 bits.
+fn check_length(text: &str) -> Result<()> {
+    if u32::try_from(text.len()).is_err() {
+        return Err(Error::new(Status::InvalidArg, "text too long"));
+    }
+    Ok(())
+}
+
 /// The facts of one file, as core's `extractApexFacts` gives them before
 /// interning: for conformance tests, not for indexing a workspace.
+///
+/// # Errors
+///
+/// When the text is 4 GiB or longer.
 #[napi]
-#[must_use]
 // napi-rs converts a JavaScript string into an owned `String`.
 #[allow(clippy::needless_pass_by_value)]
-pub fn extract_facts(text: String) -> JsFacts {
-    to_js(facts::extract(&text))
+pub fn extract_facts(text: String) -> Result<JsFacts> {
+    check_length(&text)?;
+    Ok(to_js(facts::extract(&text)))
+}
+
+/// A batch of files' facts, encoded as `tatzeroko_core::batch` describes.
+#[napi(object)]
+pub struct EncodedFacts {
+    /// Every distinct string, concatenated.
+    pub text: String,
+    /// Each string's length in UTF-16 code units.
+    pub lengths: Uint32Array,
+    /// The files' facts, referring to strings by index.
+    pub data: Uint32Array,
+}
+
+/// Extracts facts of many files at once on its own threads.
+#[napi]
+pub struct FactsExtractor {
+    pool: rayon::ThreadPool,
+}
+
+#[napi]
+impl FactsExtractor {
+    /// An extractor with this many threads, or Rayon's default (one per
+    /// core) when it is 0 or absent.
+    ///
+    /// # Errors
+    ///
+    /// When the threads cannot be started.
+    #[napi(constructor)]
+    pub fn new(threads: Option<u32>) -> Result<Self> {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads.unwrap_or(0) as usize)
+            .thread_name(|index| format!("tatzeroko-facts-{index}"))
+            .build()
+            .map_err(|error| Error::new(Status::GenericFailure, error.to_string()))?;
+        Ok(FactsExtractor { pool })
+    }
+
+    /// How many threads it extracts on.
+    #[napi(getter)]
+    #[must_use]
+    pub fn threads(&self) -> u32 {
+        self.pool.current_num_threads() as u32
+    }
+
+    /// The facts of every text, in order. Blocks the calling thread until
+    /// the batch is done; callers bound the work by the batch's size.
+    ///
+    /// # Errors
+    ///
+    /// When a text is 4 GiB or longer.
+    #[napi]
+    // napi-rs converts a JavaScript array into an owned `Vec`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn extract(&self, texts: Vec<String>) -> Result<EncodedFacts> {
+        for text in &texts {
+            check_length(text)?;
+        }
+        let references: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let encoded = self.pool.install(|| batch::extract_encoded(&references));
+        Ok(EncodedFacts {
+            text: encoded.text,
+            lengths: Uint32Array::new(encoded.lengths),
+            data: Uint32Array::new(encoded.data),
+        })
+    }
 }

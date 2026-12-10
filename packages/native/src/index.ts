@@ -56,19 +56,43 @@ export type NativeType = {
 
 /**
  * One file's facts in the shape of core's `extractApexFacts` before
- * interning: identifiers are strings, lower case, sorted by UTF-16 code unit
- * and unique, where core gives their symbol ids.
+ * interning: identifiers are strings, lower case and unique, in order of
+ * first appearance, where core gives their symbol ids.
  */
 export type NativeFacts = {
 	readonly types: ReadonlyArray<NativeType>;
 	readonly identifiers: ReadonlyArray<string>;
 };
 
+/**
+ * Facts of a batch of files as `crates/tatzeroko-core/src/batch.rs` encodes
+ * them; core's `decodeApexFacts` reads them.
+ */
+export type EncodedFacts = {
+	readonly text: string;
+	readonly lengths: Uint32Array;
+	readonly data: Uint32Array;
+};
+
+/** Extracts facts of many files in one call. */
+export type FactsExtractor = {
+	/** How many threads it extracts on; 1 for WebAssembly. */
+	readonly threads: number;
+	/** The facts of every text, in order; blocks until the batch is done. */
+	extract(texts: ReadonlyArray<string>): EncodedFacts;
+};
+
 /** The operations both builds offer, with identical results. */
 export type Backend = {
 	readonly kind: BackendKind;
 	tokenize(text: string): NativeTokens;
+	/** One file's facts, for conformance: indexing uses `createFactsExtractor`. */
 	extractFacts(text: string): NativeFacts;
+	/**
+	 * An extractor with its own threads: `threads` of them, or one per core
+	 * when absent. WebAssembly always uses one.
+	 */
+	createFactsExtractor(threads?: number): FactsExtractor;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
@@ -83,6 +107,12 @@ export const addonName = (
 type AddonExports = {
 	tokenize(text: string): NativeTokens;
 	extractFacts(text: string): NativeFacts;
+	FactsExtractor: new (
+		threads?: number,
+	) => {
+		readonly threads: number;
+		extract(texts: ReadonlyArray<string>): EncodedFacts;
+	};
 };
 
 /** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
@@ -90,6 +120,12 @@ type WasmExports = {
 	tokenize(text: string): NativeTokens & { free(): void };
 	/** JSON: one string crosses the boundary instead of a call per value. */
 	extractFacts(text: string): string;
+	extractEncodedFacts(texts: ReadonlyArray<string>): {
+		readonly text: string;
+		readonly lengths: Uint32Array;
+		readonly data: Uint32Array;
+		free(): void;
+	};
 };
 
 /**
@@ -107,6 +143,13 @@ export function loadBackend(
 			kind,
 			tokenize: (text) => addon.tokenize(text),
 			extractFacts: (text) => addon.extractFacts(text),
+			createFactsExtractor(threads) {
+				const extractor = new addon.FactsExtractor(threads);
+				return {
+					threads: extractor.threads,
+					extract: (texts) => extractor.extract(texts),
+				};
+			},
 		};
 	}
 
@@ -126,6 +169,19 @@ export function loadBackend(
 			}
 		},
 		extractFacts: (text) => JSON.parse(wasm.extractFacts(text)) as NativeFacts,
+		createFactsExtractor: () => ({
+			threads: 1,
+			extract(texts) {
+				const encoded = wasm.extractEncodedFacts(texts);
+				try {
+					// Each getter copies its value out of WebAssembly memory.
+					const { text, lengths, data } = encoded;
+					return { text, lengths, data };
+				} finally {
+					encoded.free();
+				}
+			},
+		}),
 	};
 }
 

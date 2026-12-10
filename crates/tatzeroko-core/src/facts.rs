@@ -144,7 +144,8 @@ pub struct Type {
 pub struct Facts {
     /// Every type in source order, each outer type before its inner ones.
     pub types: Vec<Type>,
-    /// Every identifier in the file, lower case, sorted and unique.
+    /// Every identifier in the file, lower case and unique, in order of first
+    /// appearance: the order in which core's symbol pool assigns their ids.
     pub identifiers: Vec<String>,
 }
 
@@ -178,23 +179,22 @@ pub fn extract_from(text: &str, lexed: &Lexed, tree: &Tree) -> Facts {
     }
 }
 
-/// Lower-cased identifiers, sorted and unique, as core's symbol set holds them.
+/// Lower-cased identifiers, unique, in order of first appearance.
 ///
 /// A file mentions each name many times, so names are deduplicated as borrowed
 /// slices, case-insensitively, and only the unique ones are lower-cased.
 fn identifiers(text: &str, lexed: &Lexed) -> Vec<String> {
-    let mut unique: HashSet<Word<'_>, FxBuildHasher> = HashSet::default();
+    let mut seen: HashSet<Word<'_>, FxBuildHasher> = HashSet::default();
+    let mut words = Vec::new();
     for i in 0..lexed.len() {
         if lexed.kinds[i] == IDENT {
             let (start, end) = lexed.range(i);
-            unique.insert(Word(&text[start as usize..end as usize]));
+            let word = &text[start as usize..end as usize];
+            if seen.insert(Word(word)) {
+                words.push(word.to_ascii_lowercase());
+            }
         }
     }
-    let mut words: Vec<String> = unique
-        .into_iter()
-        .map(|word| word.0.to_ascii_lowercase())
-        .collect();
-    words.sort_unstable();
     words
 }
 

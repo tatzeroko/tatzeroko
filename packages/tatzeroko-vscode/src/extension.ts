@@ -36,12 +36,16 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Read once: the mode chosen here holds until the window reloads.
 	const wasNativeAtActivation = usesNativeTypeScript();
 	const nativeTypeScript = await activateNativeTypeScript();
-	client = createLanguageClient(serverModule, {
-		isScriptNavigationEnabled: wasNativeAtActivation && !nativeTypeScript,
-		nativeTypeScriptPath: nativeTypeScript
-			? findNativeTypeScriptPath()
-			: undefined,
-	});
+	client = createLanguageClient(
+		serverModule,
+		{
+			isScriptNavigationEnabled: wasNativeAtActivation && !nativeTypeScript,
+			nativeTypeScriptPath: nativeTypeScript
+				? findNativeTypeScriptPath()
+				: undefined,
+		},
+		context.asAbsolutePath("artifacts"),
+	);
 
 	const typings: TypingsState = { projects: [] };
 	decorateTypings(client, output, typings);
