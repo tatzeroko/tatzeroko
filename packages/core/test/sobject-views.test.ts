@@ -192,3 +192,53 @@ describe("SObject views kept between questions", () => {
 		expect(fieldsOf(sobjects, "Order__c", FROM_C)).toEqual(["secret__c"]);
 	});
 });
+
+describe("child relationships", () => {
+	const LOOKUP = "/b/src/objects/Line__c/fields/Order__c.field-meta.xml";
+	const lookup =
+		"<CustomField><fullName>Order__c</fullName><type>Lookup</type><referenceTo>Order__c</referenceTo><relationshipName>Lines</relationshipName></CustomField>";
+
+	const childOf = (aDependsOnB: boolean, from: string) => {
+		const sobjects = new SObjectIndex(model({ aDependsOnB }));
+		sobjects.update(LOOKUP, lookup);
+		return sobjects.childRelationship("Order__c", "Lines__r", from)?.object;
+	};
+
+	it("come from the own project and from declared dependencies of its namespace", () => {
+		expect(childOf(true, FROM_B)).toBe("Line__c");
+		expect(childOf(true, FROM_A)).toBe("Line__c");
+	});
+
+	it("do not come from undeclared or unrelated projects", () => {
+		expect(childOf(false, FROM_A)).toBeUndefined();
+		expect(childOf(true, FROM_C)).toBeUndefined();
+		expect(childOf(true, OUTSIDE)).toBeUndefined();
+	});
+
+	it("do not come unprefixed from a dependency of another namespace", () => {
+		const sobjects = new SObjectIndex(
+			new WorkspaceModel([
+				project("/a", {
+					packageDirectories: [
+						{
+							path: "app",
+							package: "App",
+							dependencies: [{ package: "Managed" }],
+						},
+					],
+				}),
+				project("/n", {
+					namespace: "ns",
+					packageDirectories: [{ path: "src", package: "Managed" }],
+				}),
+			]),
+		);
+		sobjects.update(
+			"/n/src/objects/Line__c/fields/Order__c.field-meta.xml",
+			lookup,
+		);
+		expect(
+			sobjects.childRelationship("Order__c", "Lines__r", FROM_A),
+		).toBeUndefined();
+	});
+});

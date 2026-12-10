@@ -1201,7 +1201,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Ext__c> r = [SELECT Id, (SELECT |Qty__c FROM ExtItems__r) FROM Ext__c];",
 		expect: ["ExtItem__c.Qty__c"],
 		note: "child relationship declared in a dependency project",
-		known: "#152",
 	},
 	{
 		id: "E5",

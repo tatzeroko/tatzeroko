@@ -29,6 +29,7 @@ const manifest = (
 	name: string,
 	dependencies: string[] = [],
 	namespace?: string,
+	transitive = false,
 ) =>
 	JSON.stringify({
 		...(namespace ? { namespace } : {}),
@@ -40,6 +41,7 @@ const manifest = (
 				dependencies: dependencies.map((dependency) => ({
 					package: dependency,
 				})),
+				...(transitive ? { calculateTransitiveDependencies: true } : {}),
 			},
 		],
 	});
@@ -79,6 +81,20 @@ const FILES: Record<string, string> = {
 	"mono/lib/classes/Lib.cls":
 		"public class Lib {\n\tpublic static void go() {}\n}\n",
 	"mono/app/classes/App.cls": CALLER("App", "Lib.go"),
+	// `ttop` lists only `tmid` and lets Salesforce work out `tbase`; `tlist`
+	// lists only `tmid` without that setting.
+	"tbase/sfdx-project.json": manifest("tbase"),
+	"tbase/src/classes/TUtil.cls":
+		"public virtual class TUtil {\n\tpublic virtual void go() {}\n}\n",
+	"tmid/sfdx-project.json": manifest("tmid", ["tbase"]),
+	"tmid/src/classes/TSub.cls":
+		"public class TSub extends TUtil {\n\tpublic override void go() {}\n}\n",
+	"ttop/sfdx-project.json": manifest("ttop", ["tmid"], undefined, true),
+	"ttop/src/classes/TTop.cls":
+		"public class TTop {\n\tvoid run(TUtil u, TSub s) {\n\t\tu.go();\n\t\ts.go();\n\t}\n}\n",
+	"tlist/sfdx-project.json": manifest("tlist", ["tmid"]),
+	"tlist/src/classes/TList.cls":
+		"public class TList {\n\tvoid run(TUtil u) {\n\t\tu.go();\n\t}\n}\n",
 	// A namespaced field is metadata, which navigation follows across projects.
 	"fields/sfdx-project.json": manifest("fields", [], "acme"),
 	"fields/src/objects/Widget__c/Widget__c.object-meta.xml":
@@ -219,6 +235,17 @@ describe("references across projects", () => {
 		expect(
 			await referencesAt("nsbase/src/classes/NsUtil.cls", "void go", 6),
 		).toEqual(["nsuser/src/classes/NsUse.cls"]);
+	});
+
+	it("counts packages Salesforce works out from calculateTransitiveDependencies", async () => {
+		// `s.go()` reaches `go` through `TSub`'s override.
+		expect(
+			await referencesAt("tbase/src/classes/TUtil.cls", "void go", 6),
+		).toEqual(["ttop/src/classes/TTop.cls", "ttop/src/classes/TTop.cls"]);
+		expect(await referencesAt("ttop/src/classes/TTop.cls", "u.go", 3)).toEqual([
+			"ttop/src/classes/TTop.cls",
+			"ttop/src/classes/TTop.cls",
+		]);
 	});
 
 	it("answers within one project as before, whatever its packages declare", async () => {

@@ -35,6 +35,16 @@ export type MemberOf = {
 };
 
 /**
+ * Whether code may use a member, as the compiler judges it. `unknown` where
+ * the rule is not established or the files do not decide it; callers treat
+ * it as accessible, so no valid member is rejected for want of evidence.
+ */
+export type Access = "accessible" | "inaccessible" | "unknown";
+
+/** A member's access modifier, or undefined where its default is not established. */
+type Modifier = "private" | "protected" | "public" | "global";
+
+/**
  * Type relationships derived from the whole index, valid while `version`
  * equals the index's declaration version. `children` is built eagerly;
  * `ancestors` fills in as types are asked about.
@@ -610,6 +620,100 @@ export class ApexIndex {
 		return visibility;
 	}
 
+	/**
+	 * Whether code in `fromFile`, inside `from` (its enclosing types, innermost
+	 * first; empty outside any type), may use a member. The one judgement of
+	 * member access for every question that resolves members.
+	 *
+	 * Enforced, from Salesforce's documentation and an org compile:
+	 * - Within the top-level type that declares a member, everything is
+	 *   accessible.
+	 * - `private`, the default, is accessible nowhere else; `protected` only
+	 *   in subclasses. A test class sees either when `@TestVisible`.
+	 * - Where the declaring type is seen only across a package boundary
+	 *   (`visibilityOf` not `own`) in a namespace: `global` from another
+	 *   namespace; `global` or `@NamespaceAccessible` from the same one.
+	 *
+	 * `unknown`, never `inaccessible`, where the rule is not established:
+	 * interface members, members without an access modifier that override or
+	 * may be overridden, `protected` across a package boundary, `@TestVisible`
+	 * across one, and a subclass test through an unresolved supertype.
+	 */
+	memberAccess(
+		fromFile: string,
+		from: ReadonlyArray<IndexedType>,
+		{ owner, member }: MemberOf,
+	): Access {
+		const modifier = modifierOf(owner.type, member);
+		if (modifier === "global") {
+			return "accessible";
+		}
+		const outermost = from[from.length - 1];
+		if (outermost && outermost.file === owner.file) {
+			const ownerTop = (owner.type.outer ?? owner.type.name).toLowerCase();
+			if (outermost.type.name.toLowerCase() === ownerTop) {
+				return "accessible";
+			}
+		}
+		if (modifier === undefined) {
+			return "unknown";
+		}
+
+		const fromPath = normalizePath(fromFile);
+		const unit = this.model.unitOf(fromPath);
+		const project = unit?.project ?? this.model.projectOf(fromPath);
+		const crossesPackage =
+			this.visibilityOf(unit, project, owner) !== "own" &&
+			owner.unit !== undefined &&
+			owner.unit.project.namespace !== "";
+		const testVisible =
+			outermost !== undefined &&
+			hasAnnotation(outermost.type, "istest") &&
+			hasAnnotation(member, "testvisible");
+
+		if (modifier === "public") {
+			if (!crossesPackage) {
+				return "accessible";
+			}
+			const sameNamespace =
+				owner.unit?.project.namespace.toLowerCase() ===
+				(project?.namespace ?? "").toLowerCase();
+			return sameNamespace && hasAnnotation(member, "namespaceaccessible")
+				? "accessible"
+				: "inaccessible";
+		}
+		if (testVisible) {
+			return crossesPackage ? "unknown" : "accessible";
+		}
+		if (modifier === "private") {
+			return "inaccessible";
+		}
+		const inherits = this.isSubclass(from, owner);
+		if (inherits === false) {
+			return "inaccessible";
+		}
+		return inherits && !crossesPackage ? "accessible" : "unknown";
+	}
+
+	/**
+	 * Whether any of the types extends `owner`; undefined when no resolved
+	 * supertype does but one did not resolve.
+	 */
+	private isSubclass(
+		types: ReadonlyArray<IndexedType>,
+		owner: IndexedType,
+	): boolean | undefined {
+		let complete = true;
+		for (const type of types) {
+			const ancestors = this.ancestors(type);
+			if (ancestors.types.some(({ type }) => type === owner.type)) {
+				return true;
+			}
+			complete &&= ancestors.complete;
+		}
+		return complete ? false : undefined;
+	}
+
 	/** Top-level types of a name, in every project. */
 	declarationsOf(name: string): ReadonlyArray<IndexedType> {
 		return (this.byName.get(name.toLowerCase()) ?? []).filter(
@@ -666,6 +770,41 @@ export const platformName = (type: string) =>
 		.replace(/^(?:system|database|schema)\./i, "")
 		.trim()
 		.toLowerCase();
+
+/** Whether a declaration carries an annotation, named in lower case. */
+const hasAnnotation = (
+	{ annotations }: { readonly annotations: ReadonlyArray<{ name: string }> },
+	name: string,
+) => annotations.some((annotation) => annotation.name.toLowerCase() === name);
+
+/**
+ * A member's access. Enum values share their enum's, which type resolution
+ * has judged. Without a modifier a class member is private, except one that
+ * overrides or may be overridden, and interface members are not judged.
+ */
+function modifierOf(owner: ApexType, member: ApexMember): Modifier | undefined {
+	if (member.kind === "enumValue") {
+		return "global";
+	}
+	const { modifiers } = member;
+	if (modifiers.includes("global") || modifiers.includes("webservice")) {
+		return "global";
+	}
+	for (const modifier of ["public", "protected", "private"] as const) {
+		if (modifiers.includes(modifier)) {
+			return modifier;
+		}
+	}
+	if (
+		owner.kind === "interface" ||
+		modifiers.includes("override") ||
+		modifiers.includes("virtual") ||
+		modifiers.includes("abstract")
+	) {
+		return undefined;
+	}
+	return "private";
+}
 
 /** Instance methods and properties that are not private. */
 const isOverridable = ({ kind, modifiers }: ApexMember) =>
