@@ -130,6 +130,12 @@ const NOT_A_TYPE = new Set([
 	"not",
 ]);
 
+/**
+ * Access modifiers, which are reserved words: `private set;` in a property
+ * is an accessor, never a local `set` of type `private`.
+ */
+const ACCESS_MODIFIERS = new Set(["private", "protected", "public", "global"]);
+
 /** Words before `(` that open a statement header, not a call. */
 const KEYWORDS_BEFORE_PAREN = new Set([
 	"if",
@@ -1327,7 +1333,11 @@ export class FileResolver {
 				previousKind === RPAREN ||
 				(previousKind === Kind.Ident &&
 					/^(final|when|else|do)$/.test(this.word(i - 1)));
-			if (!startsStatement || NOT_A_TYPE.has(this.word(i))) {
+			if (
+				!startsStatement ||
+				NOT_A_TYPE.has(this.word(i)) ||
+				ACCESS_MODIFIERS.has(this.word(i))
+			) {
 				continue;
 			}
 

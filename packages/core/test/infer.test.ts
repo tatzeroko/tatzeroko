@@ -249,6 +249,26 @@ describe("FileResolver: scope", () => {
 		expect(references("Case |c;")).toEqual(["variable Case"]);
 	});
 
+	it("declares no local in a property's accessor list", () => {
+		// `private set;` is an accessor, not a local `set` of type `private` (#171).
+		for (const modifier of ["private", "protected", "public"]) {
+			expect(
+				referencesAt(
+					`public class Probe {\n\tpublic Integer x { get; ${modifier} |set; }\n}`,
+				),
+			).toEqual([]);
+		}
+		// Locals and `value` in accessor bodies are unaffected.
+		const property = (body: string) =>
+			`public class Probe {\n\tpublic Svc x { get; private set { ${body} } }\n}`;
+		expect(referencesAt(property("Svc local; |local.id;"))).toEqual([
+			"variable Svc",
+		]);
+		expect(referencesAt(property("Svc local; local.|id;"))).toEqual([
+			"field Base.id",
+		]);
+	});
+
 	it("ignores case, as Apex does", () => {
 		expect(valueBefore("ARG.|ID;")).toBe("Svc");
 		expect(references("ARG.|ID;")).toEqual(["field Base.id"]);
