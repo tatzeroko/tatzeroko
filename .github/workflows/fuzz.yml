@@ -40,8 +40,10 @@ jobs:
           workspaces: fuzz
       # The conformance inputs seed the corpus, so generation starts from real Apex.
       - run: mkdir -p fuzz/corpus/${{ matrix.target }} && cp packages/native/conformance/apex/*.{cls,trigger,apex} fuzz/corpus/${{ matrix.target }}/
+      # `cargo fuzz run` takes no --locked; fetching first fails if Cargo.lock is stale.
+      - run: cargo +nightly fetch --locked --manifest-path fuzz/Cargo.toml
       - run: >
-          cargo +nightly fuzz run ${{ matrix.target }} --locked
+          cargo +nightly fuzz run ${{ matrix.target }}
           -- -max_total_time="$SECONDS_PER_TARGET" -max_len=65536
       - if: failure()
         uses: actions/upload-artifact@v4
