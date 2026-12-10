@@ -8,6 +8,15 @@ const summary = (text: string) =>
 	only(text).members.map((m) => `${m.kind} ${m.name}:${m.type}`);
 
 describe("extractApexFacts", () => {
+	it("gives a trigger a plain members array, as every other type has", () => {
+		// The resolver loops over members of every type; a frozen array among
+		// them slows those loops (see the trigger in facts.ts).
+		const trigger = only("trigger T on Account (before insert) { }");
+		expect(trigger.kind).toBe("trigger");
+		expect(trigger.members).toEqual([]);
+		expect(Object.isFrozen(trigger.members)).toBe(false);
+	});
+
 	it("reads headers, annotations, parameters and the preceding doc comment", () => {
 		const text = `/* license */
 @RestResource(urlMapping='/x/*')
@@ -76,11 +85,22 @@ global with sharing class Foo extends Base implements A, Batchable<Map<Id, B>> {
 		).toContain("method ok:void");
 	});
 
-	it("survives truncation at every offset", () => {
-		const text =
-			"public class A { /* c */ List<Map<Id, B>> f(String s) { return x['a']; } enum E { X } }";
-		for (let i = 0; i <= text.length; i++)
-			expect(() => facts(text.slice(0, i))).not.toThrow();
+	it("survives truncation at every offset, ending each type inside the text", () => {
+		const texts = [
+			"public class A { /* c */ List<Map<Id, B>> f(String s) { return x['a']; } enum E { X } }",
+			"trigger T on Account (before insert) { Handler.run(Trigger.new); }",
+		];
+		for (const text of texts) {
+			for (let i = 0; i <= text.length; i++) {
+				const truncated = text.slice(0, i);
+				for (const type of facts(truncated).types) {
+					expect(type.end, truncated).toBeGreaterThanOrEqual(
+						type.offset + type.name.length,
+					);
+					expect(type.end, truncated).toBeLessThanOrEqual(truncated.length);
+				}
+			}
+		}
 	});
 
 	it("bounds recursion on pathological input", () => {

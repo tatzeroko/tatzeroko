@@ -11,6 +11,7 @@ import {
 	type SignatureHelp,
 } from "vscode-languageserver/node";
 import {
+	readSpanText,
 	resolveDocumentPosition,
 	type ServerContext,
 	toLocations,
@@ -65,7 +66,7 @@ const decorateDefinition = ({
 				shouldReturnNavigationResult(state.options, service, file, span),
 			);
 
-		return toLocations(definitions, service.readText);
+		return toLocations(definitions, readSpanText(state, service.readText));
 	});
 };
 

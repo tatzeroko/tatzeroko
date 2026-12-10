@@ -12,7 +12,10 @@ built locally from a clean checkout:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm package:vsix --version 0.3.0 --out vsix/tatzeroko-vscode-0.3.0.vsix
+# As releases are packaged today, without the Rust builds:
+pnpm package:vsix --version 0.3.0 --no-rust --out vsix/tatzeroko-vscode-0.3.0.vsix
+# Or for this platform, with its addon, after `pnpm -C packages/native build:rust`:
+# pnpm package:vsix --version 0.3.0 --target darwin-arm64
 shasum -a 256 -c vsix/tatzeroko-vscode-0.3.0.vsix.sha256   # Linux: sha256sum -c
 ```
 

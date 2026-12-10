@@ -12,8 +12,8 @@ first subsystem. Builds on [decision 7](0007-rust-core-option.md).
   - `crates/tatzeroko-node` is the Node-API binding, built with napi-rs 3.
   - `crates/tatzeroko-wasm` is the WebAssembly binding, built with wasm-bindgen.
   - Both bindings only convert values.
-- `packages/native` is one TypeScript API over both builds (`loadBackend`, `loadPreferredBackend`). It prefers the
-  addon and falls back to WebAssembly. When neither was built it returns nothing, and callers keep TypeScript.
+- `packages/native` is one TypeScript API over both builds (`loadBackend`). It loads the build it is asked for, or
+  throws. Choosing a build and falling back to TypeScript belong to the caller, which reports the failure.
 - Offsets are UTF-16 code units, as JavaScript counts them, on both sides of the boundary.
 - **TypeScript core is the reference for well-formed code.** Rust code answers nothing in editors until it
   matches core:

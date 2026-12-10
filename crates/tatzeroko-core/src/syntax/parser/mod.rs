@@ -245,6 +245,8 @@ pub struct Parser<'i> {
     /// (token index, message): positions are token indexes, mapped to offsets by the caller.
     pub(crate) errors: Diagnostics,
     depth: u32,
+    /// The deepest `depth` reached.
+    max_depth: u32,
 }
 
 #[must_use]
@@ -298,6 +300,7 @@ impl<'i> Parser<'i> {
             events: Vec::with_capacity(input.kinds.len() * 2),
             errors: Vec::new(),
             depth: 0,
+            max_depth: 0,
         }
     }
 
@@ -407,6 +410,7 @@ impl<'i> Parser<'i> {
             return false;
         }
         self.depth += 1;
+        self.max_depth = self.max_depth.max(self.depth);
         true
     }
     pub(crate) fn leave(&mut self) {
@@ -465,18 +469,35 @@ impl<'i> Parser<'i> {
     }
 }
 
-/// Parses a whole file into events and errors.
+/// What a parse gives: events, errors, and the deepest nesting it reached.
+pub struct Parsed {
+    /// The events, for the sink.
+    pub events: Vec<Event>,
+    /// The errors, at input token indexes.
+    pub errors: Diagnostics,
+    /// The deepest nesting reached; [`MAX_DEPTH`] or more means nesting may
+    /// have been read flat.
+    pub max_depth: u32,
+}
+
+/// Parses a whole file.
 #[must_use]
-pub fn parse(input: &Input) -> (Vec<Event>, Diagnostics) {
+pub fn parse(input: &Input) -> Parsed {
     let mut p = Parser::new(input);
     items::source_file(&mut p);
-    (p.events, p.errors)
+    Parsed {
+        events: p.events,
+        errors: p.errors,
+        max_depth: p.max_depth,
+    }
 }
 
 /// Parses a token range that should hold exactly one block (`{ ... }`), for
 /// incremental reparsing. `None` if the tokens are not one balanced block.
+/// Its nesting counts from 0, where a full parse counts from the depth the
+/// block stands at.
 #[must_use]
-pub fn parse_block(input: &Input) -> Option<(Vec<Event>, Diagnostics)> {
+pub fn parse_block(input: &Input) -> Option<Parsed> {
     if input.kinds.first() != Some(&L_BRACE) {
         return None;
     }
@@ -485,5 +506,9 @@ pub fn parse_block(input: &Input) -> Option<(Vec<Event>, Diagnostics)> {
     if !p.at_eof() {
         return None;
     }
-    Some((p.events, p.errors))
+    Some(Parsed {
+        events: p.events,
+        errors: p.errors,
+        max_depth: p.max_depth,
+    })
 }

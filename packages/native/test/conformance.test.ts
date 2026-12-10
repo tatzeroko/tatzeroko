@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type BackendKind, loadBackend } from "../src";
+import { ARTIFACTS, addonName, type BackendKind, loadBackend } from "../src";
 import {
 	expectBatchesAsCore,
 	plain,
@@ -72,8 +72,27 @@ const inputs = () => {
 	return names;
 };
 
+describe("addon names", () => {
+	it("name the platform and architecture, and on Linux the C library", () => {
+		expect(addonName("darwin", "arm64")).toBe("tatzeroko.darwin-arm64.node");
+		expect(addonName("win32", "x64")).toBe("tatzeroko.win32-x64.node");
+		expect(addonName("linux", "x64", "gnu")).toBe(
+			"tatzeroko.linux-x64-gnu.node",
+		);
+		expect(addonName("linux", "arm64", "musl")).toBe(
+			"tatzeroko.linux-arm64-musl.node",
+		);
+	});
+});
+
+/**
+ * The builds tested: `build:rust`'s, or those of a packaged extension, whose
+ * `artifacts` folder `TATZEROKO_ARTIFACTS` names.
+ */
+const artifacts = process.env.TATZEROKO_ARTIFACTS ?? ARTIFACTS;
+
 describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
-	const backend = loadBackend(kind);
+	const backend = loadBackend(kind, artifacts);
 
 	it("tokenizes every conformance input as core does", () => {
 		for (const name of inputs()) {
@@ -103,7 +122,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 	});
 
 	it("extracts facts from damaged text as the other build does, names in place", () => {
-		const other = loadBackend(kind === "native" ? "wasm" : "native");
+		const other = loadBackend(kind === "native" ? "wasm" : "native", artifacts);
 		let texts = 0;
 		for (const name of inputs()) {
 			for (const text of damaged(
