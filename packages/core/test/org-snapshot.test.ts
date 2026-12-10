@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseProject, SemanticWorkspace, WorkspaceModel } from "../src";
+import { renderSnapshotObject } from "../src/metadata/org-documents";
 import type {
 	SchemaSnapshot,
 	SnapshotField,
@@ -11,6 +12,10 @@ import type {
 
 const SNAPSHOT_FILE =
 	"/cache/orgs/00DSIM000000001/005SIM000000001/schema/gen-2/data.json";
+
+/** The document definitions of `Order__c`'s org-only fields open. */
+const ORDER_DOCUMENT =
+	"tatzeroko-org:/00DSIM000000001/005SIM000000001/2/Order__c";
 
 const field = (
 	name: string,
@@ -32,6 +37,7 @@ const SNAPSHOT: SchemaSnapshot = {
 		isComplete: true,
 		missingObjects: [],
 		file: SNAPSHOT_FILE,
+		generation: 2,
 	},
 	objects: [
 		{
@@ -153,8 +159,7 @@ describe("org schema snapshot: precedence", () => {
 		expect(orgOnly).toMatchObject({
 			name: "OrgOnly__c",
 			apexType: "Date",
-			file: SNAPSHOT_FILE,
-			offset: 80,
+			file: ORDER_DOCUMENT,
 			origin: { orgId: "00DSIM000000001", userId: "005SIM000000001" },
 		});
 		expect(typeOf(ws, "Order__c", "Count__c")).toBe("Integer");
@@ -244,9 +249,13 @@ describe("org schema snapshot: answers", () => {
 			"public class Probe { void m(Order__c o) { Date d = o.OrgOnly__c; } }";
 		ws.update(BOUND, text, true);
 		const offset = text.indexOf("OrgOnly__c");
-		expect(ws.definitions(BOUND, text, offset)).toMatchObject([
-			{ file: SNAPSHOT_FILE, offset: 80 },
-		]);
+		const definitions = ws.definitions(BOUND, text, offset);
+		expect(definitions).toMatchObject([{ file: ORDER_DOCUMENT }]);
+		// The span is the field's name in the document the editor will open.
+		const order = SNAPSHOT.objects.find(({ name }) => name === "Order__c");
+		const document = order && renderSnapshotObject(order, SNAPSHOT.origin);
+		const [{ offset: start, length }] = definitions;
+		expect(document?.text.slice(start, start + length)).toBe("OrgOnly__c");
 		const completion = ws.apexCompletion(BOUND, text, text.indexOf("o.") + 2);
 		expect(completion?.items.map(({ label }) => label)).toContain("OrgOnly__c");
 	});

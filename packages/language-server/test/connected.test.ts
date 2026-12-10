@@ -12,7 +12,7 @@ import {
 	serializeSchemaPointer,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CompletionItem, Hover } from "vscode-languageserver/node";
+import type { CompletionItem, Hover, Range } from "vscode-languageserver/node";
 import { createConnectedSchemas, digest } from "../src/connected";
 import type { ReadCacheFile } from "../src/connected/schema-reader";
 import { createWorkspaceService } from "../src/workspace";
@@ -298,6 +298,66 @@ describe("connected schemas: failures keep the last good snapshot", () => {
 });
 
 // Over the protocol: two projects, one bound.
+describe("connected schemas: org documents", () => {
+	const PROJECT = [{ project: "/w/a", alias: "dev" }];
+	const uriOf = (generation: number) =>
+		`tatzeroko-org:/${ORG_A.orgId}/${ORG_A.userId}/${generation}/Order__c`;
+
+	it("serves an object of the generation its URI names", async () => {
+		bindAlias("dev", ORG_A);
+		commit(ORG_A, 1, "First__c");
+		const connected = createConnectedSchemas();
+		await connected.refresh(cache, PROJECT);
+		expect(connected.document(uriOf(1))).toContain("\tFirst__c: date\n");
+		expect(connected.document(uriOf(2))).toBeUndefined();
+		expect(
+			connected.document(uriOf(1).replace("Order__c", "Other__c")),
+		).toBeUndefined();
+		expect(connected.document("file:///Order__c")).toBeUndefined();
+	});
+
+	it("keeps serving a replaced generation the same, after the cache pruned it", async () => {
+		bindAlias("dev", ORG_A);
+		commit(ORG_A, 1, "First__c");
+		const connected = createConnectedSchemas();
+		await connected.refresh(cache, PROJECT);
+		const first = connected.document(uriOf(1));
+
+		commit(ORG_A, 2, "Second__c");
+		fs.rmSync(path.join(cache, schemaGenerationPath(ORG_A, 1)));
+		await connected.refresh(cache, PROJECT);
+		expect(connected.document(uriOf(1))).toBe(first);
+		expect(connected.document(uriOf(2))).toContain("\tSecond__c: date\n");
+	});
+
+	it("gives one text for a generation whose pointer a sync rewrote", async () => {
+		bindAlias("dev", ORG_A);
+		commit(ORG_A, 1, "First__c");
+		const connected = createConnectedSchemas();
+		await connected.refresh(cache, PROJECT);
+		const before = connected.document(uriOf(1));
+		commit(ORG_A, 1, "First__c", { isComplete: false, lastError: "network" });
+		await connected.refresh(cache, PROJECT);
+		expect(connected.status()).toMatchObject([{ lastError: "network" }]);
+		expect(connected.document(uriOf(1))).toBe(before);
+	});
+
+	it("holds a bounded number of replaced generations, and every current one", async () => {
+		bindAlias("dev", ORG_A);
+		const connected = createConnectedSchemas();
+		for (let generation = 1; generation <= 12; generation++) {
+			commit(ORG_A, generation, `Gen${generation}__c`);
+			await connected.refresh(cache, PROJECT);
+		}
+		const held = Array.from(
+			{ length: 12 },
+			(_, index) => connected.document(uriOf(index + 1)) !== undefined,
+		);
+		// The current generation and the 8 replaced before it.
+		expect(held).toEqual([...Array(3).fill(false), ...Array(9).fill(true)]);
+	});
+});
+
 describe("connected schemas over the protocol", () => {
 	let base: string;
 	let session: ProtocolSession;
@@ -409,6 +469,77 @@ describe("connected schemas over the protocol", () => {
 
 		await connect([]);
 		expect(await labels("bound")).not.toContain("OrgOnly__c");
+	});
+
+	it("opens a field only the org has in the document of the generation that answered", async () => {
+		type Located = Array<{ uri: string; range: Range }>;
+		const definition = () =>
+			ask<Located | null>("textDocument/definition", "bound", "o.OrgOn");
+		const documentText = (uri: string) =>
+			session.client.sendRequest<string | null>("tatzeroko/orgDocument", {
+				uri,
+			});
+		const nameAt = (text: string | null, { start, end }: Range) => {
+			expect(start.line).toBe(end.line);
+			return text
+				?.split("\n")
+				[start.line].slice(start.character, end.character);
+		};
+		const bindings = [{ project: path.join(base, "bound"), alias: "dev" }];
+		await connect(bindings);
+
+		const [first] = (await definition()) ?? [];
+		expect(first?.uri).toBe(
+			`tatzeroko-org:/${ORG_A.orgId}/${ORG_A.userId}/1/Order__c`,
+		);
+		const firstText = await documentText(first.uri);
+		expect(nameAt(firstText, first.range)).toBe("OrgOnly__c");
+
+		// A sync commits generation 2, with a field before this one, and prunes 1.
+		const text = serializeSchemaGeneration(ORG_A, "2026-12-11T09:00:00Z", [
+			{
+				name: "Order__c",
+				fields: [
+					{ name: "Earlier__c", type: "string" },
+					{ name: "OrgOnly__c", type: "date" },
+				],
+			},
+		]);
+		write(schemaGenerationPath(ORG_A, 2), text);
+		write(
+			schemaPointerPath(ORG_A),
+			serializeSchemaPointer({
+				...ORG_A,
+				generation: 2,
+				digest: digest(text),
+				capturedAt: "2026-12-11T09:00:00Z",
+				isComplete: true,
+				missingObjects: [],
+			}),
+		);
+		fs.rmSync(path.join(cache, schemaGenerationPath(ORG_A, 1)));
+		await connect(bindings);
+
+		let second: Located[number] | undefined;
+		for (
+			let attempt = 0;
+			attempt < 100 && !second?.uri.endsWith("/2/Order__c");
+			attempt++
+		) {
+			[second] = (await definition()) ?? [];
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		expect(second?.uri).toBe(
+			`tatzeroko-org:/${ORG_A.orgId}/${ORG_A.userId}/2/Order__c`,
+		);
+		expect(second && nameAt(await documentText(second.uri), second.range)).toBe(
+			"OrgOnly__c",
+		);
+		// The first answer still opens on what it pointed at.
+		expect(await documentText(first.uri)).toBe(firstText);
+		expect(nameAt(await documentText(first.uri), first.range)).toBe(
+			"OrgOnly__c",
+		);
 	});
 });
 
