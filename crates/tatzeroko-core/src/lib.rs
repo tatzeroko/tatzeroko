@@ -4,4 +4,6 @@
 //! editors or Salesforce authentication. The bindings in `tatzeroko-node` and
 //! `tatzeroko-wasm` are thin layers over it, so both run one implementation.
 
+pub mod facts;
 pub mod lexer;
+pub mod syntax;

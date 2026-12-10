@@ -3,7 +3,8 @@
 // wasm-bindgen generates the unsafe glue between JavaScript and these functions.
 #![allow(unsafe_code)]
 
-use tatzeroko_core::lexer;
+use serde::Serialize;
+use tatzeroko_core::{facts, lexer};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Tokens in the shape of core's `Tokens`; each getter copies its array out
@@ -63,4 +64,119 @@ pub fn tokenize(text: &str) -> LexedTokens {
     LexedTokens {
         tokens: lexer::tokenize_str(text),
     }
+}
+
+/// An annotation as written: its arguments are the trimmed text inside its parentheses.
+#[derive(Serialize)]
+struct JsAnnotation<'a> {
+    name: &'a str,
+    args: &'a str,
+}
+
+/// A parameter: its name and its type, whitespace removed.
+#[derive(Serialize)]
+struct JsParam<'a> {
+    name: &'a str,
+    #[serde(rename = "type")]
+    type_name: &'a str,
+}
+
+/// A member in the shape of core's `ApexMember`, without `exposed`.
+#[derive(Serialize)]
+struct JsMember<'a> {
+    kind: &'static str,
+    name: &'a str,
+    #[serde(rename = "type")]
+    type_name: &'a str,
+    params: Vec<JsParam<'a>>,
+    modifiers: &'a [String],
+    annotations: Vec<JsAnnotation<'a>>,
+    offset: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doc: Option<[u32; 2]>,
+}
+
+/// A type in the shape of core's `ApexType`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsType<'a> {
+    kind: &'static str,
+    name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outer: Option<&'a str>,
+    modifiers: &'a [String],
+    annotations: Vec<JsAnnotation<'a>>,
+    super_types: &'a [String],
+    members: Vec<JsMember<'a>>,
+    offset: u32,
+    end: u32,
+}
+
+/// One file's facts: its types, and its identifiers lower case, sorted and unique.
+#[derive(Serialize)]
+struct JsFacts<'a> {
+    types: Vec<JsType<'a>>,
+    identifiers: &'a [String],
+}
+
+fn annotations(list: &[facts::Annotation]) -> Vec<JsAnnotation<'_>> {
+    list.iter()
+        .map(|a| JsAnnotation {
+            name: &a.name,
+            args: &a.args,
+        })
+        .collect()
+}
+
+fn to_js(extracted: &facts::Facts) -> JsFacts<'_> {
+    JsFacts {
+        types: extracted
+            .types
+            .iter()
+            .map(|t| JsType {
+                kind: t.kind.as_str(),
+                name: &t.name,
+                outer: t.outer.as_deref(),
+                modifiers: &t.modifiers,
+                annotations: annotations(&t.annotations),
+                super_types: &t.super_types,
+                members: t
+                    .members
+                    .iter()
+                    .map(|m| JsMember {
+                        kind: m.kind.as_str(),
+                        name: &m.name,
+                        type_name: &m.type_name,
+                        params: m
+                            .params
+                            .iter()
+                            .map(|p| JsParam {
+                                name: &p.name,
+                                type_name: &p.type_name,
+                            })
+                            .collect(),
+                        modifiers: &m.modifiers,
+                        annotations: annotations(&m.annotations),
+                        offset: m.offset,
+                        doc: m.doc.map(|(start, end)| [start, end]),
+                    })
+                    .collect(),
+                offset: t.offset,
+                end: t.end,
+            })
+            .collect(),
+        identifiers: &extracted.identifiers,
+    }
+}
+
+/// The facts of one file as JSON, in the shape of core's `extractApexFacts`
+/// before interning, with offsets in UTF-16 code units.
+///
+/// # Panics
+///
+/// Never: the value holds only strings, numbers and arrays, which always serialize.
+#[wasm_bindgen(js_name = extractFacts)]
+#[must_use]
+pub fn extract_facts(text: &str) -> String {
+    serde_json::to_string(&to_js(&facts::extract(text))).expect("facts serialize")
 }

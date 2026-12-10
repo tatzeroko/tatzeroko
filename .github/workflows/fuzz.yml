@@ -1,0 +1,50 @@
+name: Fuzz
+
+# The Rust core's parsers on generated input, nightly and on demand. Kept out
+# of CI: cargo-fuzz needs a nightly toolchain, which only this workflow
+# installs; everything else builds with the toolchain rust-toolchain.toml pins.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per target
+        default: "600"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [lexers, facts, reparse]
+    env:
+      SECONDS_PER_TARGET: ${{ inputs.seconds || '600' }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      # The conformance inputs seed the corpus, so generation starts from real Apex.
+      - run: mkdir -p fuzz/corpus/${{ matrix.target }} && cp packages/native/conformance/apex/*.{cls,trigger,apex} fuzz/corpus/${{ matrix.target }}/
+      - run: >
+          cargo +nightly fuzz run ${{ matrix.target }} --locked
+          -- -max_total_time="$SECONDS_PER_TARGET" -max_len=65536
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}

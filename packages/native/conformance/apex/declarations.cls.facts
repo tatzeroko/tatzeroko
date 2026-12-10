@@ -1,0 +1,29 @@
+type|class|Declarations|-|120|1412|global,inherited sharing,virtual|IsTest("SeeAllData=false")|Base.Parent,Comparable,Database.Batchable<SObject>
+member|field|LIMIT_ROWS|Integer|261|210-228|public,static,final||
+member|field|OFFSET_ROWS|Integer|278|210-228|public,static,final||
+member|field|byName|Map<String,List<Id>>|329|-|private||
+member|field|other|Map<String,List<Id>>|367|-|private||
+member|field|names|String[]|410|-|transient|TestVisible("")|
+member|property|label|String|504|-|public|AuraEnabled("cacheable=true")|
+member|constructor|Declarations||596|537-584|public||
+member|constructor|Declarations||625|-|public||Integer size,List<Map<Id,Account>> rows
+member|method|find|List<Account>|774|-|public,static|AuraEnabled("")|String term
+member|method|later|void|827|-|abstract||
+member|method|legacy|String|865|-|webservice,static||
+member|method|compareTo|Integer|917|-|public,override||Object other
+member|field|last|Integer|1405|-|||
+type|enum|Mood|Declarations|1031|1050|public||
+member|enumValue|HAPPY||1038|-|||
+member|enumValue|SAD||1045|-|||
+type|interface|Shape|Declarations|1073|1098|private||
+member|method|area|Decimal|1089|-|||
+type|class|Inner1|Declarations|1116|1347|public||
+type|class|Inner2|Inner1|1138|1345|public||
+type|class|Inner3|Inner2|1160|1343|public||
+type|class|Inner4|Inner3|1182|1341|public||
+type|class|Inner5|Inner4|1204|1339|public||
+type|class|Inner6|Inner5|1234|1333|public||
+type|class|Inner7|Inner6|1256|1331|public||
+type|class|Shared|Declarations|1371|1392|with sharing||
+member|field|x|Integer|1388|-|||
+ids|abstract account area auraenabled base batchable byname cacheable class comparable compareto database decimal declarations enum extends false final find get global happy id implements inherited initializer inner1 inner2 inner3 inner4 inner5 inner6 inner7 inner8 inner9 integer interface istest label last later legacy limit_rows list map mood names new null object offset_rows other override parent private public return rows sad seealldata set shape shared sharing size sobject static staticinitializer string suppresswarnings term testvisible this toodeep transient true virtual void webservice with x

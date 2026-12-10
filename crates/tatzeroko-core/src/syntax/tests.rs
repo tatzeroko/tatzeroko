@@ -1,0 +1,221 @@
+use crate::syntax::incremental::{Reparse, edit};
+use crate::syntax::*;
+
+fn body(stmts: &str) -> String {
+    format!("class C {{ void m(Integer p) {{ {stmts} }} }}")
+}
+
+fn tree_of(src: &str) -> String {
+    let t = parse_tree(src);
+    assert_eq!(t.rebuild(src), src, "lossless");
+    t.debug(src)
+}
+
+/// The debug form of the first statement in `m`.
+fn stmt(s: &str) -> String {
+    let src = body(s);
+    let d = tree_of(&src);
+    let i = d.find("(BLOCK {").unwrap();
+    format!("{})", d[i + 8..].trim_end_matches([')', '}', ' ']).trim())
+}
+
+#[test]
+fn precedence_and_compound_operators() {
+    assert_eq!(
+        stmt("x = a + b * c == d && !e || f ?? g;"),
+        "(EXPR_STMT (ASSIGN_EXPR (NAME_REF x) = (BIN_EXPR (BIN_EXPR (BIN_EXPR (BIN_EXPR (BIN_EXPR (NAME_REF a) + (BIN_EXPR (NAME_REF b) * (NAME_REF c))) == (NAME_REF d)) && (PREFIX_EXPR ! (NAME_REF e))) || (NAME_REF f)) ?? (NAME_REF g))) ;)"
+    );
+    assert_eq!(
+        stmt("y = a?.b.c(1)[0] >= 2 ? x >> 1 : z >>>= 3;"),
+        // As in Java, a conditional's else branch cannot hold an assignment: `(c ? x : z) >>>= 3`.
+        "(EXPR_STMT (ASSIGN_EXPR (NAME_REF y) = (ASSIGN_EXPR (TERNARY_EXPR (BIN_EXPR (INDEX_EXPR (CALL_EXPR (FIELD_EXPR (FIELD_EXPR (NAME_REF a) ?. b) . c) (ARG_LIST ( (LITERAL 1) ))) [ (LITERAL 0) ]) >= (LITERAL 2)) ? (BIN_EXPR (NAME_REF x) >> (LITERAL 1)) : (NAME_REF z)) >>>= (LITERAL 3))) ;)"
+    );
+}
+
+#[test]
+fn generics_close_with_adjacent_angles() {
+    assert_eq!(
+        stmt("Map<Id, List<List<T>>> m = new Map<Id, List<List<T>>>();"),
+        "(LOCAL_VAR_STMT (TYPE_REF Map (TYPE_ARGS < (TYPE_REF Id) , (TYPE_REF List (TYPE_ARGS < (TYPE_REF List (TYPE_ARGS < (TYPE_REF T) >)) >)) >)) (DECLARATOR m = (NEW_EXPR new (TYPE_REF Map (TYPE_ARGS < (TYPE_REF Id) , (TYPE_REF List (TYPE_ARGS < (TYPE_REF List (TYPE_ARGS < (TYPE_REF T) >)) >)) >)) (ARG_LIST ( )))) ;)"
+    );
+    assert!(
+        stmt("x = (List<Account>) JSON.deserialize(s, List<Account>.class);")
+            .contains("(CAST_EXPR ( (TYPE_REF List")
+    );
+    assert!(stmt("if (i < n && j > 0) {}").contains(
+        "(BIN_EXPR (BIN_EXPR (NAME_REF i) < (NAME_REF n)) && (BIN_EXPR (NAME_REF j) > (LITERAL 0)))"
+    ));
+}
+
+#[test]
+fn soql_binds_are_expressions_and_fields_are_not_names() {
+    let s = stmt(
+        "List<Account> a = [SELECT Id, (SELECT Name FROM Contacts) FROM Account WHERE Id IN :ids.keySet() AND Name = :p LIMIT 5];",
+    );
+    assert!(
+        s.contains("(BIND : (CALL_EXPR (FIELD_EXPR (NAME_REF ids) . keySet) (ARG_LIST ( ))))"),
+        "{s}"
+    );
+    assert!(
+        s.contains("(SOQL_SUBQUERY ( (SOQL_CLAUSE SELECT Name) (SOQL_CLAUSE FROM Contacts) ))"),
+        "{s}"
+    );
+    assert!(!s.contains("(NAME_REF Id)"));
+    let s = stmt(
+        "List<List<SObject>> r = [FIND :term IN ALL FIELDS RETURNING Account(Id WHERE Name = :p)];",
+    );
+    assert!(
+        s.contains("(SOSL_EXPR [ FIND (BIND : (NAME_REF term))"),
+        "{s}"
+    );
+}
+
+#[test]
+fn statements() {
+    let src = body(
+        "for (Integer i = 0; i < 10; i++) { } for (Case c : cases) { use(c); } \
+         try { } catch (DmlException e) { } finally { } \
+         switch on x { when 1, 2 { } when Account a { } when else { } } \
+         insert acc; upsert recs Ext__c; System.runAs(u) { } do { } while (b); \
+         if (a) x(); else if (b) y(); else z();",
+    );
+    let d = tree_of(&src);
+    for k in [
+        "FOR_STMT",
+        "FOR_EACH_STMT",
+        "TRY_STMT",
+        "CATCH_CLAUSE",
+        "FINALLY_CLAUSE",
+        "SWITCH_STMT",
+        "WHEN_TYPE_PATTERN",
+        "DML_STMT",
+        "RUN_AS_STMT",
+        "DO_STMT",
+        "ELSE_IF_CLAUSE",
+        "ELSE_CLAUSE",
+    ] {
+        assert!(d.contains(k), "{k} in {d}");
+    }
+    assert!(
+        parse_tree(&src).errors.is_empty(),
+        "{:?}",
+        parse_tree(&src).errors
+    );
+}
+
+#[test]
+fn recovery_never_loses_text() {
+    for src in [
+        "class C { void m() { if (a { x(); } }",
+        "class C { void m() { x = [SELECT Id, FROM ",
+        "class C { void m() { foo(a, b",
+        "class C { void m() { Integer x = 1 Integer y = 2; }",
+        "class C { void m() { } ) ] public void n() { }",
+        "trigger T on Account (before insert) { for (Account a : Trigger.new) { a.Name = 'x'; } }",
+        "@IsTest private class T { @IsTest static void t() { System.assert(true); } }",
+        "class C { void m() { x = a. ; } }",
+        "#é😀 class { ",
+        "",
+    ] {
+        let t = parse_tree(src);
+        assert_eq!(t.rebuild(src), src);
+    }
+}
+
+#[test]
+fn deep_inputs_do_not_overflow() {
+    let n = 100_000;
+    for src in [
+        format!(
+            "class C {{ void m() {{ x = {}1{}; }} }}",
+            "(".repeat(n),
+            ")".repeat(n)
+        ),
+        format!("class C {{ void m() {{ {}x(); }} }}", "if (a) ".repeat(n)),
+        format!(
+            "class C {{ void m() {{ if (a) x(); {} }} }}",
+            "else if (b) y(); ".repeat(n)
+        ),
+        format!("class C {{ void m() {{ {} }} }}", "{".repeat(n)),
+        format!("class C {{ void m() {{ x = a{}; }} }}", ".b".repeat(n)),
+        format!("class C {{ void m() {{ x = a{}; }} }}", " + a".repeat(n)),
+        format!("class C {{ {} }}", "class D { ".repeat(n)),
+        format!(
+            "class C {{ void m() {{ x = [SELECT {} Id FROM A{} FROM B]; }} }}",
+            "(SELECT ".repeat(n),
+            ")".repeat(n)
+        ),
+    ] {
+        let t = parse_tree(&src);
+        assert_eq!(t.rebuild(&src).len(), src.len());
+    }
+}
+
+#[test]
+fn incremental_block_reparse_matches_full() {
+    let src = "class C {\n void a() { Integer x = 1; x++; }\n void b() { String s = 'q'; if (s != null) { s += 'r'; } }\n}";
+    let mut doc = Document::open(src.to_string());
+    let at = src.find("s += 'r'").unwrap() as u32;
+    let how = edit(&mut doc, at, at + 1, "t");
+    assert!(matches!(how, Reparse::Block { .. }), "{how:?}");
+    let full = parse_tree(&doc.text);
+    assert_eq!(doc.tree.debug(&doc.text), full.debug(&doc.text));
+    assert_eq!(doc.tree.node_parent, full.node_parent);
+    assert_eq!(doc.tree.node_end, full.node_end);
+    assert_eq!(doc.tree.tok_start, full.tok_start);
+    // An edit that opens a comment cannot stay in the block.
+    let at = doc.text.find("x++").unwrap() as u32;
+    assert_eq!(edit(&mut doc, at, at, "/*"), Reparse::Full);
+}
+
+#[test]
+fn corpus_grammar_gaps() {
+    for s in [
+        "x = (a * .01).setScale(2);",
+        "if (a <> b) {}",
+        "insert as user acc;",
+        "update as system recs.values();",
+        "delete as system [SELECT Id FROM A];",
+    ] {
+        let src = body(s);
+        let t = parse_tree(&src);
+        assert!(t.errors.is_empty(), "{s}: {:?} {}", t.errors, t.debug(&src));
+    }
+    let s = stmt("x = a <> .5;");
+    assert!(s.contains("(BIN_EXPR (NAME_REF a) <> (LITERAL .5))"), "{s}");
+}
+
+#[test]
+fn recovery_keeps_later_structure() {
+    // A method missing its `}`: the next member is still a method, and its locals are read.
+    let src = "class C {\n void a() {\n Integer x = 1;\n public void b(String p) {\n String y = p;\n use(y);\n }\n}";
+    let t = parse_tree(src);
+    assert!(
+        t.debug(src).matches("METHOD_DECL").count() == 2,
+        "{}",
+        t.debug(src)
+    );
+    assert!(t.debug(src).contains("(DECLARATOR y"), "{}", t.debug(src));
+    // An unclosed call, a missing `;` and a half-typed query do not hide the next statement.
+    // (A query missing `]` runs to the next `;` or `}`, as in core's reader: "[SELECT Id, FROM ;".)
+    for broken in [
+        "foo(a, b",
+        "Integer z = 1",
+        "List<A> q = [SELECT Id, FROM ;",
+        "if (a {",
+        "x = (1 + ;",
+        "x = a.;",
+        "for (A a : as) {",
+    ] {
+        let src = format!(
+            "class C {{\n void m(Integer p) {{\n {broken}\n Integer k = p;\n use(k);\n }}\n}}"
+        );
+        let t = parse_tree(&src);
+        assert_eq!(t.rebuild(&src), src);
+        assert!(
+            t.debug(&src).contains("(DECLARATOR k"),
+            "{broken}: {}",
+            t.debug(&src)
+        );
+    }
+}

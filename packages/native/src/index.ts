@@ -17,10 +17,58 @@ export type NativeTokens = {
 	readonly docs: ArrayLike<number>;
 };
 
+/** An annotation as written: `args` is the trimmed text inside its parentheses, or empty. */
+export type NativeAnnotation = { readonly name: string; readonly args: string };
+
+/** A member in the shape of core's `ApexMember`, without `exposed`. */
+export type NativeMember = {
+	readonly kind: "method" | "constructor" | "field" | "property" | "enumValue";
+	readonly name: string;
+	/** Declared type, whitespace removed; empty for constructors and enum values. */
+	readonly type: string;
+	readonly params: ReadonlyArray<{
+		readonly name: string;
+		readonly type: string;
+	}>;
+	/** Lower case. */
+	readonly modifiers: ReadonlyArray<string>;
+	readonly annotations: ReadonlyArray<NativeAnnotation>;
+	/** Offset of the name. */
+	readonly offset: number;
+	/** Range of the directly preceding block comment. */
+	readonly doc?: readonly [number, number];
+};
+
+/** A type in the shape of core's `ApexType`. */
+export type NativeType = {
+	readonly kind: "class" | "interface" | "enum" | "trigger";
+	readonly name: string;
+	readonly outer?: string;
+	readonly modifiers: ReadonlyArray<string>;
+	readonly annotations: ReadonlyArray<NativeAnnotation>;
+	readonly superTypes: ReadonlyArray<string>;
+	readonly members: ReadonlyArray<NativeMember>;
+	/** Offset of the name. */
+	readonly offset: number;
+	/** End of the last token the declaration consumed. */
+	readonly end: number;
+};
+
+/**
+ * One file's facts in the shape of core's `extractApexFacts` before
+ * interning: identifiers are strings, lower case, sorted by UTF-16 code unit
+ * and unique, where core gives their symbol ids.
+ */
+export type NativeFacts = {
+	readonly types: ReadonlyArray<NativeType>;
+	readonly identifiers: ReadonlyArray<string>;
+};
+
 /** The operations both builds offer, with identical results. */
 export type Backend = {
 	readonly kind: BackendKind;
 	tokenize(text: string): NativeTokens;
+	extractFacts(text: string): NativeFacts;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
@@ -32,11 +80,16 @@ export const addonName = (
 	arch: string = process.arch,
 ) => `tatzeroko.${platform}-${arch}.node`;
 
-type AddonExports = { tokenize(text: string): NativeTokens };
+type AddonExports = {
+	tokenize(text: string): NativeTokens;
+	extractFacts(text: string): NativeFacts;
+};
 
 /** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
 type WasmExports = {
 	tokenize(text: string): NativeTokens & { free(): void };
+	/** JSON: one string crosses the boundary instead of a call per value. */
+	extractFacts(text: string): string;
 };
 
 /**
@@ -50,7 +103,11 @@ export function loadBackend(
 ): Backend {
 	if (kind === "native") {
 		const addon = require(join(artifacts, addonName())) as AddonExports;
-		return { kind, tokenize: (text) => addon.tokenize(text) };
+		return {
+			kind,
+			tokenize: (text) => addon.tokenize(text),
+			extractFacts: (text) => addon.extractFacts(text),
+		};
 	}
 
 	const wasm = require(
@@ -68,6 +125,7 @@ export function loadBackend(
 				tokens.free();
 			}
 		},
+		extractFacts: (text) => JSON.parse(wasm.extractFacts(text)) as NativeFacts,
 	};
 }
 

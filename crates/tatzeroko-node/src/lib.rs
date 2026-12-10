@@ -6,7 +6,7 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
-use tatzeroko_core::lexer;
+use tatzeroko_core::{facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
 /// without copying, and `docs` as triples.
@@ -50,4 +50,137 @@ pub fn tokenize(text: JsString) -> Result<LexedTokens> {
         end: Uint32Array::new(tokens.end),
         docs: tokens.docs,
     })
+}
+
+/// An annotation, as core's `ApexAnnotation`.
+#[napi(object)]
+pub struct JsAnnotation {
+    /// The name after `@`.
+    pub name: String,
+    /// The trimmed text inside its parentheses.
+    pub args: String,
+}
+
+/// A parameter, as core's `ApexParam`.
+#[napi(object)]
+pub struct JsParam {
+    /// Its name.
+    pub name: String,
+    /// Its type as written.
+    #[napi(js_name = "type")]
+    pub type_name: String,
+}
+
+/// A member, as core's `ApexMember` before exposure.
+#[napi(object)]
+pub struct JsMember {
+    /// `method`, `constructor`, `field`, `property` or `enumValue`.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// Its declared type.
+    #[napi(js_name = "type")]
+    pub type_name: String,
+    /// Its parameters.
+    pub params: Vec<JsParam>,
+    /// Lower-case modifiers.
+    pub modifiers: Vec<String>,
+    /// Its annotations.
+    pub annotations: Vec<JsAnnotation>,
+    /// Offset of the name, in UTF-16 code units.
+    pub offset: u32,
+    /// The doc comment's range, when there is one.
+    pub doc: Option<Vec<u32>>,
+}
+
+/// A type, as core's `ApexType`.
+#[napi(object)]
+pub struct JsType {
+    /// `class`, `interface`, `enum` or `trigger`.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// The enclosing type's name.
+    pub outer: Option<String>,
+    /// Lower-case modifiers.
+    pub modifiers: Vec<String>,
+    /// Its annotations.
+    pub annotations: Vec<JsAnnotation>,
+    /// `extends` and `implements` types, or a trigger's object.
+    pub super_types: Vec<String>,
+    /// Its members.
+    pub members: Vec<JsMember>,
+    /// Offset of the name.
+    pub offset: u32,
+    /// End of its last token.
+    pub end: u32,
+}
+
+/// One file's facts: its types, and its identifiers lower case, sorted and unique.
+#[napi(object)]
+pub struct JsFacts {
+    /// Its types, outer before inner.
+    pub types: Vec<JsType>,
+    /// Its identifiers.
+    pub identifiers: Vec<String>,
+}
+
+fn annotations(list: Vec<facts::Annotation>) -> Vec<JsAnnotation> {
+    list.into_iter()
+        .map(|a| JsAnnotation {
+            name: a.name,
+            args: a.args,
+        })
+        .collect()
+}
+
+fn to_js(extracted: facts::Facts) -> JsFacts {
+    JsFacts {
+        types: extracted
+            .types
+            .into_iter()
+            .map(|t| JsType {
+                kind: t.kind.as_str().to_string(),
+                name: t.name,
+                outer: t.outer,
+                modifiers: t.modifiers,
+                annotations: annotations(t.annotations),
+                super_types: t.super_types,
+                members: t
+                    .members
+                    .into_iter()
+                    .map(|m| JsMember {
+                        kind: m.kind.as_str().to_string(),
+                        name: m.name,
+                        type_name: m.type_name,
+                        params: m
+                            .params
+                            .into_iter()
+                            .map(|p| JsParam {
+                                name: p.name,
+                                type_name: p.type_name,
+                            })
+                            .collect(),
+                        modifiers: m.modifiers,
+                        annotations: annotations(m.annotations),
+                        offset: m.offset,
+                        doc: m.doc.map(|(start, end)| vec![start, end]),
+                    })
+                    .collect(),
+                offset: t.offset,
+                end: t.end,
+            })
+            .collect(),
+        identifiers: extracted.identifiers,
+    }
+}
+
+/// The facts of one file, as core's `extractApexFacts` gives them before
+/// interning: for conformance tests, not for indexing a workspace.
+#[napi]
+#[must_use]
+// napi-rs converts a JavaScript string into an owned `String`.
+#[allow(clippy::needless_pass_by_value)]
+pub fn extract_facts(text: String) -> JsFacts {
+    to_js(facts::extract(&text))
 }

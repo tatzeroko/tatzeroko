@@ -12,6 +12,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# A fast non-cryptographic hash for per-file name sets (measured in facts extraction).
+rustc-hash = "2"
 
 [dev-dependencies]
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+
+[[bench]]
+name = "syntax"
+harness = false
