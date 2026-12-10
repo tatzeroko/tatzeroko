@@ -1,14 +1,26 @@
 import { isInside, normalizePath } from "./paths";
 
-/** A package that a package directory declares as a dependency. */
+/**
+ * A package that a package directory declares as a dependency. Which package
+ * it is (name, package ID) and which version it pins (version ID, version)
+ * are kept apart: a version ID identifies its package, but nothing about the
+ * source of that package in the workspace.
+ */
 export type PackageDependencyRef = {
 	/**
 	 * Package name with any alias version (`@1.2.0-1`) removed. A package ID
 	 * that no alias of the project names stays as written.
 	 */
 	readonly name: string;
-	/** The package or version ID (15 characters) the alias stands for. */
-	readonly id?: string;
+	/** The package ID (0Ho, 15 characters) the dependency names. */
+	readonly packageId?: string;
+	/** The package version ID (04t, 15 characters) the dependency pins. */
+	readonly versionId?: string;
+	/**
+	 * The version the dependency pins, as written: an alias's version
+	 * (`1.2.0-1`), or its `versionNumber` (`1.2.0.LATEST`).
+	 */
+	readonly version?: string;
 };
 
 /** One entry of `packageDirectories`. */
@@ -24,8 +36,17 @@ export type SourceUnit = {
 	 * ones, and Salesforce works out the packages they depend on in turn.
 	 */
 	readonly transitive?: true;
-	/** IDs that `packageAliases` give this package and its versions (15 characters). */
+	/** Package IDs (0Ho, 15 characters) that `packageAliases` give this package. */
 	readonly packageIds: ReadonlySet<string>;
+	/**
+	 * Version IDs (04t, 15 characters) that `packageAliases` give released
+	 * versions of this package, each with the alias's version (`1.2.0-1`), or
+	 * "" for an alias without one. They say which package a version ID belongs
+	 * to, never that this source is that version.
+	 */
+	readonly versionIds: ReadonlyMap<string, string>;
+	/** The `versionNumber` of the source, as written (`1.3.0.NEXT`). */
+	readonly versionNumber?: string;
 };
 
 /** A Salesforce DX project: the folder holding an `sfdx-project.json`. */
@@ -96,16 +117,29 @@ export function parseProject(
 			: [];
 		const dependencies = writtenDependencies.flatMap((dependency: unknown) =>
 			isRecord(dependency) && typeof dependency.package === "string"
-				? [dependencyRef(dependency.package, aliases)]
+				? [
+						dependencyRef(
+							dependency.package,
+							typeof dependency.versionNumber === "string"
+								? dependency.versionNumber
+								: undefined,
+							aliases,
+						),
+					]
 				: [],
 		);
-		const packageIds = new Set(
-			packageName === undefined
-				? []
-				: [...aliases]
-						.filter(([alias]) => nameOf(alias) === packageName)
-						.map(([, id]) => id),
-		);
+		const packageIds = new Set<string>();
+		const versionIds = new Map<string, string>();
+		for (const [alias, id] of aliases) {
+			if (packageName === undefined || nameOf(alias) !== packageName) {
+				continue;
+			}
+			if (isVersionId(id)) {
+				versionIds.set(id, versionOf(alias) ?? "");
+			} else {
+				packageIds.add(id);
+			}
+		}
 		units.push({
 			id: unitRoot,
 			root: unitRoot,
@@ -116,6 +150,10 @@ export function parseProject(
 				? { transitive: true as const }
 				: {}),
 			packageIds,
+			versionIds,
+			...(typeof entry.versionNumber === "string"
+				? { versionNumber: entry.versionNumber }
+				: {}),
 		});
 	}
 
@@ -127,6 +165,13 @@ const PACKAGE_ID = /^(?:0Ho|04t)[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
 
 /** An alias without its version: `Core@1.2.0-1` is `Core`. */
 const nameOf = (alias: string) => alias.replace(/@.*$/, "");
+
+/** An alias's version: `Core@1.2.0-1` has `1.2.0-1`, `Core` none. */
+const versionOf = (alias: string): string | undefined =>
+	/@(.+)$/.exec(alias)?.[1];
+
+/** Whether a 15-character ID is a package version's (04t), not a package's (0Ho). */
+const isVersionId = (id: string) => id.startsWith("04t");
 
 /**
  * Maps each alias of `packageAliases` to its 15-character ID. Aliases whose
@@ -158,25 +203,43 @@ function packageAliases(
 
 /**
  * Describes a dependency as written in the manifest: an alias, a package ID,
- * or a bare package name (kept without any version suffix).
+ * or a bare package name (kept without any version suffix), with the version
+ * that the alias or `versionNumber` pins.
  */
 function dependencyRef(
 	written: string,
+	versionNumber: string | undefined,
 	aliases: ReadonlyMap<string, string>,
 ): PackageDependencyRef {
-	const aliasedId = aliases.get(written);
-	if (aliasedId !== undefined) {
-		return { name: nameOf(written), id: aliasedId };
-	}
-
-	if (PACKAGE_ID.test(written)) {
-		const id = written.slice(0, 15);
+	let alias: string | undefined;
+	let id: string | undefined;
+	if (aliases.has(written)) {
+		alias = written;
+		id = aliases.get(written);
+	} else if (PACKAGE_ID.test(written)) {
+		id = written.slice(0, 15);
 		// The alias that names this ID tells which package it is.
-		const alias = [...aliases].find(([, value]) => value === id)?.[0];
-		return { name: alias === undefined ? written : nameOf(alias), id };
+		alias = [...aliases].find(([, value]) => value === id)?.[0];
 	}
 
-	return { name: nameOf(written) };
+	const version =
+		(alias === undefined ? undefined : versionOf(alias)) ??
+		(id === undefined ? versionOf(written) : undefined) ??
+		versionNumber;
+	return {
+		name:
+			alias !== undefined
+				? nameOf(alias)
+				: id !== undefined
+					? written
+					: nameOf(written),
+		...(id === undefined
+			? {}
+			: isVersionId(id)
+				? { versionId: id }
+				: { packageId: id }),
+		...(version === undefined ? {} : { version }),
+	};
 }
 
 /**
@@ -202,6 +265,23 @@ function resolveBeneath(root: string, relative: string): string | undefined {
 
 	return segments.join("/");
 }
+
+/**
+ * A declared dependency with the workspace source that stands in for it.
+ *
+ * Navigation follows the workspace source, but that source is development
+ * source: it is never the released version a dependency pins, even when the
+ * version numbers agree or its aliases list the pinned version's ID. Whether
+ * the pinned release offers what the source declares is for an exact-version
+ * contract of that release to tell, and without one it is unknown.
+ */
+export type PackageLink = {
+	readonly dependency: PackageDependencyRef;
+	/** Package directories of the workspace that hold the package's source. */
+	readonly sources: ReadonlyArray<SourceUnit>;
+	/** Whether the pinned version offers what the sources declare. */
+	readonly compatibility: "unknown";
+};
 
 /** How one source unit relates to another whose code it refers to. */
 export type Visibility =
@@ -342,6 +422,20 @@ export class WorkspaceModel {
 	}
 
 	/**
+	 * Each dependency `from` declares directly, with the workspace source that
+	 * stands in for it: none for a package the workspace does not hold, more
+	 * than one when several of its directories build that package.
+	 */
+	links(from: SourceUnit): ReadonlyArray<PackageLink> {
+		const units = this.projects.flatMap((project) => project.units);
+		return from.dependencies.map((dependency) => ({
+			dependency,
+			sources: units.filter((unit) => unit !== from && names(dependency, unit)),
+			compatibility: "unknown",
+		}));
+	}
+
+	/**
 	 * Packaged units reached from `from`'s dependencies by following theirs,
 	 * breadth first. Every unit is visited once, so cycles end.
 	 */
@@ -373,8 +467,15 @@ export class WorkspaceModel {
 	}
 }
 
-/** Whether a dependency names a unit's package, by name or by any of its IDs. */
+/**
+ * Whether a dependency names a unit's package: by name, by package ID, or by
+ * the ID of a version the unit's aliases list. A version ID tells only which
+ * package is meant; see {@link PackageLink}.
+ */
 const names = (dependency: PackageDependencyRef, unit: SourceUnit) =>
 	unit.packageName !== undefined &&
 	(dependency.name === unit.packageName ||
-		(dependency.id !== undefined && unit.packageIds.has(dependency.id)));
+		(dependency.packageId !== undefined &&
+			unit.packageIds.has(dependency.packageId)) ||
+		(dependency.versionId !== undefined &&
+			unit.versionIds.has(dependency.versionId)));

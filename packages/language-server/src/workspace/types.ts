@@ -35,6 +35,24 @@ type ScanTimings = {
 	readonly totalMs: number;
 };
 
+/**
+ * A package dependency and the workspace source that stands in for it. That
+ * source is never the pinned release, so compatibility stays unknown until
+ * an exact-version contract decides it.
+ */
+export type DependencyStatus = {
+	/** The package directory declaring it: its package name. */
+	readonly from: string;
+	readonly name: string;
+	/** The version pinned, as written; its ID when only that is known. */
+	readonly pinned?: string;
+	readonly sources: ReadonlyArray<{
+		readonly root: string;
+		readonly versionNumber?: string;
+	}>;
+	readonly compatibility: "unknown";
+};
+
 /** What the server knows, for people diagnosing a problem. */
 export type ServiceStatus = IndexState & {
 	readonly manifests: ReadonlyArray<{
@@ -42,6 +60,7 @@ export type ServiceStatus = IndexState & {
 		readonly namespace: string;
 		readonly packageDirectories: number;
 		readonly problems: ReadonlyArray<string>;
+		readonly dependencies: ReadonlyArray<DependencyStatus>;
 	}>;
 	readonly files: Readonly<Record<string, number>>;
 	readonly named: Readonly<Record<string, number>>;

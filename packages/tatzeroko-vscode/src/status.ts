@@ -12,6 +12,17 @@ type ServerStatus = IndexState & {
 		readonly namespace: string;
 		readonly packageDirectories: number;
 		readonly problems: ReadonlyArray<string>;
+		/** See DependencyStatus in the language server. */
+		readonly dependencies?: ReadonlyArray<{
+			readonly from: string;
+			readonly name: string;
+			readonly pinned?: string;
+			readonly sources: ReadonlyArray<{
+				readonly root: string;
+				readonly versionNumber?: string;
+			}>;
+			readonly compatibility: string;
+		}>;
 	}>;
 	readonly files?: Readonly<Record<string, number>>;
 	readonly named?: Readonly<Record<string, number>>;
@@ -181,6 +192,20 @@ const formatStatusReport = (
 		);
 		for (const problem of manifest.problems) {
 			lines.push(`      ! ${problem}`);
+		}
+		for (const dependency of manifest.dependencies ?? []) {
+			const pinned = dependency.pinned ? ` ${dependency.pinned}` : "";
+			const sources = dependency.sources.map(
+				({ root, versionNumber }) =>
+					`${root}${versionNumber ? ` (${versionNumber})` : ""}`,
+			);
+			lines.push(
+				`      ${dependency.from} depends on ${dependency.name}${pinned}: ${
+					sources.length > 0
+						? `workspace source ${sources.join(", ")}, compatibility ${dependency.compatibility}`
+						: "not in the workspace"
+				}`,
+			);
 		}
 	}
 

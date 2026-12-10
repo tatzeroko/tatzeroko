@@ -104,10 +104,10 @@ describe("WorkspaceModel", () => {
 		}
 	});
 
-	it("strips alias versions from dependencies", () => {
+	it("keeps an alias's version apart from the dependency's name", () => {
 		const { model } = monorepo();
 		expect(model.unitOf("/w/pkgs/sales/A.cls")?.dependencies).toEqual([
-			{ name: "Core" },
+			{ name: "Core", version: "1.2.0-1" },
 		]);
 	});
 
@@ -142,12 +142,13 @@ describe("WorkspaceModel", () => {
 		const app = model.unitOf("/a/app/A.cls");
 		const common = model.unitOf("/b/src/B.cls");
 		expect(app?.dependencies).toEqual([
-			{ name: "Shared", id: "04t000000000002" },
-			{ name: "Renamed", id: "04t000000000003" },
-			{ name: "04t000000000009AAA", id: "04t000000000009" },
+			{ name: "Shared", versionId: "04t000000000002", version: "2.0.0-1" },
+			{ name: "Renamed", versionId: "04t000000000003", version: "1.0.0-1" },
+			{ name: "04t000000000009AAA", versionId: "04t000000000009" },
 		]);
-		expect(common?.packageIds).toEqual(
-			new Set(["0Ho000000000001", "04t000000000002"]),
+		expect(common?.packageIds).toEqual(new Set(["0Ho000000000001"]));
+		expect(common?.versionIds).toEqual(
+			new Map([["04t000000000002", "2.0.0-1"]]),
 		);
 		expect(model.visibility(app as never, common as never)).toBe("declared");
 		expect(model.projects.find((p) => p.root === "/a")?.problems).toEqual([

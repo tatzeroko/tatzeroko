@@ -7,18 +7,42 @@ an accident (#88). Paths are relative to `packages/core/src`.
 
 ## The shared base
 
-`WorkspaceModel` (`workspace/model.ts`) answers two questions. Neither looks at
+`WorkspaceModel` (`workspace/model.ts`) answers these questions. None looks at
 namespaces.
 
 - **`visibility(from, to)`**: how one package directory sees another.
   - `own`: the same package directory, or unpackaged source of the same project.
-  - `declared`: `from` lists `to`'s package, by name or by package ID, among its
-    `dependencies`. With `calculateTransitiveDependencies`, the packages those
-    depend on count too.
+  - `declared`: `from` lists `to`'s package among its `dependencies`. It can name
+    the package by name, by package ID (0Ho), or by the ID (04t) of a version
+    that `to`'s aliases list. With `calculateTransitiveDependencies`, the
+    packages those depend on count too.
   - `undeclared`: anything else. A directory without a package name is never
     `declared`.
 - **`reaches(project, file)`**: whether the file is in the project, or any
   package directory of the project declares the file's package.
+- **`links(from)`**: each dependency `from` declares, with the version it pins and
+  the workspace source that stands in for it.
+
+### Pinned versions and workspace source
+
+A dependency may pin a released version: an alias such as `Logger@4.14.0-0`, its
+04t ID, or a `versionNumber`. Navigation still follows the package's source in
+the workspace, at whatever version that source is (`4.19.5.NEXT`). This keeps
+ordinary monorepos working, where a package pins its sibling's last release while
+the sibling's source has moved on.
+
+That source is never presented as the pinned release:
+- **Matching versions prove nothing.** Equal version numbers do not make the
+  source that release.
+- **Aliases name releases.** An alias in the source's own manifest that lists
+  the pinned version's ID says which package the ID belongs to. It does not say
+  that the source still matches that release.
+- **Compatibility is unknown.** `links` reports it as `unknown`. Deciding it needs
+  an exact-version contract of the pinned release, which Tatzeroko does not read
+  yet.
+
+Package IDs, version IDs, version numbers and visibility stay separate fields.
+The server's status lists each dependency with its pin and source.
 
 Dependencies say which packages are installed together. Whether code may use
 something in them is a separate question, answered by the index (and, for Apex

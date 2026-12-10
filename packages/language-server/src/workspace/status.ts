@@ -1,5 +1,14 @@
-import { isApexFile } from "@tatzeroko/core";
-import type { ServiceStatus, WorkspaceContext, WorkspaceState } from "./types";
+import {
+	isApexFile,
+	type SalesforceProject,
+	type WorkspaceModel,
+} from "@tatzeroko/core";
+import type {
+	DependencyStatus,
+	ServiceStatus,
+	WorkspaceContext,
+	WorkspaceState,
+} from "./types";
 
 const BYTES_PER_MEGABYTE = 1048576;
 
@@ -34,6 +43,27 @@ const countBy = <T>(
 
 const toMegabytes = (bytes: number) => Math.round(bytes / BYTES_PER_MEGABYTE);
 
+/** Each project's package dependencies and the workspace source of each. */
+const dependenciesOf = (
+	model: WorkspaceModel,
+	project: SalesforceProject,
+): DependencyStatus[] =>
+	project.units.flatMap((unit) =>
+		model.links(unit).map(({ dependency, sources, compatibility }) => {
+			const pinned = dependency.version ?? dependency.versionId;
+			return {
+				from: unit.packageName ?? unit.root,
+				name: dependency.name,
+				...(pinned === undefined ? {} : { pinned }),
+				sources: sources.map(({ root, versionNumber }) => ({
+					root,
+					...(versionNumber === undefined ? {} : { versionNumber }),
+				})),
+				compatibility,
+			};
+		}),
+	);
+
 /** Counts, timings and manifest problems, for people diagnosing a problem. */
 export const createStatus = (state: WorkspaceState): ServiceStatus => {
 	const { model, named } = state.workspace;
@@ -52,6 +82,7 @@ export const createStatus = (state: WorkspaceState): ServiceStatus => {
 			namespace: project.namespace,
 			packageDirectories: project.units.length,
 			problems: project.problems,
+			dependencies: dependenciesOf(model, project),
 		})),
 		files: countBy(state.workspace.paths(), fileCategoryOf),
 		named: countBy(named.all(), ({ kind }) => kind),

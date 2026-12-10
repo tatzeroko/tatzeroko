@@ -140,6 +140,42 @@ describe("WorkspaceService", () => {
 		});
 	});
 
+	it("reports each dependency's pin and the workspace source standing in for it", async () => {
+		write(
+			"base/sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"base","versionNumber":"1.3.0.NEXT"}]}',
+		);
+		write(
+			"user/sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"user","dependencies":[{"package":"base","versionNumber":"1.2.0.LATEST"},{"package":"absent@2.0.0-1"}]}],"packageAliases":{"absent@2.0.0-1":"04t000000000001AAA"}}',
+		);
+		const again = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+		});
+		await again.initialize();
+		const status = again.status();
+		again.dispose();
+		expect(
+			status.manifests.find((m) => m.root.endsWith("/user"))?.dependencies,
+		).toEqual([
+			{
+				from: "user",
+				name: "base",
+				pinned: "1.2.0.LATEST",
+				sources: [{ root: at("base/src"), versionNumber: "1.3.0.NEXT" }],
+				compatibility: "unknown",
+			},
+			{
+				from: "user",
+				name: "absent",
+				pinned: "2.0.0-1",
+				sources: [],
+				compatibility: "unknown",
+			},
+		]);
+	});
+
 	it("reports counts, timings and manifest problems", async () => {
 		write("other/sfdx-project.json", '{"packageAliases":{"X":"nope"}}');
 		write(
