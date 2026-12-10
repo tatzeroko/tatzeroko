@@ -21,6 +21,15 @@ const FILES: Record<string, string> = {
 	protected Integer prot() { return 1; }
 	private Integer mine() { return 1; }
 	public virtual Integer over() { return 1; }
+	@TestVisible protected Integer protForTests() { return 1; }
+	public void take(Integer i) {}
+	private void take(String s) {}
+}`,
+	"/w/app/classes/Far.cls": `public class Far extends Missing {
+	void run(Base b) { b.prot(); }
+}`,
+	"/w/app/classes/SubInner.cls": `public class SubInner extends Base {
+	class In { Integer run(Base b) { return b.prot(); } }
 }`,
 	"/w/app/classes/Sub.cls": `public class Sub extends Base {
 	void run(Base other) { prot(); mine(); other.prot(); }
@@ -39,13 +48,14 @@ const FILES: Record<string, string> = {
 	void run(Base b, Sub s, Shape shape, Object unknownThing) {
 		Lib.hidden(); Lib.bare(); Lib.open(); Lib.forTests(); Lib.secret; Lib.known;
 		Lib.pick(unknownThing);
+		s.take(unknownThing);
 		b.prot(); s.over(); shape.area();
 		mns.G.pub(); mns.G.glob(); mns.G.shared(); mns.G.priv();
 	}
 }`,
 	"/w/app/classes/LibTest.cls": `@IsTest
 private class LibTest {
-	@IsTest static void run() { Lib.forTests(); Lib.hidden(); }
+	@IsTest static void run() { Lib.forTests(); Lib.hidden(); new Base().protForTests(); }
 }`,
 	"/w/mns/pkg/classes/G.cls": `global class G {
 	public static Integer pub() { return 1; }
@@ -53,6 +63,24 @@ private class LibTest {
 	@NamespaceAccessible public static Integer shared() { return 3; }
 	private static Integer priv() { return 4; }
 	global static Integer callsOwn() { return pub() + priv(); }
+}`,
+	// One namespaced project with two packages; a script folder outside them.
+	"/w/mono/lib/classes/MLib.cls": `@NamespaceAccessible public class MLib {
+	public static Integer plain() { return 1; }
+	@NamespaceAccessible public static Integer shared() { return 2; }
+}`,
+	"/w/mono/app/classes/MApp.cls": `public class MApp {
+	void run() { MLib.plain(); MLib.shared(); }
+}`,
+	"/w/mono/scripts/MScript.cls": `public class MScript {
+	void run() { MLib.plain(); }
+}`,
+	// The same without a namespace: public is visible across its packages.
+	"/w/plain/lib/classes/PLib.cls": `public class PLib {
+	public static Integer plain() { return 1; }
+}`,
+	"/w/plain/app/classes/PApp.cls": `public class PApp {
+	void run() { PLib.plain(); }
 }`,
 	"/w/mns2/pkg2/classes/Sibling.cls": `public class Sibling {
 	void run() { G.pub(); G.shared(); G.glob(); }
@@ -69,6 +97,14 @@ workspace.setModel(
 		parseProject(
 			"/w/mns/sfdx-project.json",
 			'{"namespace":"mns","packageDirectories":[{"path":"pkg","package":"M"}]}',
+		),
+		parseProject(
+			"/w/mono/sfdx-project.json",
+			'{"namespace":"mono","packageDirectories":[{"path":"lib","package":"MLib"},{"path":"app","package":"MApp","dependencies":[{"package":"MLib"}]},{"path":"scripts"}]}',
+		),
+		parseProject(
+			"/w/plain/sfdx-project.json",
+			'{"packageDirectories":[{"path":"lib","package":"PLib"},{"path":"app","package":"PApp","dependencies":[{"package":"PLib"}]}]}',
 		),
 		parseProject(
 			"/w/mns2/sfdx-project.json",
@@ -124,7 +160,18 @@ describe("member access: private and default", () => {
 		const test = "/w/app/classes/LibTest.cls";
 		expect(at(test, "forTests")).toEqual(["Lib.forTests"]);
 		expect(at(test, "hidden")).toEqual([]);
+		expect(at(test, "protForTests")).toEqual(["Base.protForTests"]);
 		expect(at(USE, "forTests")).toEqual([]);
+	});
+
+	it("drops a private overload inherited from a superclass", () => {
+		const [only, ...rest] = workspace
+			.resolver(USE, FILES[USE])
+			.at(FILES[USE].indexOf("take")).references;
+		expect(rest).toEqual([]);
+		expect(only.kind === "member" && only.member.params[0].type).toBe(
+			"Integer",
+		);
 	});
 
 	it("keeps private members of a superclass from its subclasses", () => {
@@ -146,6 +193,14 @@ describe("member access: protected", () => {
 		expect(at(USE, "prot")).toEqual([]);
 	});
 
+	it("keeps answering where a supertype does not resolve (unknown)", () => {
+		expect(at("/w/app/classes/Far.cls", "prot")).toEqual(["Base.prot"]);
+	});
+
+	it("counts an inner class of a subclass as the subclass (unverified)", () => {
+		expect(at("/w/app/classes/SubInner.cls", "prot")).toEqual(["Base.prot"]);
+	});
+
 	it("does not judge members without a modifier that override, nor interface members", () => {
 		expect(at(USE, "over")).toEqual(["Sub.over"]);
 		expect(at(USE, "area")).toEqual(["Shape.area"]);
@@ -165,6 +220,21 @@ describe("member access: namespaces", () => {
 		expect(at(sibling, "shared")).toEqual(["G.shared"]);
 		expect(at(sibling, "glob")).toEqual(["G.glob"]);
 		expect(at(sibling, "pub")).toEqual([]);
+	});
+
+	it("keeps public members to their package between sibling packages of a namespace", () => {
+		expect(at("/w/mono/app/classes/MApp.cls", "plain")).toEqual([]);
+		expect(at("/w/mono/app/classes/MApp.cls", "shared")).toEqual([
+			"MLib.shared",
+		]);
+		// Source outside every package directory belongs to the project.
+		expect(at("/w/mono/scripts/MScript.cls", "plain")).toEqual(["MLib.plain"]);
+	});
+
+	it("shows public members between packages without a namespace", () => {
+		expect(at("/w/plain/app/classes/PApp.cls", "plain")).toEqual([
+			"PLib.plain",
+		]);
 	});
 
 	it("shows every member inside the declaring class", () => {
