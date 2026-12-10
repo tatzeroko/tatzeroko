@@ -393,7 +393,11 @@ export class FileResolver {
 				`${receiver.use.type}.${name}`,
 				receiver.use.file,
 			);
-			if (inner.length > 0 && this.kind(token + 1) !== LPAREN) {
+			if (
+				inner.length > 0 &&
+				this.kind(token + 1) !== LPAREN &&
+				!this.isObscuredByField(receiver.use, name, token)
+			) {
 				return {
 					references: inner.map((target) => ({ kind: "type", target })),
 					receiver: receiver.use,
@@ -538,6 +542,61 @@ export class FileResolver {
 			operand === Kind.String ||
 			operand === LPAREN ||
 			operand === LBRACKET
+		);
+	}
+
+	/**
+	 * Whether `Type.name` in an expression means a static field or property of
+	 * `Type` rather than its inner type of the same name: a variable obscures
+	 * a type where both could be meant (as in Java, JLS 6.4.2), and Apex
+	 * names are case-insensitive, so `Svc.state` and `Svc.State` are one name.
+	 * Where only a type can stand (a declaration, a type argument, a cast,
+	 * `.class`, an array type, after `instanceof`), the inner type stays.
+	 */
+	private isObscuredByField(
+		receiver: TypeUse,
+		name: string,
+		token: number,
+	): boolean {
+		if (this.isQualifiedTypePosition(token)) {
+			return false;
+		}
+		return this.memberReferences(
+			receiver,
+			name,
+			undefined,
+			token,
+		).references.some(
+			(reference) =>
+				reference.kind === "member" &&
+				(reference.member.kind === "field" ||
+					reference.member.kind === "property") &&
+				reference.member.modifiers.includes("static"),
+		);
+	}
+
+	/** Whether the dotted name ending at a token stands where only a type can. */
+	private isQualifiedTypePosition(token: number): boolean {
+		let first = token;
+		while (
+			this.kind(first - 1) === DOT &&
+			this.kind(first - 2) === Kind.Ident
+		) {
+			first -= 2;
+		}
+		const next = this.kind(token + 1);
+		const isCast =
+			this.kind(first - 1) === LPAREN &&
+			next === RPAREN &&
+			this.kind(first - 2) !== Kind.Ident &&
+			(this.kind(token + 2) === Kind.Ident || this.kind(token + 2) === LPAREN);
+		return (
+			(next === Kind.Ident && !NOT_A_TYPE.has(this.word(token + 1))) ||
+			(next === DOT && this.word(token + 2) === "class") ||
+			(next === LBRACKET && this.kind(token + 2) === RBRACKET) ||
+			this.word(first - 1) === "instanceof" ||
+			isCast ||
+			this.isTypeArgument(token)
 		);
 	}
 
@@ -912,7 +971,10 @@ export class FileResolver {
 						`${receiver.use.type}.${this.raw(token)}`,
 						receiver.use.file,
 					);
-					if (inner.length === 1) {
+					if (
+						inner.length === 1 &&
+						!this.isObscuredByField(receiver.use, this.raw(token), token)
+					) {
 						return this.typeValue(inner[0]);
 					}
 				}

@@ -50,6 +50,13 @@ const FILES: Record<string, string> = {
 	public static List<Row> load(Id x) { return null; }
 	void inside() { super.self(); state.name(); }
 }`,
+	// A static field named like an inner class (as NPSP's
+	// `SfdoInstrumentationService.lastCallData`); Apex names ignore case.
+	// An inaccessible field would not compete with the type.
+	"/w/app/classes/Holder.cls": `public class Holder {
+	public static State state;
+	public class State { public String lastName; }
+}`,
 	"/w/app/classes/Unknown.cls": `public class Unknown extends Missing {
 	void m(Svc arg) { helper(); arg.run(); nothing.run(); }
 }`,
@@ -451,6 +458,31 @@ describe("FileResolver: variables in scope", () => {
 
 	it("lists nothing outside members", () => {
 		expect(variablesIn("public class Probe {\n\t|\n}")).toEqual([]);
+	});
+});
+
+describe("FileResolver: a static field and an inner type of one name", () => {
+	it("reads the name as the field in an expression", () => {
+		expect(references("String n = Holder.|state.lastName;")).toEqual([
+			"field Holder.state",
+		]);
+		expect(valueBefore("String n = Holder.state.|lastName;")).toBe("State");
+		expect(references("String n = Holder.state.|lastName;")).toEqual([
+			"field State.lastName",
+		]);
+	});
+
+	it("reads it as the type where only a type can stand", () => {
+		for (const body of [
+			"Holder.|State s;",
+			"List<Holder.|State> all;",
+			"Object o; Holder.State s = (Holder.|State) o;",
+			"Type t = Holder.|State.class;",
+			"Object o; Boolean b = o instanceof Holder.|State;",
+			"Holder.State s = new Holder.|State();",
+		]) {
+			expect(references(body), body).toEqual(["type State"]);
+		}
 	});
 });
 
