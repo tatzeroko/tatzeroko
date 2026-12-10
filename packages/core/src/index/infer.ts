@@ -1664,11 +1664,11 @@ export class FileResolver {
 				previousKind === RPAREN ||
 				(previousKind === Kind.Ident &&
 					/^(final|when|else|do)$/.test(this.word(i - 1)));
-			if (
-				!startsStatement ||
-				NOT_A_TYPE.has(this.word(i)) ||
-				ACCESS_MODIFIERS.has(this.word(i))
-			) {
+			if (!startsStatement) {
+				continue;
+			}
+			const typeWord = this.word(i);
+			if (NOT_A_TYPE.has(typeWord) || ACCESS_MODIFIERS.has(typeWord)) {
 				continue;
 			}
 
