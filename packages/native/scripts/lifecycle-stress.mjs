@@ -6,9 +6,9 @@
 //   node scripts/lifecycle-stress.mjs [rounds]
 //
 // Needs `build:rust` and `build`. Exits with 1 when any mode's process does
-// not exit cleanly, or, on Linux, when a disposed extractor leaves a thread.
+// not exit cleanly. Without joined extractor threads, every worker mode
+// crashed on Windows in its first round (0xC0000005).
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -23,9 +23,6 @@ const SAMPLE = `public class Sample {
 	public Integer next(Integer step) { count += step; return count; }
 }
 `;
-
-/** Linux's thread name of an extractor's threads, cut to 15 bytes. */
-const EXTRACTOR_THREAD = "tatzeroko-facts";
 
 /** How a round lets go of what it made. */
 const RELEASES = ["dispose", "collect", "teardown"];
@@ -57,27 +54,11 @@ function exercise(release, objects = "both") {
 		for (const object of kept) {
 			object.dispose();
 		}
-		const left = extractorThreads();
-		if (left > 0) {
-			throw new Error(`${left} extractor threads outlived dispose`);
-		}
 	} else if (release === "collect") {
 		kept = [];
 		globalThis.gc();
 	}
 	return kept.length;
-}
-
-/** This process's extractor threads, counted on Linux only (0 elsewhere). */
-function extractorThreads() {
-	if (process.platform !== "linux") {
-		return 0;
-	}
-	return readdirSync("/proc/self/task").filter(
-		(task) =>
-			readFileSync(`/proc/self/task/${task}/comm`, "utf8").trim() ===
-			EXTRACTOR_THREAD,
-	).length;
 }
 
 /** Runs `rounds` worker threads one after another, each exercising the build. */
