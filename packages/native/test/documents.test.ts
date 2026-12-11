@@ -129,38 +129,42 @@ function edit(
 	) => void = () => {},
 ) {
 	const fresh = backend.createFactsExtractor(1);
-	let document = TextDocument.create(name, "apex", 1, text);
-	documents.open(name, 1, text);
-	const next = random(seed);
-	for (let n = 0; n < STEPS; n++) {
-		for (const splice of step(document.getText(), next)) {
-			// As the server does: LSP's change, read into offsets by its own document.
-			const change = {
-				range: {
-					start: document.positionAt(splice.start),
-					end: document.positionAt(splice.end),
-				},
-				text: splice.text,
-			};
-			const offsets: OffsetChange = {
-				range: [
-					document.offsetAt(change.range.start),
-					document.offsetAt(change.range.end),
-				],
-				text: change.text,
-			};
-			const version = document.version + 1;
-			document = TextDocument.update(document, [change], version);
-			const changed = documents.change(name, version, [offsets]);
-			const current = document.getText();
-			expect(changed.mismatches, name).toBe(0);
-			expect(documents.text(name), name).toBe(current);
-			const facts = documents.facts(name);
-			expect(facts && decoded(facts, current), name).toEqual(
-				decoded(fresh.extract([current]), current),
-			);
-			after(changed, current);
+	try {
+		let document = TextDocument.create(name, "apex", 1, text);
+		documents.open(name, 1, text);
+		const next = random(seed);
+		for (let n = 0; n < STEPS; n++) {
+			for (const splice of step(document.getText(), next)) {
+				// As the server does: LSP's change, read into offsets by its own document.
+				const change = {
+					range: {
+						start: document.positionAt(splice.start),
+						end: document.positionAt(splice.end),
+					},
+					text: splice.text,
+				};
+				const offsets: OffsetChange = {
+					range: [
+						document.offsetAt(change.range.start),
+						document.offsetAt(change.range.end),
+					],
+					text: change.text,
+				};
+				const version = document.version + 1;
+				document = TextDocument.update(document, [change], version);
+				const changed = documents.change(name, version, [offsets]);
+				const current = document.getText();
+				expect(changed.mismatches, name).toBe(0);
+				expect(documents.text(name), name).toBe(current);
+				const facts = documents.facts(name);
+				expect(facts && decoded(facts, current), name).toEqual(
+					decoded(fresh.extract([current]), current),
+				);
+				after(changed, current);
+			}
 		}
+	} finally {
+		fresh.dispose();
 	}
 	expect(documents.close(name)).toBe(true);
 }
