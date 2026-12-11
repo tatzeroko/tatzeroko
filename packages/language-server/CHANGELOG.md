@@ -1,5 +1,90 @@
 # Changelog
 
+## 0.4.0
+
+### Minor Changes
+
+- e880512: Complete Apex: members after `.` (inherited and accessible ones, statics on a type, SObject fields from metadata), variables, members and types where an expression starts, and types after `new`. Under `auto` it answers where Salesforce's Apex extension does not: nested projects, other workspace folders, or without that extension.
+- 332bb6b: Experimental: `tatzeroko.experimental.apexFactsBackend` chooses which build reads declarations from Apex files when the workspace is indexed: `typescript` (the default and the reference), `native` (the Rust build for this platform, on up to four threads) or `wasm`. The builds give the same answers. If the chosen build cannot load or fails, Tatzeroko logs why, shows it in **Tatzeroko: Show Status**, and indexes with TypeScript. Open editors always use TypeScript.
+- 947e0b7: Add signature help in Apex for methods and constructors declared in the workspace, with the overload and parameter at the cursor. Platform methods get none. The extension's settings `tatzeroko.apex.signatureHelp` and `tatzeroko.apex.completion` (`auto`, `always`, `off`) choose where Tatzeroko answers beside Salesforce's Apex extension.
+- 765a786: Complete inline SOQL in Apex: objects after `FROM`, fields and relationship paths, child relationships in subqueries, from the project's metadata and describe files. Also complete field names in `new Account(`, and variables in a bind where Salesforce's Apex extension does not.
+- 2628a07: Go to definition on a field only the org schema snapshot has now opens a read-only `tatzeroko-org:` document of that
+  object, from the snapshot generation that gave the answer, instead of the cache's data file. It still opens after a
+  later sync replaces and prunes that generation.
+- db584c5: Experimental: bind a Salesforce project to an org with `tatzeroko.experimental.orgBindings` (folder to Salesforce CLI alias), and run **Tatzeroko: Sync Org Schemas** to describe that org's objects into Tatzeroko's own cache. The sync runs in a separate process (`tatzeroko-org-sync`), uses the Salesforce CLI's session for the alias without storing credentials, only reads, and can be cancelled; a failed or cancelled sync keeps the snapshot in use. Snapshots are kept per org and user; an alias that later names another org or user is not followed until confirmed. The status shows each binding, when its snapshot was captured, and why it has none.
+- 47130e2: Experimental: with `tatzeroko.experimental.apexFactsBackend` set to `native` or `wasm`, open Apex editors are also kept parsed in the Rust build between edits, and their declarations come from it. On complete code, answers are unchanged. On code still being typed, the Rust parser recovers more of the file, so navigation, hover and completion elsewhere in it keep working. Declarations are generated again only when an edit changes what they show. **Tatzeroko: Show Status** shows how many open documents the build keeps parsed.
+
+### Patch Changes
+
+- 92468af: Stop reading `private set;` and `public get;` in a property as local variables.
+- ed6f478: Answer go to definition, hover and references in Apex faster again.
+
+  Where nothing was found at the cursor, the custom label at it was still looked for by reading every token of the file; now only the tokens around the cursor are read. Finding references lexes the asked file once instead of twice. On NebulaLogger, asking at every seventh identifier of every Apex file, the 95th percentile fell from 2.7–2.8 ms to 1.4–1.5 ms for definitions and hovers, and the median of references from 0.27 ms to 0.15 ms, with the same answers.
+
+- c27d22b: Find child relationships whose lookup is declared in a dependency of the same namespace, so subqueries such as `(SELECT Qty__c FROM Items__r)` navigate when the lookup lives in a package the project depends on.
+- 14ff239: Resolve Apex names faster again: about 9% on NPSP, recovering most of a slowdown since 0.3.2.
+- 8e866c5: Keep an edit made to an open file while the workspace is being read.
+
+  An edit to an open flow, layout or other metadata file, made while the first scan or a rescan after a change to `sfdx-project.json` was reading such files, was replaced in the index by the text read before the edit. References into that file then pointed at the old positions until it was edited again. The editor's text now wins over what was read, also when a file changed on disk is read again while it is opened or edited.
+
+- d6f4914: Show signature help and member completion inside field initializers, such as `static final Service S = Service.make(`.
+- 694884a: Apex completion offers names in field initializers (`static final Integer LIMIT = |`), static ones only in a static field.
+- 9ecc3a6: Leave out of the index files opened from outside the workspace's folders.
+
+  Opening an Apex or component file from outside every workspace folder, such as an older copy of a class from another checkout opened to compare, added it to the index, and closing it kept it there. A class it duplicated became ambiguous, so go to definition and references on it and its members gave nothing until the window was reloaded, mainly in folders without `sfdx-project.json`. Such files are now ignored, whether opened, edited, changed on disk or closed.
+
+- b6993da: Find local variables faster: the local scan reads a word only once its tokens look like a declaration.
+- 810eae6: Stop reading field names in inline SOQL as local variables, and type locals of type `Case`.
+
+  In `[SELECT Id, (SELECT AccountId FROM Contacts) FROM Account WHERE Id = :accountId]`, the bind `:accountId` now goes to the parameter, not to `AccountId` inside the subquery. Names in queries no longer resolve to variables named after them, such as `IN` in `(Payment__c IN :ids …)`. A local or loop variable declared as `Case` is now typed, so its fields resolve.
+
+- 4921a5c: Apex members the compiler would not let the code reach are no longer offered: private members of other classes, protected members outside subclasses, and members of another namespace that are not global. Go to definition, hover, references and overload choice now agree with the compiler.
+- a4fd4b3: Select exactly a namespaced custom field's name when going to its definition.
+
+  From code outside the field's namespace, go to definition on `ns__Score__c` opened the field's file with a selection that ran past `Score__c` into the text after it, as many characters as the `ns__` prefix has. The selection now covers the name as the file writes it.
+
+- 82c0646: The native Apex facts build stops its threads when the server stops, and joins them before it lets go of the addon. A thread left running could crash a worker thread's exit on Windows.
+- 847c8c5: Answer go to definition, hover and references in open Apex files without lexing them again.
+
+  The tokens of an open Apex document's latest text are kept, up to 2,000,000 bytes in all, so a question about the text just typed reuses them. On NebulaLogger's largest file, a keystroke followed by a definition took 4.6 ms at the median instead of 5.9–6.2 ms, and a definition alone 0.32 ms instead of 1.7–1.9 ms, with the same answers.
+
+- 7c8e467: Apex signature help marks the overload that the arguments written so far fit, also while the call is still open, and a cast argument such as `(Contact) null` now decides between overloads.
+- 7939bad: List each package dependency in the status with the version it pins and the workspace source standing in for it. Local source is never reported as the pinned release, so compatibility stays unknown.
+- 2dd825a: Resolve child-relationship subqueries that name their parent, such as `(SELECT Quantity__c FROM Invoice__c.Lines__r)`.
+
+  Fields in such a subquery are now looked up on the relationship's child object, not on the parent. Go to definition reaches the child's fields, the relationship and the parent object. Standard relationships such as `Account.Contacts` still give no answer, as before. Contributed by @juanjopolo25 in #155.
+
+- 02e9cb1: Read only the member around the cursor for Apex signature help and completion, rather than every body in the file: in a 680 kB test class, p50 falls from 1.4 to 0.03 ms for signature help and from 2.0 to 0.6 ms for completion.
+- c845f1b: Keep find references to one revision of each file while files change during the search.
+
+  Each location is now converted to a line and column in the text it was found in, not in a newer one read afterwards. A file edited in the editor during the search makes the search run once more, and if it is edited again, its locations are left out rather than misplaced. If the document asked about changes, the server answers `ContentModified`; if the client cancels, `RequestCancelled`.
+
+- d7acb34: List a lookup's relationship once in Apex completion when a `.sfdx` describe also declares it.
+- 3385e47: Answer go to definition and hover in Apex files faster where nothing is found at the cursor.
+
+  Where the platform's `Label` is in scope, a definition request that found nothing at the cursor, such as on a keyword or in a comment, lexed the whole file a second time to look for a custom label there, and a hover looked for inline SOQL twice. On NebulaLogger, asking at every seventh identifier of every Apex file, the 95th percentile fell from 4.0–4.1 ms to 2.9–3.0 ms for definitions and from 4.1–4.4 ms to 2.9–3.0 ms for hovers, with the same answers.
+
+- 9ce1bd4: Go to definition on a field name in `new Account(Name = value)` now leads to the field, and never to a variable of the same name.
+- 7588844: Read inline SOQL from tokens for go to definition and hovers, so that comments and nested parentheses no longer hide a query's object.
+
+  A comment inside a query, such as `/* it's */`, no longer hides its fields; and a subquery whose WHERE nests parentheses no longer hides the outer query's object. A bind that continues on the next line (`:records\n.Id`) is now read as Apex throughout. In a subquery that names its parent (`FROM Invoice__c.Lines__r`), a parent other than the outer query's object now gives no answer instead of a guess.
+
+- 11a6927: Stop reading a bare name in inline SOQL, such as a field in `WHERE Name = :name`, as an Apex variable, member or class of the same name, which find all references could list.
+- 958bbc4: Type an inline query whose aggregate is wrapped in another function, such as `[SELECT FORMAT(MIN(CloseDate)) d FROM Opportunity]`, as `List<AggregateResult>` rather than a list of rows.
+
+  Query types now come from the same SOQL reader as go to definition and hovers. A top-level query whose FROM is dotted or ends in a dot is no longer typed as a list of its first name.
+
+- 250436a: Go to a static field rather than an inner class of the same name in expressions such as `Service.lastCallData.value`.
+- 22fbadb: Honour `calculateTransitiveDependencies` in `sfdx-project.json`. A package directory that sets it lists only its direct dependencies; Apex in the packages those depend on is now navigable, found by references and typed in declarations. Without the setting, nothing changes.
+- b829b52: Stop reading the events of a trigger, as `before insert`, as local variables.
+- f815cab: Resolve names in projects with triggers faster: 20% on NebulaLogger, 6% on NPSP.
+- 0e1f148: Treat a namespace spelt with different letter case in two projects as one namespace when generating `@salesforce/apex` declarations, as the org does.
+- 44715be: Follow a folder moved back when the editor reports only its arrival.
+
+  VS Code on Linux has reported a component folder moved back to where it came from only as created there, never as deleted from where it had been. The component then stood at both places, and as Tatzeroko does not choose between duplicates, navigation and types for it were missing until the window was reloaded. When a folder arrives, files elsewhere with the same names are now checked on disk, and those that no longer exist are forgotten. Files that still exist, or are open in the editor, are kept.
+
+- 256b02d: Go to a field whose metadata gives no type, as retrieved standard fields often have none, from `contact.Title` and `new Contact(Title = …)`, as from SOQL.
+
 ## 0.3.2
 
 ### Patch Changes
