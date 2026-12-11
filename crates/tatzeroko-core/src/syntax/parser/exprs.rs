@@ -13,6 +13,8 @@ use crate::syntax::kinds::SyntaxKind::{
 
 /// Lookahead bound for [`scan_type`], so `a < b < c ...` cannot make parsing quadratic.
 const MAX_TYPE_SCAN: usize = 256;
+/// Lookahead bound for [`is_next_statement`]; a longer argument is taken as one.
+const MAX_ARGUMENT_SCAN: usize = 1024;
 
 /// End (exclusive token index) of a type starting at token `i`, without consuming:
 /// `Name(.Name)*<...>?([])*`. `None` if the tokens cannot be a type.
@@ -350,7 +352,49 @@ fn postfix(p: &mut Parser, mut lhs: Completed) -> Completed {
     lhs
 }
 
+/// Whether the argument starting here is the statement after an unclosed
+/// argument list, as while `call(` is typed above `x.y = z;`: up to the end
+/// of the list it holds an assignment outside any brackets of its own, and
+/// it reaches `;` or the block's `}` before a `,` or `)`. An argument of a
+/// closed list ends at `,` or `)`, so this never applies to one.
+///
+/// The scan stops at a `{`: a block re-parsed alone must not change what was
+/// decided before it, so nothing here may depend on a block's contents. An
+/// argument with braces (`new List<Id>{ a }`) is therefore taken as one.
+fn is_next_statement(p: &Parser) -> bool {
+    let start = p.pos();
+    let mut brackets = 0u32;
+    let mut assigns = false;
+    for i in start..start + MAX_ARGUMENT_SCAN {
+        let k = p.kind_at(i);
+        match k {
+            L_BRACE => return false,
+            L_PAREN | L_BRACK => brackets += 1,
+            R_PAREN | R_BRACK if brackets > 0 => brackets -= 1,
+            R_BRACE | EOF => return assigns,
+            R_PAREN | R_BRACK | COMMA if brackets == 0 => return false,
+            SEMI if brackets == 0 => return assigns,
+            _ if brackets == 0 && is_assign(k) => assigns = true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A reserved word that starts a statement and cannot start an expression,
+/// such as `return` or `if`: an argument list never holds one.
+fn starts_statement_only(kw: Kw) -> bool {
+    stmts::is_statement_keyword(kw)
+        && !matches!(
+            kw,
+            Kw::New | Kw::Null | Kw::True | Kw::False | Kw::This | Kw::Super
+        )
+}
+
 /// `( args )`. In `new T(Name = value)` (sobject constructors), `Name =` is a field, not a reference.
+///
+/// An unclosed list ends where the next statement starts, so that a call
+/// being typed does not take in the code after it ([`is_next_statement`]).
 fn arg_list(p: &mut Parser, field_assignments: bool) {
     let m = p.start();
     p.bump(); // (
@@ -361,8 +405,15 @@ fn arg_list(p: &mut Parser, field_assignments: bool) {
         if matches!(p.current(), SEMI | L_BRACE | R_BRACE | EOF) {
             break;
         }
+        if p.at(IDENT) && starts_statement_only(p.nth_kw(0)) {
+            break;
+        }
+        let is_field_assignment = field_assignments && p.at(IDENT) && p.nth(1) == EQ;
+        if !is_field_assignment && is_next_statement(p) {
+            break;
+        }
         let before = p.pos();
-        if field_assignments && p.at(IDENT) && p.nth(1) == EQ {
+        if is_field_assignment {
             let f = p.start();
             p.bump();
             p.bump();

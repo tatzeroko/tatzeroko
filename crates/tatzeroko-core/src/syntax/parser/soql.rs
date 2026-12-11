@@ -2,10 +2,10 @@
 //! references), clauses and subqueries are nodes, and each bind (`:expr`) is
 //! an Apex expression. SOSL is opaque apart from its binds and bracket groups.
 
-use super::{Kw, Parser, exprs};
+use super::{Kw, Parser, exprs, items, stmts};
 use crate::syntax::kinds::SyntaxKind::{
-    self, BIND, COLON, IDENT, L_BRACK, L_PAREN, NUMBER, R_BRACE, R_BRACK, R_PAREN, SEMI,
-    SOQL_CLAUSE, SOQL_EXPR, SOQL_GROUP, SOQL_SUBQUERY, SOSL_EXPR,
+    self, AT, BIND, COLON, IDENT, L_BRACE, L_BRACK, L_PAREN, NUMBER, R_BRACE, R_BRACK, R_PAREN,
+    SEMI, SOQL_CLAUSE, SOQL_EXPR, SOQL_GROUP, SOQL_SUBQUERY, SOSL_EXPR,
 };
 
 pub(super) fn query_expr(p: &mut Parser) -> super::Completed {
@@ -34,12 +34,36 @@ fn is_clause(kw: Kw) -> bool {
     )
 }
 
-/// Tokens up to `closer` (not consumed). An unclosed query ends before `;` or `}`.
+/// Whether an unclosed query ends here, where Apex resumes: at a token no
+/// query holds outside its binds, such as the next statement's keyword or the
+/// next member's annotations and modifiers. The queries' own `null`, `true`,
+/// `false`, `ELSE` (`TYPEOF`) and `UPDATE` (`FOR UPDATE`, `UPDATE TRACKING`)
+/// are not, nor is `FOR` except as `for (`. Inline SOSL quotes its terms
+/// (`FIND 'Acme*'`), so no query holds `{`.
+fn resumes_apex(p: &Parser) -> bool {
+    match p.current() {
+        L_BRACE => true,
+        AT => items::starts_declaration(p),
+        IDENT => match p.nth_kw(0) {
+            Kw::For => p.nth(1) == L_PAREN,
+            // A plain name, or a word the queries share with Apex.
+            Kw::None | Kw::Null | Kw::True | Kw::False | Kw::Else | Kw::Update => false,
+            kw => stmts::is_statement_keyword(kw) || items::starts_declaration(p),
+        },
+        _ => false,
+    }
+}
+
+/// Tokens up to `closer` (not consumed). An unclosed query ends before `;`,
+/// `}` or where Apex resumes ([`resumes_apex`]).
 fn body(p: &mut Parser, closer: SyntaxKind, clauses: bool) {
     let mut clause: Option<super::Marker> = None;
     loop {
         let k = p.current();
         if k == closer || p.at_eof() || matches!(k, SEMI | R_BRACE) {
+            break;
+        }
+        if resumes_apex(p) {
             break;
         }
         if matches!(k, R_PAREN | R_BRACK) {

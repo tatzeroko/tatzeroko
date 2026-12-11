@@ -467,8 +467,11 @@ pub(super) fn param(p: &mut Parser) {
 }
 
 /// `Name(.Name)*<Args>?([])*` as a `TYPE_REF`; false (nothing consumed) if no name.
+///
+/// A reserved statement word is not a name: while `new Map<String,` is being
+/// typed, the `try {` or `if (` after it must stay a statement.
 pub(super) fn type_ref(p: &mut Parser) -> bool {
-    if !p.at(IDENT) {
+    if !p.at(IDENT) || stmts::is_statement_keyword(p.nth_kw(0)) {
         p.error("expected type");
         return false;
     }
