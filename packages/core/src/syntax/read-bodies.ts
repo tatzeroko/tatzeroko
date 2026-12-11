@@ -36,6 +36,9 @@ const STRING = 3;
 /** Nesting beyond this reads the rest of the group as one `Error` node. */
 const MAX_DEPTH = 256;
 
+/** Lookahead bound for `nextStatementStart`; a longer argument is taken as one. */
+const MAX_ARGUMENT_SCAN = 1024;
+
 /** Words before `(` that open a statement header or are operators, never a call. */
 const NOT_CALLED = new Set([
 	"if",
@@ -126,6 +129,8 @@ type Reader = {
 	depth: number;
 	/** The offset whose member alone is read, or -1 to read every member. */
 	readonly focus: number;
+	/** Where an unclosed list ended before the next statement, or -1. */
+	stopAt: number;
 };
 
 /**
@@ -164,6 +169,7 @@ function readMembersAround(
 		tree: new SyntaxTree(tokens),
 		depth: 0,
 		focus,
+		stopAt: -1,
 	};
 	readMembers(reader, 0, tokens.count, -1);
 	reader.tree.seal();
@@ -185,6 +191,7 @@ export function readInlineQuery(
 		tree: new SyntaxTree(tokens),
 		depth: 0,
 		focus: -1,
+		stopAt: -1,
 	};
 	readQuery(reader, open, tokens.count, -1, 0);
 	reader.tree.seal();
@@ -447,6 +454,7 @@ function readStatement(
 	parent: number,
 ): number {
 	const { tree } = reader;
+	reader.stopAt = -1;
 	const tokenKind = kindAt(reader, i);
 	if (tokenKind === LBRACE) {
 		return readBlock(reader, i, stop, parent);
@@ -1006,6 +1014,9 @@ function readExpression(
 ): number {
 	let i = from;
 	while (i < stop) {
+		if (i === reader.stopAt) {
+			return i;
+		}
 		const tokenKind = kindAt(reader, i);
 		if (
 			tokenKind === SEMI ||
@@ -1177,7 +1188,9 @@ function readNew(
 	const open = kindAt(reader, next);
 	if (next < stop && (open === LPAREN || open === LBRACE)) {
 		tree.a[node] = next;
-		return readArguments(reader, node, next, stop);
+		// `new T(Name = value)` names fields; an unclosed list keeps such an
+		// argument rather than reading it as the next statement.
+		return readArguments(reader, node, next, stop, open === LPAREN);
 	}
 	if (tree.b[node] === next - 1) {
 		// `new Foo` with nothing after the type yet.
@@ -1226,6 +1239,67 @@ function isTypeToken(tokenKind: number): boolean {
 }
 
 /**
+ * Where the next statement starts when the argument at `from` is one after an
+ * unclosed argument list, as while `call(` is typed above `x.y = z;`, or -1
+ * when it is an argument. Up to `stop` the argument holds an assignment
+ * outside brackets of its own and reaches `;` or the enclosing block's `}`
+ * before a `,` or `)`. An argument of a closed list ends at `,` or `)`, so a
+ * caller asks only for an unclosed one.
+ *
+ * The scan stops at `{`: a block re-parsed alone must not change what was
+ * decided before it, so nothing here may depend on a block's contents. An
+ * argument with braces (`new List<Id>{ a }`) is therefore taken as one.
+ */
+export function nextStatementStart(
+	tokens: ReadonlyTokens,
+	from: number,
+	stop: number,
+): number {
+	const end = Math.min(stop, from + MAX_ARGUMENT_SCAN);
+	let brackets = 0;
+	let assigns = false;
+	for (let i = from; i < end; i++) {
+		const tokenKind = tokens.kind[i];
+		if (tokenKind === LBRACE) {
+			return -1;
+		}
+		if (tokenKind === RBRACE) {
+			return assigns ? from : -1;
+		}
+		if (tokenKind === LPAREN || tokenKind === LBRACKET) {
+			brackets++;
+			continue;
+		}
+		if (tokenKind === RPAREN || tokenKind === RBRACKET) {
+			if (brackets === 0) {
+				return -1;
+			}
+			brackets--;
+			continue;
+		}
+		if (brackets > 0) {
+			continue;
+		}
+		if (tokenKind === COMMA) {
+			return -1;
+		}
+		if (tokenKind === SEMI) {
+			return assigns ? from : -1;
+		}
+		if (tokenKind === EQ) {
+			assigns = true;
+		}
+	}
+	// Reaching the bound is not reaching the group's end: a long argument is
+	// taken as one, since nothing here may scan without limit.
+	if (end < stop) {
+		return -1;
+	}
+	const isAtBlockEnd = stop >= tokens.count || tokens.kind[stop] === RBRACE;
+	return isAtBlockEnd && assigns ? from : -1;
+}
+
+/**
  * The arguments (or initializer elements) of `node` in the group opening at
  * `open`, split at top-level commas. An empty argument, as after a trailing
  * comma, is an empty node flagged `Missing`. Returns the token after the group.
@@ -1235,6 +1309,7 @@ function readArguments(
 	node: number,
 	open: number,
 	stop: number,
+	fieldAssignments = false,
 ): number {
 	const { tree, pairs } = reader;
 	const close = pairs[open] > open && pairs[open] < stop ? pairs[open] : -1;
@@ -1244,6 +1319,22 @@ function readArguments(
 		next = readError(reader, next, innerStop, node);
 	} else if (next !== close) {
 		for (;;) {
+			if (close < 0) {
+				// `new T(` above `x.y = z;`: the statement is not an argument.
+				const isFieldAssignment =
+					fieldAssignments &&
+					kindAt(reader, next) === IDENT &&
+					kindAt(reader, next + 1) === EQ;
+				if (
+					!isFieldAssignment &&
+					nextStatementStart(reader.tokens, next, innerStop) === next
+				) {
+					// The expression around this list ends here too: the token
+					// starts a statement, not an operand.
+					reader.stopAt = next;
+					break;
+				}
+			}
 			const argument = tree.add(Syntax.Argument, next, node);
 			const end = readExpression(reader, next, innerStop, argument, true);
 			tree.last[argument] = end - 1;

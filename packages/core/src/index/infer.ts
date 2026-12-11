@@ -1,7 +1,11 @@
 import type { ApexMember, ApexType } from "../apex/facts";
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import { matchBrackets } from "../syntax/brackets";
-import { isWord, readInlineQuery } from "../syntax/read-bodies";
+import {
+	isWord,
+	nextStatementStart,
+	readInlineQuery,
+} from "../syntax/read-bodies";
 import { Flag, Syntax } from "../syntax/tree";
 import type {
 	ApexIndex,
@@ -1906,7 +1910,9 @@ export class FileResolver {
 
 	/**
 	 * The `;` or `}` ending the statement that contains a token, skipping
-	 * matched brackets; the token count when there is none.
+	 * matched brackets; the token count when there is none. An unclosed group
+	 * ends where the next statement starts, as `read-bodies` reads it, so a
+	 * call being typed does not take in the statement below it.
 	 */
 	private statementEnd(from: number): number {
 		for (let i = from; i < this.tokens.count; i++) {
@@ -1921,6 +1927,16 @@ export class FileResolver {
 				this.pairs[i] > 0
 			) {
 				i = this.pairs[i];
+				continue;
+			}
+			if (
+				(tokenKind === LPAREN || tokenKind === LBRACKET) &&
+				this.pairs[i] <= 0
+			) {
+				const next = nextStatementStart(this.tokens, i + 1, this.tokens.count);
+				if (next >= 0) {
+					return next - 1;
+				}
 			}
 		}
 		return this.tokens.count;

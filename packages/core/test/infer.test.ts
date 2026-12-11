@@ -57,6 +57,15 @@ const FILES: Record<string, string> = {
 	public static State state;
 	public class State { public String lastName; }
 }`,
+	// A declaration mid-retype: its constructor's `(` is still open above the
+	// statement that assigns one of its fields (#221).
+	"/w/app/classes/Triggerable.cls": `public class Triggerable {
+	public class RecordInput { public Boolean triggerRecordNew; }
+	void run(Object record) {
+		RecordInput recordInput = new RecordInput(
+		recordInput.triggerRecordNew = record;
+	}
+}`,
 	"/w/app/classes/Unknown.cls": `public class Unknown extends Missing {
 	void m(Svc arg) { helper(); arg.run(); nothing.run(); }
 }`,
@@ -219,6 +228,18 @@ describe("FileResolver: scope", () => {
 
 	it("sees a variable only after its declaration", () => {
 		expect(valueBefore("later.|id; Svc later;")).toBeUndefined();
+	});
+
+	it("ends an unclosed argument list before the next statement", () => {
+		// Retyping `new RecordInput(` must not take `recordInput.x = y;` as an
+		// argument, out of the local's scope (#221).
+		expect(
+			referencesInFixture(
+				"/w/app/classes/Triggerable.cls",
+				"recordInput.triggerRecordNew",
+				"|recordInput.triggerRecordNew",
+			),
+		).toEqual(["variable RecordInput"]);
 	});
 
 	it("sees a block's variable only inside the block", () => {
