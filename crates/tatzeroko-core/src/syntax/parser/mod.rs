@@ -338,6 +338,10 @@ impl<'i> Parser<'i> {
         let i = self.pos + n;
         i + 1 < self.input.kinds.len() && self.input.raw[i + 1] == self.input.raw[i] + 1
     }
+    /// Whether token `i` and the token after it touch, with no trivia between.
+    pub(crate) fn joint_at(&self, i: usize) -> bool {
+        i + 1 < self.input.kinds.len() && self.input.raw[i + 1] == self.input.raw[i] + 1
+    }
     pub(crate) fn kind_at(&self, i: usize) -> SyntaxKind {
         self.input.kinds.get(i).copied().unwrap_or(EOF)
     }

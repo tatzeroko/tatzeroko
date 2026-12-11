@@ -36,6 +36,13 @@ fn edits() -> impl Strategy<Value = Vec<(usize, usize, String)>> {
         "\n",
         "if (a) {",
         "@",
+        // Words and operators unclosed argument lists look ahead at.
+        "do",
+        "do {",
+        ">",
+        ">=",
+        "x >= 1",
+        "use(",
     ]);
     prop::collection::vec(
         (any::<usize>(), 0usize..6, insert.prop_map(str::to_string)),
