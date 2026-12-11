@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseProject, WorkspaceModel } from "../src";
+import { encodeApexFacts } from "../src/apex/encoded-facts";
 import { tokenize } from "../src/apex/lexer";
 import { ApexIndex } from "../src/index/apex-index";
 import { FileResolver } from "../src/index/infer";
@@ -119,5 +120,35 @@ describe("ApexIndex and open documents' tokens", () => {
 		expect(older.tokens.text).toBe(TEXT);
 		expect(new FileResolver(index, FILE, TEXT).tokens.text).toBe(TEXT);
 		expect(new FileResolver(index, FILE, edited).tokens.text).toBe(edited);
+	});
+
+	it("indexes an open document's facts from an extractor and keeps its tokens", () => {
+		const index = new ApexIndex(model());
+		const fresh = new ApexIndex(model());
+		const extracted: string[][] = [];
+		const changed = index.updateOpen(FILE, TEXT, (texts) => {
+			extracted.push([...texts]);
+			return encodeApexFacts(texts);
+		});
+		fresh.update(FILE, TEXT, true);
+
+		expect(changed).toBe(true);
+		expect(extracted).toEqual([[TEXT]]);
+		expect(index.lexedText(FILE, TEXT)).toBeDefined();
+		expect(index.typesIn(FILE)).toEqual(fresh.typesIn(FILE));
+		expect(index.updateOpen(FILE, TEXT, encodeApexFacts)).toBe(false);
+	});
+
+	it("leaves the index as it was when the extractor throws", () => {
+		const index = new ApexIndex(model());
+		index.update(FILE, TEXT, true);
+		const types = index.typesIn(FILE);
+		expect(() =>
+			index.updateOpen(FILE, "class B {}", () => {
+				throw new Error("unavailable");
+			}),
+		).toThrow("unavailable");
+		expect(index.typesIn(FILE)).toBe(types);
+		expect(index.lexedText(FILE, TEXT)).toBeDefined();
 	});
 });

@@ -138,6 +138,9 @@ jobs:
       - run: pnpm --filter @tatzeroko/native build:rust
       - run: pnpm --filter @tatzeroko/native build
       - run: pnpm --filter @tatzeroko/native test:conformance
+      # Starts and ends the addon in processes and worker threads; an extractor
+      # thread alive when a worker unloads the addon crashed Windows (0xC0000005).
+      - run: node packages/native/scripts/lifecycle-stress.mjs
       # The extension's build copies the Rust builds in; the suite then checks
       # that the language server, forked by VS Code, loads and indexes with them.
       - run: pnpm build

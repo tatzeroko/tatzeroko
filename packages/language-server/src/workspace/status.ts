@@ -64,6 +64,22 @@ const dependenciesOf = (
 	);
 
 /** Counts, timings and manifest problems, for people diagnosing a problem. */
+/** The facts backend: why TypeScript took over, or the documents it keeps parsed. */
+const apexFactsStatus = ({
+	options,
+	state,
+}: WorkspaceContext): ServiceStatus["apexFacts"] => {
+	const backend = options.apexFacts?.name ?? "typescript";
+	if (state.apexFactsFailure) {
+		return { backend, failure: state.apexFactsFailure };
+	}
+
+	const documents = options.apexFacts?.documents;
+	return documents && !state.isDisposed
+		? { backend, openDocuments: documents.size }
+		: { backend };
+};
+
 export const createStatus = ({
 	options,
 	state,
@@ -90,10 +106,7 @@ export const createStatus = ({
 		named: countBy(named.all(), ({ kind }) => kind),
 		modules: moduleCount,
 		...(state.lastScan ? { lastScan: state.lastScan } : {}),
-		apexFacts: {
-			backend: options.apexFacts?.name ?? "typescript",
-			...(state.apexFactsFailure ? { failure: state.apexFactsFailure } : {}),
-		},
+		apexFacts: apexFactsStatus({ options, state }),
 		memoryMB: {
 			heap: toMegabytes(memory.heapUsed),
 			rss: toMegabytes(memory.rss),

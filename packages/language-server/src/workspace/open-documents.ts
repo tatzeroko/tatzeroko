@@ -1,0 +1,93 @@
+import { isApexFile } from "@tatzeroko/core";
+import type { ApexDocuments } from "@tatzeroko/native";
+import { recordBackendFailure } from "./indexing";
+import type { DocumentVersion, WorkspaceContext } from "./types";
+
+/**
+ * Indexes an open document's text. An Apex document goes through the facts
+ * backend's store when it has one: the store applies the editor's changes,
+ * re-parsing one block when it can, and says whether generated declarations
+ * changed, so that an edit inside a body does not republish them. Otherwise,
+ * or once the backend has failed, TypeScript indexes the text. Returns true
+ * when generated declarations may have changed.
+ */
+export const updateOpenDocument = (
+	context: WorkspaceContext,
+	file: string,
+	text: string,
+	version: DocumentVersion | undefined,
+): boolean => {
+	const { options, state } = context;
+	const documents = options.apexFacts?.documents;
+	if (
+		!documents ||
+		!version ||
+		!isApexFile(file) ||
+		state.isDisposed ||
+		state.apexFactsFailure !== undefined
+	) {
+		return state.workspace.update(file, text, true);
+	}
+
+	try {
+		const mayChangeDeclarations = applyToStore(
+			context,
+			documents,
+			file,
+			text,
+			version,
+		);
+		state.workspace.updateOpen(file, text, () => {
+			const facts = documents.facts(file);
+			if (!facts) {
+				throw new Error(`the Apex document store does not hold ${file}`);
+			}
+			return facts;
+		});
+		return mayChangeDeclarations;
+	} catch (error) {
+		recordBackendFailure(context, error);
+		return state.workspace.update(file, text, true);
+	}
+};
+
+/**
+ * Forgets a document the store may hold: closed in the editor, or changed
+ * where the service does not follow it. A change it missed would leave its
+ * text behind the editor's, so it is opened again with the whole text.
+ */
+export const forgetOpenDocument = (
+	{ options, state }: WorkspaceContext,
+	file: string,
+): void => {
+	if (!state.isDisposed) {
+		options.apexFacts?.documents?.close(file);
+	}
+};
+
+/**
+ * Applies a version to the store: its changes when the store holds the
+ * version before them, or else the whole text. True when generated
+ * declarations may have changed.
+ */
+const applyToStore = (
+	{ options }: WorkspaceContext,
+	documents: ApexDocuments,
+	file: string,
+	text: string,
+	{ version, changes }: DocumentVersion,
+): boolean => {
+	if (changes && documents.version(file) !== undefined) {
+		try {
+			return documents.change(file, version, changes).declarations;
+		} catch (error) {
+			// A refused change closes the document in the store.
+			options.log?.(
+				`[tatzeroko] reopening ${file} in the Apex document store: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+	}
+
+	documents.open(file, version, text);
+	return true;
+};

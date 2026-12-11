@@ -3,7 +3,7 @@ import { ARTIFACTS, loadBackend } from "@tatzeroko/native";
 import type { ApexFactsBackend } from "./workspace/types";
 
 /**
- * Which build extracts Apex facts of files read from disk:
+ * Which build extracts Apex facts and keeps open Apex documents parsed:
  * `tatzeroko.experimental.apexFactsBackend`. TypeScript is the default and
  * the reference; the others are experimental.
  */
@@ -39,12 +39,13 @@ export const loadApexFactsBackend = (
 
 	try {
 		const threads = Math.max(1, Math.min(MAX_FACTS_THREADS, cpus().length - 1));
-		const extractor = loadBackend(kind, artifacts).createFactsExtractor(
-			threads,
-		);
+		const backend = loadBackend(kind, artifacts);
+		const extractor = backend.createFactsExtractor(threads);
 		return {
 			name: `${kind} (${extractor.threads} ${extractor.threads === 1 ? "thread" : "threads"})`,
 			extract: (texts) => extractor.extract(texts),
+			documents: backend.createDocuments(),
+			dispose: () => extractor.dispose(),
 		};
 	} catch (error) {
 		const reason = `cannot load: ${error instanceof Error ? error.message : String(error)}`;
@@ -53,6 +54,7 @@ export const loadApexFactsBackend = (
 			extract: () => {
 				throw new Error(reason);
 			},
+			dispose: () => {},
 		};
 	}
 };

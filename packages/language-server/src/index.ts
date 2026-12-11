@@ -1,11 +1,7 @@
-import {
-	createConnection,
-	ProposedFeatures,
-	TextDocuments,
-} from "vscode-languageserver/node";
-import { TextDocument } from "vscode-languageserver-textdocument";
+import { createConnection, ProposedFeatures } from "vscode-languageserver/node";
 import { createConnectedSchemas } from "./connected";
 import type { ServerContext } from "./context";
+import { createEditTrackingDocuments } from "./document-edits";
 import { decorateLanguageHandlers } from "./handlers";
 import { decorateLifecycle } from "./lifecycle";
 import { decorateRequests } from "./requests";
@@ -16,11 +12,12 @@ import { decorateRequests } from "./requests";
  */
 export const startServer = (): void => {
 	const connection = createConnection(ProposedFeatures.all);
-	const documents = new TextDocuments(TextDocument);
+	const { documents, lastEdit } = createEditTrackingDocuments();
 
 	const context: ServerContext = {
 		connection,
 		documents,
+		lastEdit,
 		state: {
 			options: {},
 			connected: createConnectedSchemas({

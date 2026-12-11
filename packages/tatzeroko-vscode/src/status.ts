@@ -34,7 +34,11 @@ type ServerStatus = IndexState & {
 	};
 	readonly memoryMB?: { readonly heap: number; readonly rss: number };
 	/** Which build extracts Apex facts, and why TypeScript took over if it did. */
-	readonly apexFacts?: { readonly backend: string; readonly failure?: string };
+	readonly apexFacts?: {
+		readonly backend: string;
+		readonly failure?: string;
+		readonly openDocuments?: number;
+	};
 	readonly node?: string;
 	readonly options?: Readonly<Record<string, boolean>>;
 	/** Org bindings and their schema snapshots; see BindingStatus in the server. */
@@ -181,6 +185,9 @@ const formatStatusReport = (
 				? `  Apex facts: ${apexFacts.backend} (experimental)`
 				: `  Apex facts: TypeScript, as ${apexFacts.backend} failed: ${apexFacts.failure}`,
 		);
+	}
+	if (apexFacts?.openDocuments !== undefined) {
+		lines.push(`  Open Apex documents kept parsed: ${apexFacts.openDocuments}`);
 	}
 
 	const enabledOptions = Object.entries(status.options ?? {})

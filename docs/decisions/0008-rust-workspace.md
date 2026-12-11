@@ -146,6 +146,34 @@ Apple M5 Pro, Node 24; the 1,497 Apex files and 18.5 M UTF-16 units of the five 
 - **Sizes.** The addon is 0.66 MB on darwin-arm64; the WebAssembly module is 155 kB (51 kB gzip), against 26 kB
   for the lexer alone.
 
+## The second subsystem: open documents
+
+**Open documents** (`crates/tatzeroko-core/src/documents.rs`): the Apex texts an editor holds, each kept with
+its tree and facts across requests, and changed in place.
+- **Changes are UTF-16 offset ranges**, applied in order, or a whole text. The language server reads LSP's
+  positions into offsets with the text document it keeps. `vscode-languageserver-textdocument` updates its
+  line index as edits arrive, and after an edit that joins `\r` and `\n` the index no longer agrees with a
+  fresh count, so the store and the server would otherwise read one position differently.
+- **Each edit** re-parses one block when it can, and the whole text otherwise. The store then re-reads the
+  facts and reports what moved:
+  - the facts at all;
+  - the declared interface;
+  - what generated declarations show: the interface, each declaration's line and column counted at `\n` as
+    core counts them, and doc comments.
+- **Refusals.** A change that cannot be applied exactly closes the document, to be opened again with its whole
+  text: an unknown document, a version that is not newer, or a range outside the text or inside a surrogate
+  pair.
+- **Queries:** facts (in the batch encoding), syntax diagnostics, and the declarations around an offset.
+- **Checks.**
+  - `cargo test`: LSP-style edits against a fresh parse and fresh facts after every edit, in verifying mode.
+    Removing either of experiment D's two reparsing fixes makes this test fail.
+  - `test:conformance`, in both builds: editing sessions on every conformance input, a change at a time (typing,
+    backspacing, pasting; CRLF, astral characters). After each change, the text must equal the server's text
+    document and the facts a fresh extraction.
+  - The same sessions on the VS Code fixture workspace, indexed from the store's facts. Whenever a change
+    reports declarations unchanged, core's generated declarations must be byte-identical. Ignoring positions
+    fails this check.
+
 ## Packaging, still open
 
 - Per-platform addons:

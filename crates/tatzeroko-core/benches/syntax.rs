@@ -91,17 +91,16 @@ fn per_file_work(c: &mut Criterion) {
     let parsed: Vec<_> = texts
         .iter()
         .map(|text| {
-            let lexed = lex(text);
-            let tree = tatzeroko_core::syntax::tree::build_tree(text, &lexed);
-            (text, lexed, tree)
+            let tree = tatzeroko_core::syntax::tree::build_tree(text, &lex(text));
+            (text, tree, tatzeroko_core::syntax::Utf16Map::new(text))
         })
         .collect();
     group.bench_function("facts from a parsed tree", |b| {
         b.iter(|| {
             parsed
                 .iter()
-                .map(|(text, lexed, tree)| {
-                    facts::extract_from(black_box(text), lexed, tree)
+                .map(|(text, tree, utf16)| {
+                    facts::extract_from(black_box(text), tree, utf16)
                         .types
                         .len()
                 })

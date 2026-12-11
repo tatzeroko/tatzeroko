@@ -5,11 +5,10 @@ import {
 	type MessageConnection,
 	StreamMessageReader,
 	StreamMessageWriter,
-	TextDocuments,
 } from "vscode-languageserver/node";
-import { TextDocument } from "vscode-languageserver-textdocument";
 import { createConnectedSchemas } from "../src/connected";
 import type { ServerContext } from "../src/context";
+import { createEditTrackingDocuments } from "../src/document-edits";
 import { decorateLanguageHandlers } from "../src/handlers";
 import { decorateLifecycle } from "../src/lifecycle";
 import { decorateRequests } from "../src/requests";
@@ -46,10 +45,11 @@ export const startProtocolSession = async ({
 		new StreamMessageReader(toServer),
 		new StreamMessageWriter(toClient),
 	);
-	const documents = new TextDocuments(TextDocument);
+	const { documents, lastEdit } = createEditTrackingDocuments();
 	const context: ServerContext = {
 		connection,
 		documents,
+		lastEdit,
 		state: {
 			options: {},
 			connected: createConnectedSchemas(),

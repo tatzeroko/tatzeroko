@@ -152,6 +152,19 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		expectBatchesAsCore(backend, [...texts, ...texts.toReversed()], 4);
 	});
 
+	it("refuses to extract once disposed, and disposes once", () => {
+		const extractor = backend.createFactsExtractor(2);
+		expect(extractor.extract(["class A {}"]).lengths.length).toBeGreaterThan(0);
+		extractor.dispose();
+		extractor.dispose();
+		// WebAssembly runs on the calling thread and has nothing to stop.
+		if (backend.kind === "native") {
+			expect(() => extractor.extract(["class A {}"])).toThrow(
+				"the extractor is disposed",
+			);
+		}
+	});
+
 	it("gives the same facts on every call", () => {
 		const text = readFileSync(join(CONFORMANCE, "declarations.cls"), "utf8");
 		const first = backend.extractFacts(text);

@@ -250,6 +250,7 @@ const decorateShutdown = ({ connection, state }: ServerContext) => {
 const decorateFileSynchronization = ({
 	connection,
 	documents,
+	lastEdit,
 	state,
 }: ServerContext) => {
 	connection.onDidChangeWatchedFiles(({ changes }) => {
@@ -271,7 +272,11 @@ const decorateFileSynchronization = ({
 		if (!file) {
 			return;
 		}
-		state.service?.documentChanged(file, document.getText());
+		state.service?.documentChanged(
+			file,
+			document.getText(),
+			lastEdit(document) ?? { version: document.version },
+		);
 		state.overlay?.documentChanged(file);
 	});
 

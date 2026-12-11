@@ -58,4 +58,63 @@ suite("Apex facts from the Rust build", () => {
 			`definitions: ${targets.map((uri) => uri.fsPath).join(", ")}`,
 		);
 	});
+
+	test("keep an edited document parsed in Rust and answer from its changes", async () => {
+		const [folder] = vscode.workspace.workspaceFolders ?? [];
+		assert.ok(folder);
+		const caller = vscode.Uri.file(
+			path.join(
+				folder.uri.fsPath,
+				"force-app/main/default/classes/ContactCaller.cls",
+			),
+		);
+		const editor = await vscode.window.showTextDocument(caller);
+		const { document } = editor;
+
+		// Typed a character at a time, as incremental changes: a method, then a call to it.
+		const typeAt = async (offset: number, text: string) => {
+			for (const [index, character] of [...text].entries()) {
+				const position = document.positionAt(offset + index);
+				assert.ok(
+					await editor.edit((edit) => edit.insert(position, character)),
+				);
+			}
+		};
+		const end = document.getText().lastIndexOf("}");
+		await typeAt(end, "\tstatic Integer count() { return 1; }\n");
+		const body = document.getText().indexOf("return ContactController");
+		await typeAt(body, "Integer n = count();\n\t\t");
+
+		const text = document.getText();
+		const definitions = await vscode.commands.executeCommand<
+			ReadonlyArray<vscode.Location | vscode.LocationLink>
+		>(
+			"vscode.executeDefinitionProvider",
+			caller,
+			document.positionAt(text.indexOf("count();")),
+		);
+		const targets = definitions.map((definition) =>
+			"targetUri" in definition
+				? {
+						uri: definition.targetUri,
+						range: definition.targetSelectionRange ?? definition.targetRange,
+					}
+				: { uri: definition.uri, range: definition.range },
+		);
+		assert.deepStrictEqual(
+			targets.map(({ uri, range }) => [
+				uri.fsPath,
+				document.offsetAt(range.start),
+			]),
+			[[caller.fsPath, text.indexOf("count() {")]],
+		);
+
+		const status = await vscode.commands.executeCommand<string>(
+			"tatzeroko.showStatus",
+		);
+		assert.match(status, /Open Apex documents kept parsed: 1\b/);
+
+		await vscode.commands.executeCommand("workbench.action.files.revert");
+		await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+	});
 });
