@@ -158,17 +158,26 @@ export type WorkspaceService = {
 		text: string,
 		offset: number,
 	) => TemplateCompletion | undefined;
-	/** Overloads of the call around an offset in Apex, as core answers them. */
+	/**
+	 * Overloads of the call around an offset in Apex, as core answers them.
+	 * With the editor's `version`, the position's syntax comes from the Apex
+	 * document store when it holds exactly that version.
+	 */
 	readonly signatureHelp: (
 		file: string,
 		text: string,
 		offset: number,
+		version?: number,
 	) => SignatureHelp | undefined;
-	/** Completion in Apex where Tatzeroko answers it, as core answers it. */
+	/**
+	 * Completion in Apex where Tatzeroko answers it, as core answers it; the
+	 * position's syntax as for `signatureHelp`.
+	 */
 	readonly apexCompletion: (
 		file: string,
 		text: string,
 		offset: number,
+		version?: number,
 	) => ApexCompletion | undefined;
 	readonly apexHover: (
 		file: string,

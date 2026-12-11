@@ -11,6 +11,7 @@ import {
 	type SignatureHelp,
 } from "vscode-languageserver/node";
 import {
+	type DocumentPosition,
 	readSpanText,
 	resolveDocumentPosition,
 	type ServerContext,
@@ -94,7 +95,7 @@ const decorateCompletion = ({
 		if (isApexFile(file)) {
 			return token.isCancellationRequested
 				? null
-				: completeApex(state, documents, textDocument.uri, file, text, offset);
+				: completeApex(state, documents, textDocument.uri, request);
 		}
 		if (!isLwcTemplate(file)) {
 			return null;
@@ -154,6 +155,7 @@ const decorateSignatureHelp = ({
 				request.file,
 				request.text,
 				request.offset,
+				request.version,
 			);
 			if (!help) {
 				return null;
@@ -199,12 +201,10 @@ const completeApex = (
 	state: ServerContext["state"],
 	documents: ServerContext["documents"],
 	uri: string,
-	file: string,
-	text: string,
-	offset: number,
+	{ file, text, offset, version }: DocumentPosition,
 ): CompletionItem[] | null => {
 	const { service, options, salesforceRoot } = state;
-	const completion = service?.apexCompletion(file, text, offset);
+	const completion = service?.apexCompletion(file, text, offset, version);
 	const document = documents.get(uri);
 	if (!service || !completion || completion.items.length === 0 || !document) {
 		return null;

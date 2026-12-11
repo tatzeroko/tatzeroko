@@ -14,6 +14,18 @@ const statusWhenReady = async (): Promise<string> => {
 	return text;
 };
 
+/** Types `text` at `offset` a character at a time, as incremental changes. */
+const typeAt = async (
+	editor: vscode.TextEditor,
+	offset: number,
+	text: string,
+) => {
+	for (const [index, character] of [...text].entries()) {
+		const position = editor.document.positionAt(offset + index);
+		assert.ok(await editor.edit((edit) => edit.insert(position, character)));
+	}
+};
+
 suite("Apex facts from the Rust build", () => {
 	test("index the workspace through the addon the language server loads", async () => {
 		const extension = vscode.extensions.getExtension(
@@ -71,19 +83,11 @@ suite("Apex facts from the Rust build", () => {
 		const editor = await vscode.window.showTextDocument(caller);
 		const { document } = editor;
 
-		// Typed a character at a time, as incremental changes: a method, then a call to it.
-		const typeAt = async (offset: number, text: string) => {
-			for (const [index, character] of [...text].entries()) {
-				const position = document.positionAt(offset + index);
-				assert.ok(
-					await editor.edit((edit) => edit.insert(position, character)),
-				);
-			}
-		};
+		// A method, then a call to it.
 		const end = document.getText().lastIndexOf("}");
-		await typeAt(end, "\tstatic Integer count() { return 1; }\n");
+		await typeAt(editor, end, "\tstatic Integer count() { return 1; }\n");
 		const body = document.getText().indexOf("return ContactController");
-		await typeAt(body, "Integer n = count();\n\t\t");
+		await typeAt(editor, body, "Integer n = count();\n\t\t");
 
 		const text = document.getText();
 		const definitions = await vscode.commands.executeCommand<
@@ -113,6 +117,48 @@ suite("Apex facts from the Rust build", () => {
 			"tatzeroko.showStatus",
 		);
 		assert.match(status, /Open Apex documents kept parsed: 1\b/);
+
+		await vscode.commands.executeCommand("workbench.action.files.revert");
+		await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+	});
+
+	test("complete from the syntax of the edited document's tree", async () => {
+		const [folder] = vscode.workspace.workspaceFolders ?? [];
+		assert.ok(folder);
+		const caller = vscode.Uri.file(
+			path.join(
+				folder.uri.fsPath,
+				"force-app/main/default/classes/ContactCaller.cls",
+			),
+		);
+		const editor = await vscode.window.showTextDocument(caller);
+		const { document } = editor;
+		const end = document.getText().lastIndexOf("}");
+		await typeAt(editor, end, "\tInteger tally() { return 1; }\n");
+		const body = document.getText().indexOf("return ContactController");
+		await typeAt(
+			editor,
+			body,
+			"Integer k = new ContactCaller().tally();\n\t\t",
+		);
+
+		// A member access mid-expression, where core's own reading of the
+		// text sees a statement and would offer every Apex name.
+		const after = "new ContactCaller().";
+		const offset = document.getText().indexOf(after) + after.length;
+		const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+			"vscode.executeCompletionItemProvider",
+			caller,
+			document.positionAt(offset),
+		);
+		const labels = (list?.items ?? [])
+			.filter(({ kind }) => kind !== vscode.CompletionItemKind.Text)
+			.map(({ label }) => (typeof label === "string" ? label : label.label));
+		assert.ok(labels.includes("tally"), `labels: ${labels.join(", ")}`);
+		assert.ok(
+			!labels.includes("ContactController"),
+			`labels: ${labels.join(", ")}`,
+		);
 
 		await vscode.commands.executeCommand("workbench.action.files.revert");
 		await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
