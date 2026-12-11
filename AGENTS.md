@@ -30,6 +30,11 @@ pnpm -C packages/native build:rust && pnpm -C packages/native test:conformance
 TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora  # every corpus file
 ```
 
+Run tools through `pnpm exec <tool>` or a package script, never `npx` or
+`pnpm dlx`: those fetch whatever the registry has under that name when it
+is not installed (`npx biome` is not Biome). `.npmrc` sets `yes=false` so
+that npx refuses instead.
+
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `rust-native`,
 `rust-fallback` (only with `--vsix` of a universal VSIX), `native`, `coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
