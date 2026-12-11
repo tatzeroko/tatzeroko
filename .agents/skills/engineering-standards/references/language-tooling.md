@@ -99,6 +99,10 @@ recorded conformance inputs remain as Rust's regression tests.
   both bindings against core on those inputs and on generated text; every
   corpus file, locally; the behavioural baseline over the whole server
   ([verification](verification.md#a-behavioural-baseline)).
+- **Conform to correct behaviour, not to defects.** A difference that fixes
+  a reference defect is allowed with evidence (the input, both answers, why
+  the new one is right, and a test) and is recorded as expected, never
+  hidden.
 - **Damaged code has no reference.** The implementations recover
   differently, and neither is assumed right: compare both with the intact
   file, and compare the two bindings with each other.

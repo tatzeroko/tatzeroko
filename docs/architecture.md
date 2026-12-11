@@ -56,6 +56,10 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 
 ## Rust builds (experimental)
 
+This section describes what is implemented today. The accepted direction,
+a Rust-first engine that becomes the default subsystem by subsystem once
+reliability gates pass, is [decision 9](decisions/0009-rust-first-engine.md).
+
 `tatzeroko.experimental.apexFactsBackend` chooses which build extracts Apex
 facts while the workspace is indexed: TypeScript (the default and the
 reference), the native addon or WebAssembly.

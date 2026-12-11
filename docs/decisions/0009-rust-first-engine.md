@@ -40,8 +40,15 @@ bindings and conformance contract stay.
 A subsystem's native build becomes the automatic default only when its evidence shows all of these. The
 maintainer judges them in the change that switches the default.
 
+The gates ask for demonstrated correctness on the evidence named, and for no unexplained regressions. They do
+not claim that a subsystem is correct on every input.
+
 1. **Same answers.** On well-formed code, both bindings answer as the reference does: the recorded conformance
    inputs, every file of the pinned corpora, and `scripts/core-baseline.mjs` on them.
+   - Conformance means preserving correct behaviour, not reproducing the reference's defects.
+   - A difference that corrects a TypeScript defect is allowed when the change shows it is a correction: the
+     input, both answers and why the new one is right, with a test.
+   - The comparison records the difference as expected, rather than hiding it.
 2. **Unfinished code.** Against the facts of the intact files, damaged and half-typed code loses no more than the
    reference does, and the build gives no wrong answer the reference does not give.
 3. **Lifecycle.** Loading, disposal, collection and environment teardown, in processes and in worker threads,
