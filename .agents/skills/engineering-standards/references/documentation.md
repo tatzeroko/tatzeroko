@@ -73,6 +73,22 @@ exception the code makes.
 
 [scanning-loop.ts](../examples/scanning-loop.ts) documents its loop this way.
 
+## Rust doc comments
+
+The same principles, in Rust's form.
+
+- `//!` at the top of a crate or module says what it holds and how it is
+  represented. `///` documents items.
+- `# Errors` lists when a function returns `Err`, and `# Panics` when it can
+  panic, or why it cannot although it looks as if it might. Clippy's
+  pedantic group asks for both; write them as conditions, not as types.
+- A lint `allow` carries a comment with its reason, as close to the code as
+  it can be.
+- Document representations: units of offsets (UTF-8 bytes or UTF-16 code
+  units), sentinels, sizes per element, what an index points into.
+- Doc examples are tests; keep them only where they show a contract better
+  than prose.
+
 ## Inline comments
 
 Use them sparingly, to explain why: a workaround, a non-obvious ordering, a

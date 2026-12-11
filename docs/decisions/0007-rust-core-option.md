@@ -4,6 +4,9 @@ Status: **accepted as a future option** (2026-12-11). It is not an approved migr
 until a separate decision adopts Rust for a specific part. [Decision 8](0008-rust-workspace.md) sets up the
 workspace and its conformance contract.
 
+**Amended** (2026-12-11) by [decision 9](0009-rust-first-engine.md): Rust is now the direction for Tatzeroko's
+computation, migrated one subsystem at a time. This record stays as the option first accepted and its evidence.
+
 ## Decision
 
 Rust is an accepted potential second implementation language. A shared Rust core, with native (napi) and

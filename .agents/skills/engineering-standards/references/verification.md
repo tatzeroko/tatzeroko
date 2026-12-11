@@ -14,6 +14,11 @@ exactly what was checked.
 - Run an expensive suite once, deliberately. Re-run it only after a change that
   could affect its result.
 - Type-check tests too when the package's config excludes them.
+- In Rust: `cargo fmt`, `clippy` with warnings denied for every target the
+  crate builds for (WebAssembly included), and `cargo test`; benchmarks only
+  for a performance claim. The repository's CI file names the exact flags.
+- A change to a binding, or to what crosses it, runs the conformance tests
+  through every build, not only the Rust tests.
 
 ## Preserving behaviour
 
@@ -46,12 +51,34 @@ parser, an index or a resolver, record what it answers and compare recordings.
 - Record what the result depends on: the runtime version, a hash of the build,
   the input versions.
 
+### Differential and property tests
+
+Where a second implementation exists, compare answers with it; where an
+algorithm has an invariant, test the invariant on generated input. Both are
+covered in [language tooling](language-tooling.md#differential-testing-and-fuzzing)
+and [incremental computation](incremental.md#incremental-equals-fresh).
+
 ### Build outputs
 
 Some compilers do not delete outputs of modules that were moved or deleted,
 and module resolution may still prefer them: `./name.js` before
 `./name/index.js`. After moving or deleting modules, clean the output
 folder before building, testing or measuring.
+
+## Platforms, lifecycle and artifacts
+
+Native code can pass every test and still fail on another platform, at exit,
+or in the package a user installs.
+
+- A change to native code, threads or packaging is checked on every
+  operating system CI runs, not only locally. Say which ones ran.
+- Test teardown as well as use: objects disposed, collected and left to the
+  environment's end, in processes and in worker threads. A crash after the
+  last test passed is a failure.
+- A check that races the operating system (counting threads, timing
+  cleanup) is not a regression test; it will fail on a correct build.
+- Test the packaged artifact where it runs: its contents, then installed.
+  See [native integration](native-integration.md#verifying-artifacts).
 
 ## Isolation
 
