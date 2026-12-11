@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Decisions 1 to 4 are what v0.3.0 implements. Decisions 5 and 6 are proposals that v0.3.0 does not implement. Decision 7 records an accepted future option; decision 8 sets up the Rust workspace.
+Decisions 1 to 4 are what v0.3.0 implements. Decisions 5 and 6 are proposals that v0.3.0 does not implement. Decision 7 records an accepted future option; decision 8 sets up the Rust workspace; decision 9 makes Rust the direction for computation.
 Measurements: Apple M5 Pro, macOS, Node 24, single runs unless noted.
 Corpora: NPSP `f5072b4`, NebulaLogger `b792ac8`, apex-recipes `2b45b37`, fflib `69ad914`.
 
@@ -14,3 +14,4 @@ Corpora: NPSP `f5072b4`, NebulaLogger `b792ac8`, apex-recipes `2b45b37`, fflib `
 | [6](0006-shared-core.md) | One shared core, layered by folders, as a proposal |
 | [7](0007-rust-core-option.md) | A shared Rust core with native and WebAssembly bindings, as an accepted future option |
 | [8](0008-rust-workspace.md) | A maintained Rust workspace beside TypeScript core, which stays the reference |
+| [9](0009-rust-first-engine.md) | A Rust-first computational engine with a thin TypeScript integration layer; amends 7 |

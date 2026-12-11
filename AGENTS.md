@@ -15,6 +15,8 @@ components and metadata. How the packages fit together is in
 | `packages/typescript-plugin` | tsserver plugin serving declarations from memory. |
 | `packages/native` | One TypeScript API over the Rust crates' Node-API and WebAssembly builds ([decision 8](docs/decisions/0008-rust-workspace.md)). |
 | `packages/tatzeroko-vscode` | The VS Code extension. |
+| `crates/tatzeroko-core` | Pure Rust computation over text: syntax tree, Apex facts, batches, open documents. |
+| `crates/tatzeroko-node`, `crates/tatzeroko-wasm` | Node-API (napi-rs) and WebAssembly (wasm-bindgen) bindings; they only convert values. |
 
 ## Commands
 
@@ -28,6 +30,7 @@ pnpm -C packages/<name> test    # one package
 cargo test --workspace          # Rust crates; fmt and clippy as in ci.yml
 pnpm -C packages/native build:rust && pnpm -C packages/native test:conformance
 TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora  # every corpus file
+node packages/native/scripts/lifecycle-stress.mjs  # addon start and teardown, as in ci.yml
 ```
 
 Run tools through `pnpm exec <tool>` or a package script, never `npx` or
@@ -70,6 +73,12 @@ These apply to every change and take precedence over general guidance.
 - **Respect project and package boundaries.** Answers cross into another
   project only along a declared package dependency or when the user enables
   it.
+- **Rust-first computation, one subsystem at a time**
+  ([decision 9](docs/decisions/0009-rust-first-engine.md)). Computation
+  moves to the Rust engine in coherent subsystems; while one migrates, its
+  new behaviour lands in Rust. TypeScript keeps host integration: do not
+  rewrite it for Rust's sake. No native build becomes the default before its
+  subsystem passes the decision's reliability gates.
 - **Never touch the developer's own editor.** Editor tests use the isolated
   infrastructure above, never a personal VS Code profile or extensions.
 
@@ -92,6 +101,12 @@ representations (typed arrays, interned strings, incremental per-file updates)
 are intentional, so keep them. `src/semantic/` shows a class that keeps its
 public contract while its questions live in modules of functions that read
 the indexes and keep no state.
+
+`crates/tatzeroko-core` is the reference for Rust: `syntax/tree.rs` for
+compact parallel arrays, `documents.rs` for a persistent store with refusals
+and an error enum, `batch.rs` for a boundary encoding.
+`crates/tatzeroko-node/src/lib.rs` is the reference for bindings, including
+`FactsExtractor`, which joins its own threads on `dispose` and `Drop`.
 
 Build facts that affect refactoring in core:
 
