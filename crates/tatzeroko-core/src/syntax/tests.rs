@@ -221,6 +221,141 @@ fn recovery_keeps_later_structure() {
 }
 
 #[test]
+fn an_unclosed_query_ends_where_apex_resumes() {
+    // Found by retyping corpus code: a query being typed took in the next
+    // method (`@IsTest private static void ...`) or the next statements.
+    for typed in [
+        "[",
+        "[SEL",
+        "[SELECT Id, Na",
+        "[SELECT Id FROM A WHERE B = :x",
+    ] {
+        for (next, kept) in [
+            (
+                "\n\n @IsTest\n private static void n() { use(GUEST); }",
+                "(TYPE_REF void) n (PARAM_LIST",
+            ),
+            ("\n public void n() { }", "(TYPE_REF void) n (PARAM_LIST"),
+            (
+                "\n if (p > 0) { use(p); }\n return a;\n }",
+                "(RETURN_STMT return",
+            ),
+            (
+                "\n for (A b : as) { use(b); }\n return a;\n }",
+                "(RETURN_STMT return",
+            ),
+            (
+                "\n try { use(p); } catch (Exception e) { }\n }",
+                "(TRY_STMT try",
+            ),
+        ] {
+            let src = format!("class C {{\n void m(Integer p) {{\n List<A> a = {typed}{next}\n}}");
+            let t = parse_tree(&src);
+            assert_eq!(t.rebuild(&src), src);
+            let d = t.debug(&src);
+            assert!(d.contains(kept), "{typed} {next}: {d}");
+            assert!(!d.contains("(ERROR }"), "{typed} {next}: {d}");
+        }
+    }
+}
+
+#[test]
+fn complete_queries_keep_the_words_apex_shares_with_soql() {
+    for query in [
+        "[SELECT Id FROM A WHERE B = null AND C = true AND D != false]",
+        "[SELECT Id FROM A WHERE Id = :p FOR UPDATE]",
+        "[SELECT Id FROM A FOR VIEW]",
+        "[SELECT TYPEOF What WHEN Account THEN Phone ELSE Name END FROM Event]",
+        "[SELECT Id FROM A WITH SECURITY_ENFORCED]",
+        "[SELECT Id FROM A WHERE Id IN :new Set<Id>{ p }]",
+        "[FIND 'Acme*' IN ALL FIELDS RETURNING Account(Id WHERE Name != null) UPDATE TRACKING]",
+        "[FIND :term IN NAME FIELDS RETURNING Contact(Id ORDER BY Name LIMIT 5) WITH SNIPPET]",
+    ] {
+        let src = body(&format!("List<SObject> a = {query}; return a;"));
+        let t = parse_tree(&src);
+        assert!(t.errors.is_empty(), "{query}: {:?}", t.errors);
+        let d = t.debug(&src);
+        assert!(d.contains("(RETURN_STMT return"), "{query}: {d}");
+    }
+}
+
+#[test]
+fn an_unclosed_argument_list_ends_before_the_next_statement() {
+    // Found by retyping corpus code: `new T(` took in `t.x = record;` as an
+    // argument, out of the local's scope, so `t` resolved as a type.
+    for typed in ["new C.R(", "make(", "make(a,", "this.make(a, "] {
+        for (next, kept) in [
+            (
+                "\n r.x = p;",
+                "(EXPR_STMT (ASSIGN_EXPR (FIELD_EXPR (NAME_REF r) . x) =",
+            ),
+            (
+                "\n Integer y = p;",
+                "(LOCAL_VAR_STMT (TYPE_REF Integer) (DECLARATOR y =",
+            ),
+            ("\n y += p;", "(EXPR_STMT (ASSIGN_EXPR (NAME_REF y) +="),
+            ("\n return r;", "(RETURN_STMT return (NAME_REF r) ;)"),
+            ("\n if (p > 0) { r = null; }", "(IF_STMT if"),
+        ] {
+            let src = format!(
+                "class C {{\n void m(Integer p) {{\n Object r = {typed}{next}\n use(r);\n }}\n void n() {{ }}\n}}"
+            );
+            let t = parse_tree(&src);
+            assert_eq!(t.rebuild(&src), src);
+            let d = t.debug(&src);
+            assert!(d.contains(kept), "{typed} {next}: {d}");
+            assert!(
+                d.contains("(TYPE_REF void) n (PARAM_LIST"),
+                "{typed} {next}: {d}"
+            );
+            assert!(!d.contains("(ERROR }"), "{typed} {next}: {d}");
+        }
+    }
+    // A closed list keeps an assignment argument, and a field assignment.
+    for (call, kept) in [
+        (
+            "use(x = 1);",
+            "(ARG_LIST ( (ASSIGN_EXPR (NAME_REF x) = (LITERAL 1)) ))",
+        ),
+        (
+            "Account a = new Account(Name = 'x');",
+            "(FIELD_ASSIGN Name = (LITERAL 'x'))",
+        ),
+    ] {
+        let d = tree_of(&body(call));
+        assert!(d.contains(kept), "{call}: {d}");
+    }
+}
+
+#[test]
+fn a_half_typed_type_argument_leaves_the_next_statement_a_statement() {
+    // Found by retyping corpus code: in `new Map<String,` the type argument
+    // read `try` as a type, and the `try` block became an initializer list.
+    for typed in ["new Map<String,", "new Map<String, ", "new List<"] {
+        for next in [
+            "try { use(p); } catch (Exception e) { }",
+            "if (p > 0) { use(p); }",
+            "return x;",
+        ] {
+            let src = format!(
+                "class C {{\n void m(Integer p) {{\n Object x = {typed}\n {next}\n return x;\n }}\n void n() {{ }}\n}}"
+            );
+            let t = parse_tree(&src);
+            assert_eq!(t.rebuild(&src), src);
+            let d = t.debug(&src);
+            assert!(d.contains("(RETURN_STMT return"), "{typed} {next}: {d}");
+            assert!(
+                d.contains("(TYPE_REF void) n (PARAM_LIST"),
+                "{typed} {next}: {d}"
+            );
+            for wrong in ["INIT_LIST", "FIELD_DECL", "CONSTRUCTOR_DECL", "(ERROR }"] {
+                assert!(!d.contains(wrong), "{typed} {next}: {d}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_half_typed_new_leaves_the_next_statement_a_statement() {
     // Found by retyping corpus code: `try {` read as a type with an initializer
     // list ended the method early; `catch` became a constructor and `return x;`

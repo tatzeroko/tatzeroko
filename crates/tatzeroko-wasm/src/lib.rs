@@ -3,9 +3,9 @@
 // wasm-bindgen generates the unsafe glue between JavaScript and these functions.
 #![allow(unsafe_code)]
 
-use serde::Serialize;
-use tatzeroko_core::{batch, facts, lexer};
-use wasm_bindgen::prelude::wasm_bindgen;
+use serde::{Deserialize, Serialize};
+use tatzeroko_core::{batch, documents, facts, lexer};
+use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
 /// Tokens in the shape of core's `Tokens`; each getter copies its array out
 /// of WebAssembly memory once.
@@ -222,5 +222,190 @@ pub fn extract_encoded_facts(texts: Vec<String>) -> EncodedFacts {
     let references: Vec<&str> = texts.iter().map(String::as_str).collect();
     EncodedFacts {
         encoded: batch::extract_encoded(&references),
+    }
+}
+
+/// A content change with its range as UTF-16 offsets `[start, end)`.
+#[derive(Deserialize)]
+struct JsOffsetChange {
+    range: Option<(u32, u32)>,
+    text: String,
+}
+
+/// What a change did, as `tatzeroko_core::documents::Changed` says.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsChanged {
+    block_reparses: u32,
+    full_reparses: u32,
+    facts: bool,
+    interface: bool,
+    declarations: bool,
+    mismatches: u32,
+}
+
+/// A syntax error at a UTF-16 offset.
+#[derive(Serialize)]
+struct JsDiagnostic {
+    offset: u32,
+    message: &'static str,
+}
+
+/// A declaration around an offset.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsDeclaration {
+    kind: &'static str,
+    name: String,
+    name_offset: u32,
+    start: u32,
+    end: u32,
+}
+
+/// The Apex documents an editor has open, each kept parsed across requests.
+/// Structured values cross as JSON.
+#[wasm_bindgen]
+pub struct ApexDocuments {
+    documents: documents::Documents,
+}
+
+#[wasm_bindgen]
+impl ApexDocuments {
+    /// An empty store; with `verify`, every edit is checked against a fresh parse.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(verify: Option<bool>) -> ApexDocuments {
+        ApexDocuments {
+            documents: documents::Documents::new(verify.unwrap_or(false)),
+        }
+    }
+
+    /// Opens a document, or replaces one open under the same name.
+    // wasm-bindgen passes a JavaScript string to keep only as an owned `String`.
+    pub fn open(&mut self, name: &str, version: i32, text: String) {
+        self.documents.open(name, version, text);
+    }
+
+    /// Applies one notification's content changes, given as JSON, in order;
+    /// returns what changed as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the changes are not offset changes, the document is not open,
+    /// the version is not newer, or a range is outside the text or splits a
+    /// surrogate pair; the document is closed then.
+    ///
+    /// # Panics
+    ///
+    /// Never: the result holds only numbers and booleans.
+    pub fn change(&mut self, name: &str, version: i32, changes: &str) -> Result<String, JsError> {
+        let parsed: Vec<JsOffsetChange> = match serde_json::from_str(changes) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                self.documents.close(name);
+                return Err(JsError::new(&error.to_string()));
+            }
+        };
+        let changes: Vec<documents::Change<'_>> = parsed
+            .iter()
+            .map(|change| documents::Change {
+                range: change.range,
+                text: &change.text,
+            })
+            .collect();
+        let outcome = self
+            .documents
+            .change(name, version, &changes)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(serde_json::to_string(&JsChanged {
+            block_reparses: outcome.block_reparses,
+            full_reparses: outcome.full_reparses,
+            facts: outcome.facts,
+            interface: outcome.interface,
+            declarations: outcome.declarations,
+            mismatches: outcome.mismatches,
+        })
+        .expect("changes serialize"))
+    }
+
+    /// Closes a document; false when it was not open.
+    pub fn close(&mut self, name: &str) -> bool {
+        self.documents.close(name)
+    }
+
+    /// The document's version, when it is open.
+    #[must_use]
+    pub fn version(&self, name: &str) -> Option<i32> {
+        self.documents.version(name)
+    }
+
+    /// The document's text, when it is open.
+    #[must_use]
+    pub fn text(&self, name: &str) -> Option<String> {
+        self.documents.text(name).map(str::to_string)
+    }
+
+    /// The document's facts, encoded as a batch of one, when it is open.
+    #[must_use]
+    pub fn facts(&self, name: &str) -> Option<EncodedFacts> {
+        let facts = self.documents.facts(name)?;
+        Some(EncodedFacts {
+            encoded: batch::encode(std::slice::from_ref(facts)),
+        })
+    }
+
+    /// The document's syntax errors as JSON, in order, when it is open.
+    ///
+    /// # Panics
+    ///
+    /// Never: the value holds only numbers and strings.
+    #[must_use]
+    pub fn diagnostics(&self, name: &str) -> Option<String> {
+        let diagnostics: Vec<JsDiagnostic> = self
+            .documents
+            .diagnostics(name)?
+            .into_iter()
+            .map(|(offset, message)| JsDiagnostic { offset, message })
+            .collect();
+        Some(serde_json::to_string(&diagnostics).expect("diagnostics serialize"))
+    }
+
+    /// The declarations around a UTF-16 offset as JSON, innermost first,
+    /// when the document is open.
+    ///
+    /// # Panics
+    ///
+    /// Never: the value holds only numbers and strings.
+    #[must_use]
+    pub fn enclosing(&self, name: &str, offset: u32) -> Option<String> {
+        let declarations: Vec<JsDeclaration> = self
+            .documents
+            .enclosing(name, offset)?
+            .into_iter()
+            .map(|declaration| JsDeclaration {
+                kind: declaration.kind,
+                name: declaration.name,
+                name_offset: declaration.name_offset,
+                start: declaration.start,
+                end: declaration.end,
+            })
+            .collect();
+        Some(serde_json::to_string(&declarations).expect("declarations serialize"))
+    }
+
+    /// How many documents are open.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn size(&self) -> u32 {
+        self.documents.len() as u32
+    }
+
+    /// Bytes the open documents keep, facts aside.
+    #[wasm_bindgen(getter, js_name = heapBytes)]
+    #[must_use]
+    // Exact below 2^53 bytes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn heap_bytes(&self) -> f64 {
+        self.documents.heap_bytes() as f64
     }
 }

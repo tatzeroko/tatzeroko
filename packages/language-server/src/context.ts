@@ -11,7 +11,7 @@ import type { ApexFactsBackendKind } from "./apex-facts-backend";
 import type { ConnectedSchemas } from "./connected";
 import type { NativeOverlay } from "./native-overlay";
 import type { RoutingOptions } from "./routing";
-import type { WorkspaceService } from "./workspace";
+import type { DocumentVersion, WorkspaceService } from "./workspace";
 
 /** Initialization options the client sends. */
 export type ServerOptions = RoutingOptions & {
@@ -50,6 +50,8 @@ type ServerState = {
 export type ServerContext = {
 	readonly connection: Connection;
 	readonly documents: TextDocuments<TextDocument>;
+	/** The change that made this version of an open document, if an edit did. */
+	readonly lastEdit: (document: TextDocument) => DocumentVersion | undefined;
 	readonly state: ServerState;
 };
 

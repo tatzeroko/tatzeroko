@@ -6,7 +6,7 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
-use tatzeroko_core::{batch, facts, lexer};
+use tatzeroko_core::{batch, documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
 /// without copying, and `docs` as triples.
@@ -209,9 +209,17 @@ pub struct EncodedFacts {
 }
 
 /// Extracts facts of many files at once on its own threads.
+///
+/// Its threads never outlive it. Rayon's pool only signals its threads to
+/// stop when dropped, so the extractor starts them itself and joins them when
+/// it is disposed or finalized. A thread still running after the addon is
+/// unloaded crashes the process: Node unloads an addon when the worker thread
+/// that loaded it ends, and Windows then unmaps its code (an access violation
+/// at exit, 0xC0000005).
 #[napi]
 pub struct FactsExtractor {
-    pool: rayon::ThreadPool,
+    pool: Option<rayon::ThreadPool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 #[napi]
@@ -224,19 +232,51 @@ impl FactsExtractor {
     /// When the threads cannot be started.
     #[napi(constructor)]
     pub fn new(threads: Option<u32>) -> Result<Self> {
+        let mut handles = Vec::new();
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(threads.unwrap_or(0) as usize)
-            .thread_name(|index| format!("tatzeroko-facts-{index}"))
-            .build()
-            .map_err(|error| Error::new(Status::GenericFailure, error.to_string()))?;
-        Ok(FactsExtractor { pool })
+            .spawn_handler(|thread| {
+                let handle = std::thread::Builder::new()
+                    .name(format!("tatzeroko-facts-{}", thread.index()))
+                    .spawn(|| thread.run())?;
+                handles.push(handle);
+                Ok(())
+            })
+            .build();
+        let mut extractor = FactsExtractor {
+            pool: None,
+            threads: handles,
+        };
+        match pool {
+            Ok(pool) => {
+                extractor.pool = Some(pool);
+                Ok(extractor)
+            }
+            // Dropping the extractor joins the threads that did start.
+            Err(error) => Err(Error::new(Status::GenericFailure, error.to_string())),
+        }
     }
 
-    /// How many threads it extracts on.
+    /// How many threads it extracts on; 0 once disposed.
     #[napi(getter)]
     #[must_use]
     pub fn threads(&self) -> u32 {
-        self.pool.current_num_threads() as u32
+        self.pool
+            .as_ref()
+            .map_or(0, |pool| pool.current_num_threads() as u32)
+    }
+
+    /// Stops its threads and waits for them to end. Further extraction
+    /// fails; disposing again does nothing.
+    #[napi]
+    pub fn dispose(&mut self) {
+        // Dropping the pool tells its threads to stop once they are idle;
+        // extraction blocks the caller, so none is running here.
+        drop(self.pool.take());
+        for thread in self.threads.drain(..) {
+            // A thread that panicked has ended all the same.
+            let _ = thread.join();
+        }
     }
 
     /// The facts of every text, in order. Blocks the calling thread until
@@ -244,7 +284,7 @@ impl FactsExtractor {
     ///
     /// # Errors
     ///
-    /// When a text is 4 GiB or longer.
+    /// When a text is 4 GiB or longer, or the extractor is disposed.
     #[napi]
     // napi-rs converts a JavaScript array into an owned `Vec`.
     #[allow(clippy::needless_pass_by_value)]
@@ -252,12 +292,261 @@ impl FactsExtractor {
         for text in &texts {
             check_length(text)?;
         }
+        let Some(pool) = &self.pool else {
+            return Err(Error::new(
+                Status::GenericFailure,
+                "the extractor is disposed".to_owned(),
+            ));
+        };
         let references: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let encoded = self.pool.install(|| batch::extract_encoded(&references));
+        let encoded = pool.install(|| batch::extract_encoded(&references));
         Ok(EncodedFacts {
             text: encoded.text,
             lengths: Uint32Array::new(encoded.lengths),
             data: Uint32Array::new(encoded.data),
         })
+    }
+}
+
+/// Node finalizes an extractor when it is collected and when its environment
+/// (the process's or a worker thread's) ends, before unloading the addon.
+impl Drop for FactsExtractor {
+    fn drop(&mut self) {
+        self.dispose();
+    }
+}
+
+/// A content change with its range as UTF-16 offsets into the text as it is
+/// when the change applies.
+#[napi(object)]
+pub struct JsOffsetChange {
+    /// `[start, end)`; absent for the whole text.
+    pub range: Option<Vec<u32>>,
+    /// The new text.
+    pub text: String,
+}
+
+/// What a change did, as `tatzeroko_core::documents::Changed` says.
+#[napi(object)]
+pub struct JsChanged {
+    /// Edits that re-parsed one block.
+    pub block_reparses: u32,
+    /// Edits that re-parsed the whole text.
+    pub full_reparses: u32,
+    /// Whether the facts differ at all.
+    pub facts: bool,
+    /// Whether the declared types and members differ.
+    pub interface: bool,
+    /// Whether what generated declarations show differs.
+    pub declarations: bool,
+    /// Edits whose tree differed from a fresh parse, when verifying.
+    pub mismatches: u32,
+}
+
+/// A syntax error.
+#[napi(object)]
+pub struct JsDiagnostic {
+    /// Its offset, in UTF-16 code units.
+    pub offset: u32,
+    /// What is wrong.
+    pub message: String,
+}
+
+/// A declaration around an offset.
+#[napi(object)]
+pub struct JsDeclaration {
+    /// `class`, `interface`, `enum`, `trigger`, `method`, `constructor`,
+    /// `property` or `field`.
+    pub kind: String,
+    /// Its name; empty when the source has none yet.
+    pub name: String,
+    /// Offset of the name.
+    pub name_offset: u32,
+    /// Where it starts.
+    pub start: u32,
+    /// Where it ends.
+    pub end: u32,
+}
+
+/// The Apex documents an editor has open, each kept parsed across requests.
+#[napi]
+pub struct ApexDocuments {
+    documents: documents::Documents,
+}
+
+#[napi]
+impl ApexDocuments {
+    /// An empty store; with `verify`, every edit is checked against a fresh parse.
+    #[napi(constructor)]
+    #[must_use]
+    pub fn new(verify: Option<bool>) -> Self {
+        ApexDocuments {
+            documents: documents::Documents::new(verify.unwrap_or(false)),
+        }
+    }
+
+    /// Opens a document, or replaces one open under the same name.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
+    #[napi]
+    // napi-rs converts a JavaScript string into an owned `String`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn open(&mut self, name: String, version: i32, text: String) -> Result<()> {
+        check_length(&text)?;
+        self.documents.open(&name, version, text);
+        Ok(())
+    }
+
+    /// Applies one notification's content changes in order.
+    ///
+    /// # Errors
+    ///
+    /// When the document is not open, the version is not newer, a range is
+    /// outside the text or splits a surrogate pair, or the text grows to
+    /// 4 GiB; the document is closed then, to be opened again with its whole
+    /// text.
+    #[napi]
+    // napi-rs converts JavaScript values into owned ones.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn change(
+        &mut self,
+        name: String,
+        version: i32,
+        changes: Vec<JsOffsetChange>,
+    ) -> Result<JsChanged> {
+        let grown: usize = changes.iter().map(|change| change.text.len()).sum();
+        let current = self.documents.text(&name).map_or(0, str::len);
+        if u32::try_from(current + grown).is_err() {
+            self.documents.close(&name);
+            return Err(Error::new(Status::InvalidArg, "text too long"));
+        }
+        let mut offsets = Vec::with_capacity(changes.len());
+        for change in &changes {
+            offsets.push(match change.range.as_deref() {
+                None => None,
+                Some(&[start, end]) => Some((start, end)),
+                Some(_) => {
+                    self.documents.close(&name);
+                    return Err(Error::new(
+                        Status::InvalidArg,
+                        "a range is not [start, end]",
+                    ));
+                }
+            });
+        }
+        let changes: Vec<documents::Change<'_>> = changes
+            .iter()
+            .zip(offsets)
+            .map(|(change, range)| documents::Change {
+                range,
+                text: &change.text,
+            })
+            .collect();
+        let outcome = self
+            .documents
+            .change(&name, version, &changes)
+            .map_err(|error| Error::new(Status::InvalidArg, error.to_string()))?;
+        Ok(JsChanged {
+            block_reparses: outcome.block_reparses,
+            full_reparses: outcome.full_reparses,
+            facts: outcome.facts,
+            interface: outcome.interface,
+            declarations: outcome.declarations,
+            mismatches: outcome.mismatches,
+        })
+    }
+
+    /// Closes a document; false when it was not open.
+    #[napi]
+    // napi-rs converts a JavaScript string into an owned `String`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn close(&mut self, name: String) -> bool {
+        self.documents.close(&name)
+    }
+
+    /// The document's version, when it is open.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn version(&self, name: String) -> Option<i32> {
+        self.documents.version(&name)
+    }
+
+    /// The document's text, when it is open.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn text(&self, name: String) -> Option<String> {
+        self.documents.text(&name).map(str::to_string)
+    }
+
+    /// The document's facts, encoded as a batch of one, when it is open.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn facts(&self, name: String) -> Option<EncodedFacts> {
+        let facts = self.documents.facts(&name)?;
+        let encoded = batch::encode(std::slice::from_ref(facts));
+        Some(EncodedFacts {
+            text: encoded.text,
+            lengths: Uint32Array::new(encoded.lengths),
+            data: Uint32Array::new(encoded.data),
+        })
+    }
+
+    /// The document's syntax errors, in order, when it is open.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn diagnostics(&self, name: String) -> Option<Vec<JsDiagnostic>> {
+        Some(
+            self.documents
+                .diagnostics(&name)?
+                .into_iter()
+                .map(|(offset, message)| JsDiagnostic {
+                    offset,
+                    message: message.to_string(),
+                })
+                .collect(),
+        )
+    }
+
+    /// The declarations around a UTF-16 offset, innermost first, when the
+    /// document is open.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn enclosing(&self, name: String, offset: u32) -> Option<Vec<JsDeclaration>> {
+        Some(
+            self.documents
+                .enclosing(&name, offset)?
+                .into_iter()
+                .map(|declaration| JsDeclaration {
+                    kind: declaration.kind.to_string(),
+                    name: declaration.name,
+                    name_offset: declaration.name_offset,
+                    start: declaration.start,
+                    end: declaration.end,
+                })
+                .collect(),
+        )
+    }
+
+    /// How many documents are open.
+    #[napi(getter)]
+    #[must_use]
+    pub fn size(&self) -> u32 {
+        self.documents.len() as u32
+    }
+
+    /// Bytes the open documents keep, facts aside.
+    #[napi(getter)]
+    #[must_use]
+    // Exact below 2^53 bytes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn heap_bytes(&self) -> f64 {
+        self.documents.heap_bytes() as f64
     }
 }

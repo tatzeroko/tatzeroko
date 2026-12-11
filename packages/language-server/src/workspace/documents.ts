@@ -8,8 +8,9 @@ import {
 	refreshFile,
 	rescan,
 } from "./indexing";
+import { forgetOpenDocument, updateOpenDocument } from "./open-documents";
 import { enqueue, schedulePublish } from "./schedule";
-import type { WorkspaceContext } from "./types";
+import type { DocumentVersion, WorkspaceContext } from "./types";
 
 const PROJECT_MANIFEST_SUFFIX = "/sfdx-project.json";
 
@@ -24,14 +25,16 @@ export const documentChanged = (
 	context: WorkspaceContext,
 	path: string,
 	text: string,
+	version?: DocumentVersion,
 ): void => {
 	const file = normalizePath(path);
 	if (!isRelevant(context, file)) {
+		forgetOpenDocument(context, file);
 		return;
 	}
 
 	context.state.openDocuments.set(file, text);
-	if (context.state.workspace.update(file, text, true)) {
+	if (updateOpenDocument(context, file, text, version)) {
 		schedulePublish(context);
 	}
 };
@@ -42,6 +45,7 @@ export const documentClosed = (
 	path: string,
 ): void => {
 	const file = normalizePath(path);
+	forgetOpenDocument(context, file);
 	if (!context.state.openDocuments.delete(file)) {
 		return;
 	}

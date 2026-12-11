@@ -5,6 +5,7 @@
 //! `tatzeroko-wasm` are thin layers over it, so both run one implementation.
 
 pub mod batch;
+pub mod documents;
 pub mod facts;
 pub mod lexer;
 pub mod syntax;

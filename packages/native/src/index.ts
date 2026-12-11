@@ -79,6 +79,102 @@ export type FactsExtractor = {
 	readonly threads: number;
 	/** The facts of every text, in order; blocks until the batch is done. */
 	extract(texts: ReadonlyArray<string>): EncodedFacts;
+	/**
+	 * Stops its threads and waits for them; it must not extract afterwards.
+	 * Collection does the same, but only disposing says when.
+	 */
+	dispose(): void;
+};
+
+/**
+ * A content change with its range as UTF-16 offsets into the text as it is
+ * when the change applies. The language server converts LSP's positions
+ * with the text document it keeps, so both read a position alike.
+ */
+export type OffsetChange = {
+	/** `[start, end)`; absent for the whole text. */
+	readonly range?: readonly [start: number, end: number];
+	readonly text: string;
+};
+
+/** What a change did to an open document. */
+export type DocumentChange = {
+	/** Edits that re-parsed one block. */
+	readonly blockReparses: number;
+	/** Edits that re-parsed the whole text. */
+	readonly fullReparses: number;
+	/** Whether the facts differ at all, offsets and identifiers included. */
+	readonly facts: boolean;
+	/** Whether the declared types and members differ, wherever they are. */
+	readonly interface: boolean;
+	/**
+	 * Whether what generated declarations show differs: the interface, a
+	 * declaration's line or column, or a doc comment's text.
+	 */
+	readonly declarations: boolean;
+	/** Edits whose tree differed from a fresh parse, when verifying. */
+	readonly mismatches: number;
+};
+
+/** A syntax error at a UTF-16 offset. */
+export type SyntaxDiagnostic = {
+	readonly offset: number;
+	readonly message: string;
+};
+
+/** A declaration around an offset; offsets are UTF-16 code units. */
+export type EnclosingDeclaration = {
+	readonly kind:
+		| "class"
+		| "interface"
+		| "enum"
+		| "trigger"
+		| "method"
+		| "constructor"
+		| "property"
+		| "field";
+	/** Empty when the source has no name there yet. */
+	readonly name: string;
+	readonly nameOffset: number;
+	readonly start: number;
+	readonly end: number;
+};
+
+/**
+ * The Apex documents an editor has open, each kept with its syntax tree and
+ * facts across requests and changed in place.
+ */
+export type ApexDocuments = {
+	/** Opens a document, or replaces one open under the same name. */
+	open(name: string, version: number, text: string): void;
+	/**
+	 * Applies one notification's content changes in order.
+	 *
+	 * @throws When the document is not open, the version is not newer, or a
+	 * range is outside the text or splits a surrogate pair. The document is
+	 * closed then, to be opened again with its whole text.
+	 */
+	change(
+		name: string,
+		version: number,
+		changes: ReadonlyArray<OffsetChange>,
+	): DocumentChange;
+	/** Closes a document; false when it was not open. */
+	close(name: string): boolean;
+	version(name: string): number | undefined;
+	text(name: string): string | undefined;
+	/** The document's facts, encoded as a batch of one. */
+	facts(name: string): EncodedFacts | undefined;
+	/** Syntax errors in order of offset. */
+	diagnostics(name: string): SyntaxDiagnostic[] | undefined;
+	/** The declarations around an offset, innermost first. */
+	enclosing(name: string, offset: number): EnclosingDeclaration[] | undefined;
+	/** How many documents are open. */
+	readonly size: number;
+	/** Bytes the documents keep: texts, trees and offset maps. */
+	readonly heapBytes: number;
+	/** Frees the store; it must not be used afterwards. */
+	dispose(): void;
 };
 
 /** The operations both builds offer, with identical results. */
@@ -92,6 +188,8 @@ export type Backend = {
 	 * when absent. WebAssembly always uses one.
 	 */
 	createFactsExtractor(threads?: number): FactsExtractor;
+	/** An empty store; with `verify`, every edit is checked against a fresh parse. */
+	createDocuments(verify?: boolean): ApexDocuments;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
@@ -130,6 +228,25 @@ type AddonExports = {
 	) => {
 		readonly threads: number;
 		extract(texts: ReadonlyArray<string>): EncodedFacts;
+		dispose(): void;
+	};
+	ApexDocuments: new (
+		verify?: boolean,
+	) => {
+		open(name: string, version: number, text: string): void;
+		change(
+			name: string,
+			version: number,
+			changes: ReadonlyArray<OffsetChange>,
+		): DocumentChange;
+		close(name: string): boolean;
+		version(name: string): number | null;
+		text(name: string): string | null;
+		facts(name: string): EncodedFacts | null;
+		diagnostics(name: string): SyntaxDiagnostic[] | null;
+		enclosing(name: string, offset: number): EnclosingDeclaration[] | null;
+		readonly size: number;
+		readonly heapBytes: number;
 	};
 };
 
@@ -142,6 +259,31 @@ type WasmExports = {
 		readonly text: string;
 		readonly lengths: Uint32Array;
 		readonly data: Uint32Array;
+		free(): void;
+	};
+	ApexDocuments: new (
+		verify?: boolean,
+	) => {
+		open(name: string, version: number, text: string): void;
+		/** JSON in and out. */
+		change(name: string, version: number, changes: string): string;
+		close(name: string): boolean;
+		version(name: string): number | undefined;
+		text(name: string): string | undefined;
+		facts(name: string):
+			| {
+					readonly text: string;
+					readonly lengths: Uint32Array;
+					readonly data: Uint32Array;
+					free(): void;
+			  }
+			| undefined;
+		/** JSON. */
+		diagnostics(name: string): string | undefined;
+		/** JSON. */
+		enclosing(name: string, offset: number): string | undefined;
+		readonly size: number;
+		readonly heapBytes: number;
 		free(): void;
 	};
 };
@@ -166,6 +308,30 @@ export function loadBackend(
 				return {
 					threads: extractor.threads,
 					extract: (texts) => extractor.extract(texts),
+					dispose: () => extractor.dispose(),
+				};
+			},
+			createDocuments(verify) {
+				const documents = new addon.ApexDocuments(verify);
+				return {
+					open: (name, version, text) => documents.open(name, version, text),
+					change: (name, version, changes) =>
+						documents.change(name, version, changes),
+					close: (name) => documents.close(name),
+					version: (name) => documents.version(name) ?? undefined,
+					text: (name) => documents.text(name) ?? undefined,
+					facts: (name) => documents.facts(name) ?? undefined,
+					diagnostics: (name) => documents.diagnostics(name) ?? undefined,
+					enclosing: (name, offset) =>
+						documents.enclosing(name, offset) ?? undefined,
+					get size() {
+						return documents.size;
+					},
+					get heapBytes() {
+						return documents.heapBytes;
+					},
+					// The addon's store is freed when it is collected.
+					dispose: () => {},
 				};
 			},
 		};
@@ -199,6 +365,54 @@ export function loadBackend(
 					encoded.free();
 				}
 			},
+			// One WebAssembly instance, on the calling thread: nothing to stop.
+			dispose: () => {},
 		}),
+		createDocuments(verify) {
+			const documents = new wasm.ApexDocuments(verify);
+			return {
+				open: (name, version, text) => documents.open(name, version, text),
+				change: (name, version, changes) =>
+					JSON.parse(
+						documents.change(name, version, JSON.stringify(changes)),
+					) as DocumentChange,
+				close: (name) => documents.close(name),
+				version: (name) => documents.version(name),
+				text: (name) => documents.text(name),
+				facts(name) {
+					const encoded = documents.facts(name);
+					if (!encoded) {
+						return undefined;
+					}
+					try {
+						// Each getter copies its value out of WebAssembly memory.
+						const { text, lengths, data } = encoded;
+						return { text, lengths, data };
+					} finally {
+						encoded.free();
+					}
+				},
+				diagnostics(name) {
+					const json = documents.diagnostics(name);
+					return json === undefined
+						? undefined
+						: (JSON.parse(json) as SyntaxDiagnostic[]);
+				},
+				enclosing(name, offset) {
+					const json = documents.enclosing(name, offset);
+					return json === undefined
+						? undefined
+						: (JSON.parse(json) as EnclosingDeclaration[]);
+				},
+				get size() {
+					return documents.size;
+				},
+				get heapBytes() {
+					return documents.heapBytes;
+				},
+				// WebAssembly memory is not collected: the store must be freed.
+				dispose: () => documents.free(),
+			};
+		},
 	};
 }

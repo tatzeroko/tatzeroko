@@ -19,7 +19,7 @@ use crate::syntax::kinds::SyntaxKind::{
     IMPLEMENTS_CLAUSE, INTERFACE_DECL, LINE_COMMENT, METHOD_DECL, MODIFIERS, PARAM, PARAM_LIST,
     PROPERTY_DECL, TRIGGER_DECL, TYPE_ARGS, TYPE_REF, WHITESPACE,
 };
-use crate::syntax::lexer::{Lexed, lex};
+use crate::syntax::lexer::lex;
 use crate::syntax::tree::{NodeId, Tree, build_tree};
 
 /// Which kind of declaration a type is; triggers count as types.
@@ -156,26 +156,22 @@ pub const MAX_CLASS_DEPTH: usize = 8;
 /// Extracts the facts of one file.
 #[must_use]
 pub fn extract(text: &str) -> Facts {
-    let lexed = lex(text);
-    let tree = build_tree(text, &lexed);
-    extract_from(text, &lexed, &tree)
+    let tree = build_tree(text, &lex(text));
+    extract_from(text, &tree, &Utf16Map::new(text))
 }
 
-/// Extracts the facts of a file already lexed and parsed.
+/// Extracts the facts of a file already parsed, with its offset map: an open
+/// document's, whose tree and map outlive one extraction.
 #[must_use]
-pub fn extract_from(text: &str, lexed: &Lexed, tree: &Tree) -> Facts {
-    let reader = Reader {
-        tree,
-        text,
-        utf16: Utf16Map::new(text),
-    };
+pub fn extract_from(text: &str, tree: &Tree, utf16: &Utf16Map) -> Facts {
+    let reader = Reader { tree, text, utf16 };
     let mut types = Vec::new();
     if tree.node_count() > 0 {
         reader.top_level(0, &mut types);
     }
     Facts {
         types,
-        identifiers: identifiers(text, lexed),
+        identifiers: identifiers(text, tree),
     }
 }
 
@@ -183,12 +179,12 @@ pub fn extract_from(text: &str, lexed: &Lexed, tree: &Tree) -> Facts {
 ///
 /// A file mentions each name many times, so names are deduplicated as borrowed
 /// slices, case-insensitively, and only the unique ones are lower-cased.
-fn identifiers(text: &str, lexed: &Lexed) -> Vec<String> {
+fn identifiers(text: &str, tree: &Tree) -> Vec<String> {
     let mut seen: HashSet<Word<'_>, FxBuildHasher> = HashSet::default();
     let mut words = Vec::new();
-    for i in 0..lexed.len() {
-        if lexed.kinds[i] == IDENT {
-            let (start, end) = lexed.range(i);
+    for (token, &kind) in (0u32..).zip(&tree.tok_kind) {
+        if kind == IDENT {
+            let (start, end) = tree.tok_range(token);
             let word = &text[start as usize..end as usize];
             if seen.insert(Word(word)) {
                 words.push(word.to_ascii_lowercase());
@@ -230,7 +226,7 @@ impl Hash for Word<'_> {
 struct Reader<'a> {
     tree: &'a Tree,
     text: &'a str,
-    utf16: Utf16Map,
+    utf16: &'a Utf16Map,
 }
 
 impl Reader<'_> {
