@@ -67,6 +67,39 @@ If the extension's tests pass but publishing fails, do not move the tag: run **R
 `tested-run` (the failed run's id) and `tested-sha256` (the SHA-256 in its log). It publishes that run's tested VSIX,
 checked by SHA-256, without building or testing again.
 
+### A partial publication
+
+Each VSIX is a separate upload, so a version can reach the Marketplace with only some of its nine. After publishing,
+`scripts/check-marketplace.mjs` reads the public gallery until it lists the version for every target and the universal
+VSIX (a version without a target), or about ten minutes have passed. It is needed because `vsce publish
+--skip-duplicate` treats any 409 answer as "already published" and succeeds, which would also hide a refused upload.
+What a version's users get while it is partial is VS Code's choice of the newest compatible version; that has not been
+tested.
+
+When the check, or a publish step, fails:
+
+1. Read the log for what was refused and why. Do not move or delete the tag, and do not run `vsce unpublish`: it removes
+   the whole extension, every version, not one package.
+2. If the cause was transient (a network or service error), run **Release extensions** with `tested-run` and
+   `tested-sha256` as above. It uploads the same nine files; `--skip-duplicate` skips those already listed, and the
+   check runs again.
+3. If one package is wrong, it cannot be replaced under the same version: fix it and release the next patch version
+   for every target.
+4. If the Marketplace refuses the universal VSIX beside platform ones (see below), the eight platforms are released;
+   only `linux-armhf` (and `web`, which the extension does not support) are without the version. Publish the next
+   patch version without the universal VSIX, or with a WebAssembly-only VSIX targeted at `linux-armhf` instead, which
+   `scripts/package-vsix.mjs` cannot yet build (`--target` requires that target's addon).
+
+### Universal and platform VSIXs under one version
+
+The Marketplace documentation (publishing-extension, platform-specific extensions) says that a package published
+without a target is "used as a fallback for all platforms that have no platform-specific package", but not that one
+version may carry both. The public gallery shows that it does for other publishers: on 2026-12-11,
+`rust-lang.rust-analyzer` listed the same version for eight targets and without a target in 277 versions,
+`redhat.java` in 643 and `sonarsource.sonarlint-vscode` in 98. In those versions the universal package was published
+before, between and after the platform ones. This extension has not done it yet; the first release that does is the
+real test, and the check above reports its outcome.
+
 The extension package is `"private": true`, so npm refuses to publish it, and Changesets ignores it (`ignore` in
 `.changeset/config.json`): its version comes from the tag.
 `@tatzeroko/core` is private and bundled into the language server, so it is never versioned or published.
