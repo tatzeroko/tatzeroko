@@ -6,6 +6,7 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
+use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::{batch, documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
@@ -368,6 +369,104 @@ pub struct JsDeclaration {
     pub end: u32,
 }
 
+/// The call holding a position, as core's `CallSyntax`; ranges are
+/// `[start, end]` in UTF-16.
+#[napi(object)]
+pub struct JsCallSyntax {
+    /// Whether it is `new T(`.
+    pub is_new: bool,
+    /// The callee's name; for `new`, the type's last token.
+    pub name: Vec<u32>,
+    /// For `new`, the type's dotted names.
+    #[napi(js_name = "type")]
+    pub type_range: Option<Vec<u32>>,
+    /// Where its `(` starts.
+    pub open: u32,
+    /// The argument the position is in.
+    pub active_parameter: u32,
+    /// Whether its `)` is there.
+    pub is_closed: bool,
+}
+
+/// Core's `CompletionSyntax`, every kind's fields in one object: `kind`
+/// says which are set.
+#[napi(object)]
+pub struct JsCompletionSyntax {
+    /// `member`, `argument`, `soql-field`, `soql-object`, `statement` or `none`.
+    pub kind: String,
+    /// A member's receiver.
+    pub receiver: Option<Vec<u32>>,
+    /// A SOQL field's clause code.
+    pub clause: Option<u32>,
+    /// A SOQL field's FROM object.
+    pub object: Option<Vec<u32>>,
+    /// In a relationship subquery, the outer query's FROM object.
+    pub relationship_of: Option<Vec<u32>>,
+    /// Whether a SOQL object is read through a relationship.
+    pub is_relationship: Option<bool>,
+    /// Then the outer query's FROM object.
+    pub outer_object: Option<Vec<u32>>,
+}
+
+/// Core's `PositionSyntax`.
+#[napi(object)]
+pub struct JsPositionSyntax {
+    /// What kind of completion applies.
+    pub completion: JsCompletionSyntax,
+    /// The innermost call holding the position.
+    pub call: Option<JsCallSyntax>,
+    /// Whether the position is in a bind.
+    pub is_in_bind: bool,
+}
+
+fn js_range((start, end): (u32, u32)) -> Vec<u32> {
+    vec![start, end]
+}
+
+fn js_position_syntax(syntax: PositionSyntax) -> JsPositionSyntax {
+    let mut completion = JsCompletionSyntax {
+        kind: syntax.completion.kind().to_owned(),
+        receiver: None,
+        clause: None,
+        object: None,
+        relationship_of: None,
+        is_relationship: None,
+        outer_object: None,
+    };
+    match syntax.completion {
+        CompletionSyntax::Member { receiver } => completion.receiver = Some(js_range(receiver)),
+        CompletionSyntax::SoqlField {
+            clause,
+            object,
+            relationship_of,
+        } => {
+            completion.clause = Some(u32::from(clause));
+            completion.object = object.map(js_range);
+            completion.relationship_of = relationship_of.map(js_range);
+        }
+        CompletionSyntax::SoqlObject {
+            is_relationship,
+            outer_object,
+        } => {
+            completion.is_relationship = Some(is_relationship);
+            completion.outer_object = outer_object.map(js_range);
+        }
+        CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
+    }
+    JsPositionSyntax {
+        completion,
+        call: syntax.call.map(|call| JsCallSyntax {
+            is_new: call.is_new,
+            name: js_range(call.name),
+            type_range: call.type_range.map(js_range),
+            open: call.open,
+            active_parameter: call.active_parameter,
+            is_closed: call.is_closed,
+        }),
+        is_in_bind: syntax.is_in_bind,
+    }
+}
+
 /// The Apex documents an editor has open, each kept parsed across requests.
 #[napi]
 pub struct ApexDocuments {
@@ -532,6 +631,24 @@ impl ApexDocuments {
                 })
                 .collect(),
         )
+    }
+
+    /// What completion and signature help need to know at a UTF-16 offset,
+    /// as core's `PositionSyntax`: undefined unless the document is open at
+    /// exactly `version`.
+    #[napi]
+    #[must_use]
+    // napi-rs converts a JavaScript string into an owned `String`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn position_syntax(
+        &self,
+        name: String,
+        version: i32,
+        offset: u32,
+    ) -> Option<JsPositionSyntax> {
+        self.documents
+            .position_syntax(&name, version, offset)
+            .map(js_position_syntax)
     }
 
     /// How many documents are open.

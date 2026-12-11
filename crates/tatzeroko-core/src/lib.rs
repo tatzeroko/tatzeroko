@@ -8,4 +8,5 @@ pub mod batch;
 pub mod documents;
 pub mod facts;
 pub mod lexer;
+pub mod positions;
 pub mod syntax;

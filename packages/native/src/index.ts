@@ -140,6 +140,100 @@ export type EnclosingDeclaration = {
 	readonly end: number;
 };
 
+/** A range of the text in UTF-16 offsets: start inclusive, end exclusive. */
+export type TextRange = readonly [start: number, end: number];
+
+/** The call whose argument list holds a position, as core's `CallSyntax`. */
+export type CallSyntax = {
+	readonly isNew: boolean;
+	/** The callee's name; for `new`, the type's last token. */
+	readonly name: TextRange;
+	/** For `new`, the type's dotted names, when it ends in a name. */
+	readonly type?: TextRange;
+	/** Offset of the `(`. */
+	readonly open: number;
+	readonly activeParameter: number;
+	readonly isClosed: boolean;
+};
+
+/** What kind of completion applies at a position, as core's `CompletionSyntax`. */
+export type CompletionSyntax =
+	| { readonly kind: "member"; readonly receiver: TextRange }
+	| { readonly kind: "argument" }
+	| {
+			readonly kind: "soql-field";
+			readonly clause: number;
+			readonly object?: TextRange;
+			readonly relationshipOf?: TextRange;
+	  }
+	| {
+			readonly kind: "soql-object";
+			readonly isRelationship: boolean;
+			readonly outerObject?: TextRange;
+	  }
+	| { readonly kind: "statement" }
+	| { readonly kind: "none" };
+
+/**
+ * What completion and signature help need to know about a position, as
+ * core's `PositionSyntax`, read from the document's tree.
+ */
+export type PositionSyntax = {
+	readonly completion: CompletionSyntax;
+	readonly call?: CallSyntax;
+	readonly isInBind: boolean;
+};
+
+/** Every kind's fields in one object, as both builds give them. */
+type FlatPositionSyntax = {
+	readonly completion: {
+		readonly kind: CompletionSyntax["kind"];
+		readonly receiver?: TextRange | null;
+		readonly clause?: number | null;
+		readonly object?: TextRange | null;
+		readonly relationshipOf?: TextRange | null;
+		readonly isRelationship?: boolean | null;
+		readonly outerObject?: TextRange | null;
+	};
+	readonly call?:
+		| (Omit<CallSyntax, "type"> & { type?: TextRange | null })
+		| null;
+	readonly isInBind: boolean;
+};
+
+/** Core's shape: one kind's fields, and no field that is absent. */
+function toPositionSyntax(flat: FlatPositionSyntax): PositionSyntax {
+	const { completion: c, call, isInBind } = flat;
+	let completion: CompletionSyntax;
+	switch (c.kind) {
+		case "member":
+			completion = { kind: "member", receiver: c.receiver ?? [0, 0] };
+			break;
+		case "soql-field":
+			completion = {
+				kind: "soql-field",
+				clause: c.clause ?? 0,
+				...(c.object ? { object: c.object } : {}),
+				...(c.relationshipOf ? { relationshipOf: c.relationshipOf } : {}),
+			};
+			break;
+		case "soql-object":
+			completion = {
+				kind: "soql-object",
+				isRelationship: c.isRelationship ?? false,
+				...(c.outerObject ? { outerObject: c.outerObject } : {}),
+			};
+			break;
+		default:
+			completion = { kind: c.kind };
+	}
+	if (!call) {
+		return { completion, isInBind };
+	}
+	const { type, ...rest } = call;
+	return { completion, call: type ? { ...rest, type } : rest, isInBind };
+}
+
 /**
  * The Apex documents an editor has open, each kept with its syntax tree and
  * facts across requests and changed in place.
@@ -169,6 +263,15 @@ export type ApexDocuments = {
 	diagnostics(name: string): SyntaxDiagnostic[] | undefined;
 	/** The declarations around an offset, innermost first. */
 	enclosing(name: string, offset: number): EnclosingDeclaration[] | undefined;
+	/**
+	 * What completion and signature help need to know at an offset; undefined
+	 * unless the document is open at exactly `version`.
+	 */
+	positionSyntax(
+		name: string,
+		version: number,
+		offset: number,
+	): PositionSyntax | undefined;
 	/** How many documents are open. */
 	readonly size: number;
 	/** Bytes the documents keep: texts, trees and offset maps. */
@@ -245,6 +348,11 @@ type AddonExports = {
 		facts(name: string): EncodedFacts | null;
 		diagnostics(name: string): SyntaxDiagnostic[] | null;
 		enclosing(name: string, offset: number): EnclosingDeclaration[] | null;
+		positionSyntax(
+			name: string,
+			version: number,
+			offset: number,
+		): FlatPositionSyntax | null;
 		readonly size: number;
 		readonly heapBytes: number;
 	};
@@ -282,6 +390,12 @@ type WasmExports = {
 		diagnostics(name: string): string | undefined;
 		/** JSON. */
 		enclosing(name: string, offset: number): string | undefined;
+		/** JSON. */
+		positionSyntax(
+			name: string,
+			version: number,
+			offset: number,
+		): string | undefined;
 		readonly size: number;
 		readonly heapBytes: number;
 		free(): void;
@@ -324,6 +438,10 @@ export function loadBackend(
 					diagnostics: (name) => documents.diagnostics(name) ?? undefined,
 					enclosing: (name, offset) =>
 						documents.enclosing(name, offset) ?? undefined,
+					positionSyntax(name, version, offset) {
+						const flat = documents.positionSyntax(name, version, offset);
+						return flat ? toPositionSyntax(flat) : undefined;
+					},
 					get size() {
 						return documents.size;
 					},
@@ -403,6 +521,12 @@ export function loadBackend(
 					return json === undefined
 						? undefined
 						: (JSON.parse(json) as EnclosingDeclaration[]);
+				},
+				positionSyntax(name, version, offset) {
+					const json = documents.positionSyntax(name, version, offset);
+					return json === undefined
+						? undefined
+						: toPositionSyntax(JSON.parse(json) as FlatPositionSyntax);
 				},
 				get size() {
 					return documents.size;

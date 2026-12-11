@@ -189,6 +189,77 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("answers position syntax after every edit as a document opened afresh does", () => {
+		const documents = backend.createDocuments();
+		const fresh = backend.createDocuments();
+		try {
+			let seed = 0x5eed_0101;
+			for (const name of conformanceInputs().slice(0, 6)) {
+				const text = readFileSync(join(CONFORMANCE, name), "utf8");
+				edit(backend, documents, name, text, seed++, (_, current) => {
+					const version = documents.version(name) ?? -1;
+					fresh.open("fresh", 1, current);
+					// Every 7th offset and the last few, where the edit's text ends.
+					for (let offset = 0; offset <= current.length; offset++) {
+						if (offset % 7 !== 0 && offset < current.length - 3) {
+							continue;
+						}
+						expect(
+							documents.positionSyntax(name, version, offset),
+							`${name} at ${offset}`,
+						).toEqual(fresh.positionSyntax("fresh", 1, offset));
+					}
+					fresh.close("fresh");
+				});
+			}
+		} finally {
+			documents.dispose();
+			fresh.dispose();
+		}
+	});
+
+	it("answers position syntax only at the document's version and within its text", () => {
+		const documents = backend.createDocuments();
+		try {
+			const text = "class C { void m() { a.b(1, |); } }";
+			const offset = text.indexOf("|");
+			documents.open("c", 4, text.replace("|", ""));
+			expect(documents.positionSyntax("c", 3, offset)).toBeUndefined();
+			expect(documents.positionSyntax("c", 4, text.length + 5)).toBeUndefined();
+			expect(documents.positionSyntax("other", 4, offset)).toBeUndefined();
+			expect(documents.positionSyntax("c", 4, offset)).toEqual({
+				completion: { kind: "argument" },
+				call: {
+					isNew: false,
+					name: [23, 24],
+					open: 24,
+					activeParameter: 1,
+					isClosed: true,
+				},
+				isInBind: false,
+			});
+		} finally {
+			documents.dispose();
+		}
+	});
+
+	it("gives position syntax ranges in UTF-16", () => {
+		const documents = backend.createDocuments();
+		try {
+			// Before the receiver: two characters outside the BMP and one inside.
+			const text = "class C { void m() { String s = '😀😀é'; s.| } }";
+			const offset = text.indexOf("|");
+			documents.open("c", 1, text.replace("|", ""));
+			const syntax = documents.positionSyntax("c", 1, offset);
+			expect(syntax?.completion).toEqual({
+				kind: "member",
+				receiver: [offset - 2, offset - 1],
+			});
+		} finally {
+			documents.dispose();
+		}
+	});
+
 	it("refuses a stale version and an offset inside a surrogate pair, and closes", () => {
 		const documents = backend.createDocuments();
 		try {
