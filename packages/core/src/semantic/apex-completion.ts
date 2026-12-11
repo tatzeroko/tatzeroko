@@ -1,13 +1,16 @@
+import type { ReadonlyTokens } from "../apex/lexer";
 import type { FileResolver } from "../index/infer";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import {
-	type CompletionContext,
-	completionAt,
-	nodeAt,
-	tokenBefore,
+	type CallSyntax,
+	type CompletionSyntax,
+	lastTokenBefore,
+	type PositionSyntax,
+	positionSyntaxAt,
+	type TextRange,
 } from "../syntax/positions";
 import { readBodyAt } from "../syntax/read-bodies";
-import { Clause, Flag, Syntax, type SyntaxTree } from "../syntax/tree";
+import { Clause } from "../syntax/tree";
 import { fieldItems, memberItems, nameItems, typeItems } from "./apex-names";
 import type { WorkspaceIndexes } from "./types";
 
@@ -19,7 +22,6 @@ const RBRACKET = 93;
 const LPAREN = 40;
 const COMMA = 44;
 const DOT = 46;
-const COLON = 58;
 
 /** One completion item in Apex. */
 export type ApexCompletionItem = {
@@ -87,40 +89,38 @@ export function apexCompletionAt(
 	file: string,
 	resolver: FileResolver,
 	offset: number,
+	syntax: PositionSyntax = positionSyntaxAt(
+		readBodyAt(resolver.tokens, resolver.pairs, offset),
+		offset,
+	),
 ): ApexCompletion | undefined {
-	const tree = readBodyAt(resolver.tokens, resolver.pairs, offset);
-	const context = completionAt(tree, offset);
-	const replace = wordBefore(tree, offset);
+	const { tokens } = resolver;
+	const context = syntax.completion;
+	const replace = wordBefore(tokens, offset);
 	const { sobjects } = indexes;
 
 	switch (context.kind) {
 		case "soql-object":
-			return soqlObjects(sobjects, tree, context, file, replace);
+			return soqlObjects(sobjects, tokens, context, file, replace);
 		case "soql-field":
-			return soqlFields(sobjects, tree, context, file, replace);
+			return soqlFields(sobjects, tokens, context, file, replace);
 		case "argument": {
-			const fields = constructorFields(
-				indexes,
-				tree,
-				context,
-				file,
-				offset,
-				replace,
-			);
+			const fields = syntax.call
+				? constructorFields(indexes, tokens, syntax.call, file, offset, replace)
+				: undefined;
 			return fields === "expression"
-				? apexNames(indexes, resolver, tree, file, offset, replace)
+				? apexNames(indexes, resolver, syntax, file, offset, replace)
 				: fields;
 		}
 		case "statement":
-			return apexNames(indexes, resolver, tree, file, offset, replace);
+			return apexNames(indexes, resolver, syntax, file, offset, replace);
 		case "member": {
-			const items = memberItems(
-				indexes,
-				resolver,
-				file,
-				context.receiver[1],
-				offset,
-			);
+			const last = lastTokenBefore(tokens, context.receiver[1]);
+			// The receiver's last token, as these tokens have it, or no answer.
+			if (last < 0 || tokens.end[last] !== context.receiver[1]) {
+				return undefined;
+			}
+			const items = memberItems(indexes, resolver, file, last, offset);
 			return items && { context: "apex-member", replace, items };
 		}
 		default:
@@ -132,8 +132,8 @@ type Replace = ApexCompletion["replace"];
 
 function soqlObjects(
 	sobjects: SObjectIndex,
-	tree: SyntaxTree,
-	context: Extract<CompletionContext, { kind: "soql-object" }>,
+	tokens: ReadonlyTokens,
+	context: Extract<CompletionSyntax, { kind: "soql-object" }>,
 	file: string,
 	replace: Replace,
 ): ApexCompletion {
@@ -146,8 +146,7 @@ function soqlObjects(
 				.map((label) => ({ label, kind: "object" as const })),
 		};
 	}
-	const outer = outerQuery(tree, context.query);
-	const parent = outer >= 0 ? textOf(tree, tree.a[outer]) : undefined;
+	const parent = context.outerObject && textOf(tokens, context.outerObject);
 	const view = parent && sobjects.object(parent, file);
 	if (!view) {
 		return unresolved(
@@ -167,18 +166,18 @@ function soqlObjects(
 
 function soqlFields(
 	sobjects: SObjectIndex,
-	tree: SyntaxTree,
-	context: Extract<CompletionContext, { kind: "soql-field" }>,
+	tokens: ReadonlyTokens,
+	context: Extract<CompletionSyntax, { kind: "soql-field" }>,
 	file: string,
 	replace: Replace,
 ): ApexCompletion | undefined {
-	if (!FIELD_CLAUSES.has(context.clause) || context.object < 0) {
+	if (!FIELD_CLAUSES.has(context.clause) || !context.object) {
 		return undefined;
 	}
-	let objectName = textOf(tree, context.object);
-	if (context.relationshipOf >= 0) {
+	let objectName = textOf(tokens, context.object);
+	if (context.relationshipOf) {
 		// `(SELECT … FROM Children__r)`: the child object of that relationship.
-		const parent = textOf(tree, context.relationshipOf);
+		const parent = textOf(tokens, context.relationshipOf);
 		const child = sobjects.childRelationship(parent, objectName, file);
 		if (!child) {
 			return unresolved("soql-field", replace, `${parent}.${objectName}`);
@@ -191,7 +190,7 @@ function soqlFields(
 	}
 
 	// `Account.Owner.|`: walk the path's relationships from the query's object.
-	for (const step of pathBefore(tree, replace.offset)) {
+	for (const step of pathBefore(tokens, replace.offset)) {
 		const field = sobjects.field(view.name, step, file);
 		const target = field ? sobjects.target(field, file) : "";
 		const next = target ? sobjects.object(target, file) : undefined;
@@ -209,19 +208,17 @@ function soqlFields(
  */
 function constructorFields(
 	{ apex, sobjects }: Pick<WorkspaceIndexes, "apex" | "sobjects">,
-	tree: SyntaxTree,
-	context: Extract<CompletionContext, { kind: "argument" }>,
+	tokens: ReadonlyTokens,
+	call: CallSyntax,
 	file: string,
 	offset: number,
 	replace: Replace,
 ): ApexCompletion | "expression" | undefined {
-	const { call } = context;
-	if (tree.kind[call.node] !== Syntax.New) {
+	if (!call.isNew) {
 		return "expression";
 	}
 	// Only where a field name goes: right after `(` or `,`, not after `=`.
-	const { tokens } = tree;
-	const before = tokenBefore(tree, replace.offset);
+	const before = lastTokenBefore(tokens, replace.offset);
 	if (
 		before < 0 ||
 		(tokens.kind[before] !== LPAREN && tokens.kind[before] !== COMMA) ||
@@ -230,7 +227,7 @@ function constructorFields(
 		return "expression";
 	}
 	// An Apex class's constructor, or a collection's, takes expressions.
-	const type = typeOfNew(tree, call.node);
+	const type = call.type && textOf(tokens, call.type);
 	if (!type || apex.resolveType(type, file).length > 0) {
 		return "expression";
 	}
@@ -256,21 +253,27 @@ function constructorFields(
 function apexNames(
 	indexes: Pick<WorkspaceIndexes, "apex" | "sobjects">,
 	resolver: FileResolver,
-	tree: SyntaxTree,
+	syntax: PositionSyntax,
 	file: string,
 	offset: number,
 	replace: Replace,
 ): ApexCompletion | undefined {
-	const before = tokenBefore(tree, replace.offset);
-	const word = before >= 0 ? textOf(tree, before).toLowerCase() : "";
+	const { tokens } = resolver;
+	const before = lastTokenBefore(tokens, replace.offset);
+	const word =
+		before >= 0
+			? tokens.text
+					.slice(tokens.start[before], tokens.end[before])
+					.toLowerCase()
+			: "";
 	if (word === "new") {
 		return { context: "apex-type", replace, items: typeItems(indexes, file) };
 	}
-	if (before >= 0 && !startsExpression(tree.tokens.kind[before], word)) {
+	if (before >= 0 && !startsExpression(tokens.kind[before], word)) {
 		return undefined;
 	}
 	return {
-		context: isInBind(tree, offset) ? "bind" : "apex-name",
+		context: syntax.isInBind ? "bind" : "apex-name",
 		replace,
 		items: nameItems(indexes, resolver, file, offset),
 	};
@@ -285,9 +288,8 @@ function unresolved(
 }
 
 /** The identifier being typed at an offset: from its start to the offset. */
-function wordBefore(tree: SyntaxTree, offset: number): Replace {
-	const { tokens } = tree;
-	const before = tokenBefore(tree, offset);
+function wordBefore(tokens: ReadonlyTokens, offset: number): Replace {
+	const before = lastTokenBefore(tokens, offset);
 	if (
 		before >= 0 &&
 		tokens.kind[before] === IDENT &&
@@ -302,37 +304,18 @@ function wordBefore(tree: SyntaxTree, offset: number): Replace {
 }
 
 /** `a.b.` before the word at `start`: the names of the path, in order. */
-function pathBefore(tree: SyntaxTree, start: number): string[] {
-	const { tokens } = tree;
+function pathBefore(tokens: ReadonlyTokens, start: number): string[] {
 	const path: string[] = [];
-	let dot = tokenBefore(tree, start);
+	let dot = lastTokenBefore(tokens, start);
 	while (
 		dot > 0 &&
 		tokens.kind[dot] === DOT &&
 		tokens.kind[dot - 1] === IDENT
 	) {
-		path.unshift(textOf(tree, dot - 1));
+		path.unshift(tokens.text.slice(tokens.start[dot - 1], tokens.end[dot - 1]));
 		dot -= 2;
 	}
 	return path;
-}
-
-/** The type of a `New` node, dotted names joined, or undefined. */
-function typeOfNew(tree: SyntaxTree, node: number): string | undefined {
-	const { tokens } = tree;
-	const last = tree.b[node];
-	if (last < 0 || tokens.kind[last] !== IDENT) {
-		return undefined;
-	}
-	let first = last;
-	while (
-		first >= 2 &&
-		tokens.kind[first - 1] === DOT &&
-		tokens.kind[first - 2] === IDENT
-	) {
-		first -= 2;
-	}
-	return tokens.text.slice(tokens.start[first], tokens.end[last]);
 }
 
 /** Words after which an expression or a statement starts. */
@@ -352,46 +335,6 @@ function startsExpression(kind: number, word: string): boolean {
 	);
 }
 
-/** The query a subquery is in, or -1. */
-function outerQuery(tree: SyntaxTree, query: number): number {
-	let outer = tree.parent[query];
-	while (outer >= 0 && tree.kind[outer] !== Syntax.Query) {
-		outer = tree.parent[outer];
-	}
-	return outer;
-}
-
-/** Whether an offset is in a bind of an inline query. */
-function isInBind(tree: SyntaxTree, offset: number): boolean {
-	const before = tokenBefore(tree, offset);
-	let node = nodeAt(tree, before);
-	// `:` with nothing after it yet starts a bind.
-	if (tree.tokens.kind[before] === COLON) {
-		return isInQuery(tree, node);
-	}
-	for (; node >= 0; node = tree.parent[node]) {
-		if (tree.kind[node] === Syntax.Bind) {
-			return true;
-		}
-		if (tree.kind[node] === Syntax.Query && !tree.has(node, Flag.Unclosed)) {
-			return false;
-		}
-	}
-	return false;
-}
-
-function isInQuery(tree: SyntaxTree, node: number): boolean {
-	for (let current = node; current >= 0; current = tree.parent[current]) {
-		if (tree.kind[current] === Syntax.Query) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function textOf(tree: SyntaxTree, token: number): string {
-	return tree.tokens.text.slice(
-		tree.tokens.start[token],
-		tree.tokens.end[token],
-	);
+function textOf(tokens: ReadonlyTokens, [start, end]: TextRange): string {
+	return tokens.text.slice(start, end);
 }

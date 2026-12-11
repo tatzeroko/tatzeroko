@@ -223,3 +223,57 @@ describe("signature help: where nothing is said", () => {
 		).toBeUndefined();
 	});
 });
+
+describe("signature help with the position's syntax given", () => {
+	const probe = (body: string) => {
+		const text = `public class Probe {\n\t\n\tvoid m(Lib instance, Child child, String text) {\n\t\t${body}\n\t}\n}`;
+		const offset = text.indexOf("|");
+		const source = text.replace("|", "");
+		workspace.update(PROBE, source);
+		return { source, offset };
+	};
+	const call = (source: string, isClosed = true) => {
+		const name = source.indexOf("twice");
+		return {
+			isNew: false,
+			name: [name, name + "twice".length] as const,
+			open: name + "twice".length,
+			activeParameter: 1,
+			isClosed,
+		};
+	};
+
+	it("answers from the given call, its active parameter included", () => {
+		const { source, offset } = probe("Lib.twice(|);");
+		const help = workspace.signatureHelp(PROBE, source, offset, {
+			completion: { kind: "argument" },
+			call: call(source),
+			isInBind: false,
+		});
+		expect(help?.activeParameter).toBe(1);
+		expect(help?.signatures).toHaveLength(2);
+	});
+
+	it("gives no answer when the given name or `(` is not a token's start", () => {
+		const { source, offset } = probe("Lib.twice(|);");
+		const given = call(source);
+		const shifted = {
+			...given,
+			name: [given.name[0] + 1, given.name[1]] as const,
+		};
+		const help = (value: typeof given) =>
+			workspace.signatureHelp(PROBE, source, offset, {
+				completion: { kind: "argument" },
+				call: value,
+				isInBind: false,
+			});
+		expect(help(shifted)).toBeUndefined();
+		expect(help({ ...given, open: given.open - 1 })).toBeUndefined();
+		expect(
+			workspace.signatureHelp(PROBE, source, offset, {
+				completion: { kind: "none" },
+				isInBind: false,
+			}),
+		).toBeUndefined();
+	});
+});

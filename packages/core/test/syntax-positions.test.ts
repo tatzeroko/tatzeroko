@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { tokenize } from "../src/apex/lexer";
-import { completionAt, openCallAt } from "../src/syntax/positions";
+import {
+	completionAt,
+	openCallAt,
+	positionSyntaxAt,
+} from "../src/syntax/positions";
 import { readBodies } from "../src/syntax/read-bodies";
 import { Clause, type SyntaxTree } from "../src/syntax/tree";
 
@@ -207,5 +211,75 @@ describe("completionAt", () => {
 			"trigger T on Account (before insert) {\n",
 		);
 		expect(context.kind).toBe("statement");
+	});
+});
+
+describe("positionSyntaxAt", () => {
+	const at = (body: string) => {
+		const { tree, cursor } = read(body);
+		const text = tree.tokens.text;
+		const syntax = positionSyntaxAt(tree, cursor);
+		const textOf = (range?: readonly [number, number]) =>
+			range && text.slice(range[0], range[1]);
+		return { syntax, textOf };
+	};
+
+	it("gives a member's receiver as the text from its first token to its last", () => {
+		const { syntax, textOf } = at("a.b(c).d.|");
+		expect(syntax.completion.kind).toBe("member");
+		if (syntax.completion.kind === "member") {
+			expect(textOf(syntax.completion.receiver)).toBe("a.b(c).d");
+		}
+	});
+
+	it("gives the call's name, `(`, dotted type and state", () => {
+		const { syntax, textOf } = at("x = new Outer.Inner(1, |");
+		expect(syntax.completion.kind).toBe("argument");
+		expect(syntax.call).toMatchObject({
+			isNew: true,
+			activeParameter: 1,
+			isClosed: false,
+		});
+		expect(textOf(syntax.call?.name)).toBe("Inner");
+		expect(textOf(syntax.call?.type)).toBe("Outer.Inner");
+		const open = syntax.call?.open ?? -1;
+		expect(textOf([open, open + 1])).toBe("(");
+	});
+
+	it("gives a query's objects by their text", () => {
+		const field = at(
+			"r = [SELECT Id, (SELECT | FROM Contacts) FROM Account]; }}",
+		);
+		expect(field.syntax.completion.kind).toBe("soql-field");
+		if (field.syntax.completion.kind === "soql-field") {
+			expect(field.syntax.completion.clause).toBe(Clause.Select);
+			expect(field.textOf(field.syntax.completion.object)).toBe("Contacts");
+			expect(field.textOf(field.syntax.completion.relationshipOf)).toBe(
+				"Account",
+			);
+		}
+		const object = at("r = [SELECT Id, (SELECT Id FROM |) FROM Account]; }}");
+		expect(object.syntax.completion).toMatchObject({
+			kind: "soql-object",
+			isRelationship: true,
+		});
+		if (object.syntax.completion.kind === "soql-object") {
+			expect(object.textOf(object.syntax.completion.outerObject)).toBe(
+				"Account",
+			);
+		}
+	});
+
+	it("says whether the position is in a bind", () => {
+		expect(
+			at("r = [SELECT Id FROM Account WHERE Name = :na|]; }}").syntax.isInBind,
+		).toBe(true);
+		expect(
+			at("r = [SELECT Id FROM Account WHERE Name = :|]; }}").syntax.isInBind,
+		).toBe(true);
+		expect(
+			at("r = [SELECT Id FROM Account WHERE Name = na|]; }}").syntax.isInBind,
+		).toBe(false);
+		expect(at("Integer n = na|").syntax.isInBind).toBe(false);
 	});
 });
