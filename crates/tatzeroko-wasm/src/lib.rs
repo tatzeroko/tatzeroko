@@ -4,6 +4,7 @@
 #![allow(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
+use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
@@ -262,6 +263,96 @@ struct JsDeclaration {
     end: u32,
 }
 
+/// The call holding a position, as core's `CallSyntax`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCallSyntax {
+    is_new: bool,
+    name: [u32; 2],
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    type_range: Option<[u32; 2]>,
+    open: u32,
+    active_parameter: u32,
+    is_closed: bool,
+}
+
+/// Core's `CompletionSyntax`, every kind's fields in one object.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCompletionSyntax {
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receiver: Option<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clause: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object: Option<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relationship_of: Option<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_relationship: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outer_object: Option<[u32; 2]>,
+}
+
+/// Core's `PositionSyntax`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsPositionSyntax {
+    completion: JsCompletionSyntax,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call: Option<JsCallSyntax>,
+    is_in_bind: bool,
+}
+
+fn js_range((start, end): (u32, u32)) -> [u32; 2] {
+    [start, end]
+}
+
+fn js_position_syntax(syntax: PositionSyntax) -> JsPositionSyntax {
+    let mut completion = JsCompletionSyntax {
+        kind: syntax.completion.kind(),
+        receiver: None,
+        clause: None,
+        object: None,
+        relationship_of: None,
+        is_relationship: None,
+        outer_object: None,
+    };
+    match syntax.completion {
+        CompletionSyntax::Member { receiver } => completion.receiver = Some(js_range(receiver)),
+        CompletionSyntax::SoqlField {
+            clause,
+            object,
+            relationship_of,
+        } => {
+            completion.clause = Some(clause);
+            completion.object = object.map(js_range);
+            completion.relationship_of = relationship_of.map(js_range);
+        }
+        CompletionSyntax::SoqlObject {
+            is_relationship,
+            outer_object,
+        } => {
+            completion.is_relationship = Some(is_relationship);
+            completion.outer_object = outer_object.map(js_range);
+        }
+        CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
+    }
+    JsPositionSyntax {
+        completion,
+        call: syntax.call.map(|call| JsCallSyntax {
+            is_new: call.is_new,
+            name: js_range(call.name),
+            type_range: call.type_range.map(js_range),
+            open: call.open,
+            active_parameter: call.active_parameter,
+            is_closed: call.is_closed,
+        }),
+        is_in_bind: syntax.is_in_bind,
+    }
+}
+
 /// The Apex documents an editor has open, each kept parsed across requests.
 /// Structured values cross as JSON.
 #[wasm_bindgen]
@@ -391,6 +482,22 @@ impl ApexDocuments {
             })
             .collect();
         Some(serde_json::to_string(&declarations).expect("declarations serialize"))
+    }
+
+    /// What completion and signature help need to know at a UTF-16 offset,
+    /// as core's `PositionSyntax` in JSON: undefined unless the document is
+    /// open at exactly `version`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the value holds only numbers, booleans and strings.
+    #[wasm_bindgen(js_name = positionSyntax)]
+    #[must_use]
+    pub fn position_syntax(&self, name: &str, version: i32, offset: u32) -> Option<String> {
+        let syntax = self.documents.position_syntax(name, version, offset)?;
+        Some(
+            serde_json::to_string(&js_position_syntax(syntax)).expect("position syntax serializes"),
+        )
     }
 
     /// How many documents are open.

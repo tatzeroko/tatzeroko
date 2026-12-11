@@ -24,6 +24,7 @@ use std::fmt;
 use rustc_hash::FxBuildHasher;
 
 use crate::facts::{self, Facts, Member, Type};
+use crate::positions::{self, CompletionSyntax, PositionSyntax};
 use crate::syntax::Document;
 use crate::syntax::incremental::{self, Reparse};
 use crate::syntax::kinds::SyntaxKind::{
@@ -259,6 +260,42 @@ impl Documents {
             node = doc.tree.node_parent[node as usize];
         }
         Some(found)
+    }
+
+    /// What completion and signature help need to know at a UTF-16 offset of
+    /// a document, with every range in UTF-16: `None` unless the document is
+    /// open at exactly `version`, or past its end.
+    #[must_use]
+    pub fn position_syntax(&self, name: &str, version: i32, offset: u32) -> Option<PositionSyntax> {
+        let open = self.open.get(name)?;
+        let doc = &open.doc;
+        if open.version != version || offset > doc.utf16.len_utf16() {
+            return None;
+        }
+        let mut syntax = positions::position_syntax(doc, doc.utf16.to_byte(offset));
+        let utf16 =
+            |(start, end): positions::Range| (doc.utf16.to_utf16(start), doc.utf16.to_utf16(end));
+        match &mut syntax.completion {
+            CompletionSyntax::Member { receiver } => *receiver = utf16(*receiver),
+            CompletionSyntax::SoqlField {
+                object,
+                relationship_of,
+                ..
+            } => {
+                *object = object.map(utf16);
+                *relationship_of = relationship_of.map(utf16);
+            }
+            CompletionSyntax::SoqlObject { outer_object, .. } => {
+                *outer_object = outer_object.map(utf16);
+            }
+            CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
+        }
+        if let Some(call) = &mut syntax.call {
+            call.name = utf16(call.name);
+            call.type_range = call.type_range.map(utf16);
+            call.open = doc.utf16.to_utf16(call.open);
+        }
+        Some(syntax)
     }
 
     /// How many documents are open.
