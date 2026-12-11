@@ -12,6 +12,7 @@ import {
 	type SchemaSnapshot,
 	SObjectIndex,
 } from "../metadata/sobject-index";
+import type { PositionSyntax } from "../syntax/positions";
 import { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { isApexFile, isLwcFile } from "../workspace/scan";
@@ -278,11 +279,15 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * Completion in an Apex file where Tatzeroko answers it: SOQL objects,
 	 * fields and relationship paths, fields of `new SObject(`, and variables
 	 * in a bind. Undefined elsewhere.
+	 *
+	 * `syntax` is the position's syntax when the caller has it for exactly
+	 * this text, from the Rust document store; without it, core reads it.
 	 */
 	apexCompletion(
 		path: string,
 		text: string,
 		offset: number,
+		syntax?: PositionSyntax,
 	): ApexCompletion | undefined {
 		const file = normalizePath(path);
 		if (!isApexFile(file)) {
@@ -293,6 +298,7 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 			file,
 			createResolver(this, file, text),
 			offset,
+			syntax,
 		);
 	}
 
@@ -300,17 +306,20 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * Signature help in an Apex file: the overloads of the call around an
 	 * offset. Undefined outside calls and for callees that do not resolve to
 	 * workspace declarations, such as platform methods.
+	 *
+	 * `syntax` is as for `apexCompletion`.
 	 */
 	signatureHelp(
 		path: string,
 		text: string,
 		offset: number,
+		syntax?: PositionSyntax,
 	): SignatureHelp | undefined {
 		const file = normalizePath(path);
 		if (!isApexFile(file)) {
 			return undefined;
 		}
-		return signatureHelpAt(createResolver(this, file, text), offset);
+		return signatureHelpAt(createResolver(this, file, text), offset, syntax);
 	}
 
 	/**

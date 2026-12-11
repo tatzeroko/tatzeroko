@@ -1,8 +1,11 @@
 import type { MemberOf } from "../index/apex-index";
 import type { FileResolver } from "../index/infer";
-import { openCallAt } from "../syntax/positions";
+import {
+	lastTokenBefore,
+	type PositionSyntax,
+	positionSyntaxAt,
+} from "../syntax/positions";
 import { readBodyAt } from "../syntax/read-bodies";
-import { Syntax } from "../syntax/tree";
 
 /** One overload, as signature help shows it. */
 export type Signature = {
@@ -36,14 +39,23 @@ export type SignatureHelp = {
 export function signatureHelpAt(
 	resolver: FileResolver,
 	offset: number,
+	syntax: PositionSyntax = positionSyntaxAt(
+		readBodyAt(resolver.tokens, resolver.pairs, offset),
+		offset,
+	),
 ): SignatureHelp | undefined {
-	const tree = readBodyAt(resolver.tokens, resolver.pairs, offset);
-	const call = openCallAt(tree, offset);
+	const { call } = syntax;
 	if (!call) {
 		return undefined;
 	}
-	const isNew = tree.kind[call.node] === Syntax.New;
-	const targets = resolver.callTargets(call.name, isNew);
+	// The name's and the `(`'s tokens, as these tokens have them, or no answer.
+	const name = tokenAt(resolver.tokens, call.name[0]);
+	const open = tokenAt(resolver.tokens, call.open);
+	if (name < 0 || open < 0 || resolver.tokens.end[name] !== call.name[1]) {
+		return undefined;
+	}
+	const { isNew } = call;
+	const targets = resolver.callTargets(name, isNew);
 	if (!targets || targets.length === 0) {
 		return undefined;
 	}
@@ -52,7 +64,7 @@ export function signatureHelpAt(
 	let activeSignature = -1;
 	if (call.isClosed && !isNew) {
 		const selected = resolver
-			.resolveToken(call.name)
+			.resolveToken(name)
 			.references.filter((reference) => reference.kind === "member");
 		if (selected.length === 1) {
 			const [only] = selected;
@@ -62,12 +74,7 @@ export function signatureHelpAt(
 		}
 	}
 	if (activeSignature < 0) {
-		activeSignature = preferredOverload(
-			resolver,
-			targets,
-			tree.a[call.node],
-			offset,
-		);
+		activeSignature = preferredOverload(resolver, targets, open, offset);
 	}
 	if (activeSignature < 0) {
 		activeSignature = targets.findIndex(
@@ -120,4 +127,10 @@ function toSignature({ owner, member }: MemberOf): Signature {
 		file: owner.file,
 		offset: member.offset,
 	};
+}
+
+/** The token that starts at an offset, or -1. */
+function tokenAt(tokens: FileResolver["tokens"], offset: number): number {
+	const token = lastTokenBefore(tokens, offset + 1);
+	return token >= 0 && tokens.start[token] === offset ? token : -1;
 }
