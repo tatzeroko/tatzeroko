@@ -224,7 +224,8 @@ const updateFiles = (
 	files: ReadonlyArray<readonly [string, string]>,
 ): void => {
 	const backend = options.apexFacts;
-	if (backend && state.apexFactsFailure === undefined) {
+	// A disposed service's backend has stopped; a rescan can still finish.
+	if (backend && !state.isDisposed && state.apexFactsFailure === undefined) {
 		try {
 			workspace.updateAll(files, backend.extract);
 			return;

@@ -209,9 +209,17 @@ pub struct EncodedFacts {
 }
 
 /// Extracts facts of many files at once on its own threads.
+///
+/// Its threads never outlive it. Rayon's pool only signals its threads to
+/// stop when dropped, so the extractor starts them itself and joins them when
+/// it is disposed or finalized. A thread still running after the addon is
+/// unloaded crashes the process: Node unloads an addon when the worker thread
+/// that loaded it ends, and Windows then unmaps its code (an access violation
+/// at exit, 0xC0000005).
 #[napi]
 pub struct FactsExtractor {
-    pool: rayon::ThreadPool,
+    pool: Option<rayon::ThreadPool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 #[napi]
@@ -224,19 +232,51 @@ impl FactsExtractor {
     /// When the threads cannot be started.
     #[napi(constructor)]
     pub fn new(threads: Option<u32>) -> Result<Self> {
+        let mut handles = Vec::new();
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(threads.unwrap_or(0) as usize)
-            .thread_name(|index| format!("tatzeroko-facts-{index}"))
-            .build()
-            .map_err(|error| Error::new(Status::GenericFailure, error.to_string()))?;
-        Ok(FactsExtractor { pool })
+            .spawn_handler(|thread| {
+                let handle = std::thread::Builder::new()
+                    .name(format!("tatzeroko-facts-{}", thread.index()))
+                    .spawn(|| thread.run())?;
+                handles.push(handle);
+                Ok(())
+            })
+            .build();
+        let mut extractor = FactsExtractor {
+            pool: None,
+            threads: handles,
+        };
+        match pool {
+            Ok(pool) => {
+                extractor.pool = Some(pool);
+                Ok(extractor)
+            }
+            // Dropping the extractor joins the threads that did start.
+            Err(error) => Err(Error::new(Status::GenericFailure, error.to_string())),
+        }
     }
 
-    /// How many threads it extracts on.
+    /// How many threads it extracts on; 0 once disposed.
     #[napi(getter)]
     #[must_use]
     pub fn threads(&self) -> u32 {
-        self.pool.current_num_threads() as u32
+        self.pool
+            .as_ref()
+            .map_or(0, |pool| pool.current_num_threads() as u32)
+    }
+
+    /// Stops its threads and waits for them to end. Further extraction
+    /// fails; disposing again does nothing.
+    #[napi]
+    pub fn dispose(&mut self) {
+        // Dropping the pool tells its threads to stop once they are idle;
+        // extraction blocks the caller, so none is running here.
+        drop(self.pool.take());
+        for thread in self.threads.drain(..) {
+            // A thread that panicked has ended all the same.
+            let _ = thread.join();
+        }
     }
 
     /// The facts of every text, in order. Blocks the calling thread until
@@ -244,7 +284,7 @@ impl FactsExtractor {
     ///
     /// # Errors
     ///
-    /// When a text is 4 GiB or longer.
+    /// When a text is 4 GiB or longer, or the extractor is disposed.
     #[napi]
     // napi-rs converts a JavaScript array into an owned `Vec`.
     #[allow(clippy::needless_pass_by_value)]
@@ -252,12 +292,26 @@ impl FactsExtractor {
         for text in &texts {
             check_length(text)?;
         }
+        let Some(pool) = &self.pool else {
+            return Err(Error::new(
+                Status::GenericFailure,
+                "the extractor is disposed".to_owned(),
+            ));
+        };
         let references: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let encoded = self.pool.install(|| batch::extract_encoded(&references));
+        let encoded = pool.install(|| batch::extract_encoded(&references));
         Ok(EncodedFacts {
             text: encoded.text,
             lengths: Uint32Array::new(encoded.lengths),
             data: Uint32Array::new(encoded.data),
         })
+    }
+}
+
+/// Node finalizes an extractor when it is collected and when its environment
+/// (the process's or a worker thread's) ends, before unloading the addon.
+impl Drop for FactsExtractor {
+    fn drop(&mut self) {
+        self.dispose();
     }
 }

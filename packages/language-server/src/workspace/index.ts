@@ -56,6 +56,7 @@ export const createWorkspaceService = (
 		dispose: () => {
 			state.isDisposed = true;
 			clearTimeout(state.publishTimer);
+			options.apexFacts?.dispose();
 		},
 
 		idle: async () => {

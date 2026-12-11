@@ -79,6 +79,11 @@ export type FactsExtractor = {
 	readonly threads: number;
 	/** The facts of every text, in order; blocks until the batch is done. */
 	extract(texts: ReadonlyArray<string>): EncodedFacts;
+	/**
+	 * Stops its threads and waits for them; it must not extract afterwards.
+	 * Collection does the same, but only disposing says when.
+	 */
+	dispose(): void;
 };
 
 /** The operations both builds offer, with identical results. */
@@ -130,6 +135,7 @@ type AddonExports = {
 	) => {
 		readonly threads: number;
 		extract(texts: ReadonlyArray<string>): EncodedFacts;
+		dispose(): void;
 	};
 };
 
@@ -166,6 +172,7 @@ export function loadBackend(
 				return {
 					threads: extractor.threads,
 					extract: (texts) => extractor.extract(texts),
+					dispose: () => extractor.dispose(),
 				};
 			},
 		};
@@ -199,6 +206,8 @@ export function loadBackend(
 					encoded.free();
 				}
 			},
+			// One WebAssembly instance, on the calling thread: nothing to stop.
+			dispose: () => {},
 		}),
 	};
 }

@@ -45,6 +45,7 @@ export const loadApexFactsBackend = (
 		return {
 			name: `${kind} (${extractor.threads} ${extractor.threads === 1 ? "thread" : "threads"})`,
 			extract: (texts) => extractor.extract(texts),
+			dispose: () => extractor.dispose(),
 		};
 	} catch (error) {
 		const reason = `cannot load: ${error instanceof Error ? error.message : String(error)}`;
@@ -53,6 +54,7 @@ export const loadApexFactsBackend = (
 			extract: () => {
 				throw new Error(reason);
 			},
+			dispose: () => {},
 		};
 	}
 };

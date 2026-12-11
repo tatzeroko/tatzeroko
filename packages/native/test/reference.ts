@@ -11,7 +11,12 @@ import {
 	Kind,
 } from "@tatzeroko/core/dist/apex/lexer";
 import { expect } from "vitest";
-import type { Backend, NativeFacts, NativeTokens } from "../src";
+import type {
+	Backend,
+	FactsExtractor,
+	NativeFacts,
+	NativeTokens,
+} from "../src";
 
 /** Files per batch when texts are extracted in batches. */
 const BATCH_FILES = 64;
@@ -76,6 +81,17 @@ export const expectBatchesAsCore = (
 	threads: number,
 ) => {
 	const extractor = backend.createFactsExtractor(threads);
+	try {
+		expectExtractorAsCore(extractor, texts);
+	} finally {
+		extractor.dispose();
+	}
+};
+
+const expectExtractorAsCore = (
+	extractor: FactsExtractor,
+	texts: ReadonlyArray<string>,
+) => {
 	const pool = new SymbolPool();
 	const referencePool = new SymbolPool();
 	for (let start = 0; start < texts.length; start += BATCH_FILES) {
