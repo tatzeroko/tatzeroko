@@ -899,6 +899,13 @@ const fakeDocuments = (
 		},
 		diagnostics: () => [],
 		enclosing: () => [],
+		// Reads nothing at any position: a test sees whether its answer is used.
+		positionSyntax: (name, version) => {
+			calls.push(`syntax ${version}`);
+			return texts.get(name)?.version === version
+				? { completion: { kind: "none" }, isInBind: false }
+				: undefined;
+		},
 		get size() {
 			return texts.size;
 		},
@@ -1032,6 +1039,53 @@ describe("WorkspaceService with a store of open Apex documents", () => {
 		await service.idle();
 
 		expect(calls).toEqual(["open 1", "close", "close"]);
+		service.dispose();
+	});
+
+	it("reads completion and signature help syntax from the store at the editor's version", async () => {
+		const { store, calls } = fakeDocuments(() => true);
+		const service = await start(store);
+		const offset = CLASS.indexOf("return null") + "return ".length;
+		const call = CALLER.indexOf("(null") + 1;
+		const caller = path.join(root, "app/classes/Caller.cls");
+		service.documentChanged(file, CLASS, { version: 2 });
+		service.documentChanged(caller, CALLER, { version: 1 });
+		await service.idle();
+		calls.length = 0;
+
+		// Core's own reading answers; the store's, which reads nothing, is used only at version 2.
+		expect(service.apexCompletion(file, CLASS, offset)?.context).toBe(
+			"apex-name",
+		);
+		expect(service.apexCompletion(file, CLASS, offset, 1)?.context).toBe(
+			"apex-name",
+		);
+		expect(service.apexCompletion(file, CLASS, offset, 2)).toBeUndefined();
+		expect(service.signatureHelp(caller, CALLER, call, 1)).toBeUndefined();
+		expect(service.signatureHelp(caller, CALLER, call)).toBeDefined();
+		expect(calls).toEqual(["syntax 1", "syntax 2", "syntax 1"]);
+		service.dispose();
+	});
+
+	it("reads syntax itself when the store fails to answer or has failed", async () => {
+		const { store } = fakeDocuments(() => true);
+		const failing: ApexDocuments = {
+			...store,
+			positionSyntax: () => {
+				throw new Error("addon refused");
+			},
+		};
+		const service = await start(failing);
+		const offset = CLASS.indexOf("return null") + "return ".length;
+		service.documentChanged(file, CLASS, { version: 2 });
+		await service.idle();
+
+		expect(service.apexCompletion(file, CLASS, offset, 2)?.context).toBe(
+			"apex-name",
+		);
+		expect(logged).toEqual([
+			`[tatzeroko] reading ${file}'s syntax from the Apex document store: addon refused`,
+		]);
 		service.dispose();
 	});
 

@@ -2,6 +2,7 @@ import { normalizePath, SemanticWorkspace } from "@tatzeroko/core";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
 import { changeWorkspaceFolders } from "./folders";
 import { readText, rescan } from "./indexing";
+import { storedPositionSyntax } from "./open-documents";
 import {
 	declaresDependency,
 	definitions,
@@ -84,10 +85,20 @@ export const createWorkspaceService = (
 			references(context, file, text, offset, read),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
-		apexCompletion: (file, text, offset) =>
-			state.workspace.apexCompletion(file, text, offset),
-		signatureHelp: (file, text, offset) =>
-			state.workspace.signatureHelp(file, text, offset),
+		apexCompletion: (file, text, offset, version) =>
+			state.workspace.apexCompletion(
+				file,
+				text,
+				offset,
+				storedPositionSyntax(context, file, version, offset),
+			),
+		signatureHelp: (file, text, offset, version) =>
+			state.workspace.signatureHelp(
+				file,
+				text,
+				offset,
+				storedPositionSyntax(context, file, version, offset),
+			),
 		apexHover: (file, text, offset) =>
 			state.workspace.apexHover(file, text, offset),
 		templateHover: (file, text, offset) =>

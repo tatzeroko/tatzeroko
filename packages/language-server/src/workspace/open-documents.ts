@@ -1,5 +1,5 @@
 import { isApexFile } from "@tatzeroko/core";
-import type { ApexDocuments } from "@tatzeroko/native";
+import type { ApexDocuments, PositionSyntax } from "@tatzeroko/native";
 import { recordBackendFailure } from "./indexing";
 import type { DocumentVersion, WorkspaceContext } from "./types";
 
@@ -90,4 +90,36 @@ const applyToStore = (
 
 	documents.open(file, version, text);
 	return true;
+};
+
+/**
+ * The syntax at an offset of an open Apex document, from the store's tree,
+ * when the store holds exactly the editor's `version` of it. Otherwise
+ * undefined, and core reads the text itself: before the store has caught up
+ * with an edit, once the backend has failed, and when the store cannot
+ * answer.
+ */
+export const storedPositionSyntax = (
+	{ options, state }: WorkspaceContext,
+	file: string,
+	version: number | undefined,
+	offset: number,
+): PositionSyntax | undefined => {
+	const documents = options.apexFacts?.documents;
+	if (
+		!documents ||
+		version === undefined ||
+		state.isDisposed ||
+		state.apexFactsFailure !== undefined
+	) {
+		return undefined;
+	}
+	try {
+		return documents.positionSyntax(file, version, offset);
+	} catch (error) {
+		options.log?.(
+			`[tatzeroko] reading ${file}'s syntax from the Apex document store: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return undefined;
+	}
 };
