@@ -1,6 +1,5 @@
 ---
 "@tatzeroko/language-server": minor
-"tatzeroko-vscode": minor
 ---
 
 Go to definition on a field only the org schema snapshot has now opens a read-only `tatzeroko-org:` document of that

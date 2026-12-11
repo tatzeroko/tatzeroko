@@ -34,6 +34,8 @@ export type ApexFactsBackend = {
 	/** Its name in the status, such as `native (4 threads)`. */
 	readonly name: string;
 	readonly extract: ApexFactsExtractor;
+	/** Stops the build's threads; the service calls it once, when it is disposed. */
+	readonly dispose: () => void;
 	/**
 	 * Open Apex documents, kept parsed between changes. The service owns it
 	 * and frees it on dispose.

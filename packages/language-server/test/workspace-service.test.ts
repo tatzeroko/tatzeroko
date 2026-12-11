@@ -785,6 +785,7 @@ describe("WorkspaceService with an Apex facts backend", () => {
 				batches.push(texts.length);
 				return encodeApexFacts(texts);
 			},
+			dispose: () => {},
 		});
 
 		expect(batches).toEqual([2]);
@@ -804,6 +805,7 @@ describe("WorkspaceService with an Apex facts backend", () => {
 				calls++;
 				throw new Error("addon refused");
 			},
+			dispose: () => {},
 		});
 
 		expect(calls).toBe(1);
@@ -815,6 +817,32 @@ describe("WorkspaceService with an Apex facts backend", () => {
 		expect(failing.logged).toEqual([
 			"[tatzeroko] the broken Apex facts backend failed; TypeScript indexes Apex from now on: addon refused",
 		]);
+	});
+
+	it("disposes the backend with the service, and does not extract after", async () => {
+		const events: string[] = [];
+		const service = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+			// Disposed as the first scan starts: the scan still runs to its end.
+			onState: ({ indexing }) => {
+				if (indexing) {
+					service.dispose();
+				}
+			},
+			apexFacts: {
+				name: "reference",
+				extract: (texts) => {
+					events.push("extract");
+					return encodeApexFacts(texts);
+				},
+				dispose: () => events.push("dispose"),
+			},
+		});
+		await service.initialize();
+
+		expect(events).toEqual(["dispose"]);
+		expect(service.status().apexFacts).toEqual({ backend: "reference" });
 	});
 });
 
@@ -912,7 +940,7 @@ describe("WorkspaceService with a store of open Apex documents", () => {
 			roots: [root],
 			onTypings: (projects) => published.push(projects),
 			log: (message) => logged.push(message),
-			apexFacts: { name: "store", extract, documents },
+			apexFacts: { name: "store", extract, documents, dispose: () => {} },
 		});
 		await service.initialize();
 		return service;
