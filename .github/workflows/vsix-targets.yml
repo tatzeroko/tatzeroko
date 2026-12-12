@@ -16,7 +16,9 @@ name: VSIX targets
 # - the universal VSIX, which VS Code installs where no target matches, has
 #   no addon: there the native backend must report that it cannot load, and
 #   TypeScript must answer (`rust-fallback`).
-# Nothing is published.
+# Nothing is published here. release.extensions.yml calls this workflow and
+# publishes the files it packaged, once every job here has passed: each test
+# checks that the VSIX it installs is the one listed in vsix/SHA256SUMS.
 
 on:
   pull_request:
@@ -28,8 +30,20 @@ on:
       - "packages/tatzeroko-vscode/**"
       - "packages/language-server/src/apex-facts-backend.ts"
       - "scripts/package-vsix.mjs"
+      - "scripts/check-sha256.mjs"
+      - ".github/workflows/release.extensions.yml"
       - ".github/workflows/vsix-targets.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Extension version to package (MAJOR.MINOR.PATCH)
+        type: string
+        required: true
+      retention-days:
+        description: How long the packaged VSIXs are kept
+        type: number
+        default: 7
 
 permissions:
   contents: read
@@ -169,20 +183,25 @@ jobs:
           name: wasm
           path: packages/native/artifacts/wasm/
       - name: Package every target, then the universal VSIX
+        env:
+          # 0.0.0 outside a release.
+          VERSION: ${{ inputs.version || '0.0.0' }}
         run: |
           ls -l packages/native/artifacts packages/native/artifacts/wasm
           build=""
           for target in darwin-arm64 darwin-x64 linux-x64 linux-arm64 alpine-x64 alpine-arm64 win32-x64 win32-arm64; do
-            node scripts/package-vsix.mjs --version 0.0.0 --target "$target" $build --out "vsix/tatzeroko-vscode-$target.vsix"
+            node scripts/package-vsix.mjs --version "$VERSION" --target "$target" $build --out "vsix/tatzeroko-vscode-$target.vsix"
             build="--skip-build"
           done
-          node scripts/package-vsix.mjs --version 0.0.0 --skip-build --out vsix/tatzeroko-vscode-universal.vsix
-          ls -l vsix/*.vsix
+          node scripts/package-vsix.mjs --version "$VERSION" --skip-build --out vsix/tatzeroko-vscode-universal.vsix
+          # One list of what was packaged; tests and the release check against it.
+          (cd vsix && sha256sum -- *.vsix > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: vsix-targets
           path: vsix/
-          retention-days: 7
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 7 }}
 
   # Installed into VS Code on the platform it is for. The universal VSIX goes
   # where no target matches; Linux stands in for such a platform.
@@ -214,6 +233,11 @@ jobs:
         with:
           name: vsix-targets
           path: vsix/
+      - name: The VSIX tested is the one packaged
+        shell: bash
+        env:
+          VSIX: tatzeroko-vscode-${{ matrix.target }}.vsix
+        run: node scripts/check-sha256.mjs vsix/SHA256SUMS "vsix/$VSIX"
       - name: The binaries inside, under plain Node
         if: matrix.target != 'universal'
         shell: bash
@@ -258,6 +282,8 @@ jobs:
         with:
           name: vsix-targets
           path: vsix/
+      - name: The VSIX tested is the one packaged
+        run: (cd vsix && grep " tatzeroko-vscode-${{ matrix.target }}.vsix$" SHA256SUMS | sha256sum -c -)
       - name: The binaries inside, under Alpine's Node
         env:
           TARGET: ${{ matrix.target }}

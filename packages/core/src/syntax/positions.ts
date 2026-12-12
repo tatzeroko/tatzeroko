@@ -1,3 +1,4 @@
+import type { ReadonlyTokens } from "../apex/lexer";
 import { Clause, Flag, Syntax, type SyntaxTree } from "./tree";
 
 /*
@@ -282,7 +283,14 @@ export function nodeAt(tree: SyntaxTree, token: number): number {
 
 /** The last token that starts before an offset, or -1. */
 export function tokenBefore(tree: SyntaxTree, offset: number): number {
-	const { tokens } = tree;
+	return lastTokenBefore(tree.tokens, offset);
+}
+
+/** The last of the tokens that starts before an offset, or -1. */
+export function lastTokenBefore(
+	tokens: ReadonlyTokens,
+	offset: number,
+): number {
 	let low = 0;
 	let high = tokens.count - 1;
 	let found = -1;
@@ -367,4 +375,192 @@ function isClosedString(text: string, start: number, end: number): boolean {
 		backslashes++;
 	}
 	return backslashes % 2 === 0;
+}
+
+/** A range of the text in UTF-16 offsets: start inclusive, end exclusive. */
+export type TextRange = readonly [start: number, end: number];
+
+/** The call whose argument list holds a position, by its text. */
+export type CallSyntax = {
+	readonly isNew: boolean;
+	/** The callee's name; for `new`, the type's last name. */
+	readonly name: TextRange;
+	/** For `new`, the type's dotted names, when it ends in a name. */
+	readonly type?: TextRange;
+	/** Offset of the `(`. */
+	readonly open: number;
+	/** Zero-based index of the argument the position is in. */
+	readonly activeParameter: number;
+	readonly isClosed: boolean;
+};
+
+/** What kind of completion applies at a position, by the text it needs. */
+export type CompletionSyntax =
+	| {
+			readonly kind: "member";
+			/** The receiver before the dot, from its first token to its last. */
+			readonly receiver: TextRange;
+	  }
+	| { readonly kind: "argument" }
+	| {
+			readonly kind: "soql-field";
+			/** The clause's `Clause` code; `Select` before any clause is read. */
+			readonly clause: number;
+			/** The FROM object, when the query has one yet. */
+			readonly object?: TextRange;
+			/** In a relationship subquery: the outer query's FROM object. */
+			readonly relationshipOf?: TextRange;
+	  }
+	| {
+			readonly kind: "soql-object";
+			readonly isRelationship: boolean;
+			/** In a relationship subquery: the outer query's FROM object. */
+			readonly outerObject?: TextRange;
+	  }
+	| { readonly kind: "statement" }
+	| { readonly kind: "none" };
+
+/**
+ * What completion and signature help need to know about the syntax at a
+ * position, without a tree: the answer either syntax representation, this
+ * module's or the Rust document's, can give alike.
+ */
+export type PositionSyntax = {
+	readonly completion: CompletionSyntax;
+	/** The innermost call holding the position, as `openCallAt` finds it. */
+	readonly call?: CallSyntax;
+	/** Whether the position is in a bind of an inline query. */
+	readonly isInBind: boolean;
+};
+
+/** `positionSyntaxAt`'s answer where there is nothing to complete. */
+const NO_POSITION: PositionSyntax = {
+	completion: { kind: "none" },
+	isInBind: false,
+};
+
+/** The position's syntax as this module's tree reads it. */
+export function positionSyntaxAt(
+	tree: SyntaxTree,
+	offset: number,
+): PositionSyntax {
+	const context = completionAt(tree, offset);
+	const call = openCallAt(tree, offset);
+	const isInBind = isInBindAt(tree, offset);
+	if (context.kind === "none" && !call && !isInBind) {
+		return NO_POSITION;
+	}
+	return {
+		completion: toCompletionSyntax(tree, context),
+		call: call && toCallSyntax(tree, call),
+		isInBind,
+	};
+}
+
+function toCompletionSyntax(
+	tree: SyntaxTree,
+	context: CompletionContext,
+): CompletionSyntax {
+	switch (context.kind) {
+		case "member":
+			return {
+				kind: "member",
+				receiver: [
+					tree.tokens.start[context.receiver[0]],
+					tree.tokens.end[context.receiver[1]],
+				],
+			};
+		case "argument":
+			return { kind: "argument" };
+		case "soql-field":
+			return {
+				kind: "soql-field",
+				clause: context.clause,
+				object: spanOf(tree, context.object),
+				relationshipOf: spanOf(tree, context.relationshipOf),
+			};
+		case "soql-object": {
+			const outer = context.isRelationship
+				? outerQueryOf(tree, context.query)
+				: -1;
+			return {
+				kind: "soql-object",
+				isRelationship: context.isRelationship,
+				outerObject: outer >= 0 ? spanOf(tree, tree.a[outer]) : undefined,
+			};
+		}
+		default:
+			return context;
+	}
+}
+
+function toCallSyntax(tree: SyntaxTree, call: OpenCall): CallSyntax {
+	const { tokens } = tree;
+	const isNew = tree.kind[call.node] === Syntax.New;
+	return {
+		isNew,
+		name: [tokens.start[call.name], tokens.end[call.name]],
+		type: isNew ? typeOfNew(tree, call.node) : undefined,
+		open: tokens.start[tree.a[call.node]],
+		activeParameter: call.activeParameter,
+		isClosed: call.isClosed,
+	};
+}
+
+/** A token's span, or undefined for -1. */
+function spanOf(tree: SyntaxTree, token: number): TextRange | undefined {
+	return token < 0
+		? undefined
+		: [tree.tokens.start[token], tree.tokens.end[token]];
+}
+
+/** The query a subquery is in, or -1. */
+function outerQueryOf(tree: SyntaxTree, query: number): number {
+	let outer = tree.parent[query];
+	while (outer >= 0 && tree.kind[outer] !== Syntax.Query) {
+		outer = tree.parent[outer];
+	}
+	return outer;
+}
+
+/** The dotted names of a `New` node's type, when it ends in a name. */
+function typeOfNew(tree: SyntaxTree, node: number): TextRange | undefined {
+	const { tokens } = tree;
+	const last = tree.b[node];
+	if (last < 0 || tokens.kind[last] !== IDENT) {
+		return undefined;
+	}
+	let first = last;
+	while (
+		first >= 2 &&
+		tokens.kind[first - 1] === DOT &&
+		tokens.kind[first - 2] === IDENT
+	) {
+		first -= 2;
+	}
+	return [tokens.start[first], tokens.end[last]];
+}
+
+/** Whether an offset is in a bind of an inline query. */
+function isInBindAt(tree: SyntaxTree, offset: number): boolean {
+	const before = tokenBefore(tree, offset);
+	let node = nodeAt(tree, before);
+	// `:` with nothing after it yet starts a bind.
+	if (tree.tokens.kind[before] === COLON) {
+		for (let current = node; current >= 0; current = tree.parent[current]) {
+			if (tree.kind[current] === Syntax.Query) {
+				return true;
+			}
+		}
+		return false;
+	}
+	for (; node >= 0; node = tree.parent[node]) {
+		if (tree.kind[node] === Syntax.Bind) {
+			return true;
+		}
+		if (tree.kind[node] === Syntax.Query && !tree.has(node, Flag.Unclosed)) {
+			return false;
+		}
+	}
+	return false;
 }

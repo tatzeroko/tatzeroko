@@ -4,6 +4,9 @@ Function-oriented, explicitly composed code with clearly owned state. The aim is
 that a reader can find where something starts, what it depends on and who may
 change its state, without tracing hidden wiring.
 
+Most of this file describes TypeScript forms. The same aims in Rust are in
+[Rust crates](#rust-crates); [rust](rust.md) has the language detail.
+
 ## Functions or classes
 
 Neither is the goal; a clear contract and clearly owned state are.
@@ -102,7 +105,8 @@ Both forms are in [stateful-service.ts](../examples/stateful-service.ts).
   [Host-owned shared state](#host-owned-shared-state).
 - **Late values** (things created after registration) are read from state at
   use, never captured in a closure at registration.
-- **Await boundaries.** State read before an `await` may have changed after it.
+- **Await boundaries** (see [State across boundaries](#state-across-boundaries)).
+  State read before an `await` may have changed after it.
   Do not hold a value that can be replaced across an `await`; read it again,
   or re-check it, before acting on it. Snapshot and clear shared collections
   before awaiting, not after. Destructuring at the top of a synchronous
@@ -180,6 +184,60 @@ wholesale.
   justify an export.
 - Do not group exports under comments when the formatter sorts them; the
   comments drift away from what they describe.
+
+## State across boundaries
+
+At some points other code runs before yours continues: an `await`, a lock's
+release, a blocking call, a callback, a call into another runtime. What you
+hold across such a point needs one of four answers.
+
+- **An owned or immutable snapshot is safe.** A copied value, a version
+  number, a frozen object, data behind an `Arc` that nobody mutates: it stays
+  what it was. Act on it as a snapshot: it says what was true when taken.
+- **Mutable state goes stale.** A reference to replaceable state (the current
+  workspace, an open document, a service created later) may be replaced or
+  changed meanwhile. Re-read it afterwards, or capture its version and
+  re-check before acting, and drop results computed for a state that is no
+  longer current. Snapshot and clear shared collections before the boundary,
+  not after.
+- **A lock held across it stalls or deadlocks.** Every other user waits until
+  the outside code returns, and if that code needs the same lock, nobody
+  returns. Hold locks only over computation on data you own; when two are
+  needed, take them in one documented order.
+- **Reentrant calls see half-changed state.** A callback, event handler or
+  finalizer can call back into the object that invoked it. Finish the change
+  and restore invariants before calling out, or queue the call.
+
+In TypeScript, synchronous code runs to completion, so the boundary that
+matters is `await`; reading state at the top of a synchronous function is
+fine. In Rust, the borrow checker rules out stale references within a
+thread; the risks left are locks, threads and calls across the binding. See
+[rust](rust.md#threads-and-locks) and
+[native integration](native-integration.md#calls-across-the-boundary).
+
+## Rust crates
+
+The same aims, in Rust's forms.
+
+- **Layers.** A pure core crate computes over data; binding crates convert
+  values for one host each; a TypeScript package gives the hosts one API; the
+  caller chooses the build and falls back. Dependencies point that way only.
+  See [native integration](native-integration.md#architecture).
+- **A type with methods owns state** when its fields and invariants are the
+  contract: a tree, a store of documents, an extractor with its threads.
+  Methods take `&self` or `&mut self`; the owner is whoever holds the value.
+- **Functions over borrowed data** answer questions: extraction reads a
+  `&Tree`, a batch encoder reads `&[&str]`. They keep no state between calls,
+  so they are easy to test, parallelise and port.
+- **No global state** in a library: no `static` caches, global pools or
+  `lazy` singletons. A thread pool, a cache or a store belongs to an object
+  its host can create and dispose.
+- **Host capabilities are features.** Code that needs threads or another
+  platform facility sits behind a Cargo feature, so a host without it builds
+  the same core without that code.
+- **Modules** are private by default; `pub(crate)` shares within the crate,
+  and `pub` is the contract with bindings and tests. A module's `//!` says
+  what it holds.
 
 ## When an abstraction earns its place
 

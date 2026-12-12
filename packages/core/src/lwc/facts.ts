@@ -32,6 +32,12 @@ export type LwcApi = {
 	/** Offset of the name. */
 	readonly offset: number;
 	readonly length: number;
+	/**
+	 * The whole member declaration, decorator and terminator included, when
+	 * the text gives its end: `@api contactId;` for `contactId`. Absent where
+	 * it does not, such as a field with no semicolon.
+	 */
+	readonly declaration?: { readonly offset: number; readonly length: number };
 };
 
 /**
@@ -277,14 +283,107 @@ export function lwcApi(text: string): LwcApi[] {
 		/@api\s+(?:(?:static|async)\s+)*(?:(?:get|set)\s+)?\*?\s*([A-Za-z_$][\w$]*)/g,
 	)) {
 		const name = match[1];
+		const offset = match.index + match[0].length - name.length;
+		const declaration = declarationAt(code, match.index, offset + name.length);
 		members.push({
 			name,
-			offset: match.index + match[0].length - name.length,
+			offset,
 			length: name.length,
+			...(declaration ? { declaration } : {}),
 		});
 	}
 
 	return members;
+}
+
+/**
+ * The member declaration that starts at `start` and whose name ends at
+ * `nameEnd`: from there to the semicolon that ends a field, or the closing
+ * brace of a method's, getter's or setter's body. Undefined where the text
+ * does not tell where the declaration ends, rather than a guessed range.
+ */
+function declarationAt(
+	code: string,
+	start: number,
+	nameEnd: number,
+): { offset: number; length: number } | undefined {
+	let next = nameEnd;
+	while (next < code.length && /\s/.test(code[next])) {
+		next++;
+	}
+
+	const end =
+		code[next] === "(" ? methodEnd(code, next) : fieldEnd(code, nameEnd);
+	return end === undefined ? undefined : { offset: start, length: end - start };
+}
+
+/** The end of the body whose parameter list starts at `open`, past its `}`. */
+function methodEnd(code: string, open: number): number | undefined {
+	const parameters = closing(code, open, "(", ")");
+	if (parameters === undefined) {
+		return undefined;
+	}
+	let body = parameters + 1;
+	while (body < code.length && /\s/.test(code[body])) {
+		body++;
+	}
+	if (code[body] !== "{") {
+		return undefined;
+	}
+
+	const close = closing(code, body, "{", "}");
+	return close === undefined ? undefined : close + 1;
+}
+
+/** The end of the field whose name ends at `nameEnd`, past its `;`. */
+function fieldEnd(code: string, nameEnd: number): number | undefined {
+	// An initialiser may hold brackets and braces; only theirs at depth 0 end
+	// the member. A line break or a `}` at depth 0 first means the field has no
+	// terminator, and where it ends is not known: no guess.
+	let depth = 0;
+	for (let i = nameEnd; i < code.length; i++) {
+		const character = code[i];
+		if (character === "/" && code[i + 1] !== "/" && code[i + 1] !== "*") {
+			// A literal's brackets and semicolons are not the member's.
+			const end = skipRegex(code, i);
+			i = end > i + 1 ? end - 1 : i;
+		} else if (character === "(" || character === "[" || character === "{") {
+			depth++;
+		} else if (character === ")" || character === "]" || character === "}") {
+			if (depth === 0) {
+				return undefined;
+			}
+			depth--;
+		} else if (character === ";" && depth === 0) {
+			return i + 1;
+		} else if (character === "\n" && depth === 0) {
+			return undefined;
+		}
+	}
+
+	return undefined;
+}
+
+/** Where the bracket opened at `open` closes, or undefined when it does not. */
+function closing(
+	code: string,
+	open: number,
+	opening: string,
+	closing: string,
+): number | undefined {
+	let depth = 0;
+	for (let i = open; i < code.length; i++) {
+		if (code[i] === opening) {
+			depth++;
+		} else if (code[i] === closing) {
+			depth--;
+			if (depth === 0) {
+				return i;
+			}
+		}
+	}
+
+	return undefined;
 }
 
 /**

@@ -473,3 +473,39 @@ describe("elsewhere", () => {
 		expect(complete("String q = '[SELECT | FROM Order__c]';")).toBeUndefined();
 	});
 });
+
+describe("with the position's syntax given", () => {
+	/** The source and offset of `body` in `Probe`, indexed. */
+	const probe = (body: string) => {
+		const text = `public class Probe {\n\tvoid m(Decimal limitTo, String label) {\n\t\t${body}\n\t}\n}`;
+		const offset = text.indexOf("|");
+		const source = text.replace("|", "");
+		workspace.update(PROBE, source);
+		return { source, offset };
+	};
+
+	it("answers from the given syntax, not its own reading", () => {
+		const { source, offset } = probe("Order__c o; o.|");
+		const own = workspace.apexCompletion(PROBE, source, offset);
+		expect(own?.context).toBe("apex-member");
+		expect(
+			workspace.apexCompletion(PROBE, source, offset, {
+				completion: { kind: "none" },
+				isInBind: false,
+			}),
+		).toBeUndefined();
+	});
+
+	it("gives no answer when a given range does not fall on its tokens", () => {
+		const { source, offset } = probe("Order__c order; order.|");
+		const receiver = source.lastIndexOf("order.");
+		const answer = (range: readonly [number, number]) =>
+			workspace.apexCompletion(PROBE, source, offset, {
+				completion: { kind: "member", receiver: range },
+				isInBind: false,
+			});
+		expect(answer([receiver, receiver + 5])?.items.length).toBeGreaterThan(0);
+		// Ends inside `order`, not where a token ends.
+		expect(answer([receiver, receiver + 2])).toBeUndefined();
+	});
+});

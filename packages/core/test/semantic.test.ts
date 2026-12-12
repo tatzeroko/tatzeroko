@@ -134,6 +134,47 @@ describe("expression resolution", () => {
 		]);
 	});
 
+	it("reads a child relationship on a record through the child's lookup", () => {
+		const file = "/w/app/classes/RecordChildren.cls";
+		const { define, ws, text } = workspace({
+			[file]: `public class RecordChildren {
+	void go(Order__c order) {
+		List<Order__c> kids = order.Kids__r;
+		Decimal total = order.Kids__r[0].Total__c;
+	}
+}`,
+		});
+		// The relationship leads to the lookup that names it, as in a subquery.
+		expect(define(file, "Kids__r")).toEqual([
+			"Parent__c.field-meta.xml:1 Parent__c",
+		]);
+		// And is a list of the child object, so its fields resolve too.
+		expect(define(file, "Total__c")).toEqual([
+			"Total__c.field-meta.xml:1 Total__c",
+		]);
+		const source = text(file);
+		expect(ws.apexHover(file, source, source.indexOf("Kids__r") + 1)).toBe(
+			"`Kids__r`: `Order__c` records whose `Parent__c` is this `Order__c`",
+		);
+	});
+
+	it("gives no child relationship on a record when the name is ambiguous", () => {
+		const file = "/w/app/classes/AmbiguousChildren.cls";
+		const { define } = workspace({
+			[file]: `public class AmbiguousChildren {
+	void go(Order__c order) {
+		List<Order__c> kids = order.Kids__r;
+	}
+}`,
+			"/w/app/objects/Other__c/fields/Order__c.field-meta.xml": field(
+				"Order__c",
+				"Lookup",
+				"<referenceTo>Order__c</referenceTo><relationshipName>Kids</relationshipName>",
+			),
+		});
+		expect(define(file, "Kids__r")).toEqual([]);
+	});
+
 	it("reads names in inline SOQL as the queried object's fields", () => {
 		const QUERY = "/w/app/classes/Query.cls";
 		const { define } = workspace({
