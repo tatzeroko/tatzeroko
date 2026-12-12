@@ -23,9 +23,10 @@ import type { FileChange, OverlayContext, OverlayState } from "./types";
  * config was made from it.
  */
 export const recordFileChanges = (
-	{ options, state }: OverlayContext,
+	context: OverlayContext,
 	changes: ReadonlyArray<FileChange>,
 ): void => {
+	const { options, state } = context;
 	if (state.isDisposed || state.sessions.size === 0) {
 		return;
 	}
@@ -67,7 +68,7 @@ export const recordFileChanges = (
 	}
 
 	if (hasSessionConfigChanged) {
-		closeAllSessions(state);
+		closeAllSessions(context);
 	}
 };
 

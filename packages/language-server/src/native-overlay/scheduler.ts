@@ -78,7 +78,7 @@ export const runQuery = <T>(
 			}
 			state.consecutiveFailures++;
 			options.log?.(`[tatzeroko] TypeScript 7: ${String(error)}`);
-			closeAllSessions(state);
+			closeAllSessions(context);
 			return undefined;
 		} finally {
 			restartIdleTimer(context);
@@ -91,14 +91,15 @@ export const runQuery = <T>(
 };
 
 /** Closes compiler sessions once queries stop, to release their memory. */
-const restartIdleTimer = ({ options, state }: OverlayContext): void => {
+const restartIdleTimer = (context: OverlayContext): void => {
+	const { options, state } = context;
 	clearTimeout(state.idleTimer);
 	if (state.isDisposed) {
 		return;
 	}
 
 	state.idleTimer = setTimeout(
-		() => closeAllSessions(state),
+		() => closeAllSessions(context),
 		options.idleMs ?? DEFAULT_IDLE_MS,
 	);
 	state.idleTimer.unref?.();
