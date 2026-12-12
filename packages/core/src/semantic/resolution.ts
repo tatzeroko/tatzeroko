@@ -26,7 +26,12 @@ import {
 } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
 import { isApexFile, isLwcFile } from "../workspace/scan";
-import { fieldSymbol, namedSymbol, type SemanticSymbol } from "./symbols";
+import {
+	fieldSymbol,
+	namedSymbol,
+	objectSymbols,
+	type SemanticSymbol,
+} from "./symbols";
 import type { WorkspaceIndexes } from "./types";
 
 /** How far around an offset a quoted module name is looked for. */
@@ -274,16 +279,18 @@ function linkSymbols(
 		}
 		case "object": {
 			const view = sobjects.object(name, file);
-			if (!view?.file) {
+			// A describe file declares an object no metadata file does.
+			const declared = view?.file ?? view?.declaration?.file;
+			if (!view || !declared) {
 				return [];
 			}
 
-			const ownerNamespace = model.projectOf(view.file)?.namespace ?? "";
+			const ownerNamespace = model.projectOf(declared)?.namespace ?? "";
 			const isPrefixed =
 				ownerNamespace !== "" &&
 				name.startsWith(`${ownerNamespace.toLowerCase()}__`);
 			return ownerNamespace === project.namespace || isPrefixed
-				? [{ kind: "object", file: view.file, name: view.name }]
+				? objectSymbols(view)
 				: [];
 		}
 		case "component": {
@@ -358,9 +365,7 @@ function schemaSymbols(
 	const from = `${project.root}/_`;
 	if (fields.length === 0) {
 		const view = sobjects.object(object, from);
-		return view?.file
-			? [{ kind: "object", file: view.file, name: view.name }]
-			: [];
+		return view ? objectSymbols(view) : [];
 	}
 
 	let current = object;
@@ -395,9 +400,7 @@ function soqlSymbols(
 
 	if (place.kind === "object") {
 		const view = sobjects.object(place.object, file);
-		return view?.file
-			? [{ kind: "object", file: view.file, name: view.name }]
-			: [];
+		return view ? objectSymbols(view) : [];
 	}
 
 	if (place.kind === "relationship") {

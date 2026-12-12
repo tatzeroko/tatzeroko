@@ -108,7 +108,9 @@ export function apexHoverAt(
 
 		if (place.kind === "object") {
 			const view = sobjects.object(place.object, file);
-			return view?.file ? `\`${view.name}\`: object` : undefined;
+			return view?.file || view?.declaration
+				? `\`${view.name}\`: object`
+				: undefined;
 		}
 
 		if (place.kind === "relationship") {
