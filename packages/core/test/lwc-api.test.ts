@@ -54,6 +54,50 @@ describe("component facts", () => {
 		).toEqual(["recordId", "label", "refresh"]);
 	});
 
+	it("gives each member the whole declaration it is the name of", () => {
+		const declared = (text: string) =>
+			lwcApi(text).map((api) =>
+				api.declaration
+					? text.slice(
+							api.declaration.offset,
+							api.declaration.offset + api.declaration.length,
+						)
+					: undefined,
+			);
+		expect(declared(CHILD)).toEqual([
+			"@api recordId;",
+			"@api\n\tget label() { return this._label; }",
+			"@api async refresh() {}",
+		]);
+		// Initialisers end at their semicolon, bodies at their closing brace.
+		const forms = `class P extends LightningElement {
+	@api field;
+	@api initialized = { nested: [1, 2] };
+	@api arrow = () => { return 1; };
+	@api described = /* ; */ { a: 1 };
+	@api pattern = /;/;
+	@api async work() { if (1 < 2) { return 1; } }
+	@api get value() { return 1; }
+	@api set value(next) { this._value = next; }
+}`;
+		expect(declared(forms)).toEqual([
+			"@api field;",
+			"@api initialized = { nested: [1, 2] };",
+			"@api arrow = () => { return 1; };",
+			"@api described = /* ; */ { a: 1 };",
+			"@api pattern = /;/;",
+			"@api async work() { if (1 < 2) { return 1; } }",
+			"@api get value() { return 1; }",
+			"@api set value(next) { this._value = next; }",
+		]);
+		// A declaration whose end the text does not give is not guessed, and
+		// is not run into the member after it.
+		expect(declared("class P {\n\t@api unfinished\n}")).toEqual([undefined]);
+		expect(declared("class P {\n\t@api unfinished\n\tother = 1;\n}")).toEqual([
+			undefined,
+		]);
+	});
+
 	it("reads attributes of tags, also while one is being typed", () => {
 		expect(
 			lwcTags(PARENT)[0].attributes.map((a) =>

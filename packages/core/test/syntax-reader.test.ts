@@ -124,6 +124,30 @@ describe("calls", () => {
 		expect(nodesOf(tree, Syntax.Expression)).toHaveLength(2);
 	});
 
+	it("ends an unclosed list before the statement below it", () => {
+		// Retyping `new T(` must not take the next statement as an argument:
+		// it holds an assignment and ends at `;` before any `,` or `)`.
+		const tree = read(
+			"RecordInput recordInput = new RecordInput(\n recordInput.triggerRecordNew = record;\n Integer next = 1; }}",
+		);
+		expect(checkCoverage(tree)).toEqual([]);
+		const [made] = nodesOf(tree, Syntax.New);
+		const args = [...tree.children(made)].filter(
+			(child) => tree.kind[child] === Syntax.Argument,
+		);
+		expect(args).toEqual([]);
+		expect(tree.has(made, Flag.Unclosed)).toBe(true);
+		expect(nodesOf(tree, Syntax.Expression)).toHaveLength(1);
+		expect(nodesOf(tree, Syntax.LocalDeclaration)).toHaveLength(2);
+	});
+
+	it("keeps assignment arguments of a closed list", () => {
+		const tree = read("use(x = 1); new Account(Name = 'x'); }}");
+		expect(
+			nodesOf(tree, Syntax.Argument).map((node) => textOf(tree, node)),
+		).toEqual(["x = 1", "Name = 'x'"]);
+	});
+
 	it("records a member access with nothing after its dot as missing", () => {
 		const tree = read("a.b(c).");
 		const members = nodesOf(tree, Syntax.Member);

@@ -30,6 +30,10 @@ type Query<T> = (
  *
  * The idle timer that closes sessions is stopped while a query runs, and
  * started again when it ends, failed or not.
+ *
+ * A query whose release of the previous snapshot was refused still answers
+ * from its new one, then closes every session: the server kept the snapshot it
+ * refused, and stopping it is the only way to free it.
  */
 export const runQuery = <T>(
 	context: OverlayContext,
@@ -78,9 +82,16 @@ export const runQuery = <T>(
 			}
 			state.consecutiveFailures++;
 			options.log?.(`[tatzeroko] TypeScript 7: ${String(error)}`);
-			closeAllSessions(state);
+			closeAllSessions(context);
 			return undefined;
 		} finally {
+			// A refused release left a snapshot on that session's server, where
+			// only stopping the server frees it: do so once the answer is out.
+			if (
+				[...state.sessions.values()].some((session) => session.releaseFailed)
+			) {
+				closeAllSessions(context);
+			}
 			restartIdleTimer(context);
 		}
 	};
@@ -91,14 +102,15 @@ export const runQuery = <T>(
 };
 
 /** Closes compiler sessions once queries stop, to release their memory. */
-const restartIdleTimer = ({ options, state }: OverlayContext): void => {
+const restartIdleTimer = (context: OverlayContext): void => {
+	const { options, state } = context;
 	clearTimeout(state.idleTimer);
 	if (state.isDisposed) {
 		return;
 	}
 
 	state.idleTimer = setTimeout(
-		() => closeAllSessions(state),
+		() => closeAllSessions(context),
 		options.idleMs ?? DEFAULT_IDLE_MS,
 	);
 	state.idleTimer.unref?.();

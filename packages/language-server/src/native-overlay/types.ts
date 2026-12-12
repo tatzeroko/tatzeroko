@@ -131,6 +131,11 @@ export type NativeSession = {
 	 * that update has replaced it; closing the session releases it too.
 	 */
 	snapshot?: NativeSnapshot;
+	/**
+	 * Its server refused to release a snapshot, which only stopping the server
+	 * frees. The scheduler closes the session once the query has answered.
+	 */
+	releaseFailed?: boolean;
 };
 
 export type OverlayContext = {
