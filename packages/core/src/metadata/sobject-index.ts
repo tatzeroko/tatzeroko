@@ -104,11 +104,24 @@ export type SchemaSnapshot = {
 	readonly objects: ReadonlyArray<SnapshotObject>;
 };
 
+/** Where an object the workspace has no metadata file for is declared. */
+export type SObjectDeclaration = {
+	readonly file: string;
+	/** Offset of the object's name in `file`. */
+	readonly offset: number;
+	readonly length: number;
+};
+
 /** An object as one project sees it, its fields merged from every source. */
 export type SObjectView = {
 	readonly name: string;
 	/** The object's own metadata file, when the workspace has one. */
 	readonly file?: string;
+	/**
+	 * Where a describe file declares the object when the workspace has no
+	 * metadata file for it.
+	 */
+	readonly declaration?: SObjectDeclaration;
 	/** Fields as seen from the asking project, by lower-case API name. */
 	readonly fields: ReadonlyMap<string, SObjectField>;
 };
@@ -118,6 +131,7 @@ type Described = {
 	readonly root: string;
 	readonly name: string;
 	readonly fields: ReadonlyMap<string, SObjectField>;
+	readonly declaration: SObjectDeclaration;
 };
 
 type SnapshotChild = NonNullable<SnapshotObject["childRelationships"]>[number];
@@ -332,7 +346,12 @@ export class SObjectIndex {
 			});
 		}
 
-		this.described.set(file, { root, name: type.name, fields });
+		this.described.set(file, {
+			root,
+			name: type.name,
+			fields,
+			declaration: { file, offset: type.offset, length: type.name.length },
+		});
 		this.describedBy.set(`${root}\0${type.name.toLowerCase()}`, file);
 	}
 
@@ -411,6 +430,7 @@ export class SObjectIndex {
 		const fields = new Map<string, SObjectField>();
 		let displayName: string | undefined;
 		let objectFile: string | undefined;
+		let declaration: SObjectDeclaration | undefined;
 		const namespaces = new Map(
 			this.model.projects.map(({ namespace }) => [
 				namespace.toLowerCase(),
@@ -484,6 +504,10 @@ export class SObjectIndex {
 			(describeFile ? this.described.get(describeFile) : undefined);
 		if (described) {
 			displayName ??= described.name;
+			// Without metadata of its own, the describe declares the object.
+			if ("declaration" in described) {
+				declaration ??= described.declaration;
+			}
 			// Source metadata is nearer to the code than the last describe, but
 			// a retrieved standard field often has no type; the describe's stands.
 			for (const [key, field] of described.fields) {
@@ -500,7 +524,11 @@ export class SObjectIndex {
 			return undefined;
 		}
 		if (!objectFile) {
-			return { name: displayName, fields };
+			return {
+				name: displayName,
+				...(declaration ? { declaration } : {}),
+				fields,
+			};
 		}
 
 		return { name: displayName, file: objectFile, fields };

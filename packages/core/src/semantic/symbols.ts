@@ -16,7 +16,13 @@ export type SemanticSymbol =
 			readonly member: ApexMember;
 	  }
 	| { readonly kind: "component"; readonly file: string }
-	| { readonly kind: "object"; readonly file: string; readonly name: string }
+	| {
+			readonly kind: "object";
+			readonly file: string;
+			readonly name: string;
+			/** The object's name in a describe file, when it declares it. */
+			readonly span?: { readonly offset: number; readonly length: number };
+	  }
 	| {
 			readonly kind: "api";
 			readonly span: Span;
@@ -46,6 +52,35 @@ export const fieldSymbol = (field: {
 	},
 });
 
+/**
+ * An object's declaration: its metadata file, or when the workspace has none,
+ * the describe file that declares it.
+ */
+export const objectSymbols = (view: {
+	readonly name: string;
+	readonly file?: string;
+	readonly declaration?: {
+		readonly file: string;
+		readonly offset: number;
+		readonly length: number;
+	};
+}): SemanticSymbol[] => {
+	if (view.file !== undefined) {
+		return [{ kind: "object", file: view.file, name: view.name }];
+	}
+	const { declaration } = view;
+	return declaration
+		? [
+				{
+					kind: "object",
+					file: declaration.file,
+					name: view.name,
+					span: { offset: declaration.offset, length: declaration.length },
+				},
+			]
+		: [];
+};
+
 /** Where a symbol is declared. Components and objects lead to their file. */
 export function spanOf(symbol: SemanticSymbol): Span {
 	switch (symbol.kind) {
@@ -62,8 +97,13 @@ export function spanOf(symbol: SemanticSymbol): Span {
 				length: symbol.member.name.length,
 			};
 		case "component":
-		case "object":
 			return { file: symbol.file, offset: 0, length: 0 };
+		case "object":
+			return {
+				file: symbol.file,
+				offset: symbol.span?.offset ?? 0,
+				length: symbol.span?.length ?? 0,
+			};
 		case "field":
 		case "api":
 			return symbol.span;
