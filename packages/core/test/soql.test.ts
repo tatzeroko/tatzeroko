@@ -64,6 +64,45 @@ describe("names in inline SOQL", () => {
 		});
 	});
 
+	it("opens a frame for a child subquery, however deep its WHERE nests", () => {
+		const outer =
+			"x = [SELECT |Name, (SELECT LastName FROM Contacts WHERE (Email != null AND (Title = 'CEO' OR Title = 'CFO'))) FROM Account]";
+		expect(at(outer)).toMatchObject({
+			kind: "field",
+			object: "Account",
+			path: ["Name"],
+		});
+		// The subquery's own frame, not the outer query's depth, delimits it.
+		expect(
+			at(
+				"x = [SELECT Name, (SELECT |LastName FROM Contacts WHERE (Email != null AND (Title = 'CEO' OR Title = 'CFO'))) FROM Account]",
+			),
+		).toEqual({
+			kind: "field",
+			object: "Contacts",
+			parent: "Account",
+			path: ["LastName"],
+			segment: 0,
+		});
+		expect(
+			at(
+				"x = [SELECT Name, (SELECT LastName FROM Contacts WHERE (Email != null AND (|Title = 'CEO' OR Title = 'CFO'))) FROM Account]",
+			),
+		).toMatchObject({ object: "Contacts", parent: "Account", path: ["Title"] });
+		// A sibling after the nested WHERE still reads the outer object.
+		expect(
+			at(
+				"x = [SELECT Name, (SELECT Id FROM Contacts WHERE (Email != null AND (Title = 'CEO'))), (SELECT |LastName FROM Contacts) FROM Account]",
+			),
+		).toEqual({
+			kind: "field",
+			object: "Contacts",
+			parent: "Account",
+			path: ["LastName"],
+			segment: 0,
+		});
+	});
+
 	it("reads a dotted FROM as the parent's child relationship", () => {
 		// `FROM Account.Contacts` names the parent object and the relationship.
 		expect(

@@ -577,6 +577,17 @@ export class SObjectIndex {
 				names.add(child.name);
 			}
 		}
+		// A standard relationship is a list field in the parent's describe.
+		const parent = this.object(object, fromFile);
+		for (const field of parent?.fields.values() ?? []) {
+			if (
+				isDescribeFile(field.file) &&
+				/^List\s*</i.test(field.apexType ?? "") &&
+				this.childRelationship(object, field.name, fromFile)
+			) {
+				names.add(field.name);
+			}
+		}
 		return [...names].sort((a, b) => a.localeCompare(b));
 	}
 
@@ -635,7 +646,9 @@ export class SObjectIndex {
 		fromFile: string,
 	): { readonly object: string; readonly field: SObjectField } | undefined {
 		if (!/__r$/i.test(relationship)) {
-			return undefined;
+			// A standard relationship is a list field in the parent's describe:
+			// `List<Contact> Contacts` under `Account`.
+			return this.describedChild(object, relationship, fromFile);
 		}
 
 		const wanted = relationship.slice(0, -3).toLowerCase();
@@ -666,6 +679,42 @@ export class SObjectIndex {
 		}
 		const field = this.field(child.childObject, child.field, fromFile);
 		return field ? { object: child.childObject, field } : undefined;
+	}
+
+	/**
+	 * A child relationship a describe writes as a list field on the parent,
+	 * such as `List<Contact> Contacts`: standard objects have no lookup
+	 * metadata in the workspace, so their child relationship names come only
+	 * from the describe. The child's lookup names the relationship when one
+	 * matches; otherwise the list field itself is where the name is declared.
+	 */
+	private describedChild(
+		object: string,
+		relationship: string,
+		fromFile: string,
+	): { readonly object: string; readonly field: SObjectField } | undefined {
+		const parent = this.object(object, fromFile);
+		const declared = parent?.fields.get(relationship.toLowerCase());
+		if (
+			!declared?.apexType ||
+			declared.name.toLowerCase() !== relationship.toLowerCase() ||
+			!isDescribeFile(declared.file)
+		) {
+			return undefined;
+		}
+		const list = /^List\s*<\s*([\w.]+)\s*>$/i.exec(declared.apexType);
+		if (!list) {
+			return undefined;
+		}
+		const child = this.object(list[1], fromFile);
+		if (!child) {
+			return undefined;
+		}
+		const lookup = [...child.fields.values()].filter(
+			(field) => field.name.toLowerCase() === `${object.toLowerCase()}id`,
+		);
+		const field = lookup.length === 1 ? lookup[0] : declared;
+		return { object: child.name, field };
 	}
 
 	/** The org snapshot of the project a file belongs to. */
