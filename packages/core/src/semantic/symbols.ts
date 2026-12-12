@@ -20,6 +20,11 @@ export type SemanticSymbol =
 	| {
 			readonly kind: "api";
 			readonly span: Span;
+			/** The whole member, in the script `span` names, when it is known. */
+			readonly declaration?: {
+				readonly offset: number;
+				readonly length: number;
+			};
 			readonly name: string;
 			/** The component's script. */
 			readonly component: string;
@@ -65,8 +70,11 @@ export function spanOf(symbol: SemanticSymbol): Span {
 		case "object":
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "field":
-		case "api":
 			return symbol.span;
+		case "api":
+			return symbol.declaration
+				? { ...symbol.span, declaration: symbol.declaration }
+				: symbol.span;
 		case "named": {
 			const { file, offset, length } = symbol.definition;
 			return { file, offset, length };

@@ -515,6 +515,7 @@ function apiOf(
 		.map((api) => ({
 			kind: "api",
 			span: { file: component, offset: api.offset, length: api.length },
+			...(api.declaration ? { declaration: api.declaration } : {}),
 			name: api.name,
 			component,
 		}));

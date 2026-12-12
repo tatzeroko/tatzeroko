@@ -14,6 +14,7 @@ import {
 	readSpanText,
 	resolveDocumentPosition,
 	type ServerContext,
+	toDefinitionResults,
 	toLocations,
 } from "./context";
 import {
@@ -66,7 +67,10 @@ const decorateDefinition = ({
 				shouldReturnNavigationResult(state.options, service, file, span),
 			);
 
-		return toLocations(definitions, readSpanText(state, service.readText));
+		return toDefinitionResults(
+			definitions,
+			readSpanText(state, service.readText),
+		);
 	});
 };
 
