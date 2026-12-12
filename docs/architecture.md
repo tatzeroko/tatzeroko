@@ -56,6 +56,10 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 
 ## Rust builds (experimental)
 
+This section describes what is implemented today. The accepted direction,
+a Rust-first engine that becomes the default subsystem by subsystem once
+reliability gates pass, is [decision 9](decisions/0009-rust-first-engine.md).
+
 `tatzeroko.experimental.apexFactsBackend` chooses which build extracts Apex
 facts while the workspace is indexed: TypeScript (the default and the
 reference), the native addon or WebAssembly.
@@ -89,8 +93,11 @@ universal, with no addon: VS Code installs it where no target matches, and
 there `native` reports that it cannot load. Linux addons name their C library
 (`tatzeroko.linux-x64-gnu.node`, `-musl`), as a glibc build does not load on
 musl, and the server picks by what Node reports. Glibc builds need 2.28 at
-most. Releases still publish the universal VSIX without Rust builds
-(`--no-rust`) until per-platform publishing is decided.
+most. A release publishes all nine: `release.extensions.yml` calls
+`vsix-targets.yml`, which builds and tests them, and publishes the same files,
+checked against the `SHA256SUMS` packaging wrote. Each VSIX's build record
+(`<vsix>.json`) names its revision, the Rust toolchain, the `Cargo.lock` hash
+and each Rust build's SHA-256.
 
 ## Org schemas
 

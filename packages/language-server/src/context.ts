@@ -3,7 +3,9 @@ import { ORG_DOCUMENT_SCHEME, type Span } from "@tatzeroko/core";
 import type {
 	Connection,
 	Location,
+	LocationLink,
 	Position,
+	Range,
 	TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -103,8 +105,64 @@ export const resolveDocumentPosition = (
 export const toLocations = async (
 	spans: ReadonlyArray<Span>,
 	readText: (file: string) => Promise<string | undefined>,
-): Promise<Location[]> => {
-	const locations: Location[] = [];
+): Promise<Location[]> =>
+	(await locateSpans(spans, readText)).map(({ uri, span, document }) => ({
+		uri,
+		range: rangeIn(document, span.offset, span.length),
+	}));
+
+/**
+ * Converts definition spans to LSP definition results. A span whose symbol
+ * has a wider declaration becomes a `LocationLink`: the declaration is the
+ * target range, and the name is the target selection range.
+ *
+ * VS Code shows definitions from several providers once when their target
+ * URI and `range` are the same, and selects `targetSelectionRange`: see
+ * `ReferencesModel` in `src/vs/editor/contrib/gotoSymbol/browser`
+ * (`referencesModel.ts`), which compares `LocationLink.range`. A provider's
+ * `Location` becomes a link whose `range` is its range (`DefinitionLink` in
+ * `extHostTypeConverters.ts`). So another provider's answer on the same
+ * declaration is shown once, while the selection is still the name. When no
+ * span has a declaration, the result is the same `Location`s as before.
+ */
+export const toDefinitionResults = async (
+	spans: ReadonlyArray<Span>,
+	readText: (file: string) => Promise<string | undefined>,
+): Promise<Location[] | LocationLink[]> => {
+	const located = await locateSpans(spans, readText);
+	if (!located.some(({ span }) => span.declaration)) {
+		return located.map(({ uri, span, document }) => ({
+			uri,
+			range: rangeIn(document, span.offset, span.length),
+		}));
+	}
+
+	return located.map(({ uri, span, document }) => {
+		const selection = rangeIn(document, span.offset, span.length);
+		const declaration = span.declaration;
+		return {
+			targetUri: uri,
+			targetRange: declaration
+				? rangeIn(document, declaration.offset, declaration.length)
+				: selection,
+			targetSelectionRange: selection,
+		};
+	});
+};
+
+/** A span's target, and the document its range is read in. */
+type LocatedSpan = {
+	readonly uri: string;
+	readonly span: Span;
+	readonly document: TextDocument;
+};
+
+/** Resolves each span's target, reading each file once; unreadable ones are left out. */
+const locateSpans = async (
+	spans: ReadonlyArray<Span>,
+	readText: (file: string) => Promise<string | undefined>,
+): Promise<LocatedSpan[]> => {
+	const located: LocatedSpan[] = [];
 	const targetDocuments = new Map<string, TextDocument>();
 
 	for (const span of spans) {
@@ -122,17 +180,20 @@ export const toLocations = async (
 			targetDocuments.set(uri, targetDocument);
 		}
 
-		locations.push({
-			uri,
-			range: {
-				start: targetDocument.positionAt(span.offset),
-				end: targetDocument.positionAt(span.offset + span.length),
-			},
-		});
+		located.push({ uri, span, document: targetDocument });
 	}
 
-	return locations;
+	return located;
 };
+
+const rangeIn = (
+	document: TextDocument,
+	offset: number,
+	length: number,
+): Range => ({
+	start: document.positionAt(offset),
+	end: document.positionAt(offset + length),
+});
 
 const isOrgDocument = (file: string): boolean =>
 	file.startsWith(`${ORG_DOCUMENT_SCHEME}:`);

@@ -3,6 +3,9 @@
 Status: **accepted** (2026-12-10): the workspace, bindings and conformance contract, and Apex facts as the
 first subsystem. Builds on [decision 7](0007-rust-core-option.md).
 
+[Decision 9](0009-rust-first-engine.md) (2026-12-11) sets the direction beyond it. TypeScript core stays the
+reference and the fallback below for each subsystem until that subsystem passes decision 9's reliability gates.
+
 ## Decision
 
 - One Cargo workspace at the repository root, pinned by `rust-toolchain.toml`. Every crate is private: version

@@ -11,8 +11,8 @@ import { assertTypedProbe } from "../typed-probe";
 // - Tatzeroko: component tags in templates, beside Salesforce's own answers,
 //   and in scripts, through TypeScript 7's middleware, Apex imports, their
 //   types and diagnostics.
-// - Both: an attribute that sets an `@api` member, at the same line, so this
-//   suite cannot tell them apart; core's `lwc-api.test.ts` covers Tatzeroko's.
+// - Both: an attribute that sets an `@api` member, which both answer with the
+//   member's declaration, so VS Code shows one place.
 //
 // Nothing is activated by the tests: VS Code activates each extension on its
 // own events, as for a user, and readiness is waited for, within bounds.
@@ -30,20 +30,26 @@ const STARTUP_MS = 90_000;
 type Answer = vscode.Location | vscode.LocationLink;
 
 /**
- * File and 1-based line of each place VS Code shows. It merges only answers
- * with the same file and range, so two answers on one line with different
- * ranges are listed twice, as the user sees them.
+ * File and 1-based line of each place VS Code shows. `ReferencesModel` in
+ * `src/vs/editor/contrib/gotoSymbol/browser/referencesModel.ts` groups and
+ * merges by URI and `LocationLink.range`, the target range; a `Location` is
+ * such a link with the same range and selection. The selection range only
+ * decides what is selected after the jump, so it must not be the merge key.
  */
 const places = (answers: ReadonlyArray<Answer>) => {
 	const shown = new Map<string, string>();
 	for (const answer of answers) {
-		const [uri, range] =
+		const [uri, range, selection] =
 			"targetUri" in answer
-				? [answer.targetUri, answer.targetSelectionRange ?? answer.targetRange]
-				: [answer.uri, answer.range];
+				? [
+						answer.targetUri,
+						answer.targetRange,
+						answer.targetSelectionRange ?? answer.targetRange,
+					]
+				: [answer.uri, answer.range, answer.range];
 		shown.set(
 			`${uri.toString()}#${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`,
-			`${path.basename(uri.fsPath)}:${range.start.line + 1}`,
+			`${path.basename(uri.fsPath)}:${selection.start.line + 1}`,
 		);
 	}
 	return [...shown.values()];
@@ -158,15 +164,15 @@ suite("with Salesforce's extensions and TypeScript 7", () => {
 		assert.ok(found.includes("contactCard.html:1"), `${found}`);
 	});
 
-	test("Both: an attribute leads to the @api member it sets", async () => {
+	test("Both: an attribute leads to the @api member it sets, shown once", async () => {
+		// Both answer with the member's declaration as the target range, so VS
+		// Code shows the place once; Tatzeroko's selection is still the name.
 		const found = await poll(
 			() => definitionsAt(template, "contact-id="),
-			(list) => list.includes("contactCard.js:4"),
+			(list) => list.length === 1 && list[0] === "contactCard.js:4",
 		);
-		// Both answer on this line, with different ranges, so VS Code lists the
-		// place twice; see the pull request that added this suite.
 		console.log(`contact-id: ${found}`);
-		assert.ok(found.includes("contactCard.js:4"), `${found}`);
+		assert.deepStrictEqual(found, ["contactCard.js:4"]);
 	});
 
 	suite("in a script", () => {
