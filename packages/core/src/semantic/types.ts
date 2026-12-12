@@ -10,6 +10,11 @@ export type Span = {
 	readonly file: string;
 	readonly offset: number;
 	readonly length: number;
+	/**
+	 * The whole declaration this span is the name of, when it is wider than
+	 * the name: `@api contactId;` for `contactId`.
+	 */
+	readonly declaration?: { readonly offset: number; readonly length: number };
 };
 
 /** How a use reaches the declaration asked about. */
