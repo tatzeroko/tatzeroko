@@ -292,22 +292,55 @@ describe("names in inline SOQL", () => {
 		expect(at("x = [Selected|Ids[0]];")).toBeUndefined();
 	});
 
-	it("answers nothing for a query that is not one or not closed yet", () => {
+	it("reads inline queries, not query text in a string", () => {
 		// Query text in an Apex string.
 		expect(
 			at("Database.query('[SELECT Na|me FROM Account]');"),
-		).toBeUndefined();
-		// While typing: no closing bracket yet, so Apex's later one is not taken.
-		expect(
-			at("x = [SELECT Id, Na|me FROM Account WHERE \ny = arr[0];"),
-		).toBeUndefined();
-		// An unclosed bind index pairs with the query's bracket: still nothing.
-		expect(
-			at("x = [SELECT Id FROM Account WHERE Id = :ids[ AND Nam|e = 'a'];"),
 		).toBeUndefined();
 		// A string left open runs to the end of its line, not of the query.
 		expect(
 			at("x = [SELECT Id, Na|me\n FROM Account\n WHERE Name = 'a\n];"),
 		).toMatchObject({ path: ["Name"] });
+	});
+
+	it("reads an unclosed query up to the end of its statement", () => {
+		const name = {
+			kind: "field",
+			object: "Account",
+			path: ["Name"],
+			segment: 0,
+		};
+		expect(at("x = [SELECT Na|me FROM Account")).toEqual(name);
+		expect(at("x = [SELECT Id, Owner.Na|me FROM Account WHERE")).toMatchObject({
+			object: "Account",
+			path: ["Owner", "Name"],
+			segment: 1,
+		});
+		// A later group in the statement (`arr[0]`) is not the query's close.
+		expect(
+			at("x = [SELECT Id, Na|me FROM Account WHERE \ny = arr[0];"),
+		).toEqual(name);
+		// After the statement's `;`, Apex is not the query's.
+		expect(
+			at("x = [SELECT Id FROM Account\n; String na|me = 'x';"),
+		).toBeUndefined();
+		// A query after the statement is read as usual.
+		expect(
+			at("x = [SELECT Id FROM Account\n; y = [SELECT Na|me FROM Contact];"),
+		).toMatchObject({ object: "Contact", path: ["Name"] });
+		// Without FROM the object is undecided, as in a closed query.
+		expect(at("x = [SELECT Na|me")).toEqual({ kind: "other" });
+		// The control: a closed query answers as before.
+		expect(at("x = [SELECT Na|me FROM Account];")).toEqual(name);
+	});
+
+	it("does not guess inside an unclosed subquery or an unclosed bind", () => {
+		expect(
+			at("x = [SELECT Id, (SELECT LastNa|me FROM Contacts FROM Account];"),
+		).toBeUndefined();
+		// An unclosed bind index pairs with the query's bracket: still nothing.
+		expect(
+			at("x = [SELECT Id FROM Account WHERE Id = :ids[ AND Nam|e = 'a'];"),
+		).toBeUndefined();
 	});
 });

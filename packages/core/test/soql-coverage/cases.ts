@@ -999,7 +999,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Account> r = [SELECT |Name FROM Account WHERE\n",
 		expect: ["Account.Name"],
 		note: "no closing bracket (class braces still close)",
-		known: "#151",
 	},
 	{
 		id: "I2",

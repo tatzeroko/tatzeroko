@@ -1,6 +1,6 @@
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import { matchBrackets } from "../syntax/brackets";
-import { isWord, readInlineQuery } from "../syntax/read-bodies";
+import { groupEnd, isWord, readInlineQuery } from "../syntax/read-bodies";
 import { Clause, Flag, Syntax, type SyntaxTree } from "../syntax/tree";
 
 /** What a name in an inline SOQL query stands for. */
@@ -52,8 +52,11 @@ const KEYWORDS = new Set(
  * aliases, and wherever the object is not plain (TYPEOF, a dotted FROM outside
  * a child subquery or naming another parent than the outer query's, a FROM
  * left unfinished, or a child-relationship subquery whose parent query has no
- * readable FROM). Undefined outside closed queries, in bind expressions
- * (`:name`), which are Apex, and in SOSL.
+ * readable FROM). Undefined outside inline queries, in bind expressions
+ * (`:name`), which are Apex, in SOSL, and in an unclosed subquery. A query
+ * left unclosed while typing is read up to the end of its statement, so its
+ * names are answered from the text it already has; the strict reading of a
+ * query submitted for evaluation is unchanged.
  *
  * The query is read from tokens by the body reader, so comments and strings
  * never count as SOQL, and subqueries nest at any depth. `tokens` and
@@ -82,28 +85,43 @@ export function soqlAt(
 }
 
 /**
- * The `[` of the outermost closed query holding an offset, either bracket
- * included, or -1. A query in a bind of another is read with it.
+ * The `[` of the outermost query holding an offset, either bracket included,
+ * or -1. A query in a bind of another is read with it. A query left unclosed
+ * while typing is read up to the end of its statement, as the body reader
+ * ends it; a query submitted for evaluation still needs its closing bracket.
  */
 function queryAround(
 	tokens: ReadonlyTokens,
 	pairs: Int32Array,
 	offset: number,
 ): number {
-	const { count, kind, start } = tokens;
+	const { count, kind, start, end } = tokens;
 	for (let i = 0; i < count && start[i] <= offset; i++) {
 		if (kind[i] !== LBRACKET) {
 			continue;
 		}
 		const close = pairs[i];
-		const holdsOffset = close > i && offset <= start[close];
-		if (holdsOffset && isWord({ tokens }, i + 1, "select")) {
+		if (close > i) {
+			const holdsOffset = offset <= start[close];
+			if (holdsOffset && isWord({ tokens }, i + 1, "select")) {
+				return i;
+			}
+			// Nothing inside a group that ends before the offset holds it.
+			if (!holdsOffset) {
+				i = close;
+			}
+			continue;
+		}
+		if (!isWord({ tokens }, i + 1, "select")) {
+			continue;
+		}
+		// No closing bracket yet: the query ends where its statement does.
+		const boundary = groupEnd({ tokens, pairs }, i + 1, count);
+		const last = boundary - 1;
+		if (offset <= end[last]) {
 			return i;
 		}
-		// Nothing inside a group that ends before the offset holds it.
-		if (close > i && !holdsOffset) {
-			i = close;
-		}
+		i = last;
 	}
 	return -1;
 }
@@ -113,6 +131,11 @@ function placeIn(tree: SyntaxTree, offset: number): SoqlPlace | undefined {
 	const { tokens } = tree;
 	const query = innermostAt(tree, offset);
 	if (query < 0) {
+		return undefined;
+	}
+	// A root query left unclosed while typing is answered from the text it
+	// has; an unclosed subquery has no certain end, so nothing inside it is.
+	if (query !== 0 && tree.has(query, Flag.Unclosed)) {
 		return undefined;
 	}
 	let top = query;

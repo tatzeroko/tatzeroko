@@ -1319,10 +1319,15 @@ function closeGroup(
  * level. A `{` after `>` or `]` opens `new T<…>{…}` or `new T[]{…}` values
  * (the resolver's `isInitializer` rule), which belong to the group.
  */
-function groupEnd(reader: Reader, from: number, stop: number): number {
+export function groupEnd(
+	group: { readonly tokens: ReadonlyTokens; readonly pairs: Int32Array },
+	from: number,
+	stop: number,
+): number {
+	const { tokens, pairs } = group;
 	for (let i = from; i < stop; i++) {
-		const tokenKind = kindAt(reader, i);
-		const previousKind = kindAt(reader, i - 1);
+		const tokenKind = tokens.kind[i];
+		const previousKind = tokens.kind[i - 1];
 		const isInitializer =
 			tokenKind === LBRACE &&
 			(previousKind === GT || previousKind === RBRACKET);
@@ -1332,7 +1337,7 @@ function groupEnd(reader: Reader, from: number, stop: number): number {
 		) {
 			return i;
 		}
-		const close = reader.pairs[i];
+		const close = pairs[i];
 		if (
 			close > i &&
 			close < stop &&
