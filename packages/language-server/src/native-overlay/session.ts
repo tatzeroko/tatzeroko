@@ -8,7 +8,11 @@ import {
 	type NativeProject,
 	type NativeSnapshot,
 } from "./native-api";
-import type { OverlayContext, OverlayState } from "./types";
+import type {
+	NativeOverlayOptions,
+	NativeSession,
+	OverlayContext,
+} from "./types";
 import { createVirtualFileSystem } from "./virtual-fs";
 
 /** What one snapshot update tells TypeScript 7 about files. */
@@ -53,7 +57,7 @@ export const getProject = async (
 			return undefined;
 		}
 		if (state.generation !== generation) {
-			closeSession(api);
+			closeApi(api);
 			return undefined;
 		}
 		session = { api };
@@ -62,7 +66,7 @@ export const getProject = async (
 
 	const shouldInvalidateAll = isNewSession || state.isStale;
 	if (shouldInvalidateAll) {
-		closeOtherSessions(state, configFile);
+		closeOtherSessions(context, configFile);
 	}
 
 	await recordCreatedFolders(state, isNewSession);
@@ -103,7 +107,7 @@ export const getProject = async (
 		const replaced = session.snapshot;
 		session.snapshot = snapshot;
 		if (replaced && replaced !== snapshot) {
-			await releaseSnapshot(context, replaced);
+			await releaseSnapshot(context.options, replaced);
 			// Closing the session meanwhile also disposed the new snapshot.
 			if (state.generation !== generation) {
 				return undefined;
@@ -171,7 +175,7 @@ const openFilesMissingOnDisk = (
  * snapshots, so it is logged and the query goes on.
  */
 const releaseSnapshot = async (
-	{ options }: OverlayContext,
+	options: NativeOverlayOptions,
 	snapshot: NativeSnapshot,
 ): Promise<void> => {
 	try {
@@ -219,7 +223,7 @@ const startSession = async (
 
 		const userConfig = parseJsonc(readFileSync(configFile, "utf8"));
 		if (!userConfig) {
-			closeSession(api);
+			closeApi(api);
 			return undefined;
 		}
 
@@ -230,25 +234,48 @@ const startSession = async (
 		);
 		return api;
 	} catch (error) {
-		closeSession(api);
+		closeApi(api);
 		throw error;
 	}
 };
 
 /**
- * Closing disposes the session's snapshot, then stops its server, which frees
- * everything it held.
+ * Frees a session the overlay no longer uses: its newest snapshot first, then
+ * its server. The snapshot is released here rather than left to `api.close()`,
+ * which neither the caller awaits nor checks: a close that is slow or never
+ * settles must not keep the snapshot's project, symbol and type registries
+ * alive, once per session the overlay has replaced.
  */
-const closeSession = (api: NativeApi) => {
+const closeSession = (
+	{ options }: OverlayContext,
+	session: NativeSession,
+): void => {
+	const snapshot = session.snapshot;
+	session.snapshot = undefined;
+	void (async () => {
+		try {
+			if (snapshot) {
+				await releaseSnapshot(options, snapshot);
+			}
+		} finally {
+			// Closing is best effort: the session is abandoned either way.
+			await session.api.close().catch(() => undefined);
+		}
+	})().catch(() => undefined);
+};
+
+/** Stops a session's server. For an api that never got a session of its own. */
+const closeApi = (api: NativeApi) => {
 	// Closing is best effort: the session is abandoned either way.
 	void api.close().catch(() => undefined);
 };
 
-const closeOtherSessions = (state: OverlayState, configFile: string) => {
+const closeOtherSessions = (context: OverlayContext, configFile: string) => {
+	const { state } = context;
 	for (const [otherConfigFile, session] of state.sessions) {
 		if (otherConfigFile !== configFile) {
 			state.sessions.delete(otherConfigFile);
-			closeSession(session.api);
+			closeSession(context, session);
 		}
 	}
 };
@@ -257,11 +284,13 @@ const closeOtherSessions = (state: OverlayState, configFile: string) => {
  * Closes every session. The next query starts afresh, and work still running
  * against a closed session finds the generation changed.
  */
-export const closeAllSessions = (state: OverlayState): void => {
-	for (const session of state.sessions.values()) {
-		closeSession(session.api);
-	}
+export const closeAllSessions = (context: OverlayContext): void => {
+	const { state } = context;
+	const sessions = [...state.sessions.values()];
 	state.sessions.clear();
+	for (const session of sessions) {
+		closeSession(context, session);
+	}
 	state.isStale = true;
 	state.generation++;
 };

@@ -67,7 +67,7 @@ export const createNativeOverlay = (
 			// A session's config maps the modules it started with; a new module
 			// needs a new config, so the session must start again.
 			if (haveModulesChanged) {
-				closeAllSessions(state);
+				closeAllSessions(context);
 			}
 		},
 
@@ -84,7 +84,7 @@ export const createNativeOverlay = (
 		dispose: () => {
 			state.isDisposed = true;
 			clearTimeout(state.idleTimer);
-			closeAllSessions(state);
+			closeAllSessions(context);
 		},
 	};
 };
