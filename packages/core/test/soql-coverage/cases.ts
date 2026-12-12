@@ -1126,7 +1126,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "String s = [SELECT Name FROM Account LIMIT 1].|Name;",
 		expect: ["Account.Name"],
 		note: "field directly on a single-row query; valid: lwc-recipes TestContactController.cls:22",
-		known: "#134",
 	},
 	{
 		id: "R4",

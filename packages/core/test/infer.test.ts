@@ -616,6 +616,22 @@ describe("FileResolver: SObject fields and inline SOQL", () => {
 		]);
 	});
 
+	it("reads a field on a single-row query as the queried object's", () => {
+		// `[SELECT …].Field` is a row of the queried object, as in
+		// lwc-recipes TestContactController.cls:22 (#134).
+		expect(references("[SELECT Id FROM Order__c LIMIT 1].|Total__c;")).toEqual([
+			"field Order__c.Total__c",
+		]);
+		expect(
+			valueBefore("[SELECT Id FROM Order__c LIMIT 1].Total__c.|format();"),
+		).toBe("Decimal");
+		// A named variable is unchanged: a row answers, a list does not.
+		expect(references("Order__c o; o.|Total__c;")).toEqual([
+			"field Order__c.Total__c",
+		]);
+		expect(references("List<Order__c> rows; rows.|Total__c;")).toEqual([]);
+	});
+
 	it("names a field whose metadata gives no type, without typing it", () => {
 		expect(references("Order__c o; o.|Title;")).toEqual([
 			"field Order__c.Title",
