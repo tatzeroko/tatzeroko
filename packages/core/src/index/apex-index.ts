@@ -108,7 +108,9 @@ export class ApexIndex {
 	/** Tokens of open documents, from `update`; see {@link LexedTexts}. */
 	private readonly lexed = new LexedTexts();
 
-	constructor(private model: WorkspaceModel) {}
+	constructor(private model: WorkspaceModel) {
+		this.pool.trackUnclaimed();
+	}
 
 	/**
 	 * An open document's tokens, when `text` is the text last indexed for it;
@@ -148,6 +150,7 @@ export class ApexIndex {
 		for (const [file, entry] of indexedFiles) {
 			this.store(file, entry.facts);
 		}
+		this.pool.trim();
 		this.changes++;
 	}
 
@@ -168,7 +171,12 @@ export class ApexIndex {
 		} else {
 			this.lexed.forget(file);
 		}
-		return this.replace(file, extractApexFacts(text, this.pool, tokens));
+		const changed = this.replace(
+			file,
+			extractApexFacts(text, this.pool, tokens),
+		);
+		this.pool.trim();
+		return changed;
 	}
 
 	/**
@@ -186,7 +194,9 @@ export class ApexIndex {
 		}
 
 		this.lexed.keep(file, text, tokenize(text));
-		return this.replace(file, facts);
+		const changed = this.replace(file, facts);
+		this.pool.trim();
+		return changed;
 	}
 
 	/**
@@ -209,6 +219,7 @@ export class ApexIndex {
 			this.lexed.forget(file);
 			changed = this.replace(file, facts[index]) || changed;
 		}
+		this.pool.trim();
 		return changed;
 	}
 
@@ -217,7 +228,9 @@ export class ApexIndex {
 		const previous = this.files.get(file);
 		const changed = !previous || signature(previous.facts) !== signature(facts);
 
-		this.drop(file);
+		// The pool keeps what the old facts held until `store` records the new
+		// ones, so an id both sides use is never released and reassigned.
+		this.drop(file, false);
 		this.store(file, facts);
 		if (changed) {
 			this.changes++;
@@ -234,6 +247,7 @@ export class ApexIndex {
 		if (removed) {
 			this.changes++;
 		}
+		this.pool.trim();
 		return removed;
 	}
 
@@ -844,13 +858,63 @@ export class ApexIndex {
 				this.byName.set(name, [entry]);
 			}
 		}
+		this.retain(file, facts);
+	}
+
+	/**
+	 * Records every string, id and list a file's facts hold, so that
+	 * `release` can drop the ones no other file holds. Ids are read from the
+	 * facts and not assigned again, so a body edit keeps them through
+	 * `replace`, which retains the new facts before the old ones go.
+	 */
+	private retain(file: string, facts: ApexFacts) {
+		const strings = new Set<string>();
+		const lists: ReadonlyArray<string>[] = [];
+		for (const type of facts.types) {
+			strings.add(type.name);
+			if (type.outer !== undefined) {
+				strings.add(type.outer);
+			}
+			for (const modifier of type.modifiers) {
+				strings.add(modifier);
+			}
+			for (const { name, args } of type.annotations) {
+				strings.add(name);
+				strings.add(args);
+			}
+			for (const superType of type.superTypes) {
+				strings.add(superType);
+			}
+			lists.push(type.modifiers);
+			for (const member of type.members) {
+				strings.add(member.name);
+				strings.add(member.type);
+				for (const modifier of member.modifiers) {
+					strings.add(modifier);
+				}
+				for (const { name, args } of member.annotations) {
+					strings.add(name);
+					strings.add(args);
+				}
+				for (const param of member.params) {
+					strings.add(param.name);
+					strings.add(param.type);
+				}
+				if (member.modifiers.length > 0) {
+					lists.push(member.modifiers);
+				}
+			}
+		}
+		this.pool.retain(file, strings, new Set(facts.symbols), lists);
 	}
 
 	/**
 	 * Removes a file's types from both maps; false when it was not indexed.
 	 * Does not touch the declaration version or the hierarchy cache.
+	 * `release` is false while the same file is being re-stored, because the
+	 * new facts may hold the same ids and strings.
 	 */
-	private drop(file: string): boolean {
+	private drop(file: string, release = true): boolean {
 		const entry = this.files.get(file);
 		if (!entry) {
 			return false;
@@ -867,6 +931,9 @@ export class ApexIndex {
 			} else {
 				this.byName.delete(name);
 			}
+		}
+		if (release) {
+			this.pool.release(file);
 		}
 		return true;
 	}

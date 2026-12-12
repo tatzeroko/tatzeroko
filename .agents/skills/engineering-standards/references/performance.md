@@ -27,7 +27,9 @@ In rough order of preference:
    bookkeeping is simpler than the cost it saves.
 4. Bounded concurrency for I/O, with a named limit.
 5. Caching, with a clear owner, size bound and invalidation rule.
-6. Native code or another language, only after the above.
+6. Native code or another language, only after the above, and behind
+   coarse operations that keep their data on the native side (see
+   [native integration](native-integration.md#crossing-cheaply)).
 
 None of these is a default. Each must be justified by the measurement. Report
 the measurement and proposed remedy before implementing 5 or 6, or any change
@@ -68,6 +70,29 @@ imported constant into a property read, and a bundler may not inline it.
   is not hidden by noise in another.
 - Measure on an otherwise idle machine. Running reviews, test suites or other
   measurements at the same time invalidates the result.
+
+## Across languages and threads
+
+- Measure the native part alone (a Rust benchmark harness such as criterion)
+  to find where its time goes, and the whole path through the host to judge
+  it: crossing, conversion and decoding included.
+- With threads, report CPU time beside wall-clock time. A thread count that
+  saves no wall-clock time but costs CPU is not a gain.
+- Memory has several meters that disagree: the JavaScript heap, external
+  memory, the native allocator's retained pages, WebAssembly linear memory
+  (which never shrinks) and RSS. Say which one you measured. Native results
+  held by JavaScript are released only when finalizers run, on a later
+  event-loop turn, so a synchronous probe overstates retention; yield as the
+  real host does.
+- Report a structure's own retained size (`heap_bytes` or the like) when a
+  change is about memory, so the claim does not rest on RSS alone.
+- An unexplained improvement is a finding to explain, not a result to
+  credit. A speed-up after switching to the native build came from a
+  difference in representation: core's extractor gave one kind of
+  declaration a frozen shared array, which slowed the resolver's loops, and
+  the native decoder gave a plain one. Profiling found it, and core was fixed
+  (#210; its commit message records the isolation, whose probe is
+  *checkpoint only*).
 
 ## Reporting
 

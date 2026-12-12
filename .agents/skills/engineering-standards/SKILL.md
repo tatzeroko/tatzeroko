@@ -1,9 +1,9 @@
 ---
 name: engineering-standards
-description: Engineering standards for writing, refactoring and reviewing TypeScript code - function-oriented architecture, when a class is the clearer contract, small composition roots, decorate*/create* conventions, explicit state and async boundaries, naming, JSDoc grounded in behaviour, readable performance-sensitive code, evidence-driven performance, and a human-directed workflow for completing architectural prototypes. Use when adding or changing production code, restructuring modules, completing a human prototype, reviewing code for readability or maintainability, or planning a refactor. Not needed for documentation-only or configuration-only changes.
+description: Engineering standards for writing, refactoring and reviewing Rust and TypeScript code - language-independent principles (explicit composition, owned state, honest documentation, evidence-driven performance, behavioural verification) with focused references for idiomatic Rust (ownership, typed IDs, errors, compact data, threads and locks), native integration through napi-rs and wasm-bindgen (thin bindings, persistent engines, lifecycle, platforms, migrating subsystems), incremental computation, language tooling (lossless syntax, error recovery, UTF-16 offsets, differential testing, fuzzing) and TypeScript conventions (factories, decorate*/create*, async boundaries, JSDoc). Use when adding or changing production code in crates or packages, designing a Rust subsystem or binding, changing a parser or index, restructuring modules, completing a human prototype, reviewing code, or planning a refactor or optimisation. Not needed for documentation-only or configuration-only changes.
 license: Apache-2.0
 metadata:
-  version: "0.2"
+  version: "0.3"
 ---
 
 # Engineering standards
@@ -13,15 +13,15 @@ codebase: small cohesive modules, explicit dependencies, readable control flow
 and documentation that explains intent. Correctness and existing behaviour come
 first; readability second; performance through evidence, never by guesswork.
 
-These are principles with sensible defaults, not lint rules. Formatters and
-linters enforce what they can; the rest needs judgement. Where a default would
-make a particular piece of code harder to read, or measurably slower, depart
-from it there and say why. "It might be faster" is not a reason; a
+These are principles with sensible defaults, not lint rules. Where a default
+would make a particular piece of code harder to read, or measurably slower,
+depart from it there and say why. "It might be faster" is not a reason; a
 measurement is.
 
-These standards are general. Project-specific constraints, commands and
+The principles below hold for every language; the references hold language
+conventions and specialised subjects. Project constraints, commands and
 reference implementations live in the repository's `AGENTS.md`, which takes
-precedence where the two differ.
+precedence; architectural decisions live in its decision records.
 
 ## Choose what to read
 
@@ -29,97 +29,106 @@ Load only what the task needs. For a small change, this file is enough.
 
 | Task | Read |
 |---|---|
-| New module, service, factory or registration code | [architecture](references/architecture.md) |
-| Naming, types, control flow, error handling | [typescript](references/typescript.md) |
-| Writing or reviewing JSDoc and comments | [documentation](references/documentation.md) |
+| New module, service, crate, factory or registration code; state across boundaries | [architecture](references/architecture.md) |
+| TypeScript: naming, types, control flow, error handling | [typescript](references/typescript.md) |
+| Rust: ownership, types, errors, data layout, threads, locks, dependencies | [rust](references/rust.md) |
+| Code that crosses between Rust and JavaScript, ships a native build, or migrates a subsystem | [native integration](references/native-integration.md) |
+| Caches, revisions, reparsing: anything that recomputes less after a change | [incremental computation](references/incremental.md) |
+| Lexers, parsers, syntax trees, semantic models, positions | [language tooling](references/language-tooling.md) |
+| Writing or reviewing doc comments | [documentation](references/documentation.md) |
 | Refactoring, completing a prototype, scope questions, reporting | [workflow](references/workflow.md) |
 | Choosing and running checks, behaviour comparison | [verification](references/verification.md) |
 | Anything motivated by speed or memory | [performance](references/performance.md) |
 
-The [examples](examples/) are short, self-contained illustrations of the
-approved patterns. Read one when its pattern is the one you are about to write.
+The [examples](examples/) illustrate the TypeScript patterns; for Rust,
+`AGENTS.md` names reference files in the crates.
+
+References mark what they draw from this repository: **Decided** (a decision
+record; changing it is the human's call), **Measured** (a finding, with its
+source; evidence for a choice, not a rule) and **Proposal** (not adopted; do
+not build towards it unasked). A finding whose scripts are not in the
+repository is marked *checkpoint only*: it cannot be reproduced from here.
 
 ## Core principles
 
 **Architecture**
 
-- Prefer functions, explicit arguments and composition; use a class when its
-  fields and methods are the contract. Never convert one form into the other
-  mechanically, and consume external classes naturally.
-- Keep entry points small. Startup and composition stay visible in one place.
-- `create*` builds something new. `decorate*` registers or extends capabilities
-  on something that already exists, as a function or as a method of a cohesive
-  service. Do not force either name onto other code.
-- Stateful services are factories that keep instance-specific state private
-  behind a small public API. A plain closure suffices when the logic fits in
-  the factory; use a typed `{ options, state }` context when several modules'
-  functions share the state.
-- No singletons or module-level mutable state, unless a host's lifecycle forces
-  sharing; then keep it in one place and document its owner, lifetime and why.
-- Separate stable dependencies (`options`) from mutable runtime state
-  (`state`). Give a function the narrowest input it needs, not the whole
-  context by reflex; pass `state` itself when it needs values that change
-  later.
-- Never hold replaceable state across a boundary where it can change: from
-  registration to use, or across an `await`. Reading it at the top of a
-  synchronous function is fine. After an `await`, re-check what concurrent
-  changes could have affected.
-- No functional ceremony either: no pipe/compose helpers, currying, point-free
-  chains or monadic wrappers. Plain imperative code is fine when it reads
-  better.
-- Organise modules around responsibilities. An abstraction must hide real
-  complexity, establish a useful boundary or remove demonstrated duplication;
-  a helper that only renames or forwards earns nothing.
-- A package's entry point names what it exports. A private package exports
-  only what other packages use; its own tests import from modules.
+- Choose the form whose shape is the contract: functions and explicit
+  arguments for coordination, a type with methods when its fields and
+  invariants are the contract. Never convert one form into the other
+  mechanically.
+- Keep entry points small; startup and composition stay visible in one place.
+- Separate pure computation from the hosts that drive it. Computation takes
+  data and returns data; hosts read files, schedule work and own lifetimes.
+- State has one owner. No singletons or module-level mutable state unless a
+  host's lifecycle forces it; then document its owner, lifetime and why.
+  Separate stable dependencies (`options`) from mutable state (`state`).
+- Across an `await`, a lock's release or a call into another runtime, keep
+  only owned or immutable snapshots, and re-read mutable state afterwards.
+  Never hold a lock across one, and never let a callback re-enter state that
+  is mid-change. See
+  [architecture](references/architecture.md#state-across-boundaries).
+- Whatever starts a thread, process or timer, or holds a native resource, has
+  an explicit path that stops and releases it, and its owner calls it.
+- No ceremony: no pipe/compose helpers, currying, monadic wrappers, or traits
+  and interfaces with one implementation and no boundary to mark.
+- An abstraction must hide real complexity, establish a useful boundary or
+  remove demonstrated duplication. A package's or crate's public surface
+  names what it exports, and only what others use.
 
 **Code**
 
-Apply these rules to code you write or change; do not restyle untouched code,
-unless the task is a code-quality pass over that package.
+Apply these to code you write or change; do not restyle untouched code unless
+the task is a code-quality pass.
 
-- Names state intent: `sourceFile`, `remainingFiles`, `consecutiveFailures`,
-  `shouldReturnNavigationResult`. Booleans read as yes/no questions (`is`,
-  `has`, `can`, `should`, and the like), but a prefix does not repair a name
-  that says the wrong thing. Short names only in narrow, conventional scopes.
-- Always brace conditional and loop bodies. Prefer early returns. Separate the
-  stages of a longer function with blank lines. Avoid nested ternaries. In a
-  tight scanning loop, group by idea rather than spacing out every guard.
-- Name operational limits and defaults as constants, one per meaning: two
-  limits that happen to share a value get two names. Name other literals,
-  such as patterns, when the name adds intent or removes duplication.
-- Types are explicit at module and API boundaries, inferred locally. No `any`,
-  no assertions or non-null assertions without a reason, no suppressed type
-  errors.
-- Prefer structured data and existing utilities to string round-trips; use a
-  regular expression for a bounded textual pattern. Distinguish expected
-  failures from unexpected ones; never swallow the unexpected silently.
+- Names state intent (`remainingFiles`, `consecutiveFailures`); booleans read
+  as yes/no questions. Short names only in narrow, conventional scopes.
+- Prefer early returns; separate a longer function's stages with blank lines.
+- Name operational limits as constants, one per meaning.
+- Types are explicit at module, API and language boundaries, inferred
+  locally. Never silence the type checker.
+- Prefer structured data to string round-trips. Expected failures are part of
+  the contract; never swallow unexpected ones. Validate external input once,
+  where it enters.
 
 **Documentation**
 
-- JSDoc for public functions, factories and types, and for internal code whose
-  contract, ordering, lifecycle or optimisation is not obvious.
-- Explain intent, constraints and why. Never restate the name, never narrate
-  history, never promise more than the code guarantees.
-- Every claim must be true of the final code; check summaries of an
-  algorithm branch by branch.
+- Document public items, and code whose contract, ordering, lifecycle,
+  invariant or optimisation is not obvious. Explain intent and why; never
+  restate the name, narrate history or promise more than the code does.
+- Every claim must be true of the final code; check summaries branch by
+  branch.
 
 **Performance**
 
-- Preserve existing intentional optimisations; understand them before moving
-  them.
-- Optimise only with evidence, on equivalent workloads, measured before and
-  after. Keep optimisation out of structural refactors.
-- A structural change in a hot path can change the generated code. Measure it,
-  and accept or revert it on the measurement, not on expectation.
+- Preserve intentional optimisations; understand them before moving them.
+- Optimise only with evidence, measured before and after on equivalent
+  workloads, including conversions across boundaries. Keep optimisation out
+  of structural refactors.
+
+## Languages
+
+Write each language in its own idiom. A port keeps behaviour and data
+representation, not the other language's shape: no closure-factories in Rust,
+no Rust-style ownership ceremony in TypeScript.
+
+- **TypeScript:** factories returning a declared type over private state;
+  `create*` builds, `decorate*` registers; braces always, no nested ternaries,
+  no `any`. See [typescript](references/typescript.md) and
+  [architecture](references/architecture.md).
+- **Rust:** borrow by default; enums for closed sets; `Result` with a domain
+  error enum, panics only for broken invariants; no hand-written `unsafe`;
+  `clippy` pedantic clean, each `allow` with its reason. See
+  [rust](references/rust.md).
 
 ## Workflow
 
-The human owns architectural decisions. The agent explores, implements within
-the authorised scope, verifies and reports.
+The human owns architectural decisions, dependencies and the adoption of
+languages, libraries or subsystems. The agent explores, implements within the
+authorised scope, verifies and reports.
 
 1. **Explore** before changing anything: the request, existing code, history,
-   tests and repository instructions.
+   tests, decision records and repository instructions.
 2. **Respect the design.** A human prototype is the architectural reference,
    even when it does not compile. The last working implementation is the
    behavioural reference. Do not redesign without authorisation.

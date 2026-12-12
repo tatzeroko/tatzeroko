@@ -377,3 +377,47 @@ fn a_half_typed_new_leaves_the_next_statement_a_statement() {
         }
     }
 }
+
+#[test]
+fn a_comparison_in_an_unclosed_argument_list_is_not_an_assignment() {
+    // `>=` lexes as `>` and `=`; the `=` is no sign of the next statement.
+    for (src, kept) in [
+        (
+            "class C { void m() { assert(a.b >= c && a.b ",
+            "(ARG_LIST ( (BIN_EXPR (BIN_EXPR (FIELD_EXPR (NAME_REF a) . b) >= (NAME_REF c)) &&",
+        ),
+        (
+            "class C { void m() { assert(a >= c\n }\n void n() { } }",
+            "(ARG_LIST ( (BIN_EXPR (NAME_REF a) >= (NAME_REF c)))",
+        ),
+    ] {
+        let src = src.replace("\\n", "\n");
+        let t = parse_tree(&src);
+        assert_eq!(t.rebuild(&src), src);
+        let d = t.debug(&src);
+        assert!(d.contains(kept), "{src}: {d}");
+    }
+    // `>>=` is an assignment: the next statement.
+    let src = "class C {\n void m() {\n use(\n x >>= 2;\n }\n}";
+    let d = parse_tree(src).debug(src);
+    assert!(
+        d.contains("(EXPR_STMT (ASSIGN_EXPR (NAME_REF x) >>="),
+        "{d}"
+    );
+}
+
+#[test]
+fn a_name_being_typed_that_spells_a_keyword_stays_an_argument() {
+    // `Do` of `DonationSelector`, at the end of the text.
+    let src = "class C { void m() { s = (D) Test.createStub(Do";
+    let d = parse_tree(src).debug(src);
+    assert!(d.contains("(ARG_LIST ( (NAME_REF Do)"), "{d}");
+    // Without its statement's shape, a keyword is no statement either.
+    let src = "class C {\n void m() {\n make(do\n }\n}";
+    let d = parse_tree(src).debug(src);
+    assert!(!d.contains("DO_STMT"), "{d}");
+    // With it, the list ends before the statement.
+    let src = "class C {\n void m() {\n make(\n do { x(); } while (y);\n }\n}";
+    let d = parse_tree(src).debug(src);
+    assert!(d.contains("(DO_STMT do"), "{d}");
+}

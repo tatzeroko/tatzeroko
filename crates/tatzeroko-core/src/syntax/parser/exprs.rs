@@ -374,11 +374,22 @@ fn is_next_statement(p: &Parser) -> bool {
             R_BRACE | EOF => return assigns,
             R_PAREN | R_BRACK | COMMA if brackets == 0 => return false,
             SEMI if brackets == 0 => return assigns,
-            _ if brackets == 0 && is_assign(k) => assigns = true,
+            _ if brackets == 0 && is_assign(k) && !is_greater_or_equal(p, i) => assigns = true,
             _ => {}
         }
     }
     false
+}
+
+/// Whether the `=` at `i` ends `>=`, a comparison: the lexer leaves `>`
+/// alone for type arguments, so `>=` reaches the parser as `>` and `=`. After
+/// two or three joined `>`, it is `>>=` or `>>>=`, an assignment.
+fn is_greater_or_equal(p: &Parser, i: usize) -> bool {
+    let mut greater = 0;
+    while greater < i && p.kind_at(i - greater - 1) == GT && p.joint_at(i - greater - 1) {
+        greater += 1;
+    }
+    p.kind_at(i) == EQ && greater == 1
 }
 
 /// A reserved word that starts a statement and cannot start an expression,
@@ -389,6 +400,22 @@ fn starts_statement_only(kw: Kw) -> bool {
             kw,
             Kw::New | Kw::Null | Kw::True | Kw::False | Kw::This | Kw::Super
         )
+}
+
+/// Whether the reserved word here starts the statement after an unclosed
+/// argument list: one that only starts statements, followed by what its
+/// statement needs (`if (`, `do {`, `switch on`). At the end of the text it
+/// is a name still being typed (`Do` of `DonationSelector`), not a statement.
+fn starts_statement_here(p: &Parser) -> bool {
+    if !p.at(IDENT) || !starts_statement_only(p.nth_kw(0)) || p.nth(1) == EOF {
+        return false;
+    }
+    match p.nth_kw(0) {
+        Kw::If | Kw::While | Kw::For => p.nth(1) == L_PAREN,
+        Kw::Do | Kw::Try => p.nth(1) == L_BRACE,
+        Kw::Switch => p.nth_kw(1) == Kw::On,
+        _ => true,
+    }
 }
 
 /// `( args )`. In `new T(Name = value)` (sobject constructors), `Name =` is a field, not a reference.
@@ -405,7 +432,7 @@ fn arg_list(p: &mut Parser, field_assignments: bool) {
         if matches!(p.current(), SEMI | L_BRACE | R_BRACE | EOF) {
             break;
         }
-        if p.at(IDENT) && starts_statement_only(p.nth_kw(0)) {
+        if starts_statement_here(p) {
             break;
         }
         let is_field_assignment = field_assignments && p.at(IDENT) && p.nth(1) == EQ;

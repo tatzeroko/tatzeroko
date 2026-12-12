@@ -259,6 +259,20 @@ describe("org schema snapshot: answers", () => {
 		const completion = ws.apexCompletion(BOUND, text, text.indexOf("o.") + 2);
 		expect(completion?.items.map(({ label }) => label)).toContain("OrgOnly__c");
 	});
+
+	it("navigates and describes a field read on a single-row query", () => {
+		const ws = workspace();
+		const text =
+			"public class Probe { void m() { Date d = [SELECT Id FROM Order__c LIMIT 1].OrgOnly__c; } }";
+		ws.update(BOUND, text, true);
+		const offset = text.indexOf("OrgOnly__c");
+		expect(ws.definitions(BOUND, text, offset)).toMatchObject([
+			{ file: ORDER_DOCUMENT },
+		]);
+		expect(ws.apexHover(BOUND, text, offset)).toBe(
+			"`Order__c.OrgOnly__c`: Date\n\nFrom the schema org `00DSIM000000001` showed user `005SIM000000001`, captured 2026-12-08T02:00:00Z.",
+		);
+	});
 });
 
 describe("org schema snapshot: provenance", () => {

@@ -26,7 +26,9 @@
 //     no prepublish step.
 //  3a. The target's addon and the WebAssembly build into artifacts/.
 //  4. vsce package, then checks that every file the extension loads at run
-//     time is inside, and writes <vsix>.sha256 and <vsix>.json.
+//     time is inside, and writes <vsix>.sha256 and <vsix>.json: the VSIX's
+//     checksum, its source revision, and what its Rust builds were built
+//     from (toolchain, Cargo.lock) with each one's checksum.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -184,6 +186,10 @@ try {
 			path.join(shipped, TARGETS[target]),
 		);
 	}
+	const shippedArtifacts = [
+		...(withRust ? WASM_FILES.map((file) => `wasm/${file}`) : []),
+		...(target ? [TARGETS[target]] : []),
+	];
 
 	// 4. Package with the workspace's pinned vsce.
 	const vsce = path.join(
@@ -233,7 +239,9 @@ try {
 			`the VSIX contains files it should not: ${forbidden.join(", ")}`,
 		);
 
-	const sha256 = createHash("sha256").update(readFileSync(out)).digest("hex");
+	const sha256Of = (file) =>
+		createHash("sha256").update(readFileSync(file)).digest("hex");
+	const sha256 = sha256Of(out);
 	writeFileSync(`${out}.sha256`, `${sha256}  ${path.basename(out)}\n`);
 	const info = {
 		vsix: path.basename(out),
@@ -241,6 +249,20 @@ try {
 		version,
 		target: target ?? "universal",
 		rust: withRust,
+		...(withRust
+			? {
+					rustToolchain: /^channel\s*=\s*"([^"]+)"/m.exec(
+						readFileSync(path.join(repo, "rust-toolchain.toml"), "utf8"),
+					)?.[1],
+					cargoLock: sha256Of(path.join(repo, "Cargo.lock")),
+					artifacts: Object.fromEntries(
+						shippedArtifacts.map((file) => [
+							file,
+							sha256Of(path.join(shipped, file)),
+						]),
+					),
+				}
+			: {}),
 		revision,
 		dirty,
 		dependencies: installed,
