@@ -127,11 +127,19 @@ export function apexHoverAt(
 	}
 
 	// Salesforce's server describes workspace fields; a field only an org
-	// snapshot gives is described here, with where it came from.
+	// snapshot gives is described here, with where it came from. A child
+	// relationship no field of the object declares is described likewise.
 	const [reference, ...others] = resolver.at(offset).references;
 	if (reference?.kind === "sobjectField" && others.length === 0) {
-		const field = sobjects.field(reference.object.type, reference.field, file);
-		return field?.origin ? fieldHover(reference.object.type, field) : undefined;
+		const { object, field: name } = reference;
+		const field = sobjects.field(object.type, name, file);
+		if (field) {
+			return field.origin ? fieldHover(object.type, field) : undefined;
+		}
+		const child = sobjects.childRelationship(object.type, name, file);
+		return child
+			? `\`${name}\`: \`${child.object}\` records whose \`${child.field.name}\` is this \`${object.type}\``
+			: undefined;
 	}
 
 	const symbols = apexSymbolsOutsideSoql(indexes, file, offset, resolver);
