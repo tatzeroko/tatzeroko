@@ -241,4 +241,50 @@ describe("child relationships", () => {
 			sobjects.childRelationship("Order__c", "Lines__r", FROM_A),
 		).toBeUndefined();
 	});
+
+	it("come prefixed from a declared dependency of another namespace", () => {
+		const sobjects = new SObjectIndex(
+			new WorkspaceModel([
+				project("/a", {
+					packageDirectories: [
+						{
+							path: "app",
+							package: "App",
+							dependencies: [{ package: "Managed" }],
+						},
+					],
+				}),
+				project("/n", {
+					namespace: "ns",
+					packageDirectories: [{ path: "src", package: "Managed" }],
+				}),
+			]),
+		);
+		sobjects.update(
+			"/n/src/objects/Line__c/fields/Order__c.field-meta.xml",
+			lookup,
+		);
+		expect(
+			sobjects.childRelationship("ns__Order__c", "ns__Lines__r", FROM_A)
+				?.object,
+		).toBe("ns__Line__c");
+		expect(sobjects.childRelationshipNames("ns__Order__c", FROM_A)).toEqual([
+			"ns__Lines__r",
+		]);
+	});
+
+	it("stay unprefixed inside the namespace that declares them", () => {
+		const sobjects = new SObjectIndex(model());
+		sobjects.update(
+			"/n/src/objects/Line__c/fields/Order__c.field-meta.xml",
+			lookup,
+		);
+		expect(
+			sobjects.childRelationship("Order__c", "Lines__r", "/n/src/classes/X.cls")
+				?.object,
+		).toBe("Line__c");
+		expect(
+			sobjects.childRelationship("ns__Order__c", "ns__Lines__r", FROM_C),
+		).toBeUndefined();
+	});
 });

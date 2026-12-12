@@ -555,20 +555,28 @@ export class SObjectIndex {
 	/**
 	 * The child relationships of an object (`Children__r`) that
 	 * `childRelationship` resolves from `fromFile`: each given by exactly one
-	 * lookup in the asker's project or a dependency of its namespace. Sorted.
+	 * lookup the asker reaches, named as it writes it. Sorted.
 	 */
 	childRelationshipNames(object: string, fromFile: string): string[] {
 		const target = object.toLowerCase();
+		const project = this.model.projectOf(fromFile);
 		const names = new Set<string>();
 		for (const { field } of this.files.values()) {
+			if (!field?.relationshipName || !field.referenceTo) {
+				continue;
+			}
+			const prefix = this.namePrefix(project, field.file);
+			if (prefix === undefined) {
+				continue;
+			}
 			if (
-				field?.relationshipName &&
-				field.referenceTo?.toLowerCase() === target
+				this.referenceName(field.referenceTo, prefix).toLowerCase() !== target
 			) {
-				const name = `${field.relationshipName}__r`;
-				if (this.childRelationship(object, name, fromFile)) {
-					names.add(name);
-				}
+				continue;
+			}
+			const name = `${prefix}${field.relationshipName}__r`;
+			if (this.childRelationship(object, name, fromFile)) {
+				names.add(name);
 			}
 		}
 		const children = this.snapshotOf(fromFile)?.get(target)?.children;
@@ -605,29 +613,69 @@ export class SObjectIndex {
 	}
 
 	/**
-	 * Whether metadata in a file is named without prefix from a project: the
-	 * project's own, or a dependency's of the same namespace. Outside every
-	 * project, only files outside every project.
+	 * The prefix metadata in a file carries when a project names it: empty for
+	 * the project's own or a dependency's of its namespace, the namespace and
+	 * `__` for a dependency's of another one, undefined for one it does not
+	 * reach. Outside every project, only files outside every project.
 	 */
-	private isUnprefixed(
+	private namePrefix(
 		project: SalesforceProject | undefined,
 		file: string,
-	): boolean {
+	): string | undefined {
 		const owner = this.model.projectOf(file);
 		if (!project || !owner) {
-			return owner === project;
+			return owner === project ? "" : undefined;
 		}
-		return (
-			owner.namespace.toLowerCase() === project.namespace.toLowerCase() &&
-			this.model.reaches(project, file)
-		);
+		const namespace = owner.namespace.toLowerCase();
+		if (namespace === project.namespace.toLowerCase()) {
+			return this.model.reaches(project, file) ? "" : undefined;
+		}
+		// A name written with another namespace says which package it means,
+		// so only a dependency the project declares may answer to it.
+		if (namespace === "" || !this.model.reaches(project, file)) {
+			return undefined;
+		}
+		return `${namespace}__`;
+	}
+
+	/**
+	 * A lookup's `referenceTo` as a project names it: a custom object of
+	 * another namespace takes that namespace's prefix, as its view does.
+	 */
+	private referenceName(referenceTo: string, prefix: string): string {
+		return prefix &&
+			/__\w+$/.test(referenceTo) &&
+			!referenceTo.toLowerCase().startsWith(prefix)
+			? prefix + referenceTo
+			: referenceTo;
+	}
+
+	/**
+	 * A lookup as a project names it: prefixed names are the view's, so the
+	 * child object of a managed relationship is named as the asker writes it
+	 * while the definition still spans the file's own text.
+	 */
+	private namedField(field: SObjectField, prefix: string): SObjectField {
+		if (!prefix) {
+			return field;
+		}
+		return {
+			...field,
+			name: prefix + field.name,
+			nameLength: field.name.length,
+			...(field.referenceTo
+				? { referenceTo: this.referenceName(field.referenceTo, prefix) }
+				: {}),
+		};
 	}
 
 	/**
 	 * The lookup behind a child relationship (`parent.Children__r`), and the
-	 * child object it is on. Undefined unless exactly one lookup gives the
-	 * parent that relationship, in the asker's project or a dependency of its
-	 * namespace (`isUnprefixed`).
+	 * child object it is on. Undefined unless exactly one lookup the asker
+	 * reaches gives the parent that relationship, named as the asker writes
+	 * it: unprefixed from its project or a dependency of its namespace, and
+	 * with the namespace prefix from a dependency of another one
+	 * ({@link namePrefix}).
 	 */
 	childRelationship(
 		object: string,
@@ -643,13 +691,23 @@ export class SObjectIndex {
 		const project = this.model.projectOf(fromFile);
 		const found: { object: string; field: SObjectField }[] = [];
 		for (const { object: child, field } of this.files.values()) {
-			if (
-				field?.relationshipName?.toLowerCase() === wanted &&
-				field.referenceTo?.toLowerCase() === target &&
-				this.isUnprefixed(project, field.file)
-			) {
-				found.push({ object: child, field });
+			if (!field?.relationshipName || !field.referenceTo) {
+				continue;
 			}
+			const prefix = this.namePrefix(project, field.file);
+			if (prefix === undefined) {
+				continue;
+			}
+			if (
+				`${prefix}${field.relationshipName}`.toLowerCase() !== wanted ||
+				this.referenceName(field.referenceTo, prefix).toLowerCase() !== target
+			) {
+				continue;
+			}
+			found.push({
+				object: prefix && /__\w+$/.test(child) ? prefix + child : child,
+				field: this.namedField(field, prefix),
+			});
 		}
 		// Two lookups with the same relationship name cannot both be meant,
 		// whether on two objects or on one.

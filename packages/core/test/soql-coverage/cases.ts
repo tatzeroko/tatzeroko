@@ -1252,7 +1252,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<ns__Widget__c> r = [SELECT Id, (SELECT |ns__Label__c FROM ns__Gadgets__r) FROM ns__Widget__c];",
 		expect: ["Gadget__c.Label__c (ns)"],
 		note: "namespaced child relationship",
-		known: "#152",
 	},
 	{
 		id: "E11",
