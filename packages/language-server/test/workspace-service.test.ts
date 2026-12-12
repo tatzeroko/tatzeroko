@@ -1067,6 +1067,34 @@ describe("WorkspaceService with a store of open Apex documents", () => {
 		service.dispose();
 	});
 
+	it("finds the store's syntax when the request's path is not the store's key", async () => {
+		// A request's path is the editor's URI as fileURLToPath gives it —
+		// backslashes and either drive-letter case on Windows — while the
+		// store is keyed by normalizePath. Without normalizing the lookup,
+		// every Windows request falls back to core's own reading.
+		const { store, calls } = fakeDocuments(() => true);
+		const service = await start(store);
+		const offset = CLASS.indexOf("return null") + "return ".length;
+		const call = CALLER.indexOf("(null") + 1;
+		const caller = path.join(root, "app/classes/Caller.cls");
+		const asEditorPath = (value: string) => value.replaceAll("/", "\\");
+		service.documentChanged(file, CLASS, { version: 2 });
+		service.documentChanged(caller, CALLER, { version: 1 });
+		await service.idle();
+		calls.length = 0;
+
+		// The store's syntax reads nothing, so its answer is no completion;
+		// core's own reading would answer "apex-name" and a signature.
+		expect(
+			service.apexCompletion(asEditorPath(file), CLASS, offset, 2),
+		).toBeUndefined();
+		expect(
+			service.signatureHelp(asEditorPath(caller), CALLER, call, 1),
+		).toBeUndefined();
+		expect(calls).toEqual(["syntax 2", "syntax 1"]);
+		service.dispose();
+	});
+
 	it("reads syntax itself when the store fails to answer or has failed", async () => {
 		const { store } = fakeDocuments(() => true);
 		const failing: ApexDocuments = {

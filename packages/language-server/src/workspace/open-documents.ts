@@ -1,4 +1,4 @@
-import { isApexFile } from "@tatzeroko/core";
+import { isApexFile, normalizePath } from "@tatzeroko/core";
 import type { ApexDocuments, PositionSyntax } from "@tatzeroko/native";
 import { recordBackendFailure } from "./indexing";
 import type { DocumentVersion, WorkspaceContext } from "./types";
@@ -98,6 +98,11 @@ const applyToStore = (
  * undefined, and core reads the text itself: before the store has caught up
  * with an edit, once the backend has failed, and when the store cannot
  * answer.
+ *
+ * The store keys documents by `normalizePath` (as `documentChanged` writes
+ * them), while a request's path is the editor's URI as `fileURLToPath` gives
+ * it — backslashes and either drive-letter case on Windows — so the lookup
+ * normalizes it here.
  */
 export const storedPositionSyntax = (
 	{ options, state }: WorkspaceContext,
@@ -115,7 +120,7 @@ export const storedPositionSyntax = (
 		return undefined;
 	}
 	try {
-		return documents.positionSyntax(file, version, offset);
+		return documents.positionSyntax(normalizePath(file), version, offset);
 	} catch (error) {
 		options.log?.(
 			`[tatzeroko] reading ${file}'s syntax from the Apex document store: ${error instanceof Error ? error.message : String(error)}`,
