@@ -1143,7 +1143,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Line__c> l = [SELECT Id, (SELECT Id FROM Lines__r) FROM Invoice__c][0].|Lines__r;",
 		expect: ["Line__c.Invoice__c"],
 		note: "child relationship on a result row",
-		known: "#135",
 	},
 	{
 		id: "R6",
@@ -1367,7 +1366,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "Invoice__c inv = null; List<Line__c> l = inv.|Lines__r;",
 		expect: ["Line__c.Invoice__c"],
 		note: "control for R5",
-		known: "#135",
 	},
 	{
 		id: "CT3",
