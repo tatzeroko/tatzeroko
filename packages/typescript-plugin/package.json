@@ -1,17 +1,24 @@
 {
 	"name": "@tatzeroko/typescript-plugin",
-	"description": "Extends TypeScript with Salesforce-specific types and enhanced inference.",
+	"description": "TypeScript server plugin for in-memory declarations of Salesforce imports in Lightning web components.",
+	"keywords": [
+		"salesforce",
+		"lwc",
+		"typescript",
+		"tsserver"
+	],
 	"version": "0.3.0",
 	"author": "Tatzeroko Contributors",
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/tatzeroko/tatzeroko.git"
+		"url": "https://github.com/tatzeroko/tatzeroko.git",
+		"directory": "packages/typescript-plugin"
 	},
 	"bugs": {
 		"url": "https://github.com/tatzeroko/tatzeroko/issues"
 	},
-	"homepage": "https://github.com/tatzeroko/tatzeroko#readme",
+	"homepage": "https://tatzeroko.dev/docs/language-tools/",
 	"packageManager": "pnpm@10.28.0",
 	"publishConfig": {
 		"access": "public"

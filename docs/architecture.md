@@ -1,6 +1,7 @@
-# Architecture (v0.3.0)
+# Architecture
 
-How the pieces fit at run time. The reasons behind them are in
+This describes the source branch. For the released extension, see the
+[product documentation](https://tatzeroko.dev/docs/). Design decisions are in
 [`decisions/`](decisions/README.md).
 
 ## Packages
@@ -8,7 +9,7 @@ How the pieces fit at run time. The reasons behind them are in
 | package | published | role |
 |---|---|---|
 | `packages/core` (`@tatzeroko/core`) | no, private, 0.0.0 | Everything Salesforce-specific: project discovery from `sfdx-project.json`, the Apex extractor and resolver, SOQL, metadata, LWC, typings. No editor or LSP code. Bundled into the language server by esbuild. |
-| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Ships one bundle, `dist/index.js`. |
+| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
 | `packages/native` (`@tatzeroko/native`) | no, private, 0.0.0 | One API over the Rust crates' Node-API addon and WebAssembly module ([decision 8](decisions/0008-rust-workspace.md)). Bundled into the language server like core; the builds themselves are loaded from a folder the extension names. |
 | `packages/tatzeroko-vscode` | Marketplace | The extension: starts the server, hands typings to the plugin, adds the status command and the TypeScript 7 middleware. |
@@ -56,7 +57,7 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 
 ## Rust builds (experimental)
 
-This section describes what is implemented today. The accepted direction,
+The accepted direction,
 a Rust-first engine that becomes the default subsystem by subsystem once
 reliability gates pass, is [decision 9](decisions/0009-rust-first-engine.md).
 
@@ -78,12 +79,19 @@ reference), the native addon or WebAssembly.
   server does. The store re-parses one block when it can, and its facts are
   indexed as the document's (`workspace/open-documents.ts`). It also says
   whether generated declarations changed, so that an edit inside a body
-  does not republish them. TypeScript still tokenizes the text for the
-  resolver. Without a Rust build, open editors go through TypeScript.
+  does not republish them. For completion and signature help, the server
+  also requests syntax at the cursor from the store for the open document
+  version. TypeScript still tokenizes the text for the resolver. Without a Rust build, open editors go through TypeScript.
 - A build that cannot load, or throws, is logged and shown in the status.
   TypeScript then indexes from that batch on. On complete files the answers
   stay the same, because the two builds give the same facts there; only an
   open editor's unfinished code is read differently.
+
+**Local builds.** Use the toolchain and WebAssembly target in
+[`rust-toolchain.toml`](../rust-toolchain.toml). Install `wasm-bindgen-cli`
+at the version of `wasm-bindgen` in [`Cargo.lock`](../Cargo.lock) and put
+`wasm-bindgen` on your PATH. Run `pnpm -C packages/native build:rust` for
+the host addon and WebAssembly module.
 
 **Packaging.** `scripts/package-vsix.mjs --target <vsce target>` makes one
 VSIX per platform, holding that platform's addon only and the WebAssembly
@@ -139,7 +147,8 @@ and 8.32.6 failed to load on Node 20.19, which VS Code 1.100's extension host ru
 not in component scripts (the TypeScript plugin does), and from Apex into
 another project only along declared package dependencies or when asked to.
 
-It does not ask whether Salesforce's Apex or LWC extension is installed.
+Definition and reference routing does not depend on whether Salesforce's
+Apex or LWC extension is installed.
 Their servers read only the first workspace folder's `sfdx-project.json`, and
 even there leave answers out (measured on apex-recipes: no definition at 234 of
 some 3,000 Apex references Tatzeroko resolves). Both extensions answer, and

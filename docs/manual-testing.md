@@ -7,25 +7,28 @@ Salesforce org.
 
 ## 1. Get the VSIX
 
-Either a CI artifact (`vsix` from the CI run or a release workflow dry run), or
-built locally from a clean checkout:
+Use the VSIX from CI or a release workflow dry run, or build a local test
+package from a clean checkout. The example uses CI's placeholder version.
+For a downloaded artifact, use its actual filename and version below.
 
 ```sh
 pnpm install --frozen-lockfile
-# As releases are packaged today, without the Rust builds:
-pnpm package:vsix --version 0.3.0 --no-rust --out vsix/tatzeroko-vscode-0.3.0.vsix
-# Or for this platform, with its addon, after `pnpm -C packages/native build:rust`:
-# pnpm package:vsix --version 0.3.0 --target darwin-arm64
-shasum -a 256 -c vsix/tatzeroko-vscode-0.3.0.vsix.sha256   # Linux: sha256sum -c
+pnpm package:vsix --version 0.0.0 --no-rust --out vsix/tatzeroko-vscode.vsix
+(cd vsix && shasum -a 256 -c tatzeroko-vscode.vsix.sha256)   # Linux: sha256sum -c
 ```
 
-`vsix/tatzeroko-vscode-0.3.0.vsix.json` names the revision it was built from
-and whether the tree had uncommitted changes (`"dirty"`).
+The regular CI package omits the Rust builds. To test a platform package instead,
+use the matching release dry-run artifact or run `pnpm -C packages/native build:rust`
+with the [Rust prerequisites](architecture.md#rust-builds-experimental), then replace
+`--no-rust` with the matching target, for example `--target darwin-arm64` on Apple Silicon.
+
+`vsix/tatzeroko-vscode.vsix.json` records the revision and whether the tree
+had uncommitted changes (`"dirty"`).
 
 ## 2. An isolated VS Code with a test workspace
 
 ```sh
-VSIX="$PWD/vsix/tatzeroko-vscode-0.3.0.vsix"
+VSIX="$PWD/vsix/tatzeroko-vscode.vsix"
 T="$(mktemp -d)"
 cp -R packages/tatzeroko-vscode/test-fixtures/apex-workspace "$T/ws"
 code --user-data-dir "$T/user" --extensions-dir "$T/ext" --install-extension "$VSIX"
@@ -33,7 +36,7 @@ code --user-data-dir "$T/user" --extensions-dir "$T/ext" --list-extensions --sho
 code --user-data-dir "$T/user" --extensions-dir "$T/ext" --new-window "$T/ws"
 ```
 
-`--list-extensions` should show only `tatzeroko.tatzeroko-vscode@0.3.0`. Pass
+`--list-extensions` should show only `tatzeroko.tatzeroko-vscode@0.0.0`. Pass
 the same two folder options to every later `code` call. On Windows use
 PowerShell with `$T = New-Item -ItemType Directory (Join-Path $env:TEMP "tz-rc")`
 and the same options.

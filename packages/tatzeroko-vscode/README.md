@@ -1,8 +1,19 @@
 # Tatzeroko Language Tools
 
-Salesforce workspace awareness for VS Code. Tatzeroko connects Apex, Lightning web components, Aura, Visualforce,
-flows and metadata, so that go to definition, hover, completion and types work across them. It needs no
-configuration and writes nothing to your project.
+Follow a Lightning web component's Apex import to its method definition and see the
+parameter and return types in VS Code. Tatzeroko reads your Salesforce project and
+keeps generated declarations in memory.
+
+[Tatzeroko](https://tatzeroko.dev) · [Documentation](https://tatzeroko.dev/docs/) ·
+[Getting started](https://tatzeroko.dev/docs/getting-started/)
+
+## Install
+
+In VS Code 1.100 or later, install [Tatzeroko Language Tools](https://marketplace.visualstudio.com/items?itemName=tatzeroko.tatzeroko-vscode)
+or open Quick Open (`Ctrl+P` or `Cmd+P`) and run `ext install tatzeroko.tatzeroko-vscode`.
+
+Open a folder containing a Salesforce project with `sfdx-project.json`. Run **Tatzeroko: Show Status**
+from the Command Palette to confirm project discovery.
 
 ## What it does
 
@@ -60,6 +71,11 @@ versions may be offered an earlier preview without that API. Tatzeroko then answ
 
 ## Commands and settings
 
+See [commands and settings](https://tatzeroko.dev/docs/references/commands-and-settings/) and
+[limits](https://tatzeroko.dev/docs/references/limits/) for the latest stable release.
+On GitHub, the settings and limits below describe the source branch and can include work
+that has not reached the Marketplace.
+
 - **Tatzeroko: Show Status** lists the projects found, their namespaces and package directories, file counts and any
   problems in `sfdx-project.json`.
 - Declared package dependencies are followed by default, with no setting.
@@ -110,3 +126,8 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
 - When two declared dependencies both define a class of the same name, go to definition lists both, and members
   reached through that class are not resolved.
 - Other editors than VS Code are not supported yet.
+
+## Help and feedback
+
+Ask questions or suggest ideas in [Discussions](https://github.com/tatzeroko/tatzeroko/discussions).
+Report reproducible bugs in [Issues](https://github.com/tatzeroko/tatzeroko/issues).

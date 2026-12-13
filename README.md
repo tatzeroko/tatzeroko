@@ -1,56 +1,62 @@
-# tatzeroko-language-tools
+# Tatzeroko
 
-Tatzeroko is a unified language tooling foundation for Salesforce projects,
-designed to improve the developer experience by extending TypeScript and editor tooling
-with Salesforce workspace awareness and custom resolution capabilities.
+Tatzeroko builds open-source developer tools for Salesforce. Its VS Code extension,
+**Tatzeroko Language Tools**, lets you follow an Apex import from a Lightning web
+component to the method definition and see its parameter and return types in your editor.
 
-The project focuses on building the **infrastructure required for Salesforce-aware tooling** —
-such as generated declarations, custom module resolution, and editor integration —
-with deeper Salesforce-specific type intelligence planned for future releases.
+[Website](https://tatzeroko.dev) · [Documentation](https://tatzeroko.dev/docs/) ·
+[Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=tatzeroko.tatzeroko-vscode)
 
-## ✨ What it does (today)
+## Get started
 
-- **Typed imports in Lightning web components**: `@salesforce/apex/…` gets the `@AuraEnabled` method's parameter and
-  return types (wrapper classes, enums, records); labels, schema fields, static resources, message channels and custom
-  permissions are typed too. Everything stays in memory: nothing is written to your project.
-- **Navigation across languages**: go to definition and references between Apex, LWC scripts and templates, Aura,
-  Visualforce, flows, custom metadata and field metadata; fields and objects in inline SOQL.
-- **Several Salesforce projects in one workspace**, each with its own namespace and package directories, following
-  packages' declared `dependencies` by default.
-- **Beside Salesforce's extensions**, leaving to their Apex and LWC servers what they already answer.
-- **TypeScript 5.9 and 6.x** through a tsserver plugin; **TypeScript 7 native preview** experimentally, through the
-  preview's middleware API.
+In VS Code 1.100 or later, open Quick Open (`Ctrl+P` or `Cmd+P`), paste the following command and press Enter.
 
-What it does not do yet, and why, is listed under
-[Limits](packages/tatzeroko-vscode/README.md#limits). How it is built: [docs/architecture.md](docs/architecture.md).
+```text
+ext install tatzeroko.tatzeroko-vscode
+```
 
-## 📦 Monorepo structure
+Open a folder containing a Salesforce project with `sfdx-project.json`. Run **Tatzeroko: Show Status**
+from the Command Palette to check which projects and package directories the extension found.
+The extension includes the language server and TypeScript plugin.
 
-| Package | Description |
-| - | - |
-| <code><a href="packages/tatzeroko-vscode">tatzeroko-vscode</a></code> | The VS Code extension. Ships the language server and the TypeScript plugin built from this repository. |
-| <code><a href="packages/language-server">@tatzeroko/language-server</a></code> | Language server providing editor-facing features (npm). |
-| <code><a href="packages/typescript-plugin">@tatzeroko/typescript-plugin</a></code> | TypeScript server plugin serving the typed declarations from memory (npm). |
-| <code><a href="packages/core">@tatzeroko/core</a></code> | Salesforce workspace model, Apex, SOQL and metadata. Private; bundled into the language server. |
+[Getting started](https://tatzeroko.dev/docs/getting-started/) · [Commands and settings](https://tatzeroko.dev/docs/references/commands-and-settings/)
 
-Releases: Changesets versions the npm packages; the extension is released from an `extension-X.Y.Z` tag on `main`,
-built once with `pnpm package:vsix`, tested as installed on Linux, macOS and Windows, and that same file published.
+## What you can do
 
-## 🚀 Getting started
+- **Check LWC imports.** Get types for `@AuraEnabled` methods, labels, schema fields, static resources,
+  message channels and custom permissions. Generated declarations stay in memory.
+- **Follow references across files.** Jump from a template tag to its component, a flow action to its Apex
+  class, or an inline SOQL field to its metadata. Navigate labels in Aura and Visualforce.
+- **Work across projects.** Keep each project's namespace and package directories separate and
+  follow declared package dependencies.
 
-### VS Code
-Search for **Tatzeroko Language Tools** in the VS Code Marketplace and install the extension.
+Tatzeroko runs alongside the Salesforce Extension Pack. Salesforce provides template expression
+support and Apex type hovers. Both extensions can offer results for the same component tag.
 
-This will automatically enable the TypeScript plugin and language server for supported projects.
+[Language tools](https://tatzeroko.dev/docs/language-tools/) ·
+[Beside Salesforce's extensions](https://tatzeroko.dev/docs/guides/alongside-salesforce/) ·
+[Limits](https://tatzeroko.dev/docs/references/limits/)
 
-### Other editors
-Support for editors beyond VS Code is not yet provided. Manual configuration may be possible,
-and documentation for additional editors may be added in the future.
+## Inside the repository
 
-## ❤️ Support the project
+The website documents the latest stable release. This branch may include changes still under development.
 
-If you find this project useful or interesting, consider supporting its development:
+| Component | Role |
+| --- | --- |
+| [VS Code extension](packages/tatzeroko-vscode/) | Starts the server and connects it to the TypeScript plugin. |
+| [Language server](packages/language-server/) | Provides navigation, hover and completion over the Language Server Protocol. |
+| [TypeScript plugin](packages/typescript-plugin/) | Serves declarations to the TypeScript language service. |
+| [Core](packages/core/) | Models projects, Apex, SOQL and metadata. Private and bundled into the server. |
+| [Native](packages/native/) | Private TypeScript interface to the [Rust crates](crates/) through Node-API and WebAssembly. |
 
-- GitHub Sponsors: https://github.com/sponsors/Tatzeroko
+[Architecture](docs/architecture.md) · [Release process](docs/releasing.md) ·
+[Releases](https://github.com/tatzeroko/tatzeroko/releases)
 
-Support helps keep the project open, maintained, and community-focused.
+## Community
+
+Use [Discussions](https://github.com/tatzeroko/tatzeroko/discussions) for questions, ideas and feedback.
+Use [Issues](https://github.com/tatzeroko/tatzeroko/issues) for reproducible bugs and specific implementation work.
+See [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the
+[security policy](.github/SECURITY.md).
+
+Licensed under [Apache-2.0](LICENSE).

@@ -3,9 +3,10 @@
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability in this project, please report it **privately** via
-GitHub Security Advisories for this repository.
+**Report a vulnerability** on the repository's [Security page](https://github.com/tatzeroko/tatzeroko/security)
+when available.
 
-- Do **not** open a public issue for security-related reports.
+- Do **not** post vulnerability details in Issues or Discussions, even if private reporting is unavailable.
 - Please include as much detail as possible to help reproduce and understand the issue.
 
 ## Scope
