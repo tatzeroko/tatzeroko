@@ -1,4 +1,4 @@
-import { isApexFile, normalizePath } from "@tatzeroko/core";
+import { isApexFile, normalizePath, type SoqlAnswer } from "@tatzeroko/core";
 import type { ApexDocuments, PositionSyntax } from "@tatzeroko/native";
 import { recordBackendFailure } from "./indexing";
 import type { DocumentVersion, WorkspaceContext } from "./types";
@@ -124,6 +124,46 @@ export const storedPositionSyntax = (
 	} catch (error) {
 		options.log?.(
 			`[tatzeroko] reading ${file}'s syntax from the Apex document store: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return undefined;
+	}
+};
+
+/**
+ * The place at an offset of an open Apex document in inline SOQL, from the
+ * store's tree, when the store holds exactly the editor's `version` of it:
+ * `{ place }` with `place` undefined where no query holds the offset. When
+ * the store cannot answer — no store, no version, another revision, a failed
+ * backend — undefined, and core reads the text itself, as for
+ * `storedPositionSyntax`, which its lookup rules also follow.
+ */
+export const storedSoqlPlace = (
+	{ options, state }: WorkspaceContext,
+	file: string,
+	version: number | undefined,
+	offset: number,
+): SoqlAnswer | undefined => {
+	const documents = options.apexFacts?.documents;
+	if (
+		!documents ||
+		version === undefined ||
+		state.isDisposed ||
+		state.apexFactsFailure !== undefined
+	) {
+		return undefined;
+	}
+	try {
+		const path = normalizePath(file);
+		// The store answers for its own revision; another one's text is read
+		// by core instead, as `soqlPlace` cannot tell a revision apart from
+		// an offset no query holds.
+		if (documents.version(path) !== version) {
+			return undefined;
+		}
+		return { place: documents.soqlPlace(path, version, offset) };
+	} catch (error) {
+		options.log?.(
+			`[tatzeroko] reading ${file}'s SOQL place from the Apex document store: ${error instanceof Error ? error.message : String(error)}`,
 		);
 		return undefined;
 	}

@@ -83,7 +83,7 @@ const decorateScript = ({ connection, documents, state }: ServerContext) => {
 			const signature = described?.signature ?? null;
 			const documentation = described?.documentation ?? null;
 			const definitions = await toLocations(
-				service.definitions(file, text, offset),
+				service.definitions(file, text, offset, request.version),
 				readSpanText(state, service.readText),
 			);
 			if (signature || definitions.length > 0) {

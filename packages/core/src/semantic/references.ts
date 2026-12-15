@@ -1,5 +1,6 @@
 import { type ApexIndex, platformName } from "../index/apex-index";
 import type { FileResolver } from "../index/infer";
+import type { SoqlAnswer } from "../index/soql";
 import { propertyOfAttribute } from "../lwc/facts";
 import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
@@ -47,6 +48,7 @@ export async function referencesAt(
 	text: string,
 	offset: number,
 	readText: ReadText,
+	soql?: SoqlAnswer,
 ): Promise<ReferenceReport> {
 	const { apex, sobjects } = indexes;
 	// One resolver for an asked Apex file: for its symbols, and again where
@@ -54,7 +56,7 @@ export async function referencesAt(
 	const asked = isApexFile(file)
 		? createResolver(indexes, file, text)
 		: undefined;
-	const symbols = symbolsAt(indexes, file, text, offset, asked);
+	const symbols = symbolsAt(indexes, file, text, offset, asked, soql);
 	const names = new Set(symbols.map(nameOf));
 	if (symbols.length === 0 || names.size > 1) {
 		return { references: [], undecided: [], complete: false };

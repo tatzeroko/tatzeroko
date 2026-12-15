@@ -557,7 +557,7 @@ impl View<'_> {
         }
 
         let is_relationship = self.node_kind(query) == SOQL_SUBQUERY && !self.is_semi_join(query);
-        let reading = self.read_query(query, before);
+        let reading = self.read_query(query, Some(before));
         if reading.clause == clause::FROM
             && reading
                 .clause_start
@@ -565,7 +565,7 @@ impl View<'_> {
         {
             let outer_object = if is_relationship {
                 self.outer_query(query)
-                    .and_then(|outer| self.read_query(outer, before).object)
+                    .and_then(|outer| self.read_query(outer, Some(before)).object)
             } else {
                 None
             };
@@ -576,7 +576,7 @@ impl View<'_> {
         }
         let relationship_of = if is_relationship {
             self.outer_query(query)
-                .and_then(|outer| self.read_query(outer, before).object)
+                .and_then(|outer| self.read_query(outer, Some(before)).object)
         } else {
             None
         };
@@ -615,16 +615,11 @@ impl View<'_> {
 
     /// The query's own lexemes, in order: those of its clauses, not of its
     /// subqueries, groups and binds.
-    fn query_lexemes(&self, query: NodeId) -> Vec<Lexeme> {
-        let mut tokens: Vec<u32> = self.own_tokens(query).collect();
-        for child in self.tree.children(query) {
-            if self.node_kind(child) == SOQL_CLAUSE {
-                tokens.extend(self.own_tokens(child));
-            }
-        }
-        tokens.sort_unstable();
+    /// Lexemes of tokens in order: words, numbers and strings whole, and any
+    /// other token one character at a time.
+    fn lexemes(&self, tokens: &[u32]) -> Vec<Lexeme> {
         let mut lexemes = Vec::with_capacity(tokens.len());
-        for token in tokens {
+        for &token in tokens {
             let (start, end) = self.range(token);
             if matches!(self.kind(token), IDENT | NUMBER | STRING) {
                 lexemes.push(self.last_lexeme(token, u32::MAX));
@@ -646,15 +641,29 @@ impl View<'_> {
         lexemes
     }
 
-    /// The clause holding `before` and the FROM object, as core's
-    /// `readQuery` finds them: clause words outside parentheses and outside
-    /// `TYPEOF … END`, after a SELECT that opens the query.
-    fn read_query(&self, query: NodeId, before: Lexeme) -> QueryReading {
+    fn query_lexemes(&self, query: NodeId) -> Vec<Lexeme> {
+        let mut tokens: Vec<u32> = self.own_tokens(query).collect();
+        for child in self.tree.children(query) {
+            if self.node_kind(child) == SOQL_CLAUSE {
+                tokens.extend(self.own_tokens(child));
+            }
+        }
+        tokens.sort_unstable();
+        self.lexemes(&tokens)
+    }
+
+    /// The clause holding `before` and the query's FROM object and alias, as
+    /// core's `readQuery` finds them: clause words outside parentheses and
+    /// outside `TYPEOF … END`, after a SELECT that opens the query. `before`
+    /// is the position whose clause is wanted; `None` records none.
+    fn read_query(&self, query: NodeId, before: Option<Lexeme>) -> QueryReading {
         let lexemes = self.query_lexemes(query);
         let mut reading = QueryReading {
             clause: clause::SELECT,
             clause_start: None,
             object: None,
+            alias: None,
+            has_typeof: false,
         };
         // Its `[` or `(`, then SELECT; without SELECT, core reads no clause.
         let word = |index: usize| lexemes.get(index).copied();
@@ -673,7 +682,7 @@ impl View<'_> {
             };
             if let Some((code, length)) = found {
                 current = code;
-                if lexeme.start <= before.start {
+                if before.is_some_and(|before| lexeme.start <= before.start) {
                     reading.clause = code;
                     reading.clause_start = Some(lexeme.start);
                 }
@@ -686,6 +695,7 @@ impl View<'_> {
             if current == clause::SELECT {
                 if self.is_word(Some(lexeme), "typeof") {
                     is_in_typeof = true;
+                    reading.has_typeof = true;
                 } else if self.is_word(Some(lexeme), "end") {
                     is_in_typeof = false;
                 }
@@ -716,6 +726,16 @@ impl View<'_> {
         }
         let found = lexemes[object];
         reading.object = Some((found.start, found.end));
+        // A single name after the object is its alias, unless it is a word
+        // that starts a clause instead.
+        if let Some(&alias) = lexemes.get(object + 1)
+            && alias.kind == WORD
+            && !NOT_AN_ALIAS.iter().any(|word| {
+                self.text[alias.start as usize..alias.end as usize].eq_ignore_ascii_case(word)
+            })
+        {
+            reading.alias = Some((alias.start, alias.end));
+        }
         object + 1
     }
 
@@ -773,9 +793,21 @@ struct QueryReading {
     clause: u8,
     /// Where that clause's first word starts.
     clause_start: Option<u32>,
-    /// FROM's object.
+    /// FROM's object: the last name of a dotted FROM.
     object: Option<Range>,
+    /// The name right after FROM's object, when it is the query's alias.
+    alias: Option<Range>,
+    /// Whether the query's own SELECT has a `TYPEOF` item.
+    has_typeof: bool,
 }
+
+/// Words after FROM's object that start a clause, so they are not its alias.
+const NOT_AN_ALIAS: &[&str] = &[
+    "where", "with", "order", "group", "limit", "offset", "for", "using", "update", "having", "all",
+];
+
+/// What a name in an inline SOQL query stands for, read from the tree.
+pub mod soql;
 
 #[cfg(test)]
 mod tests;

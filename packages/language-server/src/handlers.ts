@@ -61,9 +61,9 @@ const decorateDefinition = ({
 			return null;
 		}
 
-		const { file, text, offset } = request;
+		const { file, text, offset, version } = request;
 		const definitions = service
-			.definitions(file, text, offset)
+			.definitions(file, text, offset, version)
 			.filter((span) =>
 				shouldReturnNavigationResult(state.options, service, file, span),
 			);
@@ -274,9 +274,9 @@ const decorateHover = ({ connection, documents, state }: ServerContext) => {
 			return null;
 		}
 
-		const { file, text, offset } = request;
+		const { file, text, offset, version } = request;
 		if (isApexFile(file)) {
-			return toMarkdownHover(service.apexHover(file, text, offset));
+			return toMarkdownHover(service.apexHover(file, text, offset, version));
 		}
 		if (!isLwcTemplate(file)) {
 			return null;
@@ -307,11 +307,11 @@ const decorateReferences = ({
 			return null;
 		}
 
-		const { file, text, offset } = request;
+		const { file, text, offset, version } = request;
 		for (let attempt = 1; ; attempt++) {
 			// Before the search, so both answer for the same workspace; again on
 			// a retry, as the file declaring the symbol may be the one edited.
-			const declarations = service.definitions(file, text, offset);
+			const declarations = service.definitions(file, text, offset, version);
 			const snapshot = createTextSnapshot(
 				service.readText,
 				service.openText,
@@ -321,6 +321,7 @@ const decorateReferences = ({
 				file,
 				text,
 				offset,
+				version,
 				snapshot.read,
 			);
 			const routedReferences = references.filter((span) =>

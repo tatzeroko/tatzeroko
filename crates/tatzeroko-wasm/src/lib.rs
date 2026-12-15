@@ -4,6 +4,7 @@
 #![allow(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
+use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -305,6 +306,68 @@ struct JsPositionSyntax {
     is_in_bind: bool,
 }
 
+/// Core's `SoqlPlace`, every kind's fields in one object: `kind` says which
+/// are set.
+#[derive(Serialize)]
+struct JsSoqlPlace {
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    segment: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relationship: Option<String>,
+}
+
+fn js_soql_place(place: SoqlPlace) -> JsSoqlPlace {
+    match place {
+        SoqlPlace::Field {
+            object,
+            path,
+            segment,
+            parent,
+        } => JsSoqlPlace {
+            kind: "field",
+            object: Some(object),
+            path: Some(path),
+            segment: Some(segment),
+            parent,
+            relationship: None,
+        },
+        SoqlPlace::Object { object } => JsSoqlPlace {
+            kind: "object",
+            object: Some(object),
+            path: None,
+            segment: None,
+            parent: None,
+            relationship: None,
+        },
+        SoqlPlace::Relationship {
+            parent,
+            relationship,
+        } => JsSoqlPlace {
+            kind: "relationship",
+            object: None,
+            path: None,
+            segment: None,
+            parent: Some(parent),
+            relationship: Some(relationship),
+        },
+        SoqlPlace::Other => JsSoqlPlace {
+            kind: "other",
+            object: None,
+            path: None,
+            segment: None,
+            parent: None,
+            relationship: None,
+        },
+    }
+}
+
 fn js_range((start, end): (u32, u32)) -> [u32; 2] {
     [start, end]
 }
@@ -498,6 +561,20 @@ impl ApexDocuments {
         Some(
             serde_json::to_string(&js_position_syntax(syntax)).expect("position syntax serializes"),
         )
+    }
+
+    /// What a name at a UTF-16 offset stands for in SOQL, as core's
+    /// `SoqlPlace` in JSON: undefined unless the document is open at exactly
+    /// `version` and the offset lies in an inline query.
+    ///
+    /// # Panics
+    ///
+    /// Never: the value holds only strings and numbers.
+    #[wasm_bindgen(js_name = soqlPlace)]
+    #[must_use]
+    pub fn soql_place(&self, name: &str, version: i32, offset: u32) -> Option<String> {
+        let place = self.documents.soql_place(name, version, offset)?;
+        Some(serde_json::to_string(&js_soql_place(place)).expect("soql place serializes"))
     }
 
     /// How many documents are open.

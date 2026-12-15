@@ -5,6 +5,7 @@ import {
 	namedExport,
 	normalizePath,
 	type ProjectTypings,
+	type SoqlAnswer,
 	type Span,
 	type TemplateCompletion,
 	VIRTUAL_FOLDER,
@@ -34,13 +35,15 @@ export const definitions = (
 	file: string,
 	text: string,
 	offset: number,
-): Span[] => state.workspace.definitions(file, text, offset);
+	soql?: SoqlAnswer,
+): Span[] => state.workspace.definitions(file, text, offset, soql);
 
 export const references = async (
 	context: WorkspaceContext,
 	file: string,
 	text: string,
 	offset: number,
+	soql?: SoqlAnswer,
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
@@ -49,6 +52,7 @@ export const references = async (
 		text,
 		offset,
 		read,
+		soql,
 	);
 	return report.references;
 };

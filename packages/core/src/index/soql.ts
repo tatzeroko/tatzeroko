@@ -30,6 +30,15 @@ export type SoqlPlace =
 	/** In the query, but neither: a keyword, a string, an alias. Not Apex. */
 	| { readonly kind: "other" };
 
+/**
+ * A `SoqlPlace` read for exactly one text, from the Rust document store:
+ * `place` is undefined where the store read the text and no query holds the
+ * offset. A caller without an answer reads it with `soqlAt`.
+ */
+export type SoqlAnswer = {
+	readonly place: SoqlPlace | undefined;
+};
+
 const OTHER: SoqlPlace = { kind: "other" };
 
 const LPAREN = 40;

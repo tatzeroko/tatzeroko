@@ -14,6 +14,7 @@ export {
 export { extractApexFacts } from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
 export { FileResolver } from "./index/infer";
+export type { SoqlAnswer } from "./index/soql";
 export { lwcImports } from "./lwc/facts";
 export {
 	completeInTemplate,

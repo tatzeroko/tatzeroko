@@ -6,6 +6,7 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
+use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::{batch, documents, facts, lexer};
 
@@ -419,6 +420,69 @@ pub struct JsPositionSyntax {
     pub is_in_bind: bool,
 }
 
+/// Core's `SoqlPlace`, every kind's fields in one object: `kind` says which
+/// are set.
+#[napi(object)]
+pub struct JsSoqlPlace {
+    /// `field`, `object`, `relationship` or `other`.
+    pub kind: String,
+    /// A field's queried object, or an object's.
+    pub object: Option<String>,
+    /// A field's relationships then the field.
+    pub path: Option<Vec<String>>,
+    /// Which part of a field's path the offset is in.
+    pub segment: Option<u32>,
+    /// A field's parent object, or a relationship's parent.
+    pub parent: Option<String>,
+    /// A relationship's name.
+    pub relationship: Option<String>,
+}
+
+fn js_soql_place(place: SoqlPlace) -> JsSoqlPlace {
+    match place {
+        SoqlPlace::Field {
+            object,
+            path,
+            segment,
+            parent,
+        } => JsSoqlPlace {
+            kind: "field".to_owned(),
+            object: Some(object),
+            path: Some(path),
+            segment: Some(segment),
+            parent,
+            relationship: None,
+        },
+        SoqlPlace::Object { object } => JsSoqlPlace {
+            kind: "object".to_owned(),
+            object: Some(object),
+            path: None,
+            segment: None,
+            parent: None,
+            relationship: None,
+        },
+        SoqlPlace::Relationship {
+            parent,
+            relationship,
+        } => JsSoqlPlace {
+            kind: "relationship".to_owned(),
+            object: None,
+            path: None,
+            segment: None,
+            parent: Some(parent),
+            relationship: Some(relationship),
+        },
+        SoqlPlace::Other => JsSoqlPlace {
+            kind: "other".to_owned(),
+            object: None,
+            path: None,
+            segment: None,
+            parent: None,
+            relationship: None,
+        },
+    }
+}
+
 fn js_range((start, end): (u32, u32)) -> Vec<u32> {
     vec![start, end]
 }
@@ -649,6 +713,19 @@ impl ApexDocuments {
         self.documents
             .position_syntax(&name, version, offset)
             .map(js_position_syntax)
+    }
+
+    /// What a name at a UTF-16 offset stands for in SOQL, as core's
+    /// `SoqlPlace`: undefined unless the document is open at exactly
+    /// `version` and the offset lies in an inline query.
+    #[napi]
+    #[must_use]
+    // napi-rs converts a JavaScript string into an owned `String`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn soql_place(&self, name: String, version: i32, offset: u32) -> Option<JsSoqlPlace> {
+        self.documents
+            .soql_place(&name, version, offset)
+            .map(js_soql_place)
     }
 
     /// How many documents are open.

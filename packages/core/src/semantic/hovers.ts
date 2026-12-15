@@ -1,4 +1,4 @@
-import { soqlAt } from "../index/soql";
+import { type SoqlAnswer, soqlAt } from "../index/soql";
 import { propertyOfAttribute } from "../lwc/facts";
 import { attributeOfProperty } from "../lwc/template-completion";
 import { apiDeclaration } from "../lwc/template-hover";
@@ -92,6 +92,7 @@ export function apexHoverAt(
 	file: string,
 	text: string,
 	offset: number,
+	soql?: SoqlAnswer,
 ): string | undefined {
 	if (!isApexFile(file)) {
 		return undefined;
@@ -100,7 +101,9 @@ export function apexHoverAt(
 	const { sobjects } = indexes;
 	// One resolver, so the file is lexed once, and SOQL is looked for once.
 	const resolver = createResolver(indexes, file, text);
-	const place = soqlAt(text, offset, resolver.tokens, resolver.pairs);
+	const place = soql
+		? soql.place
+		: soqlAt(text, offset, resolver.tokens, resolver.pairs);
 	if (place) {
 		if (place.kind === "other") {
 			return undefined;

@@ -142,15 +142,27 @@ export type WorkspaceService = {
 		removed: ReadonlyArray<string>,
 	) => void;
 
-	readonly definitions: (file: string, text: string, offset: number) => Span[];
+	/**
+	 * Targets of the name at an offset. With the editor's `version`, inline
+	 * SOQL around it comes from the Apex document store when it holds exactly
+	 * that version.
+	 */
+	readonly definitions: (
+		file: string,
+		text: string,
+		offset: number,
+		version?: number,
+	) => Span[];
 	/**
 	 * Uses of the symbol at an offset. `readText`, when given, reads every
 	 * other file the search needs, so that a caller can keep the texts read.
+	 * `version` is as for `definitions`.
 	 */
 	readonly references: (
 		file: string,
 		text: string,
 		offset: number,
+		version?: number,
 		readText?: (file: string) => Promise<string | undefined>,
 	) => Promise<ReadonlyArray<Span>>;
 	readonly templateCompletion: (
@@ -179,10 +191,15 @@ export type WorkspaceService = {
 		offset: number,
 		version?: number,
 	) => ApexCompletion | undefined;
+	/**
+	 * Markdown for a label or a name in inline SOQL in Apex, as core answers
+	 * it; inline SOQL as for `signatureHelp`.
+	 */
 	readonly apexHover: (
 		file: string,
 		text: string,
 		offset: number,
+		version?: number,
 	) => string | undefined;
 	readonly templateHover: (
 		file: string,

@@ -1,5 +1,6 @@
 //! Cases from core's `syntax-positions` tests, answered from this tree.
 
+use super::soql::{self, SoqlPlace};
 use super::{CallSyntax, CompletionSyntax, PositionSyntax, Range, clause, position_syntax};
 use crate::syntax::Document;
 
@@ -218,4 +219,204 @@ fn after_a_bodys_closing_brace_is_between_members() {
         position_syntax(&doc, after).completion,
         CompletionSyntax::Statement
     );
+}
+
+/// The place at `|`, read as core's `soqlAt` answers it (ground truth from
+/// `packages/core`).
+fn place(marked: &str) -> Option<SoqlPlace> {
+    let offset = u32::try_from(marked.find('|').expect("a cursor")).expect("a short text");
+    let text = marked.replace('|', "");
+    soql::soql_place(&Document::open(text), offset)
+}
+
+fn field(object: &str, path: &[&str], segment: u32, parent: Option<&str>) -> SoqlPlace {
+    SoqlPlace::Field {
+        object: object.to_owned(),
+        path: path.iter().map(|name| (*name).to_owned()).collect(),
+        segment,
+        parent: parent.map(str::to_owned),
+    }
+}
+
+#[test]
+fn a_field_path_names_the_object_and_the_segment_the_cursor_is_in() {
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Na|me FROM Account]; } }"),
+        Some(field("Account", &["Name"], 0, None))
+    );
+    // The cursor at the path's first token is in it too.
+    assert_eq!(
+        place("class C { void m() { r = [SELECT |Name FROM Account]; } }"),
+        Some(field("Account", &["Name"], 0, None))
+    );
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Owner.Na|me FROM Account]; } }"),
+        Some(field("Account", &["Owner", "Name"], 1, None))
+    );
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Owner|.Name FROM Account]; } }"),
+        Some(field("Account", &["Owner", "Name"], 0, None))
+    );
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Owner.Name| FROM Account]; } }"),
+        Some(field("Account", &["Owner", "Name"], 1, None))
+    );
+}
+
+#[test]
+fn the_object_after_from_is_the_queried_object() {
+    let object = Some(SoqlPlace::Object {
+        object: "Account".to_owned(),
+    });
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM Acc|ount]; } }"),
+        object.clone()
+    );
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM |Account]; } }"),
+        object
+    );
+}
+
+#[test]
+fn a_child_subquery_reads_a_relationship_of_the_outer_object() {
+    assert_eq!(
+        place(
+            "class C { void m() { r = [SELECT Id, (SELECT Na|me FROM Contacts) FROM Account]; } }"
+        ),
+        Some(field("Contacts", &["Name"], 0, Some("Account")))
+    );
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id, (SELECT Id FROM Cont|acts) FROM Account]; } }"),
+        Some(SoqlPlace::Relationship {
+            parent: "Account".to_owned(),
+            relationship: "Contacts".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_semi_join_subquery_is_queried_for_itself() {
+    assert_eq!(
+        place(
+            "class C { void m() { r = [SELECT Id FROM Account WHERE Id IN (SELECT AccountId| FROM Contact)]; } }"
+        ),
+        Some(field("Contact", &["AccountId"], 0, None))
+    );
+}
+
+#[test]
+fn a_bind_holds_the_cursor_for_itself() {
+    for marked in [
+        "class C { void m() { r = [SELECT Id FROM Account WHERE Name = :na|me]; } }",
+        "class C { void m() { r = [SELECT Id FROM Account WHERE Name = :x.|]; } }",
+        "class C { void m() { r = [SELECT Id FROM Account WHERE Name = :x.|y]; } }",
+        "class C { void m() { r = [SELECT Id FROM Account WHERE Id IN (:a|bc)]; } }",
+        // A parenthesised operand ends with `)`, so the bind reads as closed:
+        // only its own place keeps the cursor out of the query's.
+        "class C { void m() { r = [SELECT Id FROM Account WHERE Id IN (:(a|bc))]; } }",
+        "class C { void m() { r = [SELECT Id FROM Account WHERE Id IN (:(ab|c))]; } }",
+    ] {
+        assert_eq!(place(marked), None, "{marked}");
+    }
+    // `:` with no operand core would read is not a bind: the query's.
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM Account WHERE Name = :|]; } }"),
+        Some(SoqlPlace::Other)
+    );
+    // The parser binds a string literal; core does not, so the query's.
+    assert_eq!(
+        place(
+            "class C { void m() { r = [SELECT Id FROM Account WHERE Name = :'BDI_Mana|geAdvancedMappingCtrl']; } }"
+        ),
+        Some(SoqlPlace::Other)
+    );
+    // An operator after the operand ends the bind: the rest is the query's.
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM Account WHERE Name = :x + |y]; } }"),
+        Some(field("Account", &["y"], 0, None))
+    );
+}
+
+#[test]
+fn a_from_alias_is_not_a_field() {
+    for marked in [
+        "class C { void m() { r = [SELECT Id FROM Account acc|]; } }",
+        "class C { void m() { r = [SELECT Id FROM Account a|cc]; } }",
+    ] {
+        assert_eq!(place(marked), Some(SoqlPlace::Other), "{marked}");
+    }
+}
+
+#[test]
+fn keywords_numbers_and_typeof_hold_no_name() {
+    for marked in [
+        "class C { void m() { r = [SELECT Id FROM Account WH|ERE Name = 'x']; } }",
+        "class C { void m() { r = [SELECT Id FROM Account LIMIT |1]; } }",
+        "class C { void m() { r = [SELECT TYPEOF Wh|at WHEN Account THEN Name ELSE Id END FROM Event]; } }",
+    ] {
+        assert_eq!(place(marked), Some(SoqlPlace::Other), "{marked}");
+    }
+}
+
+#[test]
+fn a_query_left_unclosed_is_read_to_the_end_of_its_statement() {
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM Account|"),
+        Some(SoqlPlace::Object {
+            object: "Account".to_owned(),
+        })
+    );
+    // The next statement does not join the query's extent, as core's body
+    // reader ends it.
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM Acco|unt\n Integer x = 1; } }"),
+        Some(SoqlPlace::Object {
+            object: "Account".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_search_and_the_apex_around_a_query_hold_no_place() {
+    assert_eq!(
+        place("class C { void m() { r = [FIND {x} IN ALL FIELDS RETURNING Acco|unt]; } }"),
+        None
+    );
+    assert_eq!(place("class C { void m() { Integer x = 1;| } }"), None);
+}
+
+#[test]
+fn a_field_in_a_nested_subquery_is_read_through_its_relationships() {
+    assert_eq!(
+        place(
+            "class C { void m() { r = [SELECT Id FROM Account WHERE Id IN (SELECT AccountId FROM Contact WHERE Acc|ount.Name = 'x')]; } }"
+        ),
+        Some(field("Contact", &["Account", "Name"], 0, None))
+    );
+}
+
+#[test]
+fn the_cursor_at_a_nodes_own_start_belongs_to_the_query() {
+    // The subquery's `(`: a node holds the cursor only strictly after its
+    // own start, as core's innermostAt reads it.
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id, (|SELECT Id FROM Contacts) FROM Account]; } }"),
+        Some(SoqlPlace::Other)
+    );
+    // A bind's colon: the query's, not the bind's.
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Id FROM Account WHERE Name = |:name]; } }"),
+        Some(SoqlPlace::Other)
+    );
+}
+
+#[test]
+fn nothing_inside_a_subquery_left_unclosed_is_certain() {
+    for marked in [
+        "class C { void m() { r = [SELECT Id, (SELECT Na|me FROM Contacts FROM Account]; } }",
+        "class C { void m() { r = [SELECT Id, (SELECT Id FROM Cont|acts FROM Account]; } }",
+    ] {
+        assert_eq!(place(marked), None, "{marked}");
+    }
 }

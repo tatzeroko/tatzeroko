@@ -906,6 +906,14 @@ const fakeDocuments = (
 				? { completion: { kind: "none" }, isInBind: false }
 				: undefined;
 		},
+		// Claims every offset is in a query but not on a name: a test sees
+		// whether this reading is used instead of core's own.
+		soqlPlace: (name, version) => {
+			calls.push(`soql ${version}`);
+			return texts.get(name)?.version === version
+				? { kind: "other" }
+				: undefined;
+		},
 		get size() {
 			return texts.size;
 		},
@@ -1113,6 +1121,48 @@ describe("WorkspaceService with a store of open Apex documents", () => {
 		);
 		expect(logged).toEqual([
 			`[tatzeroko] reading ${file}'s syntax from the Apex document store: addon refused`,
+		]);
+		service.dispose();
+	});
+
+	it("reads the SOQL place from the store at the asked version", async () => {
+		const { store, calls } = fakeDocuments(() => true);
+		const service = await start(store);
+		const caller = path.join(root, "app/classes/Caller.cls");
+		const offset = CALLER.indexOf("search");
+		service.documentChanged(caller, CALLER, { version: 1 });
+		await service.idle();
+		calls.length = 0;
+
+		// The store says the offset is in a query but not on a name, so no
+		// symbol is answered although `search` resolves in the text itself.
+		expect(service.definitions(caller, CALLER, offset, 1)).toEqual([]);
+		expect(calls).toEqual(["soql 1"]);
+
+		// Another revision: the store is not asked at all, and core reads
+		// the text, where `search` is the method's use.
+		expect(service.definitions(caller, CALLER, offset, 4)).not.toEqual([]);
+		expect(calls).toEqual(["soql 1"]);
+		service.dispose();
+	});
+
+	it("reads the SOQL place itself when the store fails to answer", async () => {
+		const { store } = fakeDocuments(() => true);
+		const failing: ApexDocuments = {
+			...store,
+			soqlPlace: () => {
+				throw new Error("addon refused");
+			},
+		};
+		const service = await start(failing);
+		const caller = path.join(root, "app/classes/Caller.cls");
+		const offset = CALLER.indexOf("search");
+		service.documentChanged(caller, CALLER, { version: 1 });
+		await service.idle();
+
+		expect(service.definitions(caller, CALLER, offset, 1)).not.toEqual([]);
+		expect(logged).toEqual([
+			`[tatzeroko] reading ${caller}'s SOQL place from the Apex document store: addon refused`,
 		]);
 		service.dispose();
 	});

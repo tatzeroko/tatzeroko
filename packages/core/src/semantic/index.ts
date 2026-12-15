@@ -1,6 +1,7 @@
 import type { ApexFactsExtractor } from "../apex/encoded-facts";
 import { ApexIndex } from "../index/apex-index";
 import type { FileResolver } from "../index/infer";
+import type { SoqlAnswer } from "../index/soql";
 import { lwcImports } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
 import { LinkIndex } from "../metadata/link-index";
@@ -218,11 +219,20 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	/**
 	 * Targets of the name at an offset, one per declaration. Empty rather than
 	 * a guess.
+	 *
+	 * `soql` is the offset's place in inline SOQL when the caller has it for
+	 * exactly this text, from the Rust document store; without it, core reads
+	 * it.
 	 */
-	definitions(path: string, text: string, offset: number): Span[] {
+	definitions(
+		path: string,
+		text: string,
+		offset: number,
+		soql?: SoqlAnswer,
+	): Span[] {
 		const file = normalizePath(path);
 		const spansByKey = new Map<string, Span>();
-		for (const symbol of symbolsAt(this, file, text, offset)) {
+		for (const symbol of symbolsAt(this, file, text, offset, undefined, soql)) {
 			const span = spanOf(symbol);
 			spansByKey.set(`${span.file}\0${span.offset}`, span);
 		}
@@ -243,8 +253,16 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		text: string,
 		offset: number,
 		readText: ReadText,
+		soql?: SoqlAnswer,
 	): Promise<ReferenceReport> {
-		return referencesAt(this, normalizePath(path), text, offset, readText);
+		return referencesAt(
+			this,
+			normalizePath(path),
+			text,
+			offset,
+			readText,
+			soql,
+		);
 	}
 
 	/** Imports and template tags of the component whose main script this is. */
@@ -270,9 +288,16 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * Markdown for a label or a name in inline SOQL in Apex: a label's text,
 	 * a field's type, what a child relationship holds. Undefined for anything
 	 * else, which Apex's own tools describe.
+	 *
+	 * `soql` is as for `definitions`.
 	 */
-	apexHover(path: string, text: string, offset: number): string | undefined {
-		return apexHoverAt(this, normalizePath(path), text, offset);
+	apexHover(
+		path: string,
+		text: string,
+		offset: number,
+		soql?: SoqlAnswer,
+	): string | undefined {
+		return apexHoverAt(this, normalizePath(path), text, offset, soql);
 	}
 
 	/**

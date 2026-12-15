@@ -2,7 +2,7 @@ import { normalizePath, SemanticWorkspace } from "@tatzeroko/core";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
 import { changeWorkspaceFolders } from "./folders";
 import { readText, rescan } from "./indexing";
-import { storedPositionSyntax } from "./open-documents";
+import { storedPositionSyntax, storedSoqlPlace } from "./open-documents";
 import {
 	declaresDependency,
 	definitions,
@@ -80,9 +80,23 @@ export const createWorkspaceService = (
 				changeWorkspaceFolders(context, added, removed),
 			),
 
-		definitions: (file, text, offset) => definitions(state, file, text, offset),
-		references: (file, text, offset, read) =>
-			references(context, file, text, offset, read),
+		definitions: (file, text, offset, version) =>
+			definitions(
+				state,
+				file,
+				text,
+				offset,
+				storedSoqlPlace(context, file, version, offset),
+			),
+		references: (file, text, offset, version, read) =>
+			references(
+				context,
+				file,
+				text,
+				offset,
+				storedSoqlPlace(context, file, version, offset),
+				read,
+			),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
 		apexCompletion: (file, text, offset, version) =>
@@ -99,8 +113,13 @@ export const createWorkspaceService = (
 				offset,
 				storedPositionSyntax(context, file, version, offset),
 			),
-		apexHover: (file, text, offset) =>
-			state.workspace.apexHover(file, text, offset),
+		apexHover: (file, text, offset, version) =>
+			state.workspace.apexHover(
+				file,
+				text,
+				offset,
+				storedSoqlPlace(context, file, version, offset),
+			),
 		templateHover: (file, text, offset) =>
 			templateHover(context, file, text, offset),
 		signature: (file, text, offset) =>

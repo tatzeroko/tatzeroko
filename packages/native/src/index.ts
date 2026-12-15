@@ -184,6 +184,27 @@ export type PositionSyntax = {
 	readonly isInBind: boolean;
 };
 
+/** What a name in an inline SOQL query stands for, as core's `SoqlPlace`. */
+export type SoqlPlace =
+	| {
+			readonly kind: "field";
+			/** The queried object, as written after FROM; in a subquery, the relationship. */
+			readonly object: string;
+			/** Relationships then the field: `Owner.Manager.Name`. */
+			readonly path: ReadonlyArray<string>;
+			/** Which part of the path the offset is in. */
+			readonly segment: number;
+			/** In a child-relationship subquery, the parent object. */
+			readonly parent?: string;
+	  }
+	| { readonly kind: "object"; readonly object: string }
+	| {
+			readonly kind: "relationship";
+			readonly parent: string;
+			readonly relationship: string;
+	  }
+	| { readonly kind: "other" };
+
 /** Every kind's fields in one object, as both builds give them. */
 type FlatPositionSyntax = {
 	readonly completion: {
@@ -234,6 +255,40 @@ function toPositionSyntax(flat: FlatPositionSyntax): PositionSyntax {
 	return { completion, call: type ? { ...rest, type } : rest, isInBind };
 }
 
+/** Every kind's fields in one object, as both builds give them. */
+type FlatSoqlPlace = {
+	readonly kind: SoqlPlace["kind"];
+	readonly object?: string | null;
+	readonly path?: ReadonlyArray<string> | null;
+	readonly segment?: number | null;
+	readonly parent?: string | null;
+	readonly relationship?: string | null;
+};
+
+/** Core's shape: one kind's fields, and no field that is absent. */
+function toSoqlPlace(flat: FlatSoqlPlace): SoqlPlace {
+	switch (flat.kind) {
+		case "field":
+			return {
+				kind: "field",
+				object: flat.object ?? "",
+				path: flat.path ?? [],
+				segment: flat.segment ?? 0,
+				...(flat.parent ? { parent: flat.parent } : {}),
+			};
+		case "object":
+			return { kind: "object", object: flat.object ?? "" };
+		case "relationship":
+			return {
+				kind: "relationship",
+				parent: flat.parent ?? "",
+				relationship: flat.relationship ?? "",
+			};
+		default:
+			return { kind: "other" };
+	}
+}
+
 /**
  * The Apex documents an editor has open, each kept with its syntax tree and
  * facts across requests and changed in place.
@@ -272,6 +327,16 @@ export type ApexDocuments = {
 		version: number,
 		offset: number,
 	): PositionSyntax | undefined;
+	/**
+	 * What a name at an offset stands for in SOQL; undefined unless the
+	 * document is open at exactly `version` and the offset lies in an
+	 * inline query.
+	 */
+	soqlPlace(
+		name: string,
+		version: number,
+		offset: number,
+	): SoqlPlace | undefined;
 	/** How many documents are open. */
 	readonly size: number;
 	/** Bytes the documents keep: texts, trees and offset maps. */
@@ -353,6 +418,11 @@ type AddonExports = {
 			version: number,
 			offset: number,
 		): FlatPositionSyntax | null;
+		soqlPlace(
+			name: string,
+			version: number,
+			offset: number,
+		): FlatSoqlPlace | null;
 		readonly size: number;
 		readonly heapBytes: number;
 	};
@@ -392,6 +462,12 @@ type WasmExports = {
 		enclosing(name: string, offset: number): string | undefined;
 		/** JSON. */
 		positionSyntax(
+			name: string,
+			version: number,
+			offset: number,
+		): string | undefined;
+		/** JSON. */
+		soqlPlace(
 			name: string,
 			version: number,
 			offset: number,
@@ -441,6 +517,10 @@ export function loadBackend(
 					positionSyntax(name, version, offset) {
 						const flat = documents.positionSyntax(name, version, offset);
 						return flat ? toPositionSyntax(flat) : undefined;
+					},
+					soqlPlace(name, version, offset) {
+						const flat = documents.soqlPlace(name, version, offset);
+						return flat ? toSoqlPlace(flat) : undefined;
 					},
 					get size() {
 						return documents.size;
@@ -527,6 +607,12 @@ export function loadBackend(
 					return json === undefined
 						? undefined
 						: toPositionSyntax(JSON.parse(json) as FlatPositionSyntax);
+				},
+				soqlPlace(name, version, offset) {
+					const json = documents.soqlPlace(name, version, offset);
+					return json === undefined
+						? undefined
+						: toSoqlPlace(JSON.parse(json) as FlatSoqlPlace);
 				},
 				get size() {
 					return documents.size;

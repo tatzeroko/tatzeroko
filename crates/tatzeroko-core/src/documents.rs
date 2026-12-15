@@ -298,6 +298,26 @@ impl Documents {
         Some(syntax)
     }
 
+    /// What a name at a UTF-16 offset stands for in SOQL, or `None` unless
+    /// the document is open at exactly `version` and the offset lies in an
+    /// inline query. The caller knows the version it asked for, so `None`
+    /// then means only "not in a query", as core's `soqlAt` answers
+    /// `undefined`.
+    #[must_use]
+    pub fn soql_place(
+        &self,
+        name: &str,
+        version: i32,
+        offset: u32,
+    ) -> Option<positions::soql::SoqlPlace> {
+        let open = self.open.get(name)?;
+        let doc = &open.doc;
+        if open.version != version || offset > doc.utf16.len_utf16() {
+            return None;
+        }
+        positions::soql::soql_place(doc, doc.utf16.to_byte(offset))
+    }
+
     /// How many documents are open.
     #[must_use]
     pub fn len(&self) -> usize {

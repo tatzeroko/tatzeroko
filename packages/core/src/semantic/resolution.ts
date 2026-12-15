@@ -1,6 +1,6 @@
 import type { ApexIndex } from "../index/apex-index";
 import { type ApexReference, FileResolver } from "../index/infer";
-import { type SoqlPlace, soqlAt } from "../index/soql";
+import { type SoqlAnswer, type SoqlPlace, soqlAt } from "../index/soql";
 import { type LwcImport, propertyOfAttribute } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
 import { parseLinkTarget } from "../metadata/link-target";
@@ -82,6 +82,7 @@ export function symbolsAt(
 	text: string,
 	offset: number,
 	resolver?: FileResolver,
+	soql?: SoqlAnswer,
 ): SemanticSymbol[] {
 	const { model, sobjects, named } = indexes;
 	if (namedKindOf(file) !== undefined) {
@@ -97,7 +98,9 @@ export function symbolsAt(
 
 	if (isApexFile(file)) {
 		const apexResolver = resolver ?? createResolver(indexes, file, text);
-		const query = soqlAt(text, offset, apexResolver.tokens, apexResolver.pairs);
+		const query = soql
+			? soql.place
+			: soqlAt(text, offset, apexResolver.tokens, apexResolver.pairs);
 		if (query) {
 			return soqlSymbols(sobjects, query, file);
 		}
