@@ -1,8 +1,13 @@
 name: CI
 
-# Every pull request and every commit on main. Broader checks (other systems,
-# Salesforce's extensions and TypeScript 7 separately and at their current
-# releases) are in verify.yml.
+# Every pull request and every commit on main. Linux and Windows verify every
+# change; macOS runs from macos-native.yml by hand and the platform VSIXs from
+# vsix-targets.yml by hand or at a release (decision 10). The required
+# `checks` and `vscode` contexts are verdicts over the jobs the policy makes
+# mandatory, so their failure blocks a merge even where the ruleset names no
+# job. A documentation-only pull request runs neither suite. Broader checks
+# (other systems, Salesforce's extensions and TypeScript 7 separately and at
+# their current releases) are in verify.yml.
 on:
   pull_request:
   push:
@@ -18,7 +23,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  # What kind of change this is: `code=true` verifies in full, `code=false`
+  # is a documentation-only pull request, which runs neither the build and
+  # test suite nor the platform jobs (Biome does not process markdown and
+  # nothing in the build reads these files). A push, a dispatch, an empty or
+  # unclassifiable diff is `code=true`: only a pull request whose every file
+  # is `*.md` or under `docs/` skips verification.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      # Both ends of the diff, so the classification sees the pull request's
+      # own changes even after main was merged into it.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Whether any file outside the documentation changed
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE...$HEAD")
+          if [ -z "$files" ]; then
+            # Nothing to judge: verify rather than trust an empty classification.
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=false
+          while IFS= read -r file; do
+            case "$file" in
+              *.md | docs/*) ;;
+              *) code=true ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # Lint, build, typecheck, the unit and isolation suites, and the packed
+  # npm packages.
+  build-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,6 +94,8 @@ jobs:
   # be tightened; see scripts/accuracy.mjs. It clones the projects at pinned
   # commits, so an outage at GitHub can fail it.
   accuracy:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,6 +113,8 @@ jobs:
   # newest release of that major version. They are packed as a release packs
   # them; this job's own scripts run on Node 24, the packages on the old Node.
   node-minimum:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -99,6 +155,8 @@ jobs:
   # The Rust workspace: format, lints and Cargo's tests, which compare the
   # lexer with recordings of core's (packages/native/conformance).
   rust:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -113,13 +171,17 @@ jobs:
 
   # Both bindings, built and loaded on each system, against core's TypeScript:
   # the conformance inputs, generated and damaged text; then in VS Code.
+  # Linux and Windows only: the macOS leg is macos-native.yml, dispatched by
+  # hand, because macOS arm64 runners are capacity-constrained (decision 10).
   rust-bindings:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install
@@ -154,8 +216,12 @@ jobs:
 
   # The VSIX, built as the release builds it, installed into a throwaway VS Code
   # and tested there; the source tree is not loaded. Kept as an artifact for
-  # trying a change by hand.
-  vscode:
+  # trying a change by hand. The required `vscode` context is the verdict
+  # below, not this job, so a documentation-only pull request reports it
+  # without running the suite.
+  editor:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -179,10 +245,11 @@ jobs:
         run: xvfb-run -a node scripts/vscode-test.mjs default --vsix ../../vsix/tatzeroko-vscode.vsix
 
   # Beside Salesforce's extensions and TypeScript 7, pinned to tested versions.
-  # They come from the Marketplace on each run, so this job is not a required
-  # check: an outage there must not block a pull request.
+  # They come from the Marketplace on each run, so this job is not part of the
+  # required verdict: an outage there must not block a pull request.
   salesforce-native:
-    needs: vscode
+    needs: [changes, editor]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -208,7 +275,8 @@ jobs:
 
   # The VSIX on the oldest VS Code its `engines` allows.
   vscode-minimum:
-    needs: vscode
+    needs: [changes, editor]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -231,3 +299,48 @@ jobs:
       - run: pnpm --filter tatzeroko-vscode test:compile
       - working-directory: packages/tatzeroko-vscode
         run: xvfb-run -a node scripts/vscode-test.mjs default --vsix ../../vsix/tatzeroko-vscode.vsix
+
+  # The required `vscode` context. A verdict, so the context still reports on
+  # a documentation-only pull request (the ruleset requires it), and so it can
+  # never be green while the editor suite it stands for is red, cancelled or
+  # unexpectedly skipped. scripts/ci-verdict.mjs decides; it fails closed.
+  vscode:
+    needs: [changes, editor]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The verdict
+        env:
+          CI_VERDICT_CONTEXT: vscode
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-verdict.mjs
+
+  # The required `checks` context: every mandatory job of the policy, so a
+  # failure the ruleset does not name (accuracy, rust, the Linux and Windows
+  # bindings, the minimum Node and VS Code) still turns the required check red.
+  # `salesforce-native` is deliberately not among the needs: it depends on
+  # Salesforce's Marketplace and must not block a pull request when that is out
+  # (decision 10).
+  checks:
+    needs: [changes, build-test, accuracy, node-minimum, rust, rust-bindings, vscode, vscode-minimum]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The verdict
+        env:
+          CI_VERDICT_CONTEXT: checks
+          # `vscode` reports in both modes; documentation-only may skip the
+          # suites, never the other required context.
+          ALWAYS_SUCCESS: vscode
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-verdict.mjs

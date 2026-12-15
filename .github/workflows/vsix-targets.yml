@@ -19,20 +19,16 @@ name: VSIX targets
 # Nothing is published here. release.extensions.yml calls this workflow and
 # publishes the files it packaged, once every job here has passed: each test
 # checks that the VSIX it installs is the one listed in vsix/SHA256SUMS.
+#
+# Dispatched by hand (workflow_dispatch), on any ref, when a change needs its
+# platform packaging checked before a merge — not on every pull request:
+# decision 10 moves the full platform matrix, darwin included, out of routine
+# PR verification, because the macOS arm64 runners it needs are
+# capacity-constrained. The release path below is unchanged and still
+# mandatory: every target must build and pass where it runs before anything
+# is published.
 
 on:
-  pull_request:
-    paths:
-      - "crates/**"
-      - "Cargo.*"
-      - "rust-toolchain.toml"
-      - "packages/native/**"
-      - "packages/tatzeroko-vscode/**"
-      - "packages/language-server/src/apex-facts-backend.ts"
-      - "scripts/package-vsix.mjs"
-      - "scripts/check-sha256.mjs"
-      - ".github/workflows/release.extensions.yml"
-      - ".github/workflows/vsix-targets.yml"
   workflow_dispatch:
   workflow_call:
     inputs:
