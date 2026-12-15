@@ -1,17 +1,24 @@
 {
 	"name": "@tatzeroko/language-server",
-	"description": "Custom Language Server powering advanced code intelligence, navigation, and real-time feedback for Salesforce projects.",
+	"description": "Language server for Salesforce projects with cross-language navigation and declaration generation for Lightning web components.",
+	"keywords": [
+		"salesforce",
+		"apex",
+		"lwc",
+		"language-server"
+	],
 	"version": "0.3.2",
 	"author": "Tatzeroko Contributors",
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/tatzeroko/tatzeroko.git"
+		"url": "https://github.com/tatzeroko/tatzeroko.git",
+		"directory": "packages/language-server"
 	},
 	"bugs": {
 		"url": "https://github.com/tatzeroko/tatzeroko/issues"
 	},
-	"homepage": "https://github.com/tatzeroko/tatzeroko#readme",
+	"homepage": "https://tatzeroko.dev/docs/language-tools/",
 	"packageManager": "pnpm@10.28.0",
 	"publishConfig": {
 		"access": "public"
