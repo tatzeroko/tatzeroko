@@ -373,6 +373,94 @@ describe("names in inline SOQL", () => {
 		expect(at("x = [SELECT Na|me FROM Account];")).toEqual(name);
 	});
 
+	it("ends an unclosed query where Apex resumes: the next member or statement", () => {
+		// Found by the editing study: the next member's header is not the query's.
+		const member = (header: string) =>
+			`class C {\n void a() {\n  x = [SELECT Name FROM Account\n\n  ${header} {\n  }\n}`;
+		for (const header of [
+			"@IsTest\n  static void na|me()",
+			"public void na|me()",
+			"private static List<Account> na|me(Id id)",
+			"global class Na|me",
+			"@AuraEnabled(cacheable=true)\n  public static Integer na|me",
+		]) {
+			expect(at(member(header)), header).toBeUndefined();
+		}
+		// Nothing typed after SELECT yet, and a doc comment before the member.
+		expect(
+			at(
+				"class C {\n void a() {\n  x = [SELECT\n\n  /** Doc. */\n  public static List<Account> na|me(String s) {\n  }\n}",
+			),
+		).toBeUndefined();
+		// The query's own names are read as before, and a modifier after the
+		// object is no alias of it.
+		expect(
+			at(member("public void name()").replace("Name F", "Na|me F")),
+		).toEqual({
+			kind: "field",
+			object: "Account",
+			path: ["Name"],
+			segment: 0,
+		});
+		// The next statement, without a `;` before it.
+		for (const next of [
+			"if (n|ame) {",
+			"return na|me;",
+			"for (Account na|me : xs) {",
+			"insert na|me;",
+		]) {
+			expect(
+				at(`void a() {\n  x = [SELECT Name FROM Account WHERE\n  ${next}`),
+				next,
+			).toBeUndefined();
+		}
+	});
+
+	it("reads on through what a query shares with Apex while it is unclosed", () => {
+		const name = {
+			kind: "field",
+			object: "Account",
+			path: ["Name"],
+			segment: 0,
+		};
+		// A bind's operand, its initializer braces included.
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Id IN :new Set<Id>{a} AND Na|me = 'a'",
+			),
+		).toEqual(name);
+		expect(
+			at("x = [SELECT Id FROM Account WHERE Id = :this.id AND Na|me = 'a'"),
+		).toEqual(name);
+		// `null`, `true`, `false`, and `FOR UPDATE`, `FOR VIEW`.
+		expect(
+			at("x = [SELECT Id FROM Account WHERE Parent.Id = null AND Na|me = 'a'"),
+		).toEqual(name);
+		expect(
+			at("x = [SELECT Id FROM Account WHERE IsDeleted = false AND Na|me = 'a'"),
+		).toEqual(name);
+		expect(
+			at("x = [SELECT Id FROM Account WHERE Na|me = 'a' FOR UPDATE"),
+		).toEqual(name);
+		// A bind's initializer whose `}` is still missing pairs with a later
+		// block's: the query ends where Apex resumes inside it, and the closed
+		// query after that is read on its own.
+		const unclosedInitializer =
+			"void a() {\n  x = [SELECT Id FROM Account WHERE Id IN :new Set<Id>{\n  if (x.isEmpty()) {\n   return;\n  }\n  y = [SELECT Na|me FROM Contact];\n}";
+		expect(at(unclosedInitializer)).toEqual({
+			kind: "field",
+			object: "Contact",
+			path: ["Name"],
+			segment: 0,
+		});
+		// A modifier inside a body is not a member: `final` declares a local.
+		expect(
+			at(
+				"x = [SELECT Id FROM Account WHERE Na|me = 'a'\n  final Integer y = 1;",
+			),
+		).toEqual(name);
+	});
+
 	it("does not guess inside an unclosed subquery or an unclosed bind", () => {
 		expect(
 			at("x = [SELECT Id, (SELECT LastNa|me FROM Contacts FROM Account];"),

@@ -16,6 +16,7 @@ import { BodyKind, Clause, Flag, Syntax, SyntaxTree } from "./tree";
  */
 
 const LPAREN = 40;
+const AT = 64;
 const RPAREN = 41;
 const COMMA = 44;
 const DOT = 46;
@@ -35,6 +36,57 @@ const STRING = 3;
 
 /** Nesting beyond this reads the rest of the group as one `Error` node. */
 const MAX_DEPTH = 256;
+
+/** Lookahead bound for an annotation's arguments in `startsDeclaration`. */
+const MAX_ANNOTATION_SCAN = 256;
+
+/** Lookahead bound for a type in `startsDeclaration`, as the Rust parser's. */
+const MAX_TYPE_SCAN = 256;
+
+/**
+ * Words that start an Apex statement or expression and never belong to a
+ * query outside its binds: the Rust parser's statement keywords, less the
+ * words queries share with Apex (`null`, `true`, `false`, `ELSE` of
+ * `TYPEOF`, `UPDATE` of `FOR UPDATE`). `for` resumes Apex only as `for (`.
+ */
+const RESUMES_APEX = new Set([
+	"if",
+	"while",
+	"do",
+	"try",
+	"return",
+	"throw",
+	"break",
+	"continue",
+	"switch",
+	"new",
+	"this",
+	"super",
+	"insert",
+	"upsert",
+	"delete",
+	"undelete",
+	"merge",
+	"catch",
+	"finally",
+	"instanceof",
+]);
+
+/** Modifiers of a member declaration; `final`, `static` and `transient` are also read inside bodies. */
+const MEMBER_MODIFIERS = new Set([
+	"public",
+	"private",
+	"protected",
+	"global",
+	"static",
+	"final",
+	"abstract",
+	"virtual",
+	"override",
+	"transient",
+	"testmethod",
+	"webservice",
+]);
 
 /** Lookahead bound for `nextStatementStart`; a longer argument is taken as one. */
 const MAX_ARGUMENT_SCAN = 1024;
@@ -1410,7 +1462,7 @@ function closeGroup(
  * level. A `{` after `>` or `]` opens `new T<…>{…}` or `new T[]{…}` values
  * (the resolver's `isInitializer` rule), which belong to the group.
  */
-export function groupEnd(
+function groupEnd(
 	group: { readonly tokens: ReadonlyTokens; readonly pairs: Int32Array },
 	from: number,
 	stop: number,
@@ -1438,6 +1490,264 @@ export function groupEnd(
 		}
 	}
 	return stop;
+}
+
+/**
+ * Where an unclosed inline query's content ends: where `groupEnd` ends a
+ * group, or earlier, before a token where Apex resumes. That is a statement's
+ * keyword, or the start of the next member's declaration
+ * (`startsDeclaration`). A query has no closing bracket while it is typed,
+ * and what follows it is the method's next statement or the type's next
+ * member, which no query holds.
+ *
+ * The Rust parser ends an unclosed query by the same rule (`resumes_apex`),
+ * so core and the Rust document store read one extent. A word right after a
+ * bind's `:` is the bind's operand (`:new Set<Id>{…}`, `:this.ids`).
+ */
+export function queryEnd(
+	group: { readonly tokens: ReadonlyTokens; readonly pairs: Int32Array },
+	from: number,
+	stop: number,
+): number {
+	const { tokens, pairs } = group;
+	for (let i = from; i < stop; i++) {
+		const tokenKind = tokens.kind[i];
+		const previousKind = tokens.kind[i - 1];
+		const isInitializer =
+			tokenKind === LBRACE &&
+			(previousKind === GT || previousKind === RBRACKET);
+		if (
+			!isInitializer &&
+			(tokenKind === SEMI || tokenKind === LBRACE || tokenKind === RBRACE)
+		) {
+			return i;
+		}
+		if (previousKind !== COLON && resumesApex(tokens, i)) {
+			return i;
+		}
+		const close = pairs[i];
+		if (close > i && close < stop && isInitializer) {
+			// A bind's `new T<…>{` whose `}` is still to be typed pairs with
+			// a later block's: Apex resumes inside, and the query ends there.
+			const resume = resumeInInitializer(tokens, i + 1, close);
+			if (resume >= 0) {
+				return resume;
+			}
+			i = close;
+		} else if (
+			close > i &&
+			close < stop &&
+			(tokenKind === LPAREN || tokenKind === LBRACKET)
+		) {
+			i = close;
+		}
+	}
+	return stop;
+}
+
+/** Statement keywords that are also expressions, so an initializer's values may hold them. */
+const EXPRESSION_KEYWORDS = new Set(["new", "this", "super", "instanceof"]);
+
+/**
+ * The first token between an initializer's braces where Apex resumes, or -1:
+ * a `;`, a statement keyword no expression holds, or a member declaration.
+ * The Rust parser reads the values as expressions and stops there.
+ */
+function resumeInInitializer(
+	tokens: ReadonlyTokens,
+	from: number,
+	to: number,
+): number {
+	for (let i = from; i < to; i++) {
+		if (tokens.kind[i] === SEMI) {
+			return i;
+		}
+		if (
+			tokens.kind[i - 1] !== COLON &&
+			!EXPRESSION_KEYWORDS.has(lowerWordOf(tokens, i)) &&
+			resumesApex(tokens, i)
+		) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/** Whether Apex resumes at a token of an unclosed query (see `queryEnd`). */
+function resumesApex(tokens: ReadonlyTokens, i: number): boolean {
+	if (tokens.kind[i] === AT) {
+		return startsDeclaration(tokens, i);
+	}
+	if (tokens.kind[i] !== IDENT) {
+		return false;
+	}
+	const word = lowerWordOf(tokens, i);
+	if (word === "for") {
+		return tokenKindOf(tokens, i + 1) === LPAREN;
+	}
+	return RESUMES_APEX.has(word) || startsDeclaration(tokens, i);
+}
+
+/**
+ * Whether a member declaration starts at a token: annotations and modifiers,
+ * at least one of which cannot appear inside a body, then a type keyword and
+ * a name, a constructor, or a type and a member name. The Rust parser's
+ * `starts_declaration`, over core's tokens.
+ */
+function startsDeclaration(tokens: ReadonlyTokens, from: number): boolean {
+	let i = from;
+	let isMemberOnly = false;
+	for (;;) {
+		if (tokenKindOf(tokens, i) === AT && tokenKindOf(tokens, i + 1) === IDENT) {
+			i += 2;
+			while (
+				tokenKindOf(tokens, i) === DOT &&
+				tokenKindOf(tokens, i + 1) === IDENT
+			) {
+				i += 2;
+			}
+			if (tokenKindOf(tokens, i) === LPAREN) {
+				const limit = i + MAX_ANNOTATION_SCAN;
+				let depth = 0;
+				for (;;) {
+					const tokenKind = tokenKindOf(tokens, i);
+					if (tokenKind === LPAREN) {
+						depth++;
+					} else if (tokenKind === RPAREN) {
+						depth--;
+						if (depth === 0) {
+							i++;
+							break;
+						}
+					} else if (
+						tokenKind === 0 ||
+						tokenKind === LBRACE ||
+						tokenKind === RBRACE ||
+						tokenKind === SEMI
+					) {
+						return false;
+					}
+					i++;
+					if (i >= limit) {
+						return false;
+					}
+				}
+			}
+			isMemberOnly = true;
+			continue;
+		}
+		const word = lowerWordOf(tokens, i);
+		if (
+			(word === "with" || word === "without" || word === "inherited") &&
+			lowerWordOf(tokens, i + 1) === "sharing"
+		) {
+			i += 2;
+			isMemberOnly = true;
+			continue;
+		}
+		if (MEMBER_MODIFIERS.has(word)) {
+			isMemberOnly ||=
+				word !== "final" && word !== "static" && word !== "transient";
+			i++;
+			continue;
+		}
+		break;
+	}
+	if (!isMemberOnly) {
+		return false;
+	}
+
+	const word = lowerWordOf(tokens, i);
+	if (word === "class" || word === "interface" || word === "enum") {
+		return tokenKindOf(tokens, i + 1) === IDENT;
+	}
+	if (
+		tokenKindOf(tokens, i) === IDENT &&
+		tokenKindOf(tokens, i + 1) === LPAREN
+	) {
+		return true;
+	}
+	const end = scanType(tokens, i);
+	if (end < 0 || tokenKindOf(tokens, end) !== IDENT) {
+		return false;
+	}
+	const after = tokenKindOf(tokens, end + 1);
+	return (
+		after === LPAREN ||
+		after === LBRACE ||
+		after === EQ ||
+		after === SEMI ||
+		after === COMMA
+	);
+}
+
+/** The token after a type that starts at `from` (`a.B<C, D[]>[]`), or -1. The Rust parser's `scan_type`. */
+function scanType(tokens: ReadonlyTokens, from: number): number {
+	if (tokenKindOf(tokens, from) !== IDENT) {
+		return -1;
+	}
+	const limit = from + MAX_TYPE_SCAN;
+	let i = from + 1;
+	while (
+		tokenKindOf(tokens, i) === DOT &&
+		tokenKindOf(tokens, i + 1) === IDENT
+	) {
+		i += 2;
+	}
+	if (tokenKindOf(tokens, i) === LT) {
+		let depth = 0;
+		for (;;) {
+			if (i >= limit) {
+				return -1;
+			}
+			const tokenKind = tokenKindOf(tokens, i);
+			if (tokenKind === LT) {
+				// A type argument list is never empty (so `a <> .5` is not a type).
+				if (tokenKindOf(tokens, i + 1) !== IDENT) {
+					return -1;
+				}
+				depth++;
+			} else if (tokenKind === GT) {
+				depth--;
+				if (depth === 0) {
+					i++;
+					break;
+				}
+			} else if (
+				tokenKind !== IDENT &&
+				tokenKind !== DOT &&
+				tokenKind !== COMMA &&
+				tokenKind !== LBRACKET &&
+				tokenKind !== RBRACKET
+			) {
+				return -1;
+			}
+			i++;
+		}
+	}
+	while (
+		tokenKindOf(tokens, i) === LBRACKET &&
+		tokenKindOf(tokens, i + 1) === RBRACKET
+	) {
+		i += 2;
+	}
+	return i;
+}
+
+/** A token's kind, or 0 outside the tokens. */
+function tokenKindOf(tokens: ReadonlyTokens, i: number): number {
+	return i >= 0 && i < tokens.count ? tokens.kind[i] : 0;
+}
+
+/** A word's text in lower case, or "" for any other token or a word too long to be a keyword. */
+function lowerWordOf(tokens: ReadonlyTokens, i: number): string {
+	if (
+		tokenKindOf(tokens, i) !== IDENT ||
+		tokens.end[i] - tokens.start[i] > 14
+	) {
+		return "";
+	}
+	return tokens.text.slice(tokens.start[i], tokens.end[i]).toLowerCase();
 }
 
 /** The first token of a kind at bracket depth 0 between two tokens, or -1. */
@@ -1547,7 +1857,7 @@ function readQuery(
 	const query = tree.add(Syntax.Query, open, parent);
 	tree.flags[query] |= subqueryFlags;
 	const close = pairs[open] > open && pairs[open] < stop ? pairs[open] : -1;
-	const innerStop = close >= 0 ? close : groupEnd(reader, open + 1, stop);
+	const innerStop = close >= 0 ? close : queryEnd(reader, open + 1, stop);
 	if (!enter(reader)) {
 		readError(reader, open + 1, innerStop, query);
 		leave(reader);
@@ -1800,7 +2110,7 @@ function readSearch(
 	const { tree, pairs } = reader;
 	const search = tree.add(Syntax.Search, open, parent);
 	const close = pairs[open] > open && pairs[open] < stop ? pairs[open] : -1;
-	const innerStop = close >= 0 ? close : groupEnd(reader, open + 1, stop);
+	const innerStop = close >= 0 ? close : queryEnd(reader, open + 1, stop);
 	let i = open + 1;
 	while (i < innerStop) {
 		if (kindAt(reader, i) === COLON && isBindStart(reader, i + 1)) {

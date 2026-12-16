@@ -93,6 +93,75 @@ function probes(text: string): Array<{ text: string; offsets: number[] }> {
 	];
 }
 
+/**
+ * Queries followed by valid code: statements, a nested class, and members
+ * with annotations and modifiers. Removing part of a query's line in the
+ * middle of the file leaves the query unclosed with that code after it, as
+ * an editor does while the line is retyped; cutting at the end of the text
+ * never does.
+ */
+const FOLLOWED_TEXT = `public class Followed {
+	@AuraEnabled(cacheable=true)
+	public static List<Account> load(Id id) {
+		List<Account> a = [SELECT Id, Name FROM Account WHERE Id IN :new Set<Id>{id} AND Name != null];
+		if (a.isEmpty()) {
+			return null;
+		}
+		List<Contact> c = [SELECT Id, (SELECT Name FROM Cases) FROM Contact WHERE AccountId = :id FOR UPDATE];
+		for (Contact each : c) {
+			insert each;
+		}
+		return a;
+	}
+
+	@IsTest
+	static void loads() {
+		Integer n = [SELECT COUNT() FROM Account WHERE Name = :'x'];
+	}
+
+	private with sharing class Inner {
+		public String label;
+	}
+
+	global Integer total { get; set; }
+}`;
+
+/**
+ * Every query of `text` cut from each of its token boundaries to the end of
+ * its line, the rest of the file kept: one text per cut.
+ */
+function midFileRemovals(text: string): string[] {
+	const tokens = tokenize(text);
+	const removals: string[] = [];
+	for (let i = 0; i < tokens.count; i++) {
+		if (text[tokens.start[i] as number] !== "[") {
+			continue;
+		}
+		const lineEnd = text.indexOf("\n", tokens.start[i] as number);
+		for (
+			let j = i + 1;
+			j < tokens.count && (tokens.start[j] as number) < lineEnd;
+			j++
+		) {
+			removals.push(
+				text.slice(0, tokens.start[j] as number) + text.slice(lineEnd),
+			);
+		}
+	}
+	return removals;
+}
+
+/** Every token start and end of `text`. */
+function boundaries(text: string): number[] {
+	const tokens = tokenize(text);
+	const offsets = new Set([0, text.length]);
+	for (let i = 0; i < tokens.count; i++) {
+		offsets.add(tokens.start[i] as number);
+		offsets.add(tokens.end[i] as number);
+	}
+	return [...offsets].sort((x, y) => x - y);
+}
+
 describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 	const backend = loadBackend(kind, artifacts);
 
@@ -117,6 +186,26 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 					expect(
 						documents.soqlPlace(FILE, 1, offset),
 						`offset ${offset} of ${JSON.stringify(text.slice(Math.max(0, offset - 30), offset))}|…`,
+					).toEqual(core(text, offset));
+				}
+				documents.close(FILE);
+			}
+		} finally {
+			documents.dispose();
+		}
+	});
+
+	it("agrees with core where valid code follows a query left unclosed mid-file", () => {
+		const documents = backend.createDocuments();
+		try {
+			const texts = midFileRemovals(FOLLOWED_TEXT);
+			expect(texts.length).toBeGreaterThan(50);
+			for (const text of texts) {
+				documents.open(FILE, 1, text);
+				for (const offset of boundaries(text)) {
+					expect(
+						documents.soqlPlace(FILE, 1, offset),
+						`offset ${offset} of ${JSON.stringify(text.slice(Math.max(0, offset - 40), offset))}|…`,
 					).toEqual(core(text, offset));
 				}
 				documents.close(FILE);
