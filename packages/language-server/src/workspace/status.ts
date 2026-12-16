@@ -70,14 +70,21 @@ const apexFactsStatus = ({
 	state,
 }: WorkspaceContext): ServiceStatus["apexFacts"] => {
 	const backend = options.apexFacts?.name ?? "typescript";
+	const requested = options.apexFacts?.requested;
+	const fallbacks = options.apexFacts?.fallbacks;
+	const chosen = {
+		backend,
+		...(requested ? { requested } : {}),
+		...(fallbacks ? { fallbacks } : {}),
+	};
 	if (state.apexFactsFailure) {
-		return { backend, failure: state.apexFactsFailure };
+		return { ...chosen, failure: state.apexFactsFailure };
 	}
 
 	const documents = options.apexFacts?.documents;
 	return documents && !state.isDisposed
-		? { backend, openDocuments: documents.size }
-		: { backend };
+		? { ...chosen, openDocuments: documents.size }
+		: chosen;
 };
 
 export const createStatus = ({

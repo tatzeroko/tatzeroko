@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|rust-native|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|rust-native|rust-wasm|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -62,6 +62,9 @@ const SUITES = {
 	// loaded by the language server from the extension's artifacts: run after
 	// `pnpm -C packages/native build:rust`.
 	"rust-native": [],
+	// The WebAssembly build chosen (test-fixtures/user/rust-wasm): from this
+	// checkout after `build:rust`, or with --vsix as a VSIX ships it.
+	"rust-wasm": [],
 	// The same setting where the extension has no addon: the universal VSIX,
 	// or a build without one. The server reports it and indexes with
 	// TypeScript.

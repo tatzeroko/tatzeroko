@@ -29,10 +29,21 @@ export type WorkspaceServiceOptions = {
 	readonly apexFacts?: ApexFactsBackend;
 };
 
+/** A build passed over while loading the requested one, and why. */
+export type ApexFactsFallback = {
+	readonly backend: string;
+	/** Without file paths: `missing: …`, `incompatible with …: …`, `failed to start: …`. */
+	readonly reason: string;
+};
+
 /** An experimental build that extracts Apex facts for indexing. */
 export type ApexFactsBackend = {
-	/** Its name in the status, such as `native (4 threads)`. */
+	/** Its name in the status, such as `native (4 threads)`: the build in use. */
 	readonly name: string;
+	/** The build the setting asks for, which `name` differs from after a fallback. */
+	readonly requested?: string;
+	/** Builds tried before this one, in order, that did not load. */
+	readonly fallbacks?: ReadonlyArray<ApexFactsFallback>;
 	readonly extract: ApexFactsExtractor;
 	/** Stops the build's threads; the service calls it once, when it is disposed. */
 	readonly dispose: () => void;
@@ -99,8 +110,13 @@ export type ServiceStatus = IndexState & {
 	readonly lastScan?: ScanTimings;
 	/** Which build extracts Apex facts of files read from disk. */
 	readonly apexFacts: {
+		/** The build in use, or the last one tried when TypeScript took over. */
 		readonly backend: string;
-		/** Why TypeScript took over from the configured build, if it did. */
+		/** The build the setting asks for. */
+		readonly requested?: string;
+		/** Builds that did not load before `backend`, and why. */
+		readonly fallbacks?: ReadonlyArray<ApexFactsFallback>;
+		/** Why TypeScript took over from `backend`, if it did. */
 		readonly failure?: string;
 		/** Open Apex documents the build keeps parsed, while it works. */
 		readonly openDocuments?: number;

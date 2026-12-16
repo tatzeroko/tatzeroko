@@ -33,9 +33,18 @@ type ServerStatus = IndexState & {
 		readonly totalMs: number;
 	};
 	readonly memoryMB?: { readonly heap: number; readonly rss: number };
-	/** Which build extracts Apex facts, and why TypeScript took over if it did. */
+	/**
+	 * Which build extracts Apex facts: the one in use, the one the setting
+	 * asks for, the builds passed over on the way and why, and why TypeScript
+	 * took over if it did.
+	 */
 	readonly apexFacts?: {
 		readonly backend: string;
+		readonly requested?: string;
+		readonly fallbacks?: ReadonlyArray<{
+			readonly backend: string;
+			readonly reason: string;
+		}>;
 		readonly failure?: string;
 		readonly openDocuments?: number;
 	};
@@ -180,11 +189,18 @@ const formatStatusReport = (
 
 	const { apexFacts } = status;
 	if (apexFacts && apexFacts.backend !== "typescript") {
+		const requested =
+			apexFacts.requested && !apexFacts.backend.startsWith(apexFacts.requested)
+				? `, in place of ${apexFacts.requested}`
+				: "";
 		lines.push(
 			apexFacts.failure === undefined
-				? `  Apex facts: ${apexFacts.backend} (experimental)`
+				? `  Apex facts: ${apexFacts.backend} (experimental)${requested}`
 				: `  Apex facts: TypeScript, as ${apexFacts.backend} failed: ${apexFacts.failure}`,
 		);
+		for (const { backend, reason } of apexFacts.fallbacks ?? []) {
+			lines.push(`  Apex facts: ${backend} not loaded: ${reason}`);
+		}
 	}
 	if (apexFacts?.openDocuments !== undefined) {
 		lines.push(`  Open Apex documents kept parsed: ${apexFacts.openDocuments}`);

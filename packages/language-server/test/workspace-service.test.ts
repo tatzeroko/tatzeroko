@@ -819,6 +819,44 @@ describe("WorkspaceService with an Apex facts backend", () => {
 		]);
 	});
 
+	it("reports the build asked for and the builds passed over, beside the one in use", async () => {
+		const typescript = await indexWith();
+		const fallbacks = [
+			{ backend: "native", reason: "missing: no build for linux-arm" },
+		];
+		const fallen = await indexWith({
+			name: "reference",
+			requested: "native",
+			fallbacks,
+			extract: encodeApexFacts,
+			dispose: () => {},
+		});
+		expect(fallen.answers).toEqual(typescript.answers);
+		expect(fallen.status.apexFacts).toEqual({
+			backend: "reference",
+			requested: "native",
+			fallbacks,
+		});
+
+		// And when the last build fails too, TypeScript's takeover with all of it.
+		const failing = await indexWith({
+			name: "wasm",
+			requested: "native",
+			fallbacks,
+			extract: () => {
+				throw new Error("cannot load: missing: no build for linux-arm");
+			},
+			dispose: () => {},
+		});
+		expect(failing.answers).toEqual(typescript.answers);
+		expect(failing.status.apexFacts).toEqual({
+			backend: "wasm",
+			requested: "native",
+			fallbacks,
+			failure: "cannot load: missing: no build for linux-arm",
+		});
+	});
+
 	it("disposes the backend with the service, and does not extract after", async () => {
 		const events: string[] = [];
 		const service = createWorkspaceService({
