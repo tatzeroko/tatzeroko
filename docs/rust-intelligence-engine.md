@@ -1,7 +1,9 @@
 # Rust intelligence engine roadmap
 
-Status: in progress on `feat/rust-intelligence-engine`. TypeScript remains the
-production default until each subsystem meets decision 9's reliability gates.
+Status: in progress on `feat/rust-intelligence-engine`. Declaration lowering
+and a first position-free body representation are implemented; TypeScript
+remains the production default until each subsystem meets decision 9's
+reliability gates.
 
 ## Architecture
 
@@ -21,12 +23,15 @@ resource and robustness gates.
 
 ## Ordered milestones
 
-1. **Semantic foundation (active):** define position-free identities for types
+1. **Semantic foundation (done):** define position-free identities for types
    and members; keep offsets out of their equality and hashing; test identity
    stability and document what edits change identity.
-2. **Lowering:** derive file signatures and body representations from the
-   Rust syntax tree, with position tables kept separate; establish fixture and
-   differential checks against TypeScript facts and semantic answers.
+2. **Declaration and initial body lowering (in progress):** derive declaration
+   signatures from Rust facts and a lexical body HIR from the tolerant syntax
+   tree, with position tables kept separate. Current body coverage is methods
+   and constructors with complete blocks. Accessors, initializers, triggers,
+   and semantic body operations remain future work. Declaration output is
+   checked against the TypeScript-recorded facts fixtures.
 3. **Workspace model and indexes:** model project/unit ownership, declarations,
    metadata and name lookup; define deterministic replacement/removal behavior.
 4. **Resolution and visibility:** resolve names, members, inheritance and
@@ -51,6 +56,32 @@ resource and robustness gates.
   ordinal changes are documented identity changes.
 - Rust unit tests and workspace checks pass.
 - No TypeScript production routing or native default changes.
+
+## Declaration/body lowering evidence
+
+- `semantic::lower_declarations` produces position-free types and members;
+  `DeclarationPositions` stores UTF-16 declaration-name offsets separately.
+- `semantic::lower_bodies` produces a non-trivia token HIR for methods and
+  constructors with complete blocks; `BodyPositions` stores corresponding
+  UTF-16 token offsets. This is intentionally syntax-only, not name resolution.
+- `changed_bodies` compares fresh body maps and returns added, removed or
+  changed keys in deterministic order. It is the comparison primitive for
+  future caching, not a workspace invalidation engine.
+- Tests cover whitespace and declaration movement, overload insertion,
+  removal and reordering, type/member renames, body edits, and incomplete
+  declarations/bodies. TypeScript conformance fixtures remain the declaration
+  reference.
+- Reproduce the microbenchmark with
+  `cargo bench -p tatzeroko-core --bench semantic -- --sample-size 10 --measurement-time 1 --warm-up-time 1`.
+  On the pinned 1.100.1 toolchain and Apple Silicon host, the 300-byte,
+  11-line `ContactController.cls` fixture measured declaration lowering from
+  pre-extracted facts at about 395 ns and facts/tree plus body lowering at
+  about 2.89 µs (10-sample Criterion run). An earlier same-session run of the
+  body benchmark was about 3.52 µs before reusing one parse tree for facts and
+  body extraction; Criterion reported an 18.3% improvement (`p < 0.05`).
+  These are microbenchmark results on one small fixture, not corpus or
+  end-to-end claims. `rust-objcopy` emitted a missing-`libLLVM.dylib` warning
+  while stripping debug info, but the benchmark completed.
 
 ## Evidence and open decisions
 
