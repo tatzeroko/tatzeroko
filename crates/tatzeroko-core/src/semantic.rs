@@ -7,7 +7,9 @@ use std::collections::HashMap;
 
 use crate::facts::{self, Facts};
 use crate::syntax::kinds::SyntaxKind::{
-    self, BLOCK, CONSTRUCTOR_DECL, IDENT, METHOD_DECL, R_BRACE,
+    self, ACCESSOR, BLOCK, CATCH_CLAUSE, CLASS_DECL, CONSTRUCTOR_DECL, DECLARATOR, ENUM_DECL,
+    FIELD_EXPR, FOR_EACH_STMT, FOR_STMT, IDENT, INITIALIZER, INTERFACE_DECL, METHOD_DECL, NAME_REF,
+    PARAM, PARAM_LIST, PROPERTY_DECL, R_BRACE, TRIGGER_DECL, WHEN_CLAUSE,
 };
 use crate::syntax::tree::{NodeId, Tree};
 use crate::syntax::{Utf16Map, parse_tree};
@@ -148,8 +150,31 @@ pub struct LoweredDeclarations {
 /// Identity of an executable declaration body.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BodyKey {
-    /// The declaration whose body is represented.
-    pub member: MemberKey,
+    /// Type that owns the body.
+    pub owner: TypeKey,
+    /// Executable construct.
+    pub kind: BodyKind,
+    /// Normalized member/property name; empty for initializers and triggers.
+    pub name: String,
+    /// Zero-based ordinal for repeated bodies with the same kind and name.
+    pub ordinal: u32,
+}
+
+/// Kind of executable body represented by the HIR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum BodyKind {
+    /// A method implementation.
+    Method,
+    /// A constructor implementation.
+    Constructor,
+    /// A property getter block.
+    Getter,
+    /// A property setter block.
+    Setter,
+    /// A class initialization block.
+    Initializer,
+    /// A trigger event block.
+    Trigger,
 }
 
 /// One non-trivia token in a body, with no source location.
@@ -170,6 +195,78 @@ pub struct BodyToken {
 pub struct BodyHir {
     /// Non-trivia body tokens in source order.
     pub tokens: Vec<BodyToken>,
+    /// Lexical scopes in preorder; scope zero is the body root.
+    pub scopes: Vec<BodyScope>,
+    /// Name questions in source order, addressed by [`BodyOperation::ReadName`].
+    pub names: Vec<BodyNameUse>,
+    /// Ordered lexical operations over the scopes and name questions.
+    pub operations: Vec<BodyOperation>,
+}
+
+/// One lexical scope in a body.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct BodyScope {
+    /// Parent scope; absent only for the body root.
+    pub parent: Option<u32>,
+    /// Locals declared directly in this scope.
+    pub locals: Vec<BodyLocal>,
+}
+
+/// A local binding established by a declaration node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BodyLocal {
+    /// Case-normalized local name.
+    pub name: String,
+    /// The scope that owns the binding.
+    pub scope: u32,
+    /// Whether this is a parameter or a body-local declaration.
+    pub kind: BodyLocalKind,
+    /// Operation index at which the binding becomes visible.
+    pub order: u32,
+}
+
+/// Source of a lexical local binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BodyLocalKind {
+    /// Method or constructor parameter.
+    Parameter,
+    /// Local variable declaration.
+    Variable,
+}
+
+/// A name lookup question in the body.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BodyNameUse {
+    /// Case-normalized name.
+    pub name: String,
+    /// Whether this is an unqualified value or an explicit receiver member.
+    pub kind: BodyNameUseKind,
+    /// Lexical scope in which the name is used.
+    pub scope: u32,
+    /// Operation index at which the name is read.
+    pub order: u32,
+}
+
+/// Syntactic role of a name question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BodyNameUseKind {
+    /// Unqualified local, member, or type name.
+    Value,
+    /// Name after a receiver dot.
+    Member,
+}
+
+/// Ordered semantic event in a body HIR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BodyOperation {
+    /// Enter a child lexical scope.
+    EnterScope(u32),
+    /// Leave the specified lexical scope.
+    LeaveScope(u32),
+    /// Declare a local by index in [`BodyScope::locals`].
+    DeclareLocal(u32),
+    /// Ask about a name by index in [`BodyHir::names`].
+    ReadName(u32),
 }
 
 /// Source positions corresponding to one body's HIR token sequence.
@@ -177,6 +274,10 @@ pub struct BodyHir {
 pub struct BodyPositions {
     /// UTF-16 token start offsets, in the same order as `BodyHir::tokens`.
     pub token_offsets: Vec<u32>,
+    /// UTF-16 name-use offsets, parallel to `BodyHir::names`.
+    pub name_offsets: Vec<u32>,
+    /// UTF-16 local declaration offsets in scope-preorder operation order.
+    pub local_offsets: Vec<u32>,
 }
 
 /// Position-independent bodies and their separate position tables.
@@ -359,48 +460,452 @@ fn lower_bodies_from(
             let Some(body_node) = declaration_body(tree, utf16, member.offset) else {
                 continue;
             };
-            let (start, end) = tree.node_range(body_node);
-            if end <= start
-                || tree
-                    .token_at(end - 1)
-                    .is_none_or(|last| tree.tok_kind[last as usize] != R_BRACE)
-            {
-                continue;
-            }
-            let mut tokens = Vec::new();
-            let mut token_offsets = Vec::new();
-            let Some(mut token) = tree.token_at(start) else {
+            let Some((hir, positions)) = lower_block(text, tree, utf16, body_node) else {
                 continue;
             };
-            while (token as usize) < tree.token_count() {
-                let (token_start, token_end) = tree.tok_range(token);
-                if token_start >= end {
-                    break;
-                }
-                let kind = tree.tok_kind[token as usize];
-                if !kind.is_trivia() {
-                    let spelling = &text[token_start as usize..token_end as usize];
-                    tokens.push(BodyToken {
-                        kind,
-                        text: if kind == IDENT {
-                            spelling.to_ascii_lowercase()
-                        } else {
-                            spelling.to_owned()
-                        },
-                    });
-                    token_offsets.push(utf16.to_utf16(token_start));
-                }
-                token += 1;
-            }
-            let key = BodyKey { member: member_key };
-            lowered.bodies.insert(key.clone(), BodyHir { tokens });
-            lowered
-                .positions
-                .insert(key, BodyPositions { token_offsets });
+            let kind = match member_key.kind {
+                MemberKind::Method => BodyKind::Method,
+                MemberKind::Constructor => BodyKind::Constructor,
+                _ => continue,
+            };
+            insert_body(
+                &mut lowered,
+                BodyKey {
+                    owner: member_key.owner,
+                    kind,
+                    name: member_key.name,
+                    ordinal: member_key.ordinal,
+                },
+                hir,
+                positions,
+            );
         }
     }
 
+    lower_additional_bodies(text, tree, utf16, declarations, &mut lowered);
     lowered
+}
+
+fn lower_additional_bodies(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    lowered: &mut LoweredBodies,
+) {
+    let mut initializer_ordinals: HashMap<TypeKey, u32> = HashMap::new();
+    for node in 0..tree.node_count() as NodeId {
+        let kind = tree.node_kind[node as usize];
+        match kind {
+            ACCESSOR => {
+                let Some(parent) = tree.node_parent.get(node as usize).copied() else {
+                    continue;
+                };
+                if tree.node_kind[parent as usize] != PROPERTY_DECL {
+                    continue;
+                }
+                let Some(member) = member_at_node(tree, utf16, declarations, parent) else {
+                    continue;
+                };
+                let Some(block) = first_block(tree, node) else {
+                    continue;
+                };
+                let accessor = tree
+                    .direct_tokens(node)
+                    .find(|&token| tree.tok_kind[token as usize] == IDENT)
+                    .map(|token| {
+                        let (start, end) = tree.tok_range(token);
+                        &text[start as usize..end as usize]
+                    });
+                let Some(accessor) = accessor else {
+                    continue;
+                };
+                let body_kind = if accessor.eq_ignore_ascii_case("set") {
+                    BodyKind::Setter
+                } else {
+                    BodyKind::Getter
+                };
+                if let Some((hir, positions)) = lower_block(text, tree, utf16, block) {
+                    insert_body(lowered, body_key(&member, body_kind), hir, positions);
+                }
+            }
+            INITIALIZER => {
+                let Some(owner) = enclosing_type_key(tree, utf16, declarations, node) else {
+                    continue;
+                };
+                let Some(block) = first_block(tree, node) else {
+                    continue;
+                };
+                let ordinal = initializer_ordinals.entry(owner.clone()).or_default();
+                let key = BodyKey {
+                    owner,
+                    kind: BodyKind::Initializer,
+                    name: String::new(),
+                    ordinal: *ordinal,
+                };
+                *ordinal += 1;
+                if let Some((hir, positions)) = lower_block(text, tree, utf16, block) {
+                    insert_body(lowered, key, hir, positions);
+                }
+            }
+            TRIGGER_DECL => {
+                let Some(owner) = enclosing_type_key(tree, utf16, declarations, node) else {
+                    continue;
+                };
+                let Some(block) = tree
+                    .children(node)
+                    .find(|&child| tree.node_kind[child as usize] == BLOCK)
+                else {
+                    continue;
+                };
+                if let Some((hir, positions)) = lower_block(text, tree, utf16, block) {
+                    insert_body(
+                        lowered,
+                        BodyKey {
+                            owner,
+                            kind: BodyKind::Trigger,
+                            name: String::new(),
+                            ordinal: 0,
+                        },
+                        hir,
+                        positions,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn body_key(member: &MemberKey, kind: BodyKind) -> BodyKey {
+    BodyKey {
+        owner: member.owner.clone(),
+        kind,
+        name: member.name.clone(),
+        ordinal: member.ordinal,
+    }
+}
+
+fn member_at_node(
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    node: NodeId,
+) -> Option<MemberKey> {
+    let declaration_name = tree
+        .direct_tokens(node)
+        .filter(|&token| tree.tok_kind[token as usize] == IDENT)
+        .find_map(|token| {
+            let (start, _) = tree.tok_range(token);
+            let offset = utf16.to_utf16(start);
+            declarations
+                .positions
+                .members
+                .iter()
+                .find_map(|(key, &position)| (position == offset).then(|| key.clone()))
+        })?;
+    Some(declaration_name)
+}
+
+fn enclosing_type_key(
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    node: NodeId,
+) -> Option<TypeKey> {
+    let mut ancestor = node;
+    while ancestor != u32::MAX {
+        if matches!(
+            tree.node_kind[ancestor as usize],
+            CLASS_DECL | INTERFACE_DECL | ENUM_DECL | TRIGGER_DECL
+        ) {
+            for token in tree
+                .direct_tokens(ancestor)
+                .filter(|&token| tree.tok_kind[token as usize] == IDENT)
+            {
+                let (start, _) = tree.tok_range(token);
+                let offset = utf16.to_utf16(start);
+                if let Some(key) = declarations
+                    .positions
+                    .types
+                    .iter()
+                    .find_map(|(key, &position)| (position == offset).then(|| key.clone()))
+                {
+                    return Some(key);
+                }
+            }
+        }
+        if ancestor == node {
+            ancestor = tree.node_parent[ancestor as usize];
+            continue;
+        }
+        ancestor = tree.node_parent[ancestor as usize];
+    }
+    None
+}
+
+fn lower_block(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    block: NodeId,
+) -> Option<(BodyHir, BodyPositions)> {
+    let (start, end) = tree.node_range(block);
+    if end <= start
+        || tree
+            .token_at(end - 1)
+            .is_none_or(|last| tree.tok_kind[last as usize] != R_BRACE)
+    {
+        return None;
+    }
+    let mut tokens = Vec::new();
+    let mut token_offsets = Vec::new();
+    let mut token = tree.token_at(start)?;
+    while (token as usize) < tree.token_count() {
+        let (token_start, token_end) = tree.tok_range(token);
+        if token_start >= end {
+            break;
+        }
+        let kind = tree.tok_kind[token as usize];
+        if !kind.is_trivia() {
+            let spelling = &text[token_start as usize..token_end as usize];
+            tokens.push(BodyToken {
+                kind,
+                text: if kind == IDENT {
+                    spelling.to_ascii_lowercase()
+                } else {
+                    spelling.to_owned()
+                },
+            });
+            token_offsets.push(utf16.to_utf16(token_start));
+        }
+        token += 1;
+    }
+    let structure = lower_body_structure(text, tree, utf16, block);
+    Some((
+        BodyHir {
+            tokens,
+            scopes: structure.scopes,
+            names: structure.names,
+            operations: structure.operations,
+        },
+        BodyPositions {
+            token_offsets,
+            name_offsets: structure.name_offsets,
+            local_offsets: structure.local_offsets,
+        },
+    ))
+}
+
+struct LoweredBodyStructure {
+    scopes: Vec<BodyScope>,
+    names: Vec<BodyNameUse>,
+    operations: Vec<BodyOperation>,
+    name_offsets: Vec<u32>,
+    local_offsets: Vec<u32>,
+}
+
+fn lower_body_structure(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    root: NodeId,
+) -> LoweredBodyStructure {
+    let mut scopes = vec![BodyScope::default()];
+    let mut names = Vec::new();
+    let mut operations = Vec::new();
+    let mut name_offsets = Vec::new();
+    let mut local_offsets = Vec::new();
+    add_parameters_to_root(
+        text,
+        tree,
+        utf16,
+        root,
+        &mut scopes,
+        &mut operations,
+        &mut local_offsets,
+    );
+    visit_body_node(
+        text,
+        tree,
+        utf16,
+        root,
+        0,
+        true,
+        &mut scopes,
+        &mut names,
+        &mut operations,
+        &mut name_offsets,
+        &mut local_offsets,
+    );
+    LoweredBodyStructure {
+        scopes,
+        names,
+        operations,
+        name_offsets,
+        local_offsets,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn visit_body_node(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    node: NodeId,
+    parent_scope: u32,
+    is_root: bool,
+    scopes: &mut Vec<BodyScope>,
+    names: &mut Vec<BodyNameUse>,
+    operations: &mut Vec<BodyOperation>,
+    name_offsets: &mut Vec<u32>,
+    local_offsets: &mut Vec<u32>,
+) {
+    let kind = tree.node_kind[node as usize];
+    let starts_scope = !is_root
+        && matches!(
+            kind,
+            BLOCK | FOR_STMT | FOR_EACH_STMT | CATCH_CLAUSE | WHEN_CLAUSE
+        );
+    let scope = if starts_scope {
+        let scope = scopes.len() as u32;
+        scopes.push(BodyScope {
+            parent: Some(parent_scope),
+            locals: Vec::new(),
+        });
+        operations.push(BodyOperation::EnterScope(scope));
+        scope
+    } else {
+        parent_scope
+    };
+
+    let declared_local = (kind == DECLARATOR)
+        .then(|| direct_identifier(text, tree, utf16, node))
+        .flatten();
+    if kind == NAME_REF
+        && let Some((name, offset)) = direct_identifier(text, tree, utf16, node)
+        && !matches!(name.as_str(), "this" | "super")
+    {
+        let question = names.len() as u32;
+        names.push(BodyNameUse {
+            name,
+            kind: BodyNameUseKind::Value,
+            scope,
+            order: operations.len() as u32,
+        });
+        name_offsets.push(offset);
+        operations.push(BodyOperation::ReadName(question));
+    }
+    if kind == FIELD_EXPR
+        && let Some((name, offset)) = direct_identifier(text, tree, utf16, node)
+        && name != "class"
+    {
+        let question = names.len() as u32;
+        names.push(BodyNameUse {
+            name,
+            kind: BodyNameUseKind::Member,
+            scope,
+            order: operations.len() as u32,
+        });
+        name_offsets.push(offset);
+        operations.push(BodyOperation::ReadName(question));
+    }
+
+    for child in tree.children(node) {
+        visit_body_node(
+            text,
+            tree,
+            utf16,
+            child,
+            scope,
+            false,
+            scopes,
+            names,
+            operations,
+            name_offsets,
+            local_offsets,
+        );
+    }
+
+    if let Some((name, offset)) = declared_local {
+        let local_index = scopes[scope as usize].locals.len() as u32;
+        scopes[scope as usize].locals.push(BodyLocal {
+            name,
+            scope,
+            kind: BodyLocalKind::Variable,
+            order: operations.len() as u32,
+        });
+        local_offsets.push(offset);
+        operations.push(BodyOperation::DeclareLocal(local_index));
+    }
+    if starts_scope {
+        operations.push(BodyOperation::LeaveScope(scope));
+    }
+}
+
+fn add_parameters_to_root(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    root: NodeId,
+    scopes: &mut [BodyScope],
+    operations: &mut Vec<BodyOperation>,
+    local_offsets: &mut Vec<u32>,
+) {
+    let parent = tree.node_parent[root as usize];
+    if parent == u32::MAX
+        || !matches!(
+            tree.node_kind[parent as usize],
+            METHOD_DECL | CONSTRUCTOR_DECL
+        )
+    {
+        return;
+    }
+    let Some(parameters) = tree
+        .children(parent)
+        .find(|&child| tree.node_kind[child as usize] == PARAM_LIST)
+    else {
+        return;
+    };
+    for parameter in tree
+        .children(parameters)
+        .filter(|&child| tree.node_kind[child as usize] == PARAM)
+    {
+        let Some((name, offset)) = direct_identifier(text, tree, utf16, parameter) else {
+            continue;
+        };
+        let local_index = scopes[0].locals.len() as u32;
+        scopes[0].locals.push(BodyLocal {
+            name,
+            scope: 0,
+            kind: BodyLocalKind::Parameter,
+            order: operations.len() as u32,
+        });
+        local_offsets.push(offset);
+        operations.push(BodyOperation::DeclareLocal(local_index));
+    }
+}
+
+fn direct_identifier(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    node: NodeId,
+) -> Option<(String, u32)> {
+    tree.direct_tokens(node)
+        .find(|&token| tree.tok_kind[token as usize] == IDENT)
+        .map(|token| {
+            let (start, end) = tree.tok_range(token);
+            (
+                text[start as usize..end as usize].to_ascii_lowercase(),
+                utf16.to_utf16(start),
+            )
+        })
+}
+
+fn insert_body(lowered: &mut LoweredBodies, key: BodyKey, hir: BodyHir, positions: BodyPositions) {
+    lowered.bodies.entry(key.clone()).or_insert(hir);
+    lowered.positions.entry(key).or_insert(positions);
 }
 
 /// Finds the complete block belonging to the declaration at a UTF-16 name offset.
@@ -453,19 +958,13 @@ pub fn changed_bodies(before: &LoweredBodies, after: &LoweredBodies) -> Vec<Body
         }
     }
     changed.sort_by(|left, right| {
-        left.member
-            .owner
+        left.owner
             .file
-            .cmp(&right.member.owner.file)
-            .then_with(|| {
-                left.member
-                    .owner
-                    .qualified_name
-                    .cmp(&right.member.owner.qualified_name)
-            })
-            .then_with(|| left.member.name.cmp(&right.member.name))
-            .then_with(|| left.member.kind.cmp(&right.member.kind))
-            .then_with(|| left.member.ordinal.cmp(&right.member.ordinal))
+            .cmp(&right.owner.file)
+            .then_with(|| left.owner.qualified_name.cmp(&right.owner.qualified_name))
+            .then_with(|| left.name.cmp(&right.name))
+            .then_with(|| left.kind.cmp(&right.kind))
+            .then_with(|| left.ordinal.cmp(&right.ordinal))
     });
     changed
 }
@@ -505,8 +1004,8 @@ impl MemberKey {
 #[cfg(test)]
 mod tests {
     use super::{
-        MemberKey, MemberKind, TypeKey, changed_bodies, lower_bodies, lower_declarations,
-        lower_file,
+        BodyKind, BodyOperation, MemberKey, MemberKind, TypeKey, changed_bodies, lower_bodies,
+        lower_declarations, lower_file,
     };
     use crate::facts;
 
@@ -607,6 +1106,58 @@ mod tests {
     }
 
     #[test]
+    fn lowers_accessor_initializer_and_trigger_bodies() {
+        let lowered = lower_file(
+            "classes/Complete.cls",
+            "class C { C() {} void run() {} Integer value { get { return 1; } set { value = value; } } { Integer x = 1; } } trigger T on Account (before insert) { Integer n = 1; }",
+        );
+        let kinds: std::collections::HashSet<_> =
+            lowered.bodies.bodies.keys().map(|body| body.kind).collect();
+        assert_eq!(
+            kinds,
+            std::collections::HashSet::from([
+                BodyKind::Method,
+                BodyKind::Constructor,
+                BodyKind::Getter,
+                BodyKind::Setter,
+                BodyKind::Initializer,
+                BodyKind::Trigger,
+            ])
+        );
+    }
+
+    #[test]
+    fn body_hir_records_lexical_scopes_local_bindings_and_name_questions() {
+        let lowered = lower_file(
+            "classes/Scopes.cls",
+            "class Scopes { void run() { Integer x = 1; { Integer y = x; use(y); } } }",
+        );
+        let body = lowered.bodies.bodies.values().next().unwrap();
+
+        assert_eq!(body.scopes.len(), 2);
+        assert_eq!(body.scopes[0].locals[0].name, "x");
+        assert_eq!(body.scopes[1].parent, Some(0));
+        assert_eq!(body.scopes[1].locals[0].name, "y");
+        assert_eq!(
+            body.names
+                .iter()
+                .map(|name| name.name.as_str())
+                .collect::<Vec<_>>(),
+            ["x", "use", "y"]
+        );
+        assert!(
+            body.operations
+                .iter()
+                .any(|operation| matches!(operation, BodyOperation::EnterScope(1)))
+        );
+        assert!(
+            body.operations
+                .iter()
+                .any(|operation| matches!(operation, BodyOperation::LeaveScope(1)))
+        );
+    }
+
+    #[test]
     fn body_changes_and_overload_edits_are_reported_by_identity() {
         let original = lower_bodies(
             "classes/Order.cls",
@@ -635,7 +1186,7 @@ mod tests {
         );
         let changed = changed_bodies(&original, &edited);
         assert_eq!(changed.len(), 1);
-        assert_eq!(changed[0].member.name, "save");
+        assert_eq!(changed[0].name, "save");
     }
 
     #[test]

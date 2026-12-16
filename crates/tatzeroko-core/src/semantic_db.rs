@@ -1,10 +1,13 @@
 //! Incremental workspace declarations, visibility and initial type resolution.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::mem::size_of;
+use std::sync::Arc;
 
 use crate::semantic::{
-    BodyHir, BodyKey, DeclarationPositions, FileItems, LoweredBodies, LoweredFile, TypeItem,
-    TypeKey, changed_bodies, lower_file,
+    BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyPositions, DeclarationPositions,
+    FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind, TypeItem, TypeKey,
+    TypeKind, changed_bodies, lower_file,
 };
 use crate::syntax::kinds::SyntaxKind::IDENT;
 
@@ -95,6 +98,54 @@ pub struct TypeResolution {
     pub visibility: Visibility,
 }
 
+/// A member found on a type or one of its resolvable ancestors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberResolution {
+    /// Type that declares this member.
+    pub owner: TypeKey,
+    /// Position-free declaration signature.
+    pub member: MemberItem,
+}
+
+/// A local binding selected for a body name question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalResolution {
+    /// Declaring body type.
+    pub owner: TypeKey,
+    /// Scope that owns the binding.
+    pub scope: u32,
+    /// Index in that scope's local list.
+    pub index: u32,
+    /// Binding name.
+    pub name: String,
+    /// Parameter or local variable.
+    pub kind: BodyLocalKind,
+}
+
+/// Initial symbol categories returned for a body name question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyNameResolution {
+    /// A visible parameter or local.
+    Local(LocalResolution),
+    /// Members with this name, including inherited overloads.
+    Members(Vec<MemberResolution>),
+    /// Source types visible from the body owner.
+    Types(Vec<TypeResolution>),
+    /// No source declaration was established.
+    Unresolved,
+}
+
+/// Breadth-first ancestor types and unresolved written supertype names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AncestorResolution {
+    /// Resolvable ancestors, nearest first and classes before interfaces at a level.
+    pub types: Vec<TypeKey>,
+    /// Whether every written supertype had exactly one source declaration.
+    pub complete: bool,
+    /// Names that were unresolved or ambiguous.
+    pub unresolved: Vec<String>,
+}
+
 /// Kind of change made by [`WorkspaceIndex::update_file`] or `remove_file`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UpdateKind {
@@ -155,8 +206,11 @@ struct FileState {
     types: Vec<TypeId>,
     declaration_positions: DeclarationPositions,
     bodies: LoweredBodies,
-    body_names: HashMap<BodyKey, Vec<NameId>>,
+    body_names: HashMap<BodyId, Vec<NameId>>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct BodyId(usize);
 
 /// Incrementally maintained source declarations and a conservative name index.
 ///
@@ -171,7 +225,9 @@ pub struct WorkspaceIndex {
     types: Vec<Option<IndexedType>>,
     by_name: HashMap<NameId, Vec<TypeId>>,
     files: HashMap<String, FileState>,
-    body_dependents: HashMap<NameId, HashSet<BodyKey>>,
+    body_ids: HashMap<Arc<BodyKey>, BodyId>,
+    body_keys: Vec<Arc<BodyKey>>,
+    body_dependents: HashMap<NameId, HashSet<BodyId>>,
 }
 
 impl WorkspaceIndex {
@@ -234,8 +290,83 @@ impl WorkspaceIndex {
     #[must_use]
     pub fn body_hir(&self, key: &BodyKey) -> Option<&BodyHir> {
         self.files
-            .get(&key.member.owner.file)
+            .get(&key.owner.file)
             .and_then(|state| state.bodies.bodies.get(key))
+    }
+
+    /// Body identities in deterministic source-key order.
+    #[must_use]
+    pub fn body_keys(&self) -> Vec<BodyKey> {
+        let mut keys: Vec<_> = self
+            .files
+            .values()
+            .flat_map(|file| file.bodies.bodies.keys().cloned())
+            .collect();
+        sort_body_keys(&mut keys);
+        keys
+    }
+
+    /// Resolves one HIR name question to the nearest visible parameter/local.
+    #[must_use]
+    pub fn resolve_local(&self, body: &BodyKey, question: usize) -> Option<LocalResolution> {
+        let hir = self.body_hir(body)?;
+        let name_use = hir.names.get(question)?;
+        if name_use.kind != BodyNameUseKind::Value {
+            return None;
+        }
+        let mut scope = Some(name_use.scope);
+        while let Some(scope_id) = scope {
+            let body_scope = hir.scopes.get(scope_id as usize)?;
+            if let Some((index, local)) = body_scope
+                .locals
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, local)| local.name == name_use.name && local.order < name_use.order)
+            {
+                return Some(LocalResolution {
+                    owner: body.owner.clone(),
+                    scope: scope_id,
+                    index: index as u32,
+                    name: local.name.clone(),
+                    kind: local.kind,
+                });
+            }
+            scope = body_scope.parent;
+        }
+        None
+    }
+
+    /// Resolves a body name as local, member, then source type.
+    ///
+    /// This is an initial source-only query: it does not infer expression
+    /// receiver types, apply member access modifiers, or consult platform types.
+    #[must_use]
+    pub fn resolve_body_name(&self, body: &BodyKey, question: usize) -> BodyNameResolution {
+        let Some(hir) = self.body_hir(body) else {
+            return BodyNameResolution::Unresolved;
+        };
+        let Some(name_use) = hir.names.get(question) else {
+            return BodyNameResolution::Unresolved;
+        };
+        if name_use.kind == BodyNameUseKind::Member {
+            return BodyNameResolution::Unresolved;
+        }
+        if name_use.kind == BodyNameUseKind::Value
+            && let Some(local) = self.resolve_local(body, question)
+        {
+            return BodyNameResolution::Local(local);
+        }
+        let members = self.resolve_members(&body.owner, &name_use.name);
+        if !members.is_empty() {
+            return BodyNameResolution::Members(members);
+        }
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &name_use.name);
+        if types.is_empty() {
+            BodyNameResolution::Unresolved
+        } else {
+            BodyNameResolution::Types(types)
+        }
     }
 
     /// Resolves a simple or qualified type name in a file and optional lexical type scope.
@@ -294,11 +425,18 @@ impl WorkspaceIndex {
             let Some(candidate) = self.type_record(id) else {
                 continue;
             };
-            if !matches_qualifier(
-                &candidate.item.key,
-                &parts,
-                from_project.map(|p| p.namespace.as_str()),
-            ) {
+            let candidate_project = self.ownership(&candidate.file).0;
+            let candidate_namespace =
+                candidate_project.map_or("", |project| project.namespace.as_str());
+            if parts.len() == 1
+                && !candidate_namespace.is_empty()
+                && !from_project.is_some_and(|project| {
+                    project.namespace.eq_ignore_ascii_case(candidate_namespace)
+                })
+            {
+                continue;
+            }
+            if !matches_qualifier(&candidate.item.key, &parts, Some(candidate_namespace)) {
                 continue;
             }
             let Some(visibility) =
@@ -322,6 +460,116 @@ impl WorkspaceIndex {
             found.retain(|candidate| candidate.visibility == best);
         }
         found
+    }
+
+    /// Resolves supertypes breadth-first, cutting cycles and preserving unknown branches.
+    #[must_use]
+    pub fn ancestors(&self, owner: &TypeKey) -> AncestorResolution {
+        let Some(root_id) = self.type_id(owner) else {
+            return AncestorResolution::default();
+        };
+        let mut seen = HashSet::from([root_id]);
+        let mut level = vec![owner.clone()];
+        let mut result = AncestorResolution {
+            complete: true,
+            ..AncestorResolution::default()
+        };
+
+        while !level.is_empty() {
+            let mut next_level = Vec::new();
+            for current in &level {
+                let Some(id) = self.type_id(current) else {
+                    continue;
+                };
+                let Some(item) = self.type_item(id) else {
+                    continue;
+                };
+                for super_type in &item.super_types {
+                    let resolved =
+                        self.resolve_type(&current.file, Some(current), &super_type.written);
+                    if resolved.len() != 1 {
+                        result.complete = false;
+                        result.unresolved.push(super_type.written.clone());
+                        continue;
+                    }
+                    let candidate = &resolved[0];
+                    if seen.insert(candidate.id) {
+                        let is_interface = self
+                            .type_item(candidate.id)
+                            .is_some_and(|candidate| candidate.kind == TypeKind::Interface);
+                        next_level.push((candidate.key.clone(), is_interface));
+                    }
+                }
+            }
+            // Stable sorting retains source order within class/interface groups.
+            next_level.sort_by_key(|(_, is_interface)| *is_interface);
+            result
+                .types
+                .extend(next_level.iter().map(|(key, _)| key.clone()));
+            level = next_level.into_iter().map(|(key, _)| key).collect();
+        }
+        result.unresolved.sort();
+        result.unresolved.dedup();
+        result
+    }
+
+    /// Resolves members on a type and its source ancestors, nearest signature first.
+    ///
+    /// Method and constructor overloads are distinguished by normalized parameter
+    /// type spellings. Fields and properties are keyed by name. This initial
+    /// query does not apply member access modifiers or resolve platform ancestors.
+    #[must_use]
+    pub fn resolve_members(&self, owner: &TypeKey, name: &str) -> Vec<MemberResolution> {
+        let mut found = Vec::new();
+        let mut signatures = HashSet::new();
+        let owners = std::iter::once(owner.clone()).chain(self.ancestors(owner).types);
+        for current in owners {
+            let Some(id) = self.type_id(&current) else {
+                continue;
+            };
+            let Some(item) = self.type_item(id) else {
+                continue;
+            };
+            for member in &item.members {
+                if !member.key.name.eq_ignore_ascii_case(name) {
+                    continue;
+                }
+                let signature = self.member_signature(&current.file, member);
+                if signatures.insert(signature) {
+                    found.push(MemberResolution {
+                        owner: current.clone(),
+                        member: member.clone(),
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    fn member_signature(&self, file: &str, member: &MemberItem) -> String {
+        let name = member.key.name.to_ascii_lowercase();
+        if !matches!(
+            member.key.kind,
+            MemberKind::Method | MemberKind::Constructor
+        ) {
+            return name;
+        }
+        let parameters = member
+            .params
+            .iter()
+            .map(|(_, ty)| self.canonical_type_signature(file, &ty.written))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("{name}({parameters})")
+    }
+
+    fn canonical_type_signature(&self, file: &str, written: &str) -> String {
+        let normalized: String = written
+            .chars()
+            .filter(|character| !character.is_ascii_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect();
+        canonical_type_part(self, file, &normalized)
     }
 
     /// The active type with this identity, if present.
@@ -349,6 +597,90 @@ impl WorkspaceIndex {
     #[must_use]
     pub fn interned_name_count(&self) -> usize {
         self.names.names.len()
+    }
+
+    /// Estimates retained container and string capacities owned by the index.
+    ///
+    /// This is a stable logical estimate, not process RSS: allocator metadata,
+    /// hash-table control bytes and allocations inside the standard library are
+    /// intentionally excluded.
+    #[must_use]
+    pub fn estimated_owned_capacity_bytes(&self) -> usize {
+        let mut bytes = self.names.names.capacity() * size_of::<String>()
+            + self.names.ids.capacity() * size_of::<(String, NameId)>()
+            + self.names.names.iter().map(String::capacity).sum::<usize>()
+            + self.type_ids.capacity() * size_of::<(TypeKey, TypeId)>()
+            + self.types.capacity() * size_of::<Option<IndexedType>>()
+            + self.by_name.capacity() * size_of::<(NameId, Vec<TypeId>)>()
+            + self.files.capacity() * size_of::<(String, FileState)>()
+            + self.body_ids.capacity() * size_of::<(Arc<BodyKey>, BodyId)>()
+            + self.body_keys.capacity() * size_of::<Arc<BodyKey>>()
+            + self.body_dependents.capacity() * size_of::<(NameId, HashSet<BodyId>)>();
+
+        for record in self.types.iter().flatten() {
+            bytes += record.file.capacity() + type_item_capacity_bytes(&record.item);
+        }
+        for ids in self.by_name.values() {
+            bytes += ids.capacity() * size_of::<TypeId>();
+        }
+        for (path, file) in &self.files {
+            bytes += path.capacity()
+                + file.types.capacity() * size_of::<TypeId>()
+                + file.bodies.bodies.capacity() * size_of::<(BodyKey, BodyHir)>()
+                + file.bodies.positions.capacity() * size_of::<(BodyKey, BodyPositions)>();
+            for (key, hir) in &file.bodies.bodies {
+                bytes += body_key_capacity_bytes(key)
+                    + hir.tokens.capacity() * size_of::<crate::semantic::BodyToken>()
+                    + hir.scopes.capacity() * size_of::<crate::semantic::BodyScope>()
+                    + hir.names.capacity() * size_of::<crate::semantic::BodyNameUse>()
+                    + hir.operations.capacity() * size_of::<crate::semantic::BodyOperation>();
+                bytes += hir
+                    .tokens
+                    .iter()
+                    .map(|token| token.text.capacity())
+                    .sum::<usize>();
+                for scope in &hir.scopes {
+                    bytes += scope.locals.capacity() * size_of::<crate::semantic::BodyLocal>()
+                        + scope
+                            .locals
+                            .iter()
+                            .map(|local| local.name.capacity())
+                            .sum::<usize>();
+                }
+                bytes += hir
+                    .names
+                    .iter()
+                    .map(|name| name.name.capacity())
+                    .sum::<usize>();
+            }
+            for positions in file.bodies.positions.values() {
+                bytes += (positions.token_offsets.capacity()
+                    + positions.name_offsets.capacity()
+                    + positions.local_offsets.capacity())
+                    * size_of::<u32>();
+            }
+            bytes += file.declaration_positions.types.capacity() * size_of::<(TypeKey, u32)>()
+                + file.declaration_positions.members.capacity() * size_of::<(MemberKey, u32)>();
+            bytes += file
+                .declaration_positions
+                .types
+                .keys()
+                .map(type_key_capacity_bytes)
+                .sum::<usize>();
+            bytes += file
+                .declaration_positions
+                .members
+                .keys()
+                .map(member_key_capacity_bytes)
+                .sum::<usize>();
+        }
+        for dependents in self.body_dependents.values() {
+            bytes += dependents.capacity() * size_of::<BodyId>();
+        }
+        for key in &self.body_keys {
+            bytes += size_of::<BodyKey>() + body_key_capacity_bytes(key);
+        }
+        bytes
     }
 
     /// A deterministic full semantic snapshot for fresh/incremental checks.
@@ -483,18 +815,23 @@ impl WorkspaceIndex {
         for (key, old_item) in &old_items {
             if new_items.get(key) != Some(old_item) {
                 keys.push((*key).clone());
-                declaration_names(old_item, &mut names);
                 if let Some(new_item) = new_items.get(key) {
-                    declaration_names(new_item, &mut names);
+                    changed_item_names(old_item, new_item, &mut names);
+                } else if !is_renamed_type(old_item, &new_items) {
+                    declaration_names(old_item, &mut names);
+                } else {
+                    type_name(old_item, &mut names);
                 }
             }
         }
         for (key, new_item) in &new_items {
-            if old_items.get(key) != Some(new_item) {
-                if !old_items.contains_key(key) {
-                    keys.push((*key).clone());
+            if old_items.get(key) != Some(new_item) && !old_items.contains_key(key) {
+                keys.push((*key).clone());
+                if is_renamed_type(new_item, &old_items) {
+                    type_name(new_item, &mut names);
+                } else {
+                    declaration_names(new_item, &mut names);
                 }
-                declaration_names(new_item, &mut names);
             }
         }
         keys.sort_by(|left, right| {
@@ -518,7 +855,11 @@ impl WorkspaceIndex {
                         .get(&name_id)
                         .into_iter()
                         .flatten()
-                        .cloned(),
+                        .filter_map(|body_id| {
+                            self.body_keys
+                                .get(body_id.0)
+                                .map(|key| key.as_ref().clone())
+                        }),
                 );
             }
         }
@@ -591,9 +932,10 @@ impl WorkspaceIndex {
         );
     }
 
-    fn register_body_names(&mut self, bodies: &LoweredBodies) -> HashMap<BodyKey, Vec<NameId>> {
+    fn register_body_names(&mut self, bodies: &LoweredBodies) -> HashMap<BodyId, Vec<NameId>> {
         let mut body_names = HashMap::new();
         for (body, hir) in &bodies.bodies {
+            let body_id = self.intern_body_id(body);
             let mut mentions = Vec::new();
             for token in &hir.tokens {
                 if token.kind == IDENT {
@@ -607,11 +949,22 @@ impl WorkspaceIndex {
                 self.body_dependents
                     .entry(*name_id)
                     .or_default()
-                    .insert(body.clone());
+                    .insert(body_id);
             }
-            body_names.insert(body.clone(), mentions);
+            body_names.insert(body_id, mentions);
         }
         body_names
+    }
+
+    fn intern_body_id(&mut self, key: &BodyKey) -> BodyId {
+        if let Some(&id) = self.body_ids.get(key) {
+            return id;
+        }
+        let id = BodyId(self.body_keys.len());
+        let key = Arc::new(key.clone());
+        self.body_keys.push(Arc::clone(&key));
+        self.body_ids.insert(key, id);
+        id
     }
 
     fn remove_type(&mut self, id: TypeId) {
@@ -785,9 +1138,7 @@ fn matches_qualifier(key: &TypeKey, parts: &[String], namespace: Option<&str>) -
 }
 
 fn declaration_names(item: &TypeItem, names: &mut HashSet<String>) {
-    if let Some(name) = item.key.qualified_name.last() {
-        names.insert(name.clone());
-    }
+    type_name(item, names);
     for member in &item.members {
         names.insert(member.key.name.clone());
     }
@@ -796,6 +1147,207 @@ fn declaration_names(item: &TypeItem, names: &mut HashSet<String>) {
             names.insert(name.to_ascii_lowercase());
         }
     }
+}
+
+fn type_name(item: &TypeItem, names: &mut HashSet<String>) {
+    if let Some(name) = item.key.qualified_name.last() {
+        names.insert(name.clone());
+    }
+}
+
+fn changed_item_names(old: &TypeItem, new: &TypeItem, names: &mut HashSet<String>) {
+    if old.kind != new.kind
+        || old.modifiers != new.modifiers
+        || old.annotations != new.annotations
+        || old.super_types != new.super_types
+    {
+        type_name(old, names);
+        type_name(new, names);
+    }
+    if old.kind != new.kind
+        || old.modifiers != new.modifiers
+        || old.annotations != new.annotations
+        || old.super_types != new.super_types
+    {
+        declaration_names(old, names);
+        declaration_names(new, names);
+    }
+    let old_members: HashMap<_, _> = old
+        .members
+        .iter()
+        .map(|member| (&member.key, member))
+        .collect();
+    let new_members: HashMap<_, _> = new
+        .members
+        .iter()
+        .map(|member| (&member.key, member))
+        .collect();
+    for (key, old_member) in &old_members {
+        if new_members.get(key) != Some(old_member) {
+            names.insert(old_member.key.name.clone());
+        }
+    }
+    for (key, new_member) in &new_members {
+        if old_members.get(key) != Some(new_member) {
+            names.insert(new_member.key.name.clone());
+        }
+    }
+}
+
+fn is_renamed_type(item: &TypeItem, candidates: &HashMap<&TypeKey, &TypeItem>) -> bool {
+    candidates.values().any(|candidate| {
+        item.key.file == candidate.key.file
+            && item.key.qualified_name.len() == candidate.key.qualified_name.len()
+            && item
+                .key
+                .qualified_name
+                .iter()
+                .zip(&candidate.key.qualified_name)
+                .take(item.key.qualified_name.len().saturating_sub(1))
+                .all(|(left, right)| left == right)
+            && item.kind == candidate.kind
+            && item.super_types == candidate.super_types
+            && item.modifiers == candidate.modifiers
+            && item.annotations == candidate.annotations
+            && item.members.len() == candidate.members.len()
+            && item
+                .members
+                .iter()
+                .zip(&candidate.members)
+                .all(|(left, right)| {
+                    left.key.kind == right.key.kind
+                        && left.key.name == right.key.name
+                        && left.key.ordinal == right.key.ordinal
+                        && left.value_type == right.value_type
+                        && left.params == right.params
+                        && left.modifiers == right.modifiers
+                        && left.annotations == right.annotations
+                })
+    })
+}
+
+fn canonical_type_part(index: &WorkspaceIndex, file: &str, written: &str) -> String {
+    if let Some(element) = written.strip_suffix("[]") {
+        return format!("list<{}>", canonical_type_part(index, file, element));
+    }
+    if let Some(open) = written.find('<')
+        && written.ends_with('>')
+    {
+        let base = &written[..open];
+        let args = split_type_arguments(&written[open + 1..written.len() - 1]);
+        return format!(
+            "{}<{}>",
+            canonical_type_name(index, file, base),
+            args.into_iter()
+                .map(|argument| canonical_type_part(index, file, argument))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+    }
+    canonical_type_name(index, file, written)
+}
+
+fn canonical_type_name(index: &WorkspaceIndex, file: &str, written: &str) -> String {
+    let candidates = index.resolve_type(file, None, written);
+    if candidates.len() == 1 {
+        let key = &candidates[0].key;
+        let (project, unit) = index.ownership(&key.file);
+        let package = unit.and_then(|id| unit_at(&index.layout, id));
+        let package_identity = package
+            .and_then(|unit| unit.package_name.as_deref())
+            .unwrap_or_else(|| project.map_or("", |project| project.root.as_str()));
+        return format!(
+            "{}:{}:{}",
+            project.map_or("", |project| project.root.as_str()),
+            package_identity,
+            key.qualified_name.join(".")
+        );
+    }
+    written
+        .strip_prefix("system.")
+        .or_else(|| written.strip_prefix("schema."))
+        .unwrap_or(written)
+        .to_owned()
+}
+
+fn split_type_arguments(arguments: &str) -> Vec<&str> {
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut parts = Vec::new();
+    for (offset, character) in arguments.char_indices() {
+        match character {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&arguments[start..offset]);
+                start = offset + character.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&arguments[start..]);
+    parts
+}
+
+fn type_item_capacity_bytes(item: &TypeItem) -> usize {
+    item.key.file.capacity()
+        + item.key.qualified_name.capacity() * size_of::<String>()
+        + item
+            .key
+            .qualified_name
+            .iter()
+            .map(String::capacity)
+            .sum::<usize>()
+        + item.super_types.capacity() * size_of::<crate::semantic::TypeRef>()
+        + item
+            .super_types
+            .iter()
+            .map(|ty| ty.written.capacity())
+            .sum::<usize>()
+        + item.members.capacity() * size_of::<MemberItem>()
+        + item
+            .members
+            .iter()
+            .map(|member| {
+                member.key.name.capacity()
+                    + member.params.capacity() * size_of::<(String, crate::semantic::TypeRef)>()
+                    + member
+                        .params
+                        .iter()
+                        .map(|(name, ty)| name.capacity() + ty.written.capacity())
+                        .sum::<usize>()
+                    + member
+                        .value_type
+                        .as_ref()
+                        .map_or(0, |ty| ty.written.capacity())
+                    + member.modifiers.capacity() * size_of::<String>()
+                    + member.modifiers.iter().map(String::capacity).sum::<usize>()
+                    + member.annotations.capacity() * size_of::<(String, String)>()
+                    + member
+                        .annotations
+                        .iter()
+                        .map(|(name, args)| name.capacity() + args.capacity())
+                        .sum::<usize>()
+            })
+            .sum::<usize>()
+}
+
+fn body_key_capacity_bytes(key: &BodyKey) -> usize {
+    type_key_capacity_bytes(&key.owner) + key.name.capacity()
+}
+
+fn type_key_capacity_bytes(key: &TypeKey) -> usize {
+    key.file.capacity()
+        + key.qualified_name.capacity() * size_of::<String>()
+        + key
+            .qualified_name
+            .iter()
+            .map(String::capacity)
+            .sum::<usize>()
+}
+
+fn member_key_capacity_bytes(key: &MemberKey) -> usize {
+    type_key_capacity_bytes(&key.owner) + key.name.capacity()
 }
 
 fn positions_changed(old: Option<&FileState>, new: Option<&LoweredFile>) -> bool {
@@ -807,19 +1359,13 @@ fn positions_changed(old: Option<&FileState>, new: Option<&LoweredFile>) -> bool
 
 fn sort_body_keys(bodies: &mut [BodyKey]) {
     bodies.sort_by(|left, right| {
-        left.member
-            .owner
+        left.owner
             .file
-            .cmp(&right.member.owner.file)
-            .then_with(|| {
-                left.member
-                    .owner
-                    .qualified_name
-                    .cmp(&right.member.owner.qualified_name)
-            })
-            .then_with(|| left.member.name.cmp(&right.member.name))
-            .then_with(|| left.member.kind.cmp(&right.member.kind))
-            .then_with(|| left.member.ordinal.cmp(&right.member.ordinal))
+            .cmp(&right.owner.file)
+            .then_with(|| left.owner.qualified_name.cmp(&right.owner.qualified_name))
+            .then_with(|| left.name.cmp(&right.name))
+            .then_with(|| left.kind.cmp(&right.kind))
+            .then_with(|| left.ordinal.cmp(&right.ordinal))
     });
 }
 
@@ -872,8 +1418,8 @@ fn is_inside(path: &str, root: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        DependencySpec, PackageUnit, ProjectSpec, UpdateKind, Visibility, WorkspaceIndex,
-        WorkspaceLayout,
+        BodyLocalKind, BodyNameResolution, DependencySpec, PackageUnit, ProjectSpec, UpdateKind,
+        Visibility, WorkspaceIndex, WorkspaceLayout,
     };
 
     fn layout() -> WorkspaceLayout {
@@ -944,12 +1490,56 @@ mod tests {
 
         let added = index.update_file(shared, "class FutureType {}");
         assert_eq!(added.invalidated_bodies.len(), 1);
-        assert_eq!(added.invalidated_bodies[0].member.owner.file, client);
+        assert_eq!(added.invalidated_bodies[0].owner.file, client);
         assert_eq!(index.resolve_type(client, None, "FutureType").len(), 1);
 
         let removed = index.remove_file(shared);
         assert_eq!(removed.invalidated_bodies.len(), 1);
         assert_eq!(index.resolve_type(client, None, "FutureType"), Vec::new());
+    }
+
+    #[test]
+    fn renaming_a_type_does_not_invalidate_unrelated_bodies_using_its_member_name() {
+        let mut index = WorkspaceIndex::new(layout());
+        let shared = "/provider/core/Shared.cls";
+        let client = "/consumer/app/Client.cls";
+        let unrelated = "/consumer/app/Unrelated.cls";
+        index.update_file(shared, "class Shared { void make() {} }");
+        index.update_file(client, "class Client { void run() { Shared.make(); } }");
+        index.update_file(unrelated, "class Unrelated { void run() { make(); } }");
+
+        let update = index.update_file(shared, "class Renamed { void make() {} }");
+
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .all(|body| body.owner.file != unrelated)
+        );
+    }
+
+    #[test]
+    fn type_visibility_changes_invalidate_bodies_that_may_resolve_its_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        let shared = "/provider/core/Shared.cls";
+        let client = "/consumer/app/Client.cls";
+        index.update_file(shared, "public class Shared { void invoke() {} }");
+        index.update_file(client, "class Client { void run() { Shared.invoke(); } }");
+
+        let update = index.update_file(shared, "global class Shared { void invoke() {} }");
+
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
     }
 
     #[test]
@@ -1094,7 +1684,7 @@ mod tests {
         let invalidated = index.set_layout(changed_layout.clone());
 
         assert_eq!(invalidated.len(), 1);
-        assert_eq!(invalidated[0].member.name, "run");
+        assert_eq!(invalidated[0].name, "run");
 
         let fresh = WorkspaceIndex::from_files(
             changed_layout,
@@ -1165,20 +1755,102 @@ mod tests {
             update
                 .invalidated_bodies
                 .iter()
-                .any(|body| body.member.owner.file == client)
+                .any(|body| body.owner.file == client)
         );
         assert!(
             update
                 .invalidated_bodies
                 .iter()
-                .any(|body| body.member.owner.file == shared)
+                .any(|body| body.owner.file == shared)
         );
         assert!(
             update
                 .invalidated_bodies
                 .iter()
-                .all(|body| body.member.owner.file != unrelated)
+                .all(|body| body.owner.file != unrelated)
         );
+    }
+
+    #[test]
+    fn body_name_questions_resolve_visible_parameters_and_nested_locals() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Scopes.cls";
+        index.update_file(
+            file,
+            "class Scopes { void run(String parameter) { Integer outer = parameter.length(); { Integer inner = outer; consume(inner); } consume(inner); } }",
+        );
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        let hir = index.body_hir(&body).unwrap();
+        let question = |name: &str, occurrence: usize| {
+            hir.names
+                .iter()
+                .enumerate()
+                .filter(|(_, candidate)| candidate.name == name)
+                .nth(occurrence)
+                .map(|(index, _)| index)
+                .unwrap()
+        };
+
+        let parameter = index
+            .resolve_local(&body, question("parameter", 0))
+            .unwrap();
+        assert_eq!(parameter.kind, BodyLocalKind::Parameter);
+        let outer = index.resolve_local(&body, question("outer", 0)).unwrap();
+        assert_eq!(outer.scope, 0);
+        let inner = index.resolve_local(&body, question("inner", 0)).unwrap();
+        assert_eq!(inner.scope, 1);
+        assert_eq!(
+            index.resolve_local(&body, question("inner", 1)),
+            None,
+            "an inner binding is not visible after its lexical block"
+        );
+    }
+
+    #[test]
+    fn retained_capacity_estimate_tracks_indexed_semantics() {
+        let mut index = WorkspaceIndex::new(layout());
+        let empty = index.estimated_owned_capacity_bytes();
+
+        index.update_file(
+            "/consumer/app/Memory.cls",
+            "class Memory { void run(String value) { String copy = value; use(copy); } }",
+        );
+
+        assert!(index.estimated_owned_capacity_bytes() > empty);
+        assert!(index.estimated_owned_capacity_bytes() > 0);
+    }
+
+    #[test]
+    fn body_name_query_returns_declared_members_without_guessing_receivers() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Queries.cls";
+        index.update_file(
+            file,
+            "class Queries { void invoke() {} void run() { invoke(); } }",
+        );
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        let hir = index.body_hir(&body).unwrap();
+        let invoke = hir
+            .names
+            .iter()
+            .position(|name| name.name == "invoke")
+            .unwrap();
+
+        let resolution = index.resolve_body_name(&body, invoke);
+
+        let BodyNameResolution::Members(members) = resolution else {
+            panic!("the unqualified call should resolve to its source member");
+        };
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].member.key.name, "invoke");
     }
 
     #[test]
@@ -1193,8 +1865,12 @@ mod tests {
             Vec::new()
         );
         assert_eq!(
-            outside.resolve_type("/consumer/app/Client.cls", None, "Open")[0].visibility,
+            outside.resolve_type("/consumer/app/Client.cls", None, "vendor.Open")[0].visibility,
             Visibility::Declared
+        );
+        assert_eq!(
+            outside.resolve_type("/consumer/app/Client.cls", None, "Open"),
+            Vec::new()
         );
 
         managed_layout.projects[0].namespace = "VENDOR".into();

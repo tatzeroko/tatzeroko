@@ -34,7 +34,7 @@ the production reference/default; this work does not alter bindings or routing.
 - [x] Keep body-token positions in a separate position table.
 - [x] Verify body equality under whitespace and movement edits and compare
   changed bodies after isolated edits.
-- [ ] Extend coverage to accessors, initializers, trigger bodies and semantic
+- [x] Extend coverage to accessors, initializers, trigger bodies and semantic
   body operations/questions.
 
 ### Phase 3: Workspace semantic database
@@ -49,11 +49,11 @@ the production reference/default; this work does not alter bindings or routing.
 - [x] Compare incremental replacement to a fresh workspace build in fixtures.
 
 ### Phase 4: Body and workspace semantic completion
-- [ ] Extend body representations to accessors, initializers and triggers, then
+- [x] Extend body representations to accessors, initializers and triggers, then
   structured scopes/name questions.
-- [ ] Add TypeScript differential cases for resolution and visibility.
-- [ ] Benchmark indexing and representative file updates against fresh rebuilds;
-  report time and retained memory.
+- [x] Add TypeScript-recorded differential cases for resolution and visibility.
+- [x] Benchmark indexing and representative file updates, removals and
+  sustained sessions; report time and estimated retained capacity.
 
 ### Checkpoint: workspace index with initial resolution
 - [x] Rust tests and lint/format checks pass.

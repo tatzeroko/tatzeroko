@@ -29,18 +29,20 @@ resource and robustness gates.
    stability and document what edits change identity.
 2. **Declaration and initial body lowering (in progress):** derive declaration
    signatures from Rust facts and a lexical body HIR from the tolerant syntax
-   tree, with position tables kept separate. Current body coverage is methods
-   and constructors with complete blocks. Accessors, initializers, triggers,
-   and semantic body operations remain future work. Declaration output is
-   checked against the TypeScript-recorded facts fixtures.
+   tree, with position tables kept separate. Body coverage includes methods,
+   constructors, accessors, initializers and triggers with complete blocks;
+   lexical scopes, parameter/local bindings and name questions are recorded.
+   Declaration output is checked against TypeScript-recorded facts fixtures.
 3. **Workspace model and indexes (initial slice done):** the Rust workspace
    index models project/unit ownership and dependencies, interns names and type
    identities, and supports deterministic per-file replacement/removal.
-4. **Resolution and visibility (initial type-name slice done):** simple and
+4. **Resolution and visibility (initial source slice done):** simple and
    qualified type lookup returns only the best-ranked candidates, preserves
    equal-rank ambiguity, and applies lexical inner-type, package dependency,
-   namespace and global/`@NamespaceAccessible` rules. Member, inheritance and
-   access resolution remain future work.
+   namespace and global/`@NamespaceAccessible` rules. Source ancestor lookup,
+   inherited member lookup with overload shadowing, and local/member/type body
+   name categories are implemented as initial queries; access checks, receiver
+   inference, generic substitution and platform declarations remain future work.
 5. **Incremental engine (initial conservative slice done):** semantic changes
    invalidate changed bodies and bodies mentioning changed declaration names;
    position-only edits update source mappings without rebuilding indexes.
@@ -68,9 +70,11 @@ resource and robustness gates.
 
 - `semantic::lower_declarations` produces position-free types and members;
   `DeclarationPositions` stores UTF-16 declaration-name offsets separately.
-- `semantic::lower_bodies` produces a non-trivia token HIR for methods and
-  constructors with complete blocks; `BodyPositions` stores corresponding
-  UTF-16 token offsets. This is intentionally syntax-only, not name resolution.
+- `semantic::lower_bodies` produces non-trivia tokens, lexical scopes,
+  parameters/local declarations, and ordered name questions for executable
+  bodies with complete blocks; `BodyPositions` stores corresponding UTF-16
+  offsets separately. This is initial lexical/source resolution, not complete
+  Apex name or type resolution.
 - `changed_bodies` compares fresh body maps and returns added, removed or
   changed keys in deterministic order. It is the comparison primitive for
   future caching, not a workspace invalidation engine.
@@ -108,18 +112,38 @@ native/WASM adoption point for each subsystem.
 
 - `semantic_db::WorkspaceIndex` consumes an explicit project/package layout;
   it does not read the workspace or resolve metadata/platform declarations.
-- `resolve_type` is an initial source-type query. It does not resolve members,
-  inheritance, access modifiers, generic substitutions, or built-in platform
-  types. Equal-best candidates remain ambiguous rather than being selected by
-  index order.
+- `resolve_type` is an initial source-type query. `ancestors` and
+  `resolve_members` follow uniquely resolved source ancestors and retain
+  nearest declarations by signature. `resolve_body_name` prefers visible
+  locals, then source members, then source types. It does not infer explicit
+  receiver types, apply access modifiers, substitute generics, or resolve
+  built-in platform types. Equal-best type candidates remain ambiguous.
 - Body dependencies are conservative lexical identifier mentions, not resolved
   references. A declaration-name change invalidates bodies mentioning that
   name, including formerly missing names; a layout change invalidates every
   indexed body.
-- Reproduce workspace measurements with
+- `estimated_owned_capacity_bytes` estimates retained container and string
+  capacities owned by the index. It excludes allocator metadata, hash-table
+  control bytes and process/runtime memory; it is not RSS.
+- Reproduce synthetic workspace measurements with
   `cargo bench -p tatzeroko-core --bench workspace -- --sample-size 10 --measurement-time 1 --warm-up-time 1`.
   The 500-file synthetic workload measured build at about 2.24 ms, a
   comment-only update at 2.43 µs, and a body-token edit at 3.75 µs on the pinned
   1.100.1 Apple Silicon host. These are single-session synthetic-workload
   measurements, not corpus or end-to-end claims. `rust-objcopy` reported the
   missing `libLLVM.dylib` while stripping debug info; the benchmark completed.
+- The corpus harness is reproducible with
+  `TATZEROKO_CORPORA=.corpora TATZEROKO_CORPUS=NPSP cargo bench -p tatzeroko-core --bench workspace_corpus -- --sample-size 10 --measurement-time 1 --warm-up-time 1`
+  (or set `TATZEROKO_CORPORA` to the parent directory of the selected corpus).
+  One run on the same host indexed 1,070 Apex files, 1,793 types and 12,869
+  bodies. It reported 129,590,033 bytes of estimated owned capacity, 290.16 ms
+  workspace build, 607.69 µs for queries across indexed top-level types,
+  10.23 µs for an isolated position edit, 30.40 µs for an isolated body edit,
+  10.95 µs for a declaration rename, 567.81 µs for a widely referenced
+  declaration change, 22.70 ms to build and remove a file, and 6.112 ms for
+  200 alternating body edits. A sample declaration change invalidated 1,086
+  bodies; removing a sample file invalidated 558. These are one-session
+  measurements, not before/after comparisons, and the retained-capacity
+  estimate is not directly comparable to Experiment E's retained-memory
+  measurements. `rust-objcopy` again reported its missing `libLLVM.dylib`;
+  the benchmark completed.
