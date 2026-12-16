@@ -31,3 +31,7 @@ harness = false
 [[bench]]
 name = "semantic"
 harness = false
+
+[[bench]]
+name = "workspace"
+harness = false

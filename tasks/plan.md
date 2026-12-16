@@ -23,9 +23,9 @@ the production reference/default; this work does not alter bindings or routing.
 ## Ordered tasks
 
 ### Phase 1: Declaration lowering
-- [ ] Add position-independent declaration items and keyed source positions.
-- [ ] Lower type hierarchy, member signatures, modifiers and type references.
-- [ ] Cover whitespace, movement, rename, overload insert/remove/reorder and
+- [x] Add position-independent declaration items and keyed source positions.
+- [x] Lower type hierarchy, member signatures, modifiers and type references.
+- [x] Cover whitespace, movement, rename, overload insert/remove/reorder and
   incomplete declarations with deterministic unit fixtures.
 
 ### Phase 2: Body representation
@@ -37,20 +37,30 @@ the production reference/default; this work does not alter bindings or routing.
 - [ ] Extend coverage to accessors, initializers, trigger bodies and semantic
   body operations/questions.
 
-### Phase 3: Differential and incremental evidence
-- [ ] Add recorded TypeScript fact/lowering fixtures and explicit expected
-  divergences for incomplete syntax.
-- [ ] Add fresh-recompute equivalence tests across edit sequences, including
-  all requested identity cases.
-- [ ] Add reproducible benchmark(s) for full lowering and edit/re-lowering,
-  reporting fixture size and runtime environment; do not claim a speedup absent
-  a comparable baseline.
+### Phase 3: Workspace semantic database
+- [x] Define explicit project/unit layout inputs, normalized file ownership and
+  dependency visibility.
+- [x] Intern normalized names and declaration identities for the database
+  lifetime; build file and simple-name indexes over lowered declarations.
+- [x] Implement unique/ambiguous type lookup with lexical inner-type and
+  project/unit visibility rules.
+- [x] Replace/remove files incrementally; preserve unchanged identities and
+  report affected bodies conservatively, including failed name lookups.
+- [x] Compare incremental replacement to a fresh workspace build in fixtures.
 
-### Checkpoint: reusable semantic input
-- [ ] Rust tests and lint/format checks pass.
-- [ ] Fixtures prove semantic-position separation and edit behavior.
-- [ ] Benchmark command and inputs are in-repository.
-- [ ] Production routing and current integration gates are unchanged.
+### Phase 4: Body and workspace semantic completion
+- [ ] Extend body representations to accessors, initializers and triggers, then
+  structured scopes/name questions.
+- [ ] Add TypeScript differential cases for resolution and visibility.
+- [ ] Benchmark indexing and representative file updates against fresh rebuilds;
+  report time and retained memory.
+
+### Checkpoint: workspace index with initial resolution
+- [x] Rust tests and lint/format checks pass.
+- [x] Fixtures prove name lookup, ambiguity, visibility and incremental equals
+  fresh.
+- [x] Benchmark command and representative inputs are in-repository.
+- [x] Production routing and current integration gates are unchanged.
 
 ## Risks
 

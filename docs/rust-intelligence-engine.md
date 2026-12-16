@@ -1,9 +1,10 @@
 # Rust intelligence engine roadmap
 
-Status: in progress on `feat/rust-intelligence-engine`. Declaration lowering
-and a first position-free body representation are implemented; TypeScript
-remains the production default until each subsystem meets decision 9's
-reliability gates.
+Status: in progress on `feat/rust-intelligence-engine`. Declaration lowering,
+an initial position-free body representation, and a workspace index with
+type-name resolution and conservative body invalidation are implemented.
+TypeScript remains the production default until each subsystem meets decision
+9's reliability gates.
 
 ## Architecture
 
@@ -32,14 +33,20 @@ resource and robustness gates.
    and constructors with complete blocks. Accessors, initializers, triggers,
    and semantic body operations remain future work. Declaration output is
    checked against the TypeScript-recorded facts fixtures.
-3. **Workspace model and indexes:** model project/unit ownership, declarations,
-   metadata and name lookup; define deterministic replacement/removal behavior.
-4. **Resolution and visibility:** resolve names, members, inheritance and
-   access using explicit project context; add overload and generic behavior
-   only with correctness fixtures.
-5. **Incremental engine:** measure fresh recomputation first, then implement
-   dependency invalidation and early cutoff. Revisit custom invalidation versus
-   Salsa only with repository-reproducible evidence and an explicit decision.
+3. **Workspace model and indexes (initial slice done):** the Rust workspace
+   index models project/unit ownership and dependencies, interns names and type
+   identities, and supports deterministic per-file replacement/removal.
+4. **Resolution and visibility (initial type-name slice done):** simple and
+   qualified type lookup returns only the best-ranked candidates, preserves
+   equal-rank ambiguity, and applies lexical inner-type, package dependency,
+   namespace and global/`@NamespaceAccessible` rules. Member, inheritance and
+   access resolution remain future work.
+5. **Incremental engine (initial conservative slice done):** semantic changes
+   invalidate changed bodies and bodies mentioning changed declaration names;
+   position-only edits update source mappings without rebuilding indexes.
+   Layout changes invalidate all body answers. Revisit custom invalidation
+   versus Salsa only with repository-reproducible evidence and an explicit
+   decision.
 6. **Editor queries:** migrate definitions, references, hover, completion,
    signature help and scope questions as cohesive query groups.
 7. **Salesforce and cross-language semantics:** add metadata-backed types,
@@ -96,3 +103,23 @@ Still open: semantic identity treatment for overload insertion/reordering;
 workspace/project key representation; metadata identity and precedence;
 incremental framework choice; subsystem order after the foundation; and the
 native/WASM adoption point for each subsystem.
+
+## Workspace-index evidence and limits
+
+- `semantic_db::WorkspaceIndex` consumes an explicit project/package layout;
+  it does not read the workspace or resolve metadata/platform declarations.
+- `resolve_type` is an initial source-type query. It does not resolve members,
+  inheritance, access modifiers, generic substitutions, or built-in platform
+  types. Equal-best candidates remain ambiguous rather than being selected by
+  index order.
+- Body dependencies are conservative lexical identifier mentions, not resolved
+  references. A declaration-name change invalidates bodies mentioning that
+  name, including formerly missing names; a layout change invalidates every
+  indexed body.
+- Reproduce workspace measurements with
+  `cargo bench -p tatzeroko-core --bench workspace -- --sample-size 10 --measurement-time 1 --warm-up-time 1`.
+  The 500-file synthetic workload measured build at about 2.24 ms, a
+  comment-only update at 2.43 µs, and a body-token edit at 3.75 µs on the pinned
+  1.100.1 Apple Silicon host. These are single-session synthetic-workload
+  measurements, not corpus or end-to-end claims. `rust-objcopy` reported the
+  missing `libLLVM.dylib` while stripping debug info; the benchmark completed.

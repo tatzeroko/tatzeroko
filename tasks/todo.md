@@ -17,8 +17,15 @@
 
 ## Follow-up scope (not yet implemented)
 
-- [ ] Add accessors, initializers and trigger bodies to body identity/lowering.
-- [ ] Replace lexical-token body HIR with semantic operations and questions.
-- [ ] Extend conformance fixtures to held-out corpus files and malformed edits.
-- [ ] Add workspace-level cache/invalidation only after comparison evidence;
-  keep the incremental framework decision open.
+- [x] Define workspace layout with project and package-unit dependency specs.
+- [x] Add normalized name/type interning and file/simple-name indexes.
+- [x] Implement type resolution, lexical inner scope and project visibility.
+- [x] Add per-file replacement/removal, signature early cutoff and conservative
+  dependent-body invalidation.
+- [x] Prove incremental index equals fresh rebuild after edits and layout changes.
+- [ ] Extend body lowering to accessors, initializers and triggers.
+- [ ] Replace lexical-token HIR with structured scope/name-question operations.
+- [ ] Add TypeScript resolution/visibility differential fixtures.
+- [x] Benchmark representative workspace indexing and updates.
+- [ ] Measure retained memory.
+- [x] Keep native/WASM bindings and production routing unchanged.

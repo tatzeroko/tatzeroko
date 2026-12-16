@@ -188,6 +188,15 @@ pub struct LoweredBodies {
     pub positions: HashMap<BodyKey, BodyPositions>,
 }
 
+/// All per-file semantic inputs derived from one parse of the source.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoweredFile {
+    /// Position-independent declarations and separate declaration positions.
+    pub declarations: LoweredDeclarations,
+    /// Position-independent bodies and separate body positions.
+    pub bodies: LoweredBodies,
+}
+
 /// Lowers extracted Apex facts to position-free declaration items.
 ///
 /// `file` must be the caller's normalized workspace-relative path. The facts
@@ -286,10 +295,30 @@ pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
 /// the same source-order rule as [`lower_declarations`].
 #[must_use]
 pub fn lower_bodies(file: &str, text: &str) -> LoweredBodies {
+    lower_file(file, text).bodies
+}
+
+/// Parses a file once and lowers both its declarations and executable bodies.
+#[must_use]
+pub fn lower_file(file: &str, text: &str) -> LoweredFile {
     let tree = parse_tree(text);
     let utf16 = Utf16Map::new(text);
     let source = facts::extract_from(text, &tree, &utf16);
     let declarations = lower_declarations(file, &source);
+    let bodies = lower_bodies_from(text, &tree, &utf16, &source, &declarations);
+    LoweredFile {
+        declarations,
+        bodies,
+    }
+}
+
+fn lower_bodies_from(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    source: &Facts,
+    declarations: &LoweredDeclarations,
+) -> LoweredBodies {
     let mut lowered = LoweredBodies::default();
 
     for (type_index, ty) in source.types.iter().enumerate() {
@@ -327,7 +356,7 @@ pub fn lower_bodies(file: &str, text: &str) -> LoweredBodies {
             let Some(member_key) = member_key else {
                 continue;
             };
-            let Some(body_node) = declaration_body(&tree, &utf16, member.offset) else {
+            let Some(body_node) = declaration_body(tree, utf16, member.offset) else {
                 continue;
             };
             let (start, end) = tree.node_range(body_node);
@@ -475,7 +504,10 @@ impl MemberKey {
 
 #[cfg(test)]
 mod tests {
-    use super::{MemberKey, MemberKind, TypeKey, changed_bodies, lower_bodies, lower_declarations};
+    use super::{
+        MemberKey, MemberKind, TypeKey, changed_bodies, lower_bodies, lower_declarations,
+        lower_file,
+    };
     use crate::facts;
 
     #[test]
@@ -560,6 +592,18 @@ mod tests {
         assert_eq!(compact.bodies, moved.bodies);
         assert_ne!(compact.positions, moved.positions);
         assert_eq!(changed_bodies(&compact, &moved), Vec::new());
+    }
+
+    #[test]
+    fn file_lowering_returns_declarations_and_bodies_together() {
+        let lowered = lower_file(
+            "classes/Order.cls",
+            "class Order { void save() { run(); } }",
+        );
+
+        assert_eq!(lowered.declarations.items.types.len(), 1);
+        assert_eq!(lowered.declarations.items.types[0].members.len(), 1);
+        assert_eq!(lowered.bodies.bodies.len(), 1);
     }
 
     #[test]
