@@ -1,14 +1,10 @@
 import {
 	completeInTemplate,
 	lwcImports,
-	NAMED_FILE,
-	namedExport,
 	normalizePath,
-	type ProjectTypings,
 	type SoqlAnswer,
 	type Span,
 	type TemplateCompletion,
-	VIRTUAL_FOLDER,
 } from "@tatzeroko/core";
 import { readText } from "./indexing";
 import type {
@@ -17,18 +13,8 @@ import type {
 	WorkspaceState,
 } from "./types";
 
-/**
- * An Apex method's module declares a constant whose call signature comes
- * first: `declare const name: { (params: …): Promise<…>; new (…`.
- */
-const APEX_METHOD_DECLARATION_PATTERN =
-	/^declare const (\w+): \{ (.*); new \(/m;
-
-/** References to the shared namespace of the generated declarations. */
-const NAMESPACE_PREFIX_PATTERN = /\b_\./g;
-
-/** Comment closers are escaped as `*\/` inside generated JSDoc. */
-const ESCAPED_COMMENT_END_PATTERN = /\*\\\//g;
+/** Shape references are written `_.Name`; hovers name the shape itself. */
+const SHAPE_PREFIX_PATTERN = /\b_\./g;
 
 export const definitions = (
 	state: WorkspaceState,
@@ -81,8 +67,8 @@ export const templateHover = (
  * What a script's import refers to, for hovers TypeScript cannot give: the
  * declaration of an Apex method, or a label's or field's type and text.
  *
- * Read from the published declarations, so it agrees with what TypeScript is
- * told.
+ * Read from what core records while it generates the declarations, so it
+ * agrees with what TypeScript is told and does not parse their text.
  */
 export const describeScriptImport = (
 	state: WorkspaceState,
@@ -99,23 +85,15 @@ export const describeScriptImport = (
 		return undefined;
 	}
 
-	const moduleFile = typings.modules[module];
-	const apexMethod = APEX_METHOD_DECLARATION_PATTERN.exec(
-		typings.files[moduleFile] ?? "",
-	);
-	if (apexMethod) {
-		const [, name, callSignature] = apexMethod;
-		return {
-			signature: `${name}${callSignature}`.replace(
-				NAMESPACE_PREFIX_PATTERN,
-				"",
-			),
-		};
+	const declaration = typings.declarations[module];
+	if (!declaration) {
+		return undefined;
 	}
 
-	const namedDeclaration = findNamedDeclaration(typings, namedExport(module));
-	if (!namedDeclaration) {
-		return undefined;
+	if (declaration.kind === "method") {
+		return {
+			signature: declaration.signature.replace(SHAPE_PREFIX_PATTERN, ""),
+		};
 	}
 
 	const localName =
@@ -123,48 +101,11 @@ export const describeScriptImport = (
 		"default";
 
 	return {
-		signature: `const ${localName}: ${namedDeclaration.type}`,
-		...(namedDeclaration.documentation
-			? { documentation: namedDeclaration.documentation }
+		signature: `const ${localName}: ${declaration.type}`,
+		...(declaration.documentation
+			? { documentation: declaration.documentation }
 			: {}),
 	};
-};
-
-/**
- * Finds `export declare const name: type;` in the project's named file, with
- * the text of the JSDoc comment directly above it.
- */
-const findNamedDeclaration = (
-	typings: ProjectTypings,
-	exportName: string,
-): { readonly type: string; readonly documentation?: string } | undefined => {
-	const namedText =
-		typings.files[`${typings.root}${VIRTUAL_FOLDER}${NAMED_FILE}`];
-	if (!namedText) {
-		return undefined;
-	}
-
-	// A comment's lines all start with " *", so it cannot reach past the
-	// declaration above. Export names may contain `$`, never other specials.
-	const escapedName = exportName.replace(/\$/g, "\\$");
-	const pattern = new RegExp(
-		`(?:^/\\*\\*\\n((?: \\*.*\\n)*?) \\*/\\n)?^export declare const ${escapedName}: (.*);$`,
-		"m",
-	);
-	const match = pattern.exec(namedText);
-	if (!match) {
-		return undefined;
-	}
-
-	const [, commentLines, type] = match;
-	const documentation = commentLines
-		?.trimEnd()
-		.split("\n")
-		.map((line) => line.replace(/^ \* ?/, ""))
-		.join("\n")
-		.replace(ESCAPED_COMMENT_END_PATTERN, "*/");
-
-	return { type, documentation };
 };
 
 /** True when both files belong to the same Salesforce project. */
