@@ -90,7 +90,8 @@
   definition follows TypeScript to the type declaration.
 - [ ] Apply supported source visibility, static-context and lexical-shadowing
   rules to queries and completion candidates.
-- [ ] Add evidence-backed platform and collection signatures, including
+- [x] Add an evidence-backed platform return catalog for common String,
+  Date/Datetime, numeric, JSON/System, Blob and Id calls, alongside existing
   List/Set/Map generic return propagation; no custom generic Apex classes.
 - [x] Accept explicit host-fed SObject/field/relationship metadata and resolve
   supported Apex field chains and metadata field definitions through Node/WASM.

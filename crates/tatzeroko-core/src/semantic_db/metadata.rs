@@ -161,14 +161,38 @@ impl MetadataIndex {
         }
         let metadata_type = field.metadata_type.as_deref()?.to_ascii_lowercase();
         let apex_type = match metadata_type.as_str() {
-            "text" | "textarea" | "longtextarea" | "encryptedtext" | "email" | "phone" | "url"
-            | "picklist" | "multipicklist" | "combobox" => "String",
-            "number" | "currency" | "percent" => "Decimal",
+            "text"
+            | "textarea"
+            | "longtextarea"
+            | "html"
+            | "encryptedtext"
+            | "encryptedstring"
+            | "email"
+            | "phone"
+            | "url"
+            | "picklist"
+            | "multipicklist"
+            | "multiselectpicklist"
+            | "combobox"
+            | "autonumber" => "String",
+            "number" | "currency" | "percent" | "double" => "Decimal",
+            "int" => "Integer",
+            "long" => "Long",
             "date" => "Date",
             "datetime" => "Datetime",
             "time" => "Time",
-            "checkbox" => "Boolean",
-            "id" | "lookup" | "masterdetail" | "externallookup" | "hierarchy" => "Id",
+            "checkbox" | "boolean" => "Boolean",
+            "id"
+            | "reference"
+            | "lookup"
+            | "masterdetail"
+            | "externallookup"
+            | "metadatarelationship"
+            | "hierarchy" => "Id",
+            "base64" => "Blob",
+            "anytype" => "Object",
+            "location" => "Location",
+            "address" => "Address",
             _ => return None,
         };
         Some(apex_type.to_owned())
@@ -320,5 +344,47 @@ mod tests {
             )],
         });
         assert_eq!(index.child_relationship("Account", "Contacts"), None);
+    }
+
+    #[test]
+    fn maps_authoritative_describe_field_types_without_guessing_unknowns() {
+        let mut index = MetadataIndex::default();
+        let mut fields = Vec::new();
+        for (name, metadata_type) in [
+            ("longText", "LongTextArea"),
+            ("encrypted", "EncryptedString"),
+            ("multi", "MultiSelectPicklist"),
+            ("whole", "Int"),
+            ("binary", "Base64"),
+            ("location", "Location"),
+            ("unknown", "FutureSalesforceType"),
+        ] {
+            fields.push(MetadataField {
+                name: name.to_owned(),
+                metadata_type: Some(metadata_type.to_owned()),
+                apex_type: None,
+                reference_to: Vec::new(),
+                relationship_name: None,
+                file: "/schema/Account.xml".to_owned(),
+                offset: 0,
+            });
+        }
+        index.update(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields,
+        });
+
+        assert_eq!(index.field_type("Account", "longText").as_deref(), Some("String"));
+        assert_eq!(index.field_type("Account", "encrypted").as_deref(), Some("String"));
+        assert_eq!(index.field_type("Account", "multi").as_deref(), Some("String"));
+        assert_eq!(index.field_type("Account", "whole").as_deref(), Some("Integer"));
+        assert_eq!(index.field_type("Account", "binary").as_deref(), Some("Blob"));
+        assert_eq!(
+            index.field_type("Account", "location").as_deref(),
+            Some("Location")
+        );
+        assert_eq!(index.field_type("Account", "unknown"), None);
     }
 }
