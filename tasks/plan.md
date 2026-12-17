@@ -130,6 +130,8 @@ and production routing does not change.
   respecting local shadowing and rejecting instance methods through a type.
 - [x] Resolve nested dotted static receivers and constructed source types to
   declarations, matching TypeScript's type-target behavior for `new`.
+- [x] Resolve qualified type references in declaration signatures through the
+  shared Rust resolver, with UTF-16 source positions and native/WASM coverage.
 - [x] Present accessible declared constructor and source method overloads for
   signature help through both bindings, with active-parameter fallback.
 - [ ] Select preferred signature by argument compatibility and cover
