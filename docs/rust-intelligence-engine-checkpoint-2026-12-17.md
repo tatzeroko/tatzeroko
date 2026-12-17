@@ -186,6 +186,41 @@ and signature-help samples were mostly unsupported, with no TypeScript
 fallback in Rust mode. Rust still duplicates Apex indexing with TypeScript;
 production routing remains unchanged.
 
+### Continuation: shared Apex facts across edits
+
+The accepted initial-index slice now also exposes facts from the same Rust parse
+for single-file updates. Rust returns the facts only when declarations change;
+position-only and unchanged edits retain Rust ownership without serializing a
+second facts payload. The language-server host still owns declaration
+publication, LWC/module integration and TypeScript-plugin compatibility, but
+does not re-extract Apex facts for Rust-selected initial batches or edits whose
+declarations are unchanged. File additions, removals and workspace rescans use
+the same batch/update/remove boundary.
+
+The Rust-selected document path now rejects stale editor versions before they
+can replace a newer unsaved overlay. Native and WASM integration tests compare
+the returned facts and report from incremental updates, exercise additions and
+malformed edits, and cover stale overlay rejection. The refreshed differential
+run recorded:
+
+| Corpus | Apex files | Queries | Exact | TypeScript-unique |
+|---|---:|---:|---:|---:|
+| NPSP | 1,070 | 36,676 | 10,686 | 16,083 |
+| NebulaLogger | 245 | 6,460 | 1,083 | 2,177 |
+| fflib-apex-common | 31 | 1,021 | 239 | 342 |
+| apex-recipes | 142 | 3,368 | 638 | 846 |
+
+On the NPSP integrated workload, the latest native/WASM runs had initialization
+of 601/763 ms, warm request rounds of 9.3/12.7 ms, sustained-edit medians of
+0.048/0.076 ms, unsupported frequency 0.409 for both, retained Rust capacity
+of 188/143 MiB, and in-process peak RSS of 512/451 MiB. No Rust fallback
+occurred. The first edit after indexing still paid deferred dependency graph
+construction (about 3.2 s native and 5.7 s WASM); this is separate from fact
+transfer. After the graph was warm, transferring facts for a large source
+update measured about 0.06 ms and is not the dominant cost. The next
+efficiency target is phase-equivalent dependency preparation, not moving the
+remaining host responsibilities into Rust prematurely.
+
 ## Production-readiness gaps
 
 1. **Behavioral coverage:** sampled definitions are far from a full

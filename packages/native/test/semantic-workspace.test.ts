@@ -92,6 +92,23 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("returns facts from the same parse as an incremental update", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Updated.cls";
+		try {
+			const updated = workspace.updateFileWithFacts(
+				path,
+				"class Updated { String value; }",
+			);
+			expect(updated.report.kind).toBe("SemanticChange");
+			expect(updated.facts.types[0]?.name).toBe("Updated");
+			expect(updated.facts.types[0]?.members[0]?.name).toBe("value");
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("shares source-member completion and hover through both bindings", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

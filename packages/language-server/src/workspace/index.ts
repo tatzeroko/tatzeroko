@@ -44,6 +44,7 @@ export const createWorkspaceService = (
 			roots: options.roots.map(normalizePath),
 			workspace: new SemanticWorkspace(),
 			openDocuments: new Map(),
+			openDocumentVersions: new Map(),
 			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),
 			publishedJson: "",

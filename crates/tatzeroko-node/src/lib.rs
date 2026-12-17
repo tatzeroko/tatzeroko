@@ -11,7 +11,7 @@ use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
     DefinitionLocation, DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
-    ReferenceLocation, SourceHover, UpdateReport, WorkspaceIndex, WorkspaceLayout,
+    ReferenceLocation, SourceHover, UpdateKind, UpdateReport, WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 
@@ -964,6 +964,15 @@ pub struct JsIndexedFacts {
     pub facts: JsFacts,
 }
 
+/// Facts and invalidation returned by one source-file update.
+#[napi(object)]
+pub struct JsUpdatedFacts {
+    /// Facts extracted from the updated source.
+    pub facts: Option<JsFacts>,
+    /// Semantic invalidation caused by the update.
+    pub report: JsUpdateReport,
+}
+
 /// Retained dependency graph sizes.
 #[napi(object)]
 pub struct JsDependencyStats {
@@ -1074,6 +1083,19 @@ impl SemanticWorkspace {
     pub fn update_file(&mut self, path: String, text: String) -> Result<JsUpdateReport> {
         check_length(&text)?;
         Ok(js_update_report(self.index.update_file(&path, &text)))
+    }
+
+    /// Replaces one Apex source file and returns facts from that same parse.
+    #[napi(js_name = "updateFileWithFacts")]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn update_file_with_facts(&mut self, path: String, text: String) -> Result<JsUpdatedFacts> {
+        check_length(&text)?;
+        let (facts, report) = self.index.update_file_with_facts(&path, &text);
+        let has_changed_declarations = report.kind == UpdateKind::SemanticChange;
+        Ok(JsUpdatedFacts {
+            facts: has_changed_declarations.then(|| to_js(facts)),
+            report: js_update_report(report),
+        })
     }
 
     /// Indexes the initial source set without per-file invalidation work.

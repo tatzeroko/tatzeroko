@@ -355,6 +355,7 @@ export type SemanticWorkspace = {
 	): ReadonlyArray<NativeIndexedFacts>;
 	/** Replaces or adds one Apex source file. */
 	updateFile(path: string, text: string): SemanticUpdateReport;
+	updateFileWithFacts(path: string, text: string): NativeUpdatedFacts;
 	/** Removes a file and its indexed answers. */
 	removeFile(path: string): SemanticUpdateReport;
 	/** Replaces one host-fed Salesforce object and its fields. */
@@ -468,6 +469,7 @@ export type SourceHover = {
 
 /** Scope of one incremental source update. */
 export type SemanticUpdateReport = {
+	/** `Unchanged`, `PositionsOnly`, `SemanticChange` or `Removed`. */
 	readonly kind: string;
 	readonly changedTypes: number;
 	readonly invalidatedBodies: number;
@@ -516,6 +518,12 @@ export type NativeSourceFile = {
 export type NativeIndexedFacts = {
 	readonly path: string;
 	readonly facts: NativeFacts;
+};
+
+/** Facts and invalidation returned by one Rust source update. */
+export type NativeUpdatedFacts = {
+	readonly facts?: NativeFacts;
+	readonly report: SemanticUpdateReport;
 };
 
 /** Declaration name location, with offsets measured in UTF-16 code units. */
@@ -623,6 +631,7 @@ type AddonExports = {
 			files: ReadonlyArray<NativeSourceFile>,
 		): ReadonlyArray<NativeIndexedFacts>;
 		updateFile(path: string, text: string): JsUpdateReport;
+		updateFileWithFacts(path: string, text: string): NativeUpdatedFacts;
 		removeFile(path: string): JsUpdateReport;
 		updateMetadataObject(object: NativeMetadataObject): number;
 		removeMetadataObject(name: string): number;
@@ -707,6 +716,7 @@ type WasmExports = {
 		setLayout(layoutJson: string): void;
 		indexFiles(filesJson: string): string;
 		updateFile(path: string, text: string): string;
+		updateFileWithFacts(path: string, text: string): string;
 		removeFile(path: string): string;
 		updateMetadataObject(object: string): number;
 		removeMetadataObject(name: string): number;
@@ -815,6 +825,8 @@ export function loadBackend(
 						workspace.setLayout(JSON.stringify(nextLayout)),
 					indexFiles: (files) => workspace.indexFiles(files),
 					updateFile: (path, text) => workspace.updateFile(path, text),
+					updateFileWithFacts: (path, text) =>
+						workspace.updateFileWithFacts(path, text),
 					removeFile: (path) => workspace.removeFile(path),
 					updateMetadataObject: (object) =>
 						workspace.updateMetadataObject(object),
@@ -968,6 +980,10 @@ export function loadBackend(
 					) as ReadonlyArray<NativeIndexedFacts>,
 				updateFile: (path, text) =>
 					JSON.parse(workspace.updateFile(path, text)) as SemanticUpdateReport,
+				updateFileWithFacts: (path, text) =>
+					JSON.parse(
+						workspace.updateFileWithFacts(path, text),
+					) as NativeUpdatedFacts,
 				removeFile: (path) =>
 					JSON.parse(workspace.removeFile(path)) as SemanticUpdateReport,
 				updateMetadataObject: (object) =>

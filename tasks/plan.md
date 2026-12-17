@@ -175,6 +175,8 @@ and production routing does not change.
 - [x] Cover native/WASM initialization, cross-package resolution, malformed
   edits, workspace changes and sustained editing through language-server
   integration tests.
+- [x] Reuse Rust facts across initial batches and declaration-changing edits;
+  preserve fresh-vs-incremental and stale-overlay equivalence at the host seam.
 
 ### Checkpoint: experimental Rust language-server slice
 - [x] TypeScript default behavior and production routing are unchanged.

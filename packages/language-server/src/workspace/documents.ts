@@ -33,7 +33,19 @@ export const documentChanged = (
 		return;
 	}
 
+	if (
+		version &&
+		context.state.rustSemantic &&
+		!context.options.apexFacts &&
+		(context.state.openDocumentVersions.get(file) ??
+			Number.NEGATIVE_INFINITY) >= version.version
+	) {
+		return;
+	}
 	context.state.openDocuments.set(file, text);
+	if (version) {
+		context.state.openDocumentVersions.set(file, version.version);
+	}
 	if (updateOpenDocument(context, file, text, version)) {
 		schedulePublish(context);
 	}
@@ -49,6 +61,7 @@ export const documentClosed = (
 	if (!context.state.openDocuments.delete(file)) {
 		return;
 	}
+	context.state.openDocumentVersions.delete(file);
 
 	void enqueue(context, () => refreshFile(context, file));
 };

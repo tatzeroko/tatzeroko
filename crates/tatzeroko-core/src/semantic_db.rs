@@ -398,6 +398,15 @@ impl WorkspaceIndex {
         self.replace_file(&path, Some(lowered))
     }
 
+    /// Replaces a source file and returns its parser facts with the same parse
+    /// used for the semantic update.
+    pub fn update_file_with_facts(&mut self, path: &str, text: &str) -> (Facts, UpdateReport) {
+        let path = normalize_path(path);
+        let (facts, lowered) = lower_file_with_facts(&path, text);
+        let report = self.replace_file(&path, Some(lowered));
+        (facts, report)
+    }
+
     /// Removes a source file and invalidates bodies that depended on its names.
     pub fn remove_file(&mut self, path: &str) -> UpdateReport {
         let path = normalize_path(path);

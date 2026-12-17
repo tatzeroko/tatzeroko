@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
-    DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec, WorkspaceIndex,
-    WorkspaceLayout,
+    DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec, UpdateKind,
+    WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -284,6 +284,13 @@ struct JsUpdateReport {
     kind: String,
     changed_types: u32,
     invalidated_bodies: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsUpdatedFacts {
+    facts: Option<serde_json::Value>,
+    report: JsUpdateReport,
 }
 
 #[derive(Deserialize)]
@@ -897,6 +904,28 @@ impl SemanticWorkspace {
             kind: format!("{:?}", report.kind),
             changed_types: report.changed_types.len() as u32,
             invalidated_bodies: report.invalidated_bodies.len() as u32,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Replaces one Apex source file and returns facts from that same parse.
+    #[wasm_bindgen(js_name = updateFileWithFacts)]
+    pub fn update_file_with_facts(&mut self, path: &str, text: &str) -> Result<String, JsError> {
+        if u32::try_from(text.len()).is_err() {
+            return Err(JsError::new("text too long"));
+        }
+        let (facts, report) = self.index.update_file_with_facts(path, text);
+        let has_changed_declarations = report.kind == UpdateKind::SemanticChange;
+        serde_json::to_string(&JsUpdatedFacts {
+            facts: has_changed_declarations
+                .then(|| serde_json::to_value(to_js(&facts)))
+                .transpose()
+                .map_err(|error| JsError::new(&error.to_string()))?,
+            report: JsUpdateReport {
+                kind: format!("{:?}", report.kind),
+                changed_types: report.changed_types.len() as u32,
+                invalidated_bodies: report.invalidated_bodies.len() as u32,
+            },
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }

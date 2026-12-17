@@ -27,7 +27,14 @@ export const updateOpenDocument = (
 		state.isDisposed ||
 		state.apexFactsFailure !== undefined
 	) {
-		updateRustFile(state, file, text);
+		const rustUpdate = updateRustFile(state, file, text);
+		if (rustUpdate?.facts) {
+			state.workspace.updateAllFacts([[file, text]], [rustUpdate.facts]);
+			return rustUpdate.report.kind !== "Unchanged";
+		}
+		if (rustUpdate) {
+			return rustUpdate.report.kind !== "Unchanged";
+		}
 		return state.workspace.update(file, text, true);
 	}
 

@@ -7,6 +7,7 @@ import {
 import type {
 	NativeIndexedFacts,
 	NativeMetadataObject,
+	NativeUpdatedFacts,
 	NativeWorkspaceLayout,
 	SemanticWorkspace,
 } from "@tatzeroko/native";
@@ -65,8 +66,23 @@ export const updateRustFile = (
 	state: WorkspaceState,
 	file: string,
 	text: string,
-): void => {
-	updateRustFiles(state, [[file, text]]);
+): NativeUpdatedFacts | undefined => {
+	const semantic = state.rustSemantic;
+	const workspace = semantic?.workspace;
+	if (!workspace || !isApexFile(file)) {
+		return undefined;
+	}
+	const started = performance.now();
+	try {
+		return workspace.updateFileWithFacts(normalizePath(file), text);
+	} catch (error) {
+		recordFailure(state, error);
+		return undefined;
+	} finally {
+		const elapsed = performance.now() - started;
+		semantic.updateMilliseconds += elapsed;
+		state.indexingMetrics.rustIndexMs += elapsed;
+	}
 };
 
 /** Updates a batch through one binding call, preserving incremental semantics. */

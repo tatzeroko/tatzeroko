@@ -309,6 +309,8 @@ export type WorkspaceState = {
 	workspace: SemanticWorkspace;
 	/** Unsaved editor text, which outranks the file on disk. */
 	readonly openDocuments: Map<string, string>;
+	/** Latest accepted editor version for each unsaved document. */
+	readonly openDocumentVersions: Map<string, number>;
 	/** Org schema snapshots by project root, applied to every workspace built. */
 	readonly schemaSnapshots: Map<string, SchemaSnapshot>;
 	/**

@@ -200,6 +200,8 @@ describe.each<RustSemanticBackendKind>([
 				length: 0,
 			},
 		]);
+		service.documentChanged(file, malformed, { version: 2 });
+		expect(service.openText(file)).toBe(restored);
 		expect(service.status().rustSemantic.updateMilliseconds).toBeGreaterThan(0);
 	});
 });
