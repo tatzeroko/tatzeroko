@@ -10,8 +10,9 @@ use serde::Deserialize;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
-    DefinitionLocation, DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
-    ReferenceLocation, SourceHover, UpdateKind, UpdateReport, WorkspaceIndex, WorkspaceLayout,
+    DefinitionLocation, DependencySpec, MetadataChildRelationship, MetadataField, MetadataObject,
+    PackageUnit, ProjectSpec, ReferenceLocation, SourceHover, UpdateKind, UpdateReport,
+    WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 
@@ -1007,6 +1008,21 @@ pub struct JsMetadataField {
 
 /// A host-fed Salesforce object and its metadata fields.
 #[napi(object)]
+pub struct JsMetadataChildRelationship {
+    /// Name used in SOQL subqueries.
+    pub name: String,
+    /// Child object returned by the relationship.
+    pub child_object: String,
+    /// Lookup field named by the describe result.
+    pub field: String,
+    /// Host metadata file.
+    pub file: String,
+    /// UTF-16 source offset in `file`.
+    pub offset: u32,
+}
+
+/// A host-fed Salesforce object and its metadata fields.
+#[napi(object)]
 pub struct JsMetadataObject {
     /// Salesforce object API name.
     pub name: String,
@@ -1016,6 +1032,8 @@ pub struct JsMetadataObject {
     pub offset: Option<u32>,
     /// Fields supplied for this object.
     pub fields: Vec<JsMetadataField>,
+    /// Explicit child relationships supplied by describe metadata.
+    pub child_relationships: Option<Vec<JsMetadataChildRelationship>>,
 }
 
 fn metadata_object(object: JsMetadataObject) -> MetadataObject {
@@ -1034,6 +1052,18 @@ fn metadata_object(object: JsMetadataObject) -> MetadataObject {
                 relationship_name: field.relationship_name,
                 file: field.file,
                 offset: field.offset,
+            })
+            .collect(),
+        child_relationships: object
+            .child_relationships
+            .unwrap_or_default()
+            .into_iter()
+            .map(|relationship| MetadataChildRelationship {
+                name: relationship.name,
+                child_object: relationship.child_object,
+                field: relationship.field,
+                file: relationship.file,
+                offset: relationship.offset,
             })
             .collect(),
     }

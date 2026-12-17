@@ -22,7 +22,7 @@ mod signatures;
 
 pub use completion::{CompletionItem, CompletionResult};
 use metadata::MetadataIndex;
-pub use metadata::{ChildRelationship, MetadataField, MetadataObject};
+pub use metadata::{ChildRelationship, MetadataChildRelationship, MetadataField, MetadataObject};
 pub use signatures::{SemanticSignature, SignatureHelp};
 
 /// Workspace-local interned name identity.
@@ -419,6 +419,7 @@ impl WorkspaceIndex {
     /// Replaces one host-fed Salesforce object and returns bodies mentioning
     /// its object, field or relationship names.
     pub fn update_metadata_object(&mut self, object: MetadataObject) -> Vec<BodyKey> {
+        self.prepare_name_dependencies();
         let object_name = object.name.clone();
         let previous = self.metadata.update(object);
         let current = self.metadata.object(&object_name);
@@ -440,6 +441,7 @@ impl WorkspaceIndex {
     /// Removes one host-fed Salesforce object and returns bodies mentioning
     /// its object, field or relationship names.
     pub fn remove_metadata_object(&mut self, name: &str) -> Vec<BodyKey> {
+        self.prepare_name_dependencies();
         let Some(removed) = self.metadata.remove(name) else {
             return Vec::new();
         };
@@ -1379,11 +1381,7 @@ impl WorkspaceIndex {
             };
         }
 
-        if !self.dependencies_ready {
-            self.initialize_name_dependencies();
-            self.dependencies_ready = true;
-            self.dependencies_complete = false;
-        }
+        self.prepare_name_dependencies();
         let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
             return UpdateReport::default();
@@ -1676,6 +1674,15 @@ impl WorkspaceIndex {
         self.dependencies_complete = true;
     }
 
+    fn prepare_name_dependencies(&mut self) {
+        if self.dependencies_ready {
+            return;
+        }
+        self.initialize_name_dependencies();
+        self.dependencies_ready = true;
+        self.dependencies_complete = false;
+    }
+
     fn initialize_name_dependencies(&mut self) {
         // Name edges are conservative but cheap. They make the first semantic
         // edit incremental; affected bodies are replaced with exact edges by
@@ -1918,15 +1925,23 @@ impl WorkspaceIndex {
 }
 
 fn metadata_names(object: &MetadataObject) -> impl Iterator<Item = &str> {
-    std::iter::once(object.name.as_str()).chain(object.fields.iter().flat_map(|field| {
-        std::iter::once(field.name.as_str()).chain(
-            field
-                .relationship_name
-                .as_deref()
-                .into_iter()
-                .chain(field.reference_to.iter().map(String::as_str)),
-        )
-    }))
+    std::iter::once(object.name.as_str())
+        .chain(object.fields.iter().flat_map(|field| {
+            std::iter::once(field.name.as_str()).chain(
+                field
+                    .relationship_name
+                    .as_deref()
+                    .into_iter()
+                    .chain(field.reference_to.iter().map(String::as_str)),
+            )
+        }))
+        .chain(object.child_relationships.iter().flat_map(|relationship| {
+            [
+                relationship.name.as_str(),
+                relationship.child_object.as_str(),
+                relationship.field.as_str(),
+            ]
+        }))
 }
 
 fn unit_at(layout: &WorkspaceLayout, id: (usize, usize)) -> Option<&PackageUnit> {
@@ -2498,9 +2513,9 @@ mod tests {
     use crate::positions::soql::SoqlPlace;
 
     use super::{
-        BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec, MetadataField,
-        MetadataObject, PackageUnit, ProjectSpec, TypeRef, UpdateKind, Visibility, WorkspaceIndex,
-        WorkspaceLayout,
+        BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec,
+        MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
+        TypeRef, UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
     };
 
     fn layout() -> WorkspaceLayout {
@@ -3327,6 +3342,7 @@ mod tests {
             offset: 17,
         };
         let invalidated = index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "Account".to_owned(),
             file: Some("/consumer/objects/Account/Account.object-meta.xml".to_owned()),
             offset: Some(12),
@@ -3342,6 +3358,32 @@ mod tests {
     }
 
     #[test]
+    fn metadata_updates_prepare_typed_dependencies_before_semantic_edits() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/RelationshipUse.cls";
+        index.index_files([(
+            file,
+            "class RelationshipUse { void run() { Account.Contacts; } }",
+        )]);
+
+        let invalidated = index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: Vec::new(),
+            child_relationships: vec![MetadataChildRelationship {
+                name: "Contacts".to_owned(),
+                child_object: "Contact".to_owned(),
+                field: "AccountId".to_owned(),
+                file: "/schema/Contact/AccountId.xml".to_owned(),
+                offset: 12,
+            }],
+        });
+
+        assert!(invalidated.iter().any(|body| body.owner.file == file));
+    }
+
+    #[test]
     fn expression_inference_follows_metadata_fields_and_relationships() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/MetadataChain.cls";
@@ -3349,6 +3391,7 @@ mod tests {
             "class MetadataChain { String read(Account account) { return account.Owner.Name; } }";
         index.update_file(file, source);
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "Account".to_owned(),
             file: None,
             offset: None,
@@ -3363,6 +3406,7 @@ mod tests {
             }],
         });
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "User".to_owned(),
             file: None,
             offset: None,
@@ -3402,6 +3446,7 @@ mod tests {
     fn soql_places_resolve_field_paths_relationships_and_subqueries_from_metadata() {
         let mut index = WorkspaceIndex::new(layout());
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "Account".to_owned(),
             file: Some("/schema/Account.object-meta.xml".to_owned()),
             offset: Some(9),
@@ -3416,6 +3461,7 @@ mod tests {
             }],
         });
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "User".to_owned(),
             file: None,
             offset: None,
@@ -3430,6 +3476,7 @@ mod tests {
             }],
         });
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "Contact".to_owned(),
             file: None,
             offset: None,
@@ -3485,9 +3532,44 @@ mod tests {
     }
 
     #[test]
+    fn explicit_child_relationships_resolve_without_child_lookup_fields() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: Some("/schema/Account.object-meta.xml".to_owned()),
+            offset: Some(9),
+            fields: Vec::new(),
+            child_relationships: vec![MetadataChildRelationship {
+                name: "Contacts".to_owned(),
+                child_object: "Contact".to_owned(),
+                field: "AccountId".to_owned(),
+                file: "/schema/Contact/AccountId.xml".to_owned(),
+                offset: 12,
+            }],
+        });
+
+        let relationship = index
+            .resolve_soql_place(&SoqlPlace::Relationship {
+                parent: "Account".to_owned(),
+                relationship: "Contacts".to_owned(),
+            })
+            .expect("explicit child relationship");
+
+        assert_eq!(
+            relationship.definition,
+            Some(DefinitionLocation {
+                file: "/schema/Contact/AccountId.xml".to_owned(),
+                offset: 12,
+            })
+        );
+        assert!(relationship.hover.unwrap().contains("Contact"));
+    }
+
+    #[test]
     fn soql_metadata_completion_lists_objects_and_fields() {
         let mut index = WorkspaceIndex::new(layout());
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "Account".to_owned(),
             file: None,
             offset: None,
@@ -3513,6 +3595,7 @@ mod tests {
             ],
         });
         index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
             name: "User".to_owned(),
             file: None,
             offset: None,

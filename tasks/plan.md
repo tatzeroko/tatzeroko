@@ -147,6 +147,8 @@ and production routing does not change.
 - [x] Compare completion, references, SOQL hover/definition and signature help
   against deterministic TypeScript fixtures.
 - [x] Compare source and metadata updates with fresh Rust workspaces.
+- [x] Carry explicit describe child relationships, provenance and invalidation
+  dependencies through native and WASM metadata contracts.
 - [ ] Add corpus sampling and typed dependency edges for the adopted query
   consumers.
 

@@ -34,6 +34,23 @@ pub struct MetadataObject {
     pub offset: Option<u32>,
     /// Fields by input order; names are matched case-insensitively.
     pub fields: Vec<MetadataField>,
+    /// Child relationships supplied directly by describe metadata.
+    pub child_relationships: Vec<MetadataChildRelationship>,
+}
+
+/// One host-supplied child relationship from a Salesforce describe result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataChildRelationship {
+    /// Name used in SOQL subqueries.
+    pub name: String,
+    /// Child object returned by the relationship.
+    pub child_object: String,
+    /// Lookup field named by the describe result.
+    pub field: String,
+    /// Source metadata file for the relationship fact.
+    pub file: String,
+    /// UTF-16 source offset for the relationship fact.
+    pub offset: u32,
 }
 
 /// A child relationship established by a lookup field.
@@ -87,14 +104,29 @@ impl MetadataIndex {
         let mut names: Vec<_> = self
             .objects
             .values()
-            .flat_map(|object| object.fields.iter())
-            .filter(|field| {
-                field
-                    .reference_to
-                    .iter()
-                    .any(|target| target.eq_ignore_ascii_case(parent))
+            .flat_map(|object| {
+                object
+                    .name
+                    .eq_ignore_ascii_case(parent)
+                    .then(|| {
+                        object
+                            .child_relationships
+                            .iter()
+                            .map(|relationship| relationship.name.clone())
+                    })
+                    .into_iter()
+                    .flatten()
             })
-            .filter_map(|field| field.relationship_name.clone())
+            .chain(self.objects.values().flat_map(|object| {
+                object.fields.iter().filter_map(|field| {
+                    field
+                        .reference_to
+                        .iter()
+                        .any(|target| target.eq_ignore_ascii_case(parent))
+                        .then(|| field.relationship_name.clone())
+                        .flatten()
+                })
+            }))
             .collect();
         names.sort_unstable_by_key(|name| name.to_ascii_lowercase());
         names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
@@ -203,6 +235,30 @@ impl MetadataIndex {
         parent: &str,
         relationship: &str,
     ) -> Option<ChildRelationship> {
+        let explicit = self.objects.values().flat_map(|object| {
+            object.child_relationships.iter().filter_map(|child| {
+                (child.name.eq_ignore_ascii_case(relationship)
+                    && object.name.eq_ignore_ascii_case(parent))
+                .then(|| ChildRelationship {
+                    name: child.name.clone(),
+                    child_object: child.child_object.clone(),
+                    field: MetadataField {
+                        name: child.field.clone(),
+                        metadata_type: None,
+                        apex_type: None,
+                        reference_to: vec![parent.to_owned()],
+                        relationship_name: Some(child.name.clone()),
+                        file: child.file.clone(),
+                        offset: child.offset,
+                    },
+                })
+            })
+        });
+        let mut explicit_matches: Vec<_> = explicit.collect();
+        if !explicit_matches.is_empty() {
+            return (explicit_matches.len() == 1).then(|| explicit_matches.remove(0));
+        }
+
         let mut matches = self.objects.values().flat_map(|object| {
             object.fields.iter().filter_map(move |field| {
                 let targets_parent = field
@@ -256,6 +312,17 @@ impl MetadataIndex {
                 object.name.capacity()
                     + object.file.as_ref().map_or(0, String::capacity)
                     + object.fields.capacity() * size_of::<MetadataField>()
+                    + object.child_relationships.capacity() * size_of::<MetadataChildRelationship>()
+                    + object
+                        .child_relationships
+                        .iter()
+                        .map(|relationship| {
+                            relationship.name.capacity()
+                                + relationship.child_object.capacity()
+                                + relationship.field.capacity()
+                                + relationship.file.capacity()
+                        })
+                        .sum::<usize>()
                     + object
                         .fields
                         .iter()
@@ -314,6 +381,7 @@ mod tests {
             file: None,
             offset: None,
             fields: vec![field("Name", "/schema/Account.xml", &[], "")],
+            child_relationships: Vec::new(),
         });
         index.update(MetadataObject {
             name: "Contact".to_owned(),
@@ -325,6 +393,7 @@ mod tests {
                 &["Account"],
                 "Contacts",
             )],
+            child_relationships: Vec::new(),
         });
 
         assert_eq!(index.field("account", "name").unwrap().name, "Name");
@@ -342,6 +411,7 @@ mod tests {
                 &["Account"],
                 "Contacts",
             )],
+            child_relationships: Vec::new(),
         });
         assert_eq!(index.child_relationship("Account", "Contacts"), None);
     }
@@ -374,6 +444,7 @@ mod tests {
             file: None,
             offset: None,
             fields,
+            child_relationships: Vec::new(),
         });
 
         assert_eq!(

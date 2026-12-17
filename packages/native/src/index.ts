@@ -501,11 +501,21 @@ export type NativeMetadataField = {
 };
 
 /** A Salesforce object fact supplied by the host's metadata index. */
+export type NativeMetadataChildRelationship = {
+	readonly name: string;
+	readonly childObject: string;
+	readonly field: string;
+	readonly file: string;
+	readonly offset: number;
+};
+
+/** A Salesforce object fact supplied by the host's metadata index. */
 export type NativeMetadataObject = {
 	readonly name: string;
 	readonly file?: string;
 	readonly offset?: number;
 	readonly fields: ReadonlyArray<NativeMetadataField>;
+	readonly childRelationships?: ReadonlyArray<NativeMetadataChildRelationship>;
 };
 
 /** One Apex source file supplied for initial semantic indexing. */

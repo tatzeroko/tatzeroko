@@ -80,12 +80,14 @@ nested-type/enum/static, 2,844 platform/metadata, 229 receiver/scope and
 
 **Work:**
 
-- Add explicit host-fed metadata provenance, package/namespace visibility and
-  standard child relationships.
+- Add host-fed metadata provenance for object, field and explicit child
+  relationships; package/namespace visibility and standard child-relationship
+  facts are now carried through the Rust contract.
 - Expand SOQL binds, polymorphic and relationship paths conservatively.
 - Extend reviewed platform signatures and declaration locations without
   guessing unsupported APIs.
-- Add typed dependencies for metadata and SOQL consumers.
+- Add typed dependencies for metadata and SOQL consumers; metadata updates now
+  prepare those dependencies even before the first semantic source edit.
 
 **Acceptance criteria:**
 

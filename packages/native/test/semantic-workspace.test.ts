@@ -552,6 +552,43 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("resolves explicit describe child relationships without child fields", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		try {
+			workspace.updateMetadataObject({
+				name: "Account",
+				fields: [],
+				childRelationships: [
+					{
+						name: "Contacts",
+						childObject: "Contact",
+						field: "AccountId",
+						file: "/schema/Contact/AccountId.xml",
+						offset: 12,
+					},
+				],
+			});
+
+			expect(
+				workspace.resolveSoqlPlace({
+					kind: "relationship",
+					parent: "Account",
+					relationship: "Contacts",
+				}),
+			).toEqual({
+				definition: {
+					file: "/schema/Contact/AccountId.xml",
+					offset: 12,
+				},
+				hover:
+					"`Contacts`: `Contact` records whose `AccountId` is this `Account`",
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("completes metadata-backed SOQL objects and fields", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

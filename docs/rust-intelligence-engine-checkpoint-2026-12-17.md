@@ -50,6 +50,11 @@ differential from 12,646 to 13,111 exact answers, reducing TypeScript-only
 answers from 6,793 to 6,328 without fallback. The new type-reference position
 storage is included in retained-capacity accounting.
 
+Metadata now preserves explicit describe child relationships rather than
+reconstructing them only from lookup fields. Their provenance is available to
+SOQL definition/hover, and metadata updates prepare typed name/metadata
+dependencies before invalidation even when no source edit has occurred.
+
 ## Answer-verified benchmark
 
 `scripts/rust-semantic-benchmark.mjs` times only source-definition positions

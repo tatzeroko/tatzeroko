@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
-    DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec, UpdateKind,
-    WorkspaceIndex, WorkspaceLayout,
+    DependencySpec, MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit,
+    ProjectSpec, UpdateKind, WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -397,11 +397,22 @@ struct JsMetadataField {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct JsMetadataChildRelationship {
+    name: String,
+    child_object: String,
+    field: String,
+    file: String,
+    offset: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct JsMetadataObject {
     name: String,
     file: Option<String>,
     offset: Option<u32>,
     fields: Vec<JsMetadataField>,
+    child_relationships: Option<Vec<JsMetadataChildRelationship>>,
 }
 
 impl From<JsMetadataObject> for MetadataObject {
@@ -421,6 +432,18 @@ impl From<JsMetadataObject> for MetadataObject {
                     relationship_name: field.relationship_name,
                     file: field.file,
                     offset: field.offset,
+                })
+                .collect(),
+            child_relationships: object
+                .child_relationships
+                .unwrap_or_default()
+                .into_iter()
+                .map(|relationship| MetadataChildRelationship {
+                    name: relationship.name,
+                    child_object: relationship.child_object,
+                    field: relationship.field,
+                    file: relationship.file,
+                    offset: relationship.offset,
                 })
                 .collect(),
         }

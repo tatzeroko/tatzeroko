@@ -50,6 +50,26 @@ export const snapshotObjects = (
 		name: object.name,
 		file: snapshot.origin.file,
 		offset: 0,
+		...(object.childRelationships
+			? {
+					childRelationships: object.childRelationships.flatMap((child) => {
+						const field = object.fields.find(
+							(candidate) => candidate.name === child.field,
+						);
+						return field
+							? [
+									{
+										name: child.name,
+										childObject: child.childObject,
+										field: child.field,
+										file: snapshot.origin.file,
+										offset: field.offset,
+									},
+								]
+							: [];
+					}),
+				}
+			: {}),
 		fields: object.fields.map((field) => ({
 			name: field.name,
 			metadataType: field.type,
