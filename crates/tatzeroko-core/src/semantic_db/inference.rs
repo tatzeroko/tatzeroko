@@ -7,7 +7,7 @@ use super::{
 };
 use crate::syntax::kinds::SyntaxKind::{
     self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL,
-    NAME_REF, NEW_EXPR, PAREN_EXPR, TERNARY_EXPR,
+    NAME_REF, NEW_EXPR, PAREN_EXPR, R_PAREN, TERNARY_EXPR,
 };
 
 const MAX_INFERENCE_DEPTH: usize = 128;
@@ -563,20 +563,32 @@ impl WorkspaceIndex {
             .bodies
             .positions
             .get(body)?;
-        let name = positions
+        let tokens: Vec<_> = positions
             .token_offsets
             .iter()
             .enumerate()
             .filter(|(_, offset)| start <= **offset && **offset < end)
-            .find_map(|(index, _)| {
-                let token = hir.tokens.get(index)?;
-                (token.kind == IDENT)
-                    .then(|| hir.symbol_text(token.text))
-                    .flatten()
-            })?;
-        Some(TypeRef {
-            written: name.to_owned(),
-        })
+            .map(|(index, _)| index)
+            .collect();
+        let first_ident = tokens.iter().position(|&index| {
+            hir.tokens
+                .get(index)
+                .is_some_and(|token| token.kind == IDENT)
+        })?;
+        let mut name = String::new();
+        for (part, token_index) in tokens.iter().skip(first_ident).enumerate() {
+            let token = hir.tokens.get(*token_index)?;
+            if token.kind == R_PAREN {
+                break;
+            }
+            let text = hir.symbol_text(token.text)?;
+            match (part % 2, token.kind) {
+                (0, IDENT) => name.push_str(text),
+                (1, DOT) if text == "." => name.push('.'),
+                _ => return None,
+            }
+        }
+        (!name.is_empty()).then_some(TypeRef { written: name })
     }
 
     fn infer_constructed_source_type(
@@ -1247,5 +1259,30 @@ mod overload_tests {
                 "{method} should retain its platform return type"
             );
         }
+    }
+
+    #[test]
+    fn explicit_casts_preserve_qualified_source_type_names() {
+        let file = "/workspace/Casts.cls";
+        let source = "class Outer { interface Inner {} } class Casts { Outer.Inner cast(Object value) { return (Outer.Inner) value; } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "cast")
+            .unwrap();
+
+        assert_eq!(
+            index.infer_expression_type(&body, source.find("(Outer.Inner)").unwrap() as u32),
+            Some(TypeRef {
+                written: "Outer.Inner".to_owned(),
+            })
+        );
     }
 }
