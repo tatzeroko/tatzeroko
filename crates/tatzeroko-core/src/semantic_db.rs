@@ -7,9 +7,11 @@ use std::sync::Arc;
 use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyPositions, DeclarationPositions,
     FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind, TypeItem, TypeKey,
-    TypeKind, changed_bodies, lower_file,
+    TypeKind, TypeRef, changed_bodies, lower_file,
 };
 use crate::syntax::kinds::SyntaxKind::IDENT;
+
+mod inference;
 
 /// Workspace-local interned name identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1371,6 +1373,8 @@ fn source_position_capacity(index: &WorkspaceIndex) -> usize {
                     .values()
                     .map(|positions| {
                         (positions.token_offsets.capacity()
+                            + positions.expression_ranges.capacity() * 2
+                            + positions.statement_ranges.capacity() * 2
                             + positions.name_offsets.capacity()
                             + positions.local_offsets.capacity())
                             * size_of::<u32>()
@@ -1439,6 +1443,8 @@ fn type_item_capacity_bytes(item: &TypeItem) -> usize {
 
 fn body_hir_capacity_bytes(hir: &BodyHir) -> usize {
     hir.tokens.capacity() * size_of::<crate::semantic::BodyToken>()
+        + hir.expressions.capacity() * size_of::<crate::semantic::BodyExpression>()
+        + hir.statements.capacity() * size_of::<crate::semantic::BodyStatement>()
         + hir.symbols.capacity()
         + hir.symbol_ranges.capacity() * size_of::<(u32, u32)>()
         + hir.scopes.capacity() * size_of::<crate::semantic::BodyScope>()
@@ -1537,8 +1543,8 @@ fn is_inside(path: &str, root: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        BodyLocalKind, BodyNameResolution, DependencySpec, PackageUnit, ProjectSpec, UpdateKind,
-        Visibility, WorkspaceIndex, WorkspaceLayout,
+        BodyLocalKind, BodyNameResolution, DependencySpec, PackageUnit, ProjectSpec, TypeRef,
+        UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
     };
 
     fn layout() -> WorkspaceLayout {
@@ -1926,6 +1932,148 @@ mod tests {
             index.resolve_local(&body, question("inner", 1)),
             None,
             "an inner binding is not visible after its lexical block"
+        );
+    }
+
+    #[test]
+    fn expression_types_propagate_from_literals_to_locals() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Types.cls";
+        let source = "class Types { Integer run() { Integer count = 1; return count + 1; } }";
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+
+        let literal = source.find('1').unwrap() as u32;
+        let local_use = source.find("return count").unwrap() as u32 + "return ".len() as u32;
+        let addition = source.find("count +").unwrap() as u32 + "count ".len() as u32;
+        assert_eq!(
+            index.infer_expression_type(&body, literal),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
+        );
+        assert_eq!(
+            index.infer_expression_type(&body, local_use),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
+        );
+        assert_eq!(
+            index.infer_expression_type(&body, addition),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
+        );
+        assert_eq!(
+            index.infer_expression_type_at(file, addition),
+            index.infer_expression_type(&body, addition)
+        );
+    }
+
+    #[test]
+    fn expression_inference_propagates_operator_types_without_crossing_nested_operators() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Operators.cls";
+        let source = "class Operators { String run() { return 1 * 2 + 'x'; } }";
+        index.update_file(file, source);
+        let body = index.body_keys().into_iter().next().unwrap();
+        let outer_plus = source.find("2 +").unwrap() as u32 + 2;
+
+        assert_eq!(
+            index.infer_expression_type(&body, outer_plus),
+            Some(TypeRef {
+                written: "String".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn member_expression_type_uses_inherited_source_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/MemberTypes.cls";
+        let source = "class Parent { Integer value; } class Box extends Parent {} class Use { Integer run(Box item) { return item.value; } }";
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        let member = source.find("item.value").unwrap() as u32 + "item.".len() as u32;
+
+        assert_eq!(
+            index.infer_expression_type(&body, member),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn call_inference_selects_overloads_by_arity_and_known_argument_type() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Overloads.cls";
+        let source = "class Factory { String make(Integer value) { return ''; } Integer make(String value) { return 1; } } class Use { String run(Factory factory) { return factory.make(1); } }";
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.owner.qualified_name.last().unwrap() == "use")
+            .unwrap();
+        let call = source.find("make(1").unwrap() as u32;
+
+        assert_eq!(
+            index.infer_expression_type(&body, call),
+            Some(TypeRef {
+                written: "String".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn expression_inference_keeps_unsupported_and_ambiguous_results_unknown() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Uncertain.cls";
+        let source = "class Factory { String make(Integer value) { return ''; } Integer make(String value) { return 1; } String run(Factory factory) { return factory.make(missing); } }";
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        let call = source.find("make(missing").unwrap() as u32;
+        let unknown_name = source.find("missing").unwrap() as u32;
+
+        assert_eq!(index.infer_expression_type(&body, call), None);
+        assert_eq!(index.infer_expression_type(&body, unknown_name), None);
+    }
+
+    #[test]
+    fn generic_collections_and_platform_string_methods_propagate_types() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Collections.cls";
+        let source = "class Collections { Account first(List<Account> records) { return records.get(0); } Integer size(String label) { return label.length(); } }";
+        index.update_file(file, source);
+        let bodies = index.body_keys();
+        let first = bodies.iter().find(|body| body.name == "first").unwrap();
+        let size = bodies.iter().find(|body| body.name == "size").unwrap();
+        let get = source.find("get(0").unwrap() as u32;
+        let length = source.find("length()").unwrap() as u32;
+
+        assert_eq!(
+            index.infer_expression_type(first, get),
+            Some(TypeRef {
+                written: "Account".to_owned()
+            })
+        );
+        assert_eq!(
+            index.infer_expression_type(size, length),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
         );
     }
 

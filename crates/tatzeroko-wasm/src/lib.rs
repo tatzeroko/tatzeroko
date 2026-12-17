@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
+use tatzeroko_core::semantic_db::{ProjectSpec, WorkspaceIndex, WorkspaceLayout};
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
@@ -591,5 +592,57 @@ impl ApexDocuments {
     #[allow(clippy::cast_precision_loss)]
     pub fn heap_bytes(&self) -> f64 {
         self.documents.heap_bytes() as f64
+    }
+}
+
+/// Experimental Rust semantic workspace exposed as coarse operations.
+#[wasm_bindgen]
+pub struct SemanticWorkspace {
+    index: WorkspaceIndex,
+}
+
+#[wasm_bindgen]
+impl SemanticWorkspace {
+    /// Creates an index scoped to one Salesforce project root.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(root: &str) -> SemanticWorkspace {
+        SemanticWorkspace {
+            index: WorkspaceIndex::new(WorkspaceLayout {
+                projects: vec![ProjectSpec {
+                    root: root.to_owned(),
+                    ..ProjectSpec::default()
+                }],
+            }),
+        }
+    }
+
+    /// Replaces or adds one Apex source file.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
+    #[wasm_bindgen(js_name = updateFile)]
+    pub fn update_file(&mut self, path: &str, text: &str) -> Result<(), JsError> {
+        if u32::try_from(text.len()).is_err() {
+            return Err(JsError::new("text too long"));
+        }
+        self.index.update_file(path, text);
+        Ok(())
+    }
+
+    /// Removes a file from the semantic workspace.
+    #[wasm_bindgen(js_name = removeFile)]
+    pub fn remove_file(&mut self, path: &str) {
+        self.index.remove_file(path);
+    }
+
+    /// Infers an expression type at a UTF-16 offset, when known.
+    #[wasm_bindgen(js_name = inferExpressionType)]
+    #[must_use]
+    pub fn infer_expression_type(&self, path: &str, offset: u32) -> Option<String> {
+        self.index
+            .infer_expression_type_at(path, offset)
+            .map(|value_type| value_type.written)
     }
 }

@@ -40,8 +40,12 @@
   remains a follow-up.
 - [x] Compact repeated body token/name spellings into body-local symbol IDs;
   verify memory and indexing-time impact on NPSP.
-- [ ] Add structured expression HIR and literal/local/member/call type
-  inference with unknown-preserving behavior.
+- [x] Add nested expression and statement/control-flow HIR, preserving
+  compact body-local symbol IDs and separate UTF-16 positions.
+- [x] Add conservative literal, local, operator, inherited source-member,
+  overload and selected collection/platform call type inference.
+- [ ] Extend inference across construction, indexing, casts, generic
+  substitution, full platform/SObject metadata, and differential fixtures.
 - [ ] Extend visibility/access, hierarchy, overload and generic resolution with
   TypeScript-recorded differential cases.
 - [ ] Replace broad lexical invalidation with typed symbol dependencies and

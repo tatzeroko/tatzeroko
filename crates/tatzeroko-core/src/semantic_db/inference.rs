@@ -1,0 +1,463 @@
+//! Conservative body expression typing over the workspace index.
+
+use super::{
+    BodyKey, BodyNameUseKind, MemberKind, TypeRef, WorkspaceIndex, normalize_path,
+    split_type_arguments,
+};
+use crate::syntax::kinds::SyntaxKind::{
+    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, FIELD_EXPR, IDENT, LITERAL, NAME_REF, PAREN_EXPR,
+    TERNARY_EXPR,
+};
+
+const MAX_INFERENCE_DEPTH: usize = 128;
+
+impl WorkspaceIndex {
+    /// Infers an expression type at a UTF-16 token start when source syntax and
+    /// the workspace index establish one; unsupported or ambiguous cases are unknown.
+    #[must_use]
+    pub fn infer_expression_type(&self, body: &BodyKey, offset: u32) -> Option<TypeRef> {
+        self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let expression_index = positions
+            .expression_ranges
+            .iter()
+            .enumerate()
+            .filter(|entry| entry.1.0 <= offset && offset < entry.1.1)
+            .min_by_key(|entry| entry.1.1 - entry.1.0)
+            .map(|(index, _)| index)?;
+        let hir = self.body_hir(body)?;
+        let expression_index = std::iter::successors(Some(expression_index), |&index| {
+            hir.expressions
+                .get(index)
+                .and_then(|expression| expression.parent)
+                .map(|parent| parent as usize)
+        })
+        .find(|&index| {
+            hir.expressions[index].kind == CALL_EXPR
+                && positions.expression_ranges[index].0 <= offset
+                && offset < positions.expression_ranges[index].1
+        })
+        .unwrap_or(expression_index);
+        self.infer_expression_node(body, expression_index, 0)
+    }
+
+    /// Infers the smallest expression containing a UTF-16 offset in one file.
+    #[must_use]
+    pub fn infer_expression_type_at(&self, file: &str, offset: u32) -> Option<TypeRef> {
+        let file = normalize_path(file);
+        let state = self.files.get(&file)?;
+        let body = state
+            .bodies
+            .positions
+            .iter()
+            .filter_map(|(body, positions)| {
+                let width = positions
+                    .expression_ranges
+                    .iter()
+                    .filter(|&&(start, end)| start <= offset && offset < end)
+                    .map(|&(start, end)| end - start)
+                    .min()?;
+                Some((body, width))
+            })
+            .min_by_key(|(_, width)| *width)?
+            .0;
+        self.infer_expression_type(body, offset)
+    }
+
+    fn infer_expression_node(
+        &self,
+        body: &BodyKey,
+        expression: usize,
+        depth: usize,
+    ) -> Option<TypeRef> {
+        if depth >= MAX_INFERENCE_DEPTH {
+            return None;
+        }
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let &(start, end) = positions.expression_ranges.get(expression)?;
+        let kind = hir.expressions.get(expression)?.kind;
+        let children: Vec<_> = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(_, child)| child.parent == Some(expression as u32))
+            .map(|(index, _)| index)
+            .collect();
+        let child_type = |index: usize| self.infer_expression_node(body, index, depth + 1);
+
+        match kind {
+            LITERAL | NAME_REF => self.infer_leaf_type(body, start, end),
+            PAREN_EXPR => children.into_iter().find_map(child_type),
+            FIELD_EXPR => self.infer_field_type(body, &children, start, end, depth),
+            CALL_EXPR => self.infer_call_type(body, &children, start, end, depth),
+            ASSIGN_EXPR => children.last().copied().and_then(child_type),
+            TERNARY_EXPR => {
+                let then_type = child_type(*children.get(1)?)?;
+                let else_type = child_type(*children.get(2)?)?;
+                (then_type == else_type).then_some(then_type)
+            }
+            BIN_EXPR => self.infer_binary_type(body, &children, start, end, depth),
+            _ => None,
+        }
+    }
+
+    fn infer_leaf_type(&self, body: &BodyKey, start: u32, end: u32) -> Option<TypeRef> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let token_index = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .find(|entry| start <= *entry.1 && *entry.1 < end)
+            .map(|(index, _)| index)?;
+        let token = hir.tokens.get(token_index)?;
+        let spelling = hir.symbol_text(token.text)?;
+        let written = match token.kind {
+            SyntaxKind::NUMBER => infer_numeric_literal(spelling)?,
+            SyntaxKind::STRING => "String",
+            IDENT if spelling == "true" || spelling == "false" => "Boolean",
+            IDENT if spelling == "null" => return None,
+            IDENT => {
+                let offset = positions.token_offsets[token_index];
+                let question = positions
+                    .name_offsets
+                    .iter()
+                    .position(|&name_offset| name_offset == offset)?;
+                let local = self.resolve_local(body, question)?;
+                let binding = hir
+                    .scopes
+                    .get(local.scope as usize)?
+                    .locals
+                    .get(local.index as usize)?;
+                hir.symbol_text(binding.value_type?)?
+            }
+            _ => return None,
+        };
+        Some(TypeRef {
+            written: written.to_owned(),
+        })
+    }
+
+    fn infer_field_type(
+        &self,
+        body: &BodyKey,
+        children: &[usize],
+        start: u32,
+        end: u32,
+        depth: usize,
+    ) -> Option<TypeRef> {
+        let receiver = self.infer_expression_node(body, *children.first()?, depth + 1)?;
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name_use = hir
+            .names
+            .iter()
+            .zip(&positions.name_offsets)
+            .filter(|entry| {
+                entry.0.kind == BodyNameUseKind::Member && start <= *entry.1 && *entry.1 < end
+            })
+            .max_by_key(|entry| *entry.1)?
+            .0;
+        let name = hir.symbol_text(name_use.name)?;
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver.written);
+        let [owner] = types.as_slice() else {
+            return None;
+        };
+        let members = self.resolve_members(&owner.key, name);
+        let [member] = members.as_slice() else {
+            return None;
+        };
+        member.member.value_type.clone()
+    }
+
+    fn infer_call_type(
+        &self,
+        body: &BodyKey,
+        children: &[usize],
+        start: u32,
+        end: u32,
+        depth: usize,
+    ) -> Option<TypeRef> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let callee = *children.first()?;
+        let callee_kind = hir.expressions.get(callee)?.kind;
+        let (owner, name) = if callee_kind == FIELD_EXPR {
+            let receiver = hir
+                .expressions
+                .iter()
+                .enumerate()
+                .find(|(_, expression)| expression.parent == Some(callee as u32))
+                .map(|(receiver, _)| receiver)?;
+            let receiver_type = self.infer_expression_node(body, receiver, depth + 1)?;
+            let callee_range = positions.expression_ranges.get(callee)?;
+            let name_use = self.body_name_in_range(
+                body,
+                callee_range.0,
+                callee_range.1,
+                BodyNameUseKind::Member,
+            )?;
+            let member_name = hir.symbol_text(name_use.name)?;
+            if let Some(value_type) =
+                builtin_call_type(&receiver_type.written, member_name, children.len() - 1)
+            {
+                return Some(value_type);
+            }
+            let types =
+                self.resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written);
+            let [owner] = types.as_slice() else {
+                return None;
+            };
+            (owner.key.clone(), member_name.to_owned())
+        } else if callee_kind == NAME_REF {
+            let name_use = self.body_name_in_range(body, start, end, BodyNameUseKind::Value)?;
+            (
+                body.owner.clone(),
+                hir.symbol_text(name_use.name)?.to_owned(),
+            )
+        } else {
+            return None;
+        };
+
+        let arguments = &children[1..];
+        let mut candidates: Vec<_> = self
+            .resolve_members(&owner, &name)
+            .into_iter()
+            .filter(|member| {
+                member.member.key.kind == MemberKind::Method
+                    && member.member.params.len() == arguments.len()
+            })
+            .collect();
+        if candidates.len() > 1 {
+            let argument_types: Vec<_> = arguments
+                .iter()
+                .map(|&argument| self.infer_expression_node(body, argument, depth + 1))
+                .collect();
+            if argument_types.iter().all(Option::is_some) {
+                candidates.retain(|candidate| {
+                    candidate.member.params.iter().zip(&argument_types).all(
+                        |((_, expected), actual)| {
+                            actual.as_ref().is_some_and(|actual| {
+                                expected.written.eq_ignore_ascii_case(&actual.written)
+                            })
+                        },
+                    )
+                });
+            }
+        }
+        let [candidate] = candidates.as_slice() else {
+            return None;
+        };
+        candidate.member.value_type.clone()
+    }
+
+    fn body_name_in_range(
+        &self,
+        body: &BodyKey,
+        start: u32,
+        end: u32,
+        kind: BodyNameUseKind,
+    ) -> Option<&crate::semantic::BodyNameUse> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        hir.names
+            .iter()
+            .zip(&positions.name_offsets)
+            .filter(|entry| entry.0.kind == kind && start <= *entry.1 && *entry.1 < end)
+            .max_by_key(|entry| *entry.1)
+            .map(|entry| entry.0)
+    }
+
+    fn infer_binary_type(
+        &self,
+        body: &BodyKey,
+        children: &[usize],
+        start: u32,
+        end: u32,
+        depth: usize,
+    ) -> Option<TypeRef> {
+        let left = self.infer_expression_node(body, *children.first()?, depth + 1)?;
+        let right = self.infer_expression_node(body, *children.get(1)?, depth + 1)?;
+        let operator = self.expression_operator(body, start, end, children)?;
+        if is_boolean_operator(operator) {
+            return Some(TypeRef {
+                written: "Boolean".to_owned(),
+            });
+        }
+        if operator == SyntaxKind::PLUS
+            && (left.written.eq_ignore_ascii_case("string")
+                || right.written.eq_ignore_ascii_case("string"))
+        {
+            return Some(TypeRef {
+                written: "String".to_owned(),
+            });
+        }
+        infer_numeric_binary(&left.written, &right.written)
+    }
+
+    fn expression_operator(
+        &self,
+        body: &BodyKey,
+        start: u32,
+        end: u32,
+        children: &[usize],
+    ) -> Option<crate::syntax::SyntaxKind> {
+        let hir = self.body_hir(body)?;
+        let body_positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let positions = &body_positions.token_offsets;
+        hir.tokens
+            .iter()
+            .zip(positions)
+            .find(|entry| {
+                let (token, offset) = entry;
+                start <= **offset
+                    && **offset < end
+                    && !children.iter().any(|&child| {
+                        body_positions.expression_ranges.get(child).is_some_and(
+                            |&(child_start, child_end)| {
+                                child_start <= **offset && **offset < child_end
+                            },
+                        )
+                    })
+                    && !matches!(
+                        token.kind,
+                        crate::syntax::kinds::SyntaxKind::IDENT
+                            | crate::syntax::kinds::SyntaxKind::NUMBER
+                            | crate::syntax::kinds::SyntaxKind::STRING
+                    )
+            })
+            .map(|(token, _)| token.kind)
+    }
+}
+
+fn infer_numeric_literal(spelling: &str) -> Option<&'static str> {
+    if spelling.ends_with(['l', 'L']) {
+        Some("Long")
+    } else if spelling.contains('.') {
+        Some("Decimal")
+    } else if spelling.contains('e') || spelling.contains('E') {
+        Some("Double")
+    } else if spelling.chars().all(|character| character.is_ascii_digit()) {
+        Some("Integer")
+    } else {
+        None
+    }
+}
+
+fn builtin_call_type(receiver: &str, name: &str, argument_count: usize) -> Option<TypeRef> {
+    let lower_name = name.to_ascii_lowercase();
+    let (base, arguments) = split_generic_type(receiver);
+    let result = match (base.to_ascii_lowercase().as_str(), lower_name.as_str()) {
+        ("string", "length" | "size") | ("list" | "set" | "map", "size") if argument_count == 0 => {
+            "Integer".to_owned()
+        }
+        ("string" | "list" | "set" | "map", "isempty") | ("iterator", "hasnext")
+            if argument_count == 0 =>
+        {
+            "Boolean".to_owned()
+        }
+        ("string", "tolowercase" | "touppercase" | "trim") if argument_count == 0 => {
+            "String".to_owned()
+        }
+        ("list" | "set", "contains") | ("map", "containskey" | "containsvalue")
+            if argument_count == 1 =>
+        {
+            "Boolean".to_owned()
+        }
+        ("list", "get" | "remove") if argument_count == 1 => arguments.first().copied()?.to_owned(),
+        ("list" | "set", "clone" | "deepclone") if argument_count == 0 => receiver.to_owned(),
+        ("map", "get") if argument_count == 1 => arguments.get(1).copied()?.to_owned(),
+        ("map", "keyset") if argument_count == 0 => format!("Set<{}>", arguments.first()?),
+        ("map", "values") if argument_count == 0 => format!("List<{}>", arguments.get(1)?),
+        ("iterator", "next") if argument_count == 0 => arguments.first().copied()?.to_owned(),
+        _ => return None,
+    };
+    Some(TypeRef { written: result })
+}
+
+fn split_generic_type(written: &str) -> (&str, Vec<&str>) {
+    let Some(open) = written.find('<').filter(|_| written.ends_with('>')) else {
+        return (written, Vec::new());
+    };
+    let arguments = split_type_arguments(&written[open + 1..written.len() - 1])
+        .into_iter()
+        .map(str::trim)
+        .collect();
+    (written[..open].trim(), arguments)
+}
+
+fn is_boolean_operator(operator: SyntaxKind) -> bool {
+    matches!(
+        operator,
+        SyntaxKind::EQ2
+            | SyntaxKind::EQ3
+            | SyntaxKind::NEQ
+            | SyntaxKind::NEQ2
+            | SyntaxKind::LT
+            | SyntaxKind::LTEQ
+            | SyntaxKind::GT
+            | SyntaxKind::GTEQ
+            | SyntaxKind::AMP2
+            | SyntaxKind::PIPE2
+    )
+}
+
+fn infer_numeric_binary(left: &str, right: &str) -> Option<TypeRef> {
+    let is_numeric = |value: &str| {
+        matches!(
+            value.to_ascii_lowercase().as_str(),
+            "integer" | "long" | "double" | "decimal"
+        )
+    };
+    if !is_numeric(left) || !is_numeric(right) {
+        return None;
+    }
+    let written = if left.eq_ignore_ascii_case("decimal") || right.eq_ignore_ascii_case("decimal") {
+        "Decimal"
+    } else if left.eq_ignore_ascii_case("double") || right.eq_ignore_ascii_case("double") {
+        "Double"
+    } else if left.eq_ignore_ascii_case("long") || right.eq_ignore_ascii_case("long") {
+        "Long"
+    } else {
+        "Integer"
+    };
+    Some(TypeRef {
+        written: written.to_owned(),
+    })
+}

@@ -73,10 +73,16 @@ reference/default; bindings and routing do not change during this work.
   indexing-time change on NPSP.
 
 ### Phase 6: Expression HIR and conservative typing
-- [ ] Lower expression structure (names, member access, calls, literals,
-  construction, operators and assignments) with source positions separate.
-- [ ] Infer known types from literals, locals/parameters, declarations,
-  receivers and calls; preserve unknown/ambiguous results.
+- [x] Lower nested expression nodes and statement/control-flow nodes from the
+  tolerant tree with separate UTF-16 ranges and compact parent IDs.
+- [x] Preserve declared local/parameter type spellings in body-local symbols.
+- [x] Infer literal, local, arithmetic, comparison, assignment, ternary,
+  inherited-source-member, exact-argument overload, selected collection and
+  selected platform-string call types; return unknown for ambiguity.
+- [ ] Complete expression coverage for construction, indexing, casts,
+  assignments and malformed/incomplete constructs; preserve separate positions.
+- [ ] Extend type propagation to full generic substitution, source/platform
+  conversions, and metadata-backed Salesforce types.
 - [ ] Add TypeScript-recorded differential cases for equivalent inference and
   reference queries.
 

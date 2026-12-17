@@ -345,6 +345,18 @@ export type ApexDocuments = {
 	dispose(): void;
 };
 
+/** Experimental project-local Rust semantic query workspace. */
+export type SemanticWorkspace = {
+	/** Replaces or adds one Apex source file. */
+	updateFile(path: string, text: string): void;
+	/** Removes a file and its indexed answers. */
+	removeFile(path: string): void;
+	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
+	inferExpressionType(path: string, offset: number): string | undefined;
+	/** Releases retained workspace state; required for WebAssembly. */
+	dispose(): void;
+};
+
 /** The operations both builds offer, with identical results. */
 export type Backend = {
 	readonly kind: BackendKind;
@@ -358,6 +370,8 @@ export type Backend = {
 	createFactsExtractor(threads?: number): FactsExtractor;
 	/** An empty store; with `verify`, every edit is checked against a fresh parse. */
 	createDocuments(verify?: boolean): ApexDocuments;
+	/** Creates an experimental Rust semantic workspace under one project root. */
+	createSemanticWorkspace(root: string): SemanticWorkspace;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
@@ -426,6 +440,13 @@ type AddonExports = {
 		readonly size: number;
 		readonly heapBytes: number;
 	};
+	SemanticWorkspace: new (
+		root: string,
+	) => {
+		updateFile(path: string, text: string): void;
+		removeFile(path: string): void;
+		inferExpressionType(path: string, offset: number): string | null;
+	};
 };
 
 /** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
@@ -474,6 +495,14 @@ type WasmExports = {
 		): string | undefined;
 		readonly size: number;
 		readonly heapBytes: number;
+		free(): void;
+	};
+	SemanticWorkspace: new (
+		root: string,
+	) => {
+		updateFile(path: string, text: string): void;
+		removeFile(path: string): void;
+		inferExpressionType(path: string, offset: number): string | undefined;
 		free(): void;
 	};
 };
@@ -529,6 +558,16 @@ export function loadBackend(
 						return documents.heapBytes;
 					},
 					// The addon's store is freed when it is collected.
+					dispose: () => {},
+				};
+			},
+			createSemanticWorkspace(root) {
+				const workspace = new addon.SemanticWorkspace(root);
+				return {
+					updateFile: (path, text) => workspace.updateFile(path, text),
+					removeFile: (path) => workspace.removeFile(path),
+					inferExpressionType: (path, offset) =>
+						workspace.inferExpressionType(path, offset) ?? undefined,
 					dispose: () => {},
 				};
 			},
@@ -622,6 +661,16 @@ export function loadBackend(
 				},
 				// WebAssembly memory is not collected: the store must be freed.
 				dispose: () => documents.free(),
+			};
+		},
+		createSemanticWorkspace(root) {
+			const workspace = new wasm.SemanticWorkspace(root);
+			return {
+				updateFile: (path, text) => workspace.updateFile(path, text),
+				removeFile: (path) => workspace.removeFile(path),
+				inferExpressionType: (path, offset) =>
+					workspace.inferExpressionType(path, offset),
+				dispose: () => workspace.free(),
 			};
 		},
 	};

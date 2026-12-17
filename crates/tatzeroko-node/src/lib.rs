@@ -8,6 +8,7 @@ use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
+use tatzeroko_core::semantic_db::{ProjectSpec, WorkspaceIndex, WorkspaceLayout};
 use tatzeroko_core::{batch, documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
@@ -742,5 +743,59 @@ impl ApexDocuments {
     #[allow(clippy::cast_precision_loss)]
     pub fn heap_bytes(&self) -> f64 {
         self.documents.heap_bytes() as f64
+    }
+}
+
+/// Experimental Rust semantic workspace, kept behind one coarse native object.
+#[napi]
+pub struct SemanticWorkspace {
+    index: WorkspaceIndex,
+}
+
+#[napi]
+impl SemanticWorkspace {
+    /// Creates an index scoped to one Salesforce project root.
+    #[napi(constructor)]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn new(root: String) -> Self {
+        SemanticWorkspace {
+            index: WorkspaceIndex::new(WorkspaceLayout {
+                projects: vec![ProjectSpec {
+                    root,
+                    ..ProjectSpec::default()
+                }],
+            }),
+        }
+    }
+
+    /// Replaces or adds one Apex source file.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn update_file(&mut self, path: String, text: String) -> Result<()> {
+        check_length(&text)?;
+        self.index.update_file(&path, &text);
+        Ok(())
+    }
+
+    /// Removes a file from the semantic workspace.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn remove_file(&mut self, path: String) {
+        self.index.remove_file(&path);
+    }
+
+    /// Infers an expression type at a UTF-16 offset, when known.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn infer_expression_type(&self, path: String, offset: u32) -> Option<String> {
+        self.index
+            .infer_expression_type_at(&path, offset)
+            .map(|value_type| value_type.written)
     }
 }

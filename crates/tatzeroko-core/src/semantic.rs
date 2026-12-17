@@ -199,6 +199,10 @@ pub struct BodySymbolId(u32);
 pub struct BodyHir {
     /// Non-trivia body tokens in source order.
     pub tokens: Vec<BodyToken>,
+    /// Expression nodes in source preorder; parent links preserve nesting.
+    pub expressions: Vec<BodyExpression>,
+    /// Statement/control nodes in source preorder; parent links preserve nesting.
+    pub statements: Vec<BodyStatement>,
     /// Unique token/name spellings packed into one owned UTF-8 string.
     pub symbols: String,
     /// UTF-8 byte ranges into `symbols`, indexed by [`BodySymbolId`].
@@ -209,6 +213,24 @@ pub struct BodyHir {
     pub names: Vec<BodyNameUse>,
     /// Ordered lexical operations over the scopes and name questions.
     pub operations: Vec<BodyOperation>,
+}
+
+/// One structured expression node lowered from the tolerant syntax tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodyExpression {
+    /// Original expression syntax category.
+    pub kind: SyntaxKind,
+    /// Parent expression index, absent for the expression root.
+    pub parent: Option<u32>,
+}
+
+/// One structured statement or block node from the syntax tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodyStatement {
+    /// Original statement syntax category.
+    pub kind: SyntaxKind,
+    /// Parent statement index, absent for a top-level body statement.
+    pub parent: Option<u32>,
 }
 
 impl BodyHir {
@@ -234,6 +256,8 @@ pub struct BodyScope {
 pub struct BodyLocal {
     /// Case-normalized local name.
     pub name: BodySymbolId,
+    /// Declared type spelling when the syntax establishes one.
+    pub value_type: Option<BodySymbolId>,
     /// The scope that owns the binding.
     pub scope: u32,
     /// Whether this is a parameter or a body-local declaration.
@@ -291,6 +315,10 @@ pub enum BodyOperation {
 pub struct BodyPositions {
     /// UTF-16 token start offsets, in the same order as `BodyHir::tokens`.
     pub token_offsets: Vec<u32>,
+    /// UTF-16 half-open ranges parallel to `BodyHir::expressions`.
+    pub expression_ranges: Vec<(u32, u32)>,
+    /// UTF-16 half-open ranges parallel to `BodyHir::statements`.
+    pub statement_ranges: Vec<(u32, u32)>,
     /// UTF-16 name-use offsets, parallel to `BodyHir::names`.
     pub name_offsets: Vec<u32>,
     /// UTF-16 local declaration offsets in scope-preorder operation order.
@@ -696,6 +724,8 @@ fn lower_block(
         token += 1;
     }
     let structure = lower_body_structure(text, tree, utf16, block, &mut symbols);
+    let (expressions, expression_ranges) = lower_expressions(tree, utf16, block);
+    let (statements, statement_ranges) = lower_statements(tree, utf16, block);
     let BodySymbols {
         text: symbol_text,
         ranges: symbol_ranges,
@@ -704,6 +734,8 @@ fn lower_block(
     Some((
         BodyHir {
             tokens,
+            expressions,
+            statements,
             symbols: symbol_text,
             symbol_ranges,
             scopes: structure.scopes,
@@ -712,10 +744,147 @@ fn lower_block(
         },
         BodyPositions {
             token_offsets,
+            expression_ranges,
+            statement_ranges,
             name_offsets: structure.name_offsets,
             local_offsets: structure.local_offsets,
         },
     ))
+}
+
+fn lower_expressions(
+    tree: &Tree,
+    utf16: &Utf16Map,
+    block: NodeId,
+) -> (Vec<BodyExpression>, Vec<(u32, u32)>) {
+    let (block_start, block_end) = tree.node_range(block);
+    let mut expressions = Vec::new();
+    let mut positions = Vec::new();
+    let mut expression_stack = Vec::new();
+    for node in block + 1..tree.node_end[block as usize] {
+        while expression_stack
+            .last()
+            .is_some_and(|(ancestor, _)| node >= tree.node_end[*ancestor as usize])
+        {
+            expression_stack.pop();
+        }
+        let kind = tree.node_kind[node as usize];
+        if !is_expression_kind(kind) {
+            continue;
+        }
+        let (start, end) = tree.node_range(node);
+        if start < block_start || end > block_end {
+            continue;
+        }
+        let expression = expressions.len() as u32;
+        expressions.push(BodyExpression {
+            kind,
+            parent: expression_stack.last().map(|&(_, parent)| parent),
+        });
+        positions.push((utf16.to_utf16(start), utf16.to_utf16(end)));
+        expression_stack.push((node, expression));
+    }
+    (expressions, positions)
+}
+
+fn is_expression_kind(kind: SyntaxKind) -> bool {
+    use crate::syntax::kinds::SyntaxKind::{
+        ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, FIELD_EXPR, INDEX_EXPR, INSTANCEOF_EXPR,
+        LITERAL, NAME_REF, NEW_EXPR, PAREN_EXPR, POSTFIX_EXPR, PREFIX_EXPR, SOQL_EXPR, SOSL_EXPR,
+        TERNARY_EXPR, TYPE_EXPR,
+    };
+
+    matches!(
+        kind,
+        ASSIGN_EXPR
+            | BIN_EXPR
+            | CALL_EXPR
+            | CAST_EXPR
+            | FIELD_EXPR
+            | INDEX_EXPR
+            | INSTANCEOF_EXPR
+            | LITERAL
+            | NAME_REF
+            | NEW_EXPR
+            | PAREN_EXPR
+            | POSTFIX_EXPR
+            | PREFIX_EXPR
+            | SOQL_EXPR
+            | SOSL_EXPR
+            | TERNARY_EXPR
+            | TYPE_EXPR
+    )
+}
+
+fn lower_statements(
+    tree: &Tree,
+    utf16: &Utf16Map,
+    block: NodeId,
+) -> (Vec<BodyStatement>, Vec<(u32, u32)>) {
+    let (block_start, block_end) = tree.node_range(block);
+    let mut statements = Vec::new();
+    let mut positions = Vec::new();
+    let mut statement_stack = Vec::new();
+    for node in block..tree.node_end[block as usize] {
+        while statement_stack
+            .last()
+            .is_some_and(|(ancestor, _)| node >= tree.node_end[*ancestor as usize])
+        {
+            statement_stack.pop();
+        }
+        let kind = tree.node_kind[node as usize];
+        if !is_statement_kind(kind) {
+            continue;
+        }
+        let (start, end) = tree.node_range(node);
+        if start < block_start || end > block_end {
+            continue;
+        }
+        let statement = statements.len() as u32;
+        statements.push(BodyStatement {
+            kind,
+            parent: statement_stack.last().map(|&(_, parent)| parent),
+        });
+        positions.push((utf16.to_utf16(start), utf16.to_utf16(end)));
+        statement_stack.push((node, statement));
+    }
+    (statements, positions)
+}
+
+fn is_statement_kind(kind: SyntaxKind) -> bool {
+    use crate::syntax::kinds::SyntaxKind::{
+        BLOCK, BREAK_STMT, CATCH_CLAUSE, CONTINUE_STMT, DML_STMT, DO_STMT, ELSE_CLAUSE,
+        ELSE_IF_CLAUSE, EMPTY_STMT, EXPR_STMT, FINALLY_CLAUSE, FOR_EACH_STMT, FOR_STMT, IF_STMT,
+        LOCAL_VAR_STMT, RETURN_STMT, RUN_AS_STMT, SWITCH_STMT, THROW_STMT, TRY_STMT, WHEN_CLAUSE,
+        WHEN_TYPE_PATTERN, WHILE_STMT,
+    };
+
+    matches!(
+        kind,
+        BLOCK
+            | BREAK_STMT
+            | CATCH_CLAUSE
+            | CONTINUE_STMT
+            | DML_STMT
+            | DO_STMT
+            | ELSE_CLAUSE
+            | ELSE_IF_CLAUSE
+            | EMPTY_STMT
+            | EXPR_STMT
+            | FINALLY_CLAUSE
+            | FOR_EACH_STMT
+            | FOR_STMT
+            | IF_STMT
+            | LOCAL_VAR_STMT
+            | RETURN_STMT
+            | RUN_AS_STMT
+            | SWITCH_STMT
+            | THROW_STMT
+            | TRY_STMT
+            | WHEN_CLAUSE
+            | WHEN_TYPE_PATTERN
+            | WHILE_STMT
+    )
 }
 
 #[derive(Default)]
@@ -892,6 +1061,8 @@ fn visit_body_node(
         let local_index = scopes[scope as usize].locals.len() as u32;
         scopes[scope as usize].locals.push(BodyLocal {
             name: symbols.intern(name, true),
+            value_type: declaration_type(text, tree, node)
+                .map(|value_type| symbols.intern(value_type, false)),
             scope,
             kind: BodyLocalKind::Variable,
             order: operations.len() as u32,
@@ -940,6 +1111,8 @@ fn add_parameters_to_root(
         let local_index = scopes[0].locals.len() as u32;
         scopes[0].locals.push(BodyLocal {
             name: symbols.intern(name, true),
+            value_type: declaration_type(text, tree, parameter)
+                .map(|value_type| symbols.intern(value_type, false)),
             scope: 0,
             kind: BodyLocalKind::Parameter,
             order: operations.len() as u32,
@@ -947,6 +1120,30 @@ fn add_parameters_to_root(
         local_offsets.push(offset);
         operations.push(BodyOperation::DeclareLocal(local_index));
     }
+}
+
+fn declaration_type<'a>(text: &'a str, tree: &Tree, declaration: NodeId) -> Option<&'a str> {
+    use crate::syntax::kinds::SyntaxKind::{LOCAL_VAR_STMT, PARAM, TYPE_REF};
+
+    let mut parent = if tree.node_kind[declaration as usize] == PARAM {
+        declaration
+    } else {
+        tree.node_parent[declaration as usize]
+    };
+    while parent != u32::MAX {
+        if matches!(tree.node_kind[parent as usize], LOCAL_VAR_STMT | PARAM) {
+            let type_node = tree
+                .children(parent)
+                .find(|&child| tree.node_kind[child as usize] == TYPE_REF)?;
+            let (start, end) = tree.node_range(type_node);
+            return text
+                .get(start as usize..end as usize)
+                .map(str::trim)
+                .filter(|written| !written.is_empty());
+        }
+        parent = tree.node_parent[parent as usize];
+    }
+    None
 }
 
 fn direct_identifier<'a>(
@@ -1224,6 +1421,44 @@ mod tests {
             body.operations
                 .iter()
                 .any(|operation| matches!(operation, BodyOperation::LeaveScope(1)))
+        );
+    }
+
+    #[test]
+    fn body_hir_preserves_nested_expression_structure_and_separate_ranges() {
+        let source = "class Expressions { void run() { consume(value + 1); } }";
+        let lowered = lower_file("classes/Expressions.cls", source);
+        let (key, body) = lowered.bodies.bodies.iter().next().unwrap();
+        let positions = lowered.bodies.positions.get(key).unwrap();
+        let binary = body
+            .expressions
+            .iter()
+            .position(|expression| expression.kind == crate::syntax::SyntaxKind::BIN_EXPR)
+            .unwrap();
+        let binary_parent = body.expressions[binary].parent.unwrap() as usize;
+
+        assert_eq!(
+            body.expressions[binary_parent].kind,
+            crate::syntax::SyntaxKind::CALL_EXPR
+        );
+        assert_eq!(positions.expression_ranges.len(), body.expressions.len());
+        let (start, end) = positions.expression_ranges[binary];
+        assert_eq!(&source[start as usize..end as usize], "value + 1");
+        let statement = body
+            .statements
+            .iter()
+            .position(|statement| statement.kind == crate::syntax::SyntaxKind::EXPR_STMT)
+            .unwrap();
+        assert_eq!(
+            body.statements[statement].kind,
+            crate::syntax::SyntaxKind::EXPR_STMT
+        );
+        assert_eq!(positions.statement_ranges.len(), body.statements.len());
+        assert_eq!(
+            body.statements[statement]
+                .parent
+                .map(|parent| body.statements[parent as usize].kind),
+            Some(crate::syntax::SyntaxKind::BLOCK)
         );
     }
 

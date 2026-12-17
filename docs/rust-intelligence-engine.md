@@ -1,8 +1,8 @@
 # Rust intelligence engine roadmap
 
-Status: in progress on `feat/rust-intelligence-engine`. Declaration lowering,
-an initial position-free body representation, and a workspace index with
-type-name resolution and conservative body invalidation are implemented.
+Status: in progress on `feat/rust-intelligence-engine`. The compact position-free
+body HIR now includes nested expression and statement nodes, with initial
+literal/local/operator/member/overload inference in the Rust workspace index.
 TypeScript remains the production default until each subsystem meets decision
 9's reliability gates.
 
@@ -27,12 +27,13 @@ resource and robustness gates.
 1. **Semantic foundation (done):** define position-free identities for types
    and members; keep offsets out of their equality and hashing; test identity
    stability and document what edits change identity.
-2. **Declaration and initial body lowering (in progress):** derive declaration
+2. **Declarations and structured body lowering (initial slice done):** derive declaration
    signatures from Rust facts and a lexical body HIR from the tolerant syntax
    tree, with position tables kept separate. Body coverage includes methods,
    constructors, accessors, initializers and triggers with complete blocks;
-   lexical scopes, parameter/local bindings and name questions are recorded.
-   Declaration output is checked against TypeScript-recorded facts fixtures.
+   lexical scopes, typed parameter/local bindings, name questions, nested
+   expression nodes and statement/control nodes are recorded. Declaration
+   output is checked against TypeScript-recorded facts fixtures.
 3. **Workspace model and indexes (initial slice done):** the Rust workspace
    index models project/unit ownership and dependencies, interns names and type
    identities, and supports deterministic per-file replacement/removal.
@@ -49,8 +50,8 @@ resource and robustness gates.
    Layout changes invalidate all body answers. Revisit custom invalidation
    versus Salsa only with repository-reproducible evidence and an explicit
    decision.
-6. **Editor queries:** migrate definitions, references, hover, completion,
-   signature help and scope questions as cohesive query groups.
+6. **Editor queries (not yet wired):** migrate definitions, references, hover,
+   completion, signature help and scope questions as cohesive query groups.
 7. **Salesforce and cross-language semantics:** add metadata-backed types,
    SObjects, LWC and SOQL relationships without crossing undeclared project
    boundaries.
@@ -71,10 +72,11 @@ resource and robustness gates.
 - `semantic::lower_declarations` produces position-free types and members;
   `DeclarationPositions` stores UTF-16 declaration-name offsets separately.
 - `semantic::lower_bodies` produces non-trivia tokens, lexical scopes,
-  parameters/local declarations, and ordered name questions for executable
-  bodies with complete blocks; `BodyPositions` stores corresponding UTF-16
-  offsets separately. This is initial lexical/source resolution, not complete
-  Apex name or type resolution.
+  parameters/local declarations, ordered name questions, nested expression
+  nodes and statement/control nodes for executable bodies with complete
+  blocks; `BodyPositions` stores corresponding UTF-16 ranges separately.
+  Expression and statement nodes use parent indices, while body spellings
+  remain interned in the compact body-local arena.
 - `changed_bodies` compares fresh body maps and returns added, removed or
   changed keys in deterministic order. It is the comparison primitive for
   future caching, not a workspace invalidation engine.
@@ -116,8 +118,14 @@ native/WASM adoption point for each subsystem.
   `resolve_members` follow uniquely resolved source ancestors and retain
   nearest declarations by signature. `resolve_body_name` prefers visible
   locals, then source members, then source types. It does not infer explicit
-  receiver types, apply access modifiers, substitute generics, or resolve
-  built-in platform types. Equal-best type candidates remain ambiguous.
+  access modifiers or complete Apex conversion behavior. `infer_expression_type`
+  handles literals, declared locals/parameters, selected operators and
+  conditionals, uniquely resolved source members (including inherited ones),
+  overloads selected by arity and exact known argument types, and a small
+  explicit set of collection and String methods. It does not yet handle
+  construction, indexing, casts, broad generic substitution, custom platform
+  APIs, or metadata-backed SObjects. Unresolved or ambiguous cases return no
+  type; equal-best type candidates remain ambiguous.
 - Body dependencies are conservative lexical identifier mentions, not resolved
   references. A declaration-name change invalidates bodies mentioning that
   name, including formerly missing names; a layout change invalidates every
@@ -127,6 +135,14 @@ native/WASM adoption point for each subsystem.
   Syntax trees are temporary during lowering, source text stays with the host,
   and the index currently retains no query-result caches. It excludes allocator
   metadata, hash-table control bytes and process/runtime memory; it is not RSS.
+- The initial expression/statement HIR and inference tests cover nested node
+  structure, distinct UTF-16 ranges, literals, typed locals, operator
+  precedence, inherited source members, overloads, generic `List<T>.get`,
+  `String.length`, and unknown/ambiguous results. Similar reference cases exist
+  in `packages/core/test/infer.test.ts`, but the TypeScript test runner was not
+  available in this checkout during this round; the suite was inspected, not
+  executed. Damaged-code confidence remains limited to the parser's existing
+  recovery tests and conservative unknown behavior.
 - Reproduce synthetic workspace measurements with
   `cargo bench -p tatzeroko-core --bench workspace -- --sample-size 10 --measurement-time 1 --warm-up-time 1`.
   The 500-file synthetic workload measured build at about 2.24 ms, a
@@ -153,16 +169,28 @@ native/WASM adoption point for each subsystem.
   and benchmark/runtime allocations; allocator and RSS deltas are not
   attributable byte-for-byte to index subsystems.
 
-  The compact representation measured 269.58 ms to build versus 266.21 ms
-  before compaction in adjacent same-host Criterion runs (about 1.3% slower,
-  within observed run variability); an allocation-conscious lookup adjustment
-  brought the result back into the prior run's observed range.
-  The same run measured 607.69 µs for queries across indexed top-level types,
-  10.23 µs for an isolated position edit, 30.40 µs for an isolated body edit,
-  10.95 µs for a declaration rename, 567.81 µs for a widely referenced
-  declaration change, 22.70 ms to build and remove a file, and 6.112 ms for
-  200 alternating body edits. A sample declaration change invalidated 1,086
-  bodies; removing a sample file invalidated 558. These are one-session
+  The compact-only representation measured a 269.58 ms build median in the
+  NPSP harness.
+  Adding structured expression and statement HIR raised logical retained
+  capacity to 103.99 MiB (HIR 49.64 MiB, positions 24.88 MiB; other categories
+  unchanged) and measured process-wide allocator/RSS deltas of 120,167,632 and
+  128,352,256 bytes. Compared with the 133.30 MiB pre-compaction estimate, the
+  expanded HIR retains about 22.0% less logical capacity. It adds 20.06 MiB
+  (23.9%) over the compact-only 83.93 MiB result. Its build median is 284.25 ms
+  (about 5.4% above the compact-only 269.58 ms run).
+  A first lowering implementation measured 296.59 ms; replacing per-body
+  expression/statement parent hash maps with preorder stacks recovered about
+  4.2%. These adjacent same-host samples are directional, not a stable
+  cross-language comparison. Before the preorder-stack optimization, a full
+  corpus run measured 604.96 µs for repeated type queries, 10.34 µs for an
+  isolated position edit, 35.32 µs for a body edit, 10.86 µs for a declaration
+  change, 702.72 µs for dependent-file invalidation, 12.02 ms for file removal,
+  and 7.17 ms for 200 alternating edits. Criterion classified query, position
+  edit and declaration-change results as within noise, and the body edit,
+  invalidation, removal and sustained edits as slower. That run's build median
+  was 296.59 ms; the stack optimization's 284.25 ms result is build-only.
+  Sample declaration and removal invalidations were 1,086 and 558 bodies.
+  These are one-session
   measurements, not before/after comparisons, and the retained-capacity
   estimate is not directly comparable to Experiment E's retained-memory
   measurements. `rust-objcopy` again reported its missing `libLLVM.dylib`;
