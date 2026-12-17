@@ -1,8 +1,8 @@
 //! Conservative body expression typing over the workspace index.
 
 use super::{
-    BodyKey, BodyNameUseKind, MemberKind, TypeRef, WorkspaceIndex, normalize_path,
-    split_type_arguments,
+    BodyKey, BodyNameUseKind, MemberKind, MemberResolution, TypeRef, WorkspaceIndex,
+    normalize_path, split_type_arguments,
 };
 use crate::syntax::kinds::SyntaxKind::{
     self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL, NAME_REF,
@@ -12,6 +12,124 @@ use crate::syntax::kinds::SyntaxKind::{
 const MAX_INFERENCE_DEPTH: usize = 128;
 
 impl WorkspaceIndex {
+    fn resolve_method_candidates(
+        &self,
+        owner: &crate::semantic::TypeKey,
+        name: &str,
+        argument_types: &[Option<TypeRef>],
+    ) -> Vec<MemberResolution> {
+        let mut candidates: Vec<_> = self
+            .resolve_members(owner, name)
+            .into_iter()
+            .filter(|member| {
+                member.member.key.kind == MemberKind::Method
+                    && member.member.params.len() == argument_types.len()
+            })
+            .collect();
+        if candidates.len() > 1 && argument_types.iter().all(Option::is_some) {
+            candidates.retain(|candidate| {
+                candidate
+                    .member
+                    .params
+                    .iter()
+                    .zip(argument_types)
+                    .all(|((_, expected), actual)| {
+                        actual.as_ref().is_some_and(|actual| {
+                            expected.written.eq_ignore_ascii_case(&actual.written)
+                        })
+                    })
+            });
+        }
+        candidates
+    }
+
+    pub(super) fn resolve_receiver_members(
+        &self,
+        body: &BodyKey,
+        question: usize,
+    ) -> Option<Vec<MemberResolution>> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name_offset = *positions.name_offsets.get(question)?;
+        let field = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(index, expression)| {
+                expression.kind == FIELD_EXPR
+                    && positions.expression_ranges[*index].0 <= name_offset
+                    && name_offset < positions.expression_ranges[*index].1
+            })
+            .min_by_key(|(index, _)| {
+                let (start, end) = positions.expression_ranges[*index];
+                end - start
+            })
+            .map(|(index, _)| index)?;
+        let receiver = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .find(|(_, expression)| expression.parent == Some(field as u32))
+            .map(|(index, _)| index)?;
+        let receiver_type = self.infer_expression_node(body, receiver, 0)?;
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written);
+        let [owner] = types.as_slice() else {
+            return None;
+        };
+        let name = hir.symbol_text(hir.names.get(question)?.name)?;
+        let call = hir
+            .expressions
+            .get(field)?
+            .parent
+            .map(|parent| parent as usize);
+        let call = call.filter(|&parent| {
+            hir.expressions
+                .get(parent)
+                .is_some_and(|expression| expression.kind == CALL_EXPR)
+        });
+        let Some(call) = call else {
+            let members = self.resolve_members(&owner.key, name);
+            let fields: Vec<_> = members
+                .into_iter()
+                .filter(|member| {
+                    self.member_accessible_from(&body.owner, member)
+                        && matches!(
+                            member.member.key.kind,
+                            MemberKind::Field | MemberKind::Property | MemberKind::EnumValue
+                        )
+                })
+                .collect();
+            return (!fields.is_empty()).then_some(fields);
+        };
+
+        let children: Vec<_> = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(_, expression)| expression.parent == Some(call as u32))
+            .map(|(index, _)| index)
+            .collect();
+        if children.first() != Some(&field) {
+            return None;
+        }
+        let arguments = children.get(1..)?;
+        let argument_types: Vec<_> = arguments
+            .iter()
+            .map(|&argument| self.infer_expression_node(body, argument, 1))
+            .collect();
+        let methods: Vec<_> = self
+            .resolve_method_candidates(&owner.key, name, &argument_types)
+            .into_iter()
+            .filter(|member| self.member_accessible_from(&body.owner, member))
+            .collect();
+        (!methods.is_empty()).then_some(methods)
+    }
+
     /// Infers an expression type at a UTF-16 token start when source syntax and
     /// the workspace index establish one; unsupported or ambiguous cases are unknown.
     #[must_use]
@@ -186,6 +304,10 @@ impl WorkspaceIndex {
             return None;
         };
         let members = self.resolve_members(&owner.key, name);
+        let members: Vec<_> = members
+            .into_iter()
+            .filter(|member| self.member_accessible_from(&body.owner, member))
+            .collect();
         let [member] = members.as_slice() else {
             return None;
         };
@@ -246,32 +368,15 @@ impl WorkspaceIndex {
             return None;
         };
 
-        let arguments = &children[1..];
-        let mut candidates: Vec<_> = self
-            .resolve_members(&owner, &name)
-            .into_iter()
-            .filter(|member| {
-                member.member.key.kind == MemberKind::Method
-                    && member.member.params.len() == arguments.len()
-            })
+        let argument_types: Vec<_> = children[1..]
+            .iter()
+            .map(|&argument| self.infer_expression_node(body, argument, depth + 1))
             .collect();
-        if candidates.len() > 1 {
-            let argument_types: Vec<_> = arguments
-                .iter()
-                .map(|&argument| self.infer_expression_node(body, argument, depth + 1))
-                .collect();
-            if argument_types.iter().all(Option::is_some) {
-                candidates.retain(|candidate| {
-                    candidate.member.params.iter().zip(&argument_types).all(
-                        |((_, expected), actual)| {
-                            actual.as_ref().is_some_and(|actual| {
-                                expected.written.eq_ignore_ascii_case(&actual.written)
-                            })
-                        },
-                    )
-                });
-            }
-        }
+        let candidates: Vec<_> = self
+            .resolve_method_candidates(&owner, &name, &argument_types)
+            .into_iter()
+            .filter(|member| self.member_accessible_from(&body.owner, member))
+            .collect();
         let [candidate] = candidates.as_slice() else {
             return None;
         };

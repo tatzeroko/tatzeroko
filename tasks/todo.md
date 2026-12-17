@@ -45,15 +45,24 @@
 - [x] Add conservative literal, local, operator, inherited source-member,
   overload and selected collection/platform call type inference.
 - [x] Add bounded generic List/Set and Map index-expression inference.
-- [ ] Extend inference across construction, casts, generic
-  substitution, full platform/SObject metadata, and differential fixtures.
-- [ ] Extend visibility/access, hierarchy, overload and generic resolution with
-  TypeScript-recorded differential cases.
-- [ ] Replace broad lexical invalidation with typed symbol dependencies and
-  verify incremental results against fresh builds.
-- [ ] Compare equivalent Rust/TypeScript corpus queries and update workloads.
+- [x] Add explicit instance receiver fields/methods, exact known overload
+  selection, chained receiver navigation and receiver-aware references.
+- [x] Apply conservative source member visibility for same top-level type,
+  package-local `public`, indexed-subclass `protected`, and `global`.
+- [ ] Extend source target resolution to static receivers and constructors;
+  enforce static/instance context for candidates.
+- [ ] Apply supported source visibility, static-context and lexical-shadowing
+  rules to queries and completion candidates.
+- [ ] Add evidence-backed platform and collection signatures, including
+  List/Set/Map generic return propagation; no custom generic Apex classes.
+- [ ] Accept explicit SObject/field/relationship metadata facts and resolve
+  supported SObject expressions and SOQL places.
+- [ ] Compose hover, definition, completion, references and signature-help
+  outputs over shared resolution; expose identical coarse APIs in Node/WASM.
+- [ ] Track typed dependencies and prove query equivalence after updates and
+  removals against fresh builds.
+- [ ] Differentially compare Rust and TypeScript query results; benchmark
+  equivalent queries, updates and retained memory on a pinned corpus.
 - [x] Add Rust-owned definition/reference queries for locals, parameters, and
   unique unqualified source names; expose both through Node and WASM.
-- [ ] Extend navigation to explicit receivers and selected overloads; add
-  hover, completion, and signature-help operations.
 - [ ] Preserve Rust workspace, package integration and production routing gates.

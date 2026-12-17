@@ -404,14 +404,20 @@ impl WorkspaceIndex {
             return BodyNameResolution::Unresolved;
         };
         if name_use.kind == BodyNameUseKind::Member {
-            return BodyNameResolution::Unresolved;
+            return self
+                .resolve_receiver_members(body, question)
+                .map_or(BodyNameResolution::Unresolved, BodyNameResolution::Members);
         }
         if name_use.kind == BodyNameUseKind::Value
             && let Some(local) = self.resolve_local(body, question)
         {
             return BodyNameResolution::Local(local);
         }
-        let members = self.resolve_members(&body.owner, name);
+        let members: Vec<_> = self
+            .resolve_members(&body.owner, name)
+            .into_iter()
+            .filter(|member| self.member_accessible_from(&body.owner, member))
+            .collect();
         if !members.is_empty() {
             return BodyNameResolution::Members(members);
         }
@@ -421,6 +427,45 @@ impl WorkspaceIndex {
         } else {
             BodyNameResolution::Types(types)
         }
+    }
+
+    pub(super) fn member_accessible_from(&self, from: &TypeKey, member: &MemberResolution) -> bool {
+        let same_defining_type = from.file == member.owner.file
+            && from.qualified_name.first() == member.owner.qualified_name.first();
+        if same_defining_type {
+            return true;
+        }
+        if member
+            .member
+            .modifiers
+            .iter()
+            .any(|modifier| modifier == "global")
+        {
+            return true;
+        }
+        if member
+            .member
+            .modifiers
+            .iter()
+            .any(|modifier| modifier == "protected")
+        {
+            return self.ancestors(from).types.contains(&member.owner);
+        }
+        if !member
+            .member
+            .modifiers
+            .iter()
+            .any(|modifier| modifier == "public")
+        {
+            return false;
+        }
+        self.resolve_type(
+            &from.file,
+            Some(from),
+            &member.owner.qualified_name.join("."),
+        )
+        .iter()
+        .any(|candidate| candidate.key == member.owner && candidate.visibility == Visibility::Own)
     }
 
     /// Finds a unique source definition for a body name at a UTF-16 offset.
@@ -2188,7 +2233,7 @@ mod tests {
     fn member_expression_type_uses_inherited_source_members() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/MemberTypes.cls";
-        let source = "class Parent { Integer value; } class Box extends Parent {} class Use { Integer run(Box item) { return item.value; } }";
+        let source = "class Parent { public Integer value; } class Box extends Parent {} class Use { Integer run(Box item) { return item.value; } }";
         index.update_file(file, source);
         let body = index
             .body_keys()
@@ -2209,7 +2254,7 @@ mod tests {
     fn call_inference_selects_overloads_by_arity_and_known_argument_type() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Overloads.cls";
-        let source = "class Factory { String make(Integer value) { return ''; } Integer make(String value) { return 1; } } class Use { String run(Factory factory) { return factory.make(1); } }";
+        let source = "class Factory { public String make(Integer value) { return ''; } public Integer make(String value) { return 1; } } class Use { String run(Factory factory) { return factory.make(1); } }";
         index.update_file(file, source);
         let body = index
             .body_keys()
@@ -2379,6 +2424,95 @@ mod tests {
             Some(DefinitionLocation {
                 file: file.to_owned(),
                 offset: source.find("invoke(Integer").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_explicit_receiver_chains_and_selected_overloads() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/ReceiverQueries.cls";
+        let source = "class Parent { public Integer value; public String choose(Integer count) { return ''; } public Integer choose(String text) { return 1; } } class Child extends Parent { public Parent next() { return null; } } class Use { String run(Child child) { return child.next().choose(1); } Object uncertain(Child child) { return child.next().choose(missing); } Integer read(Parent parent) { return parent.value; } }";
+        index.update_file(file, source);
+        let selected_call = source.rfind("choose(1").unwrap() as u32;
+        let chained_call = source.find("next().choose").unwrap() as u32;
+        let uncertain_call = source.find("choose(missing").unwrap() as u32;
+        let field_use = source.find("parent.value").unwrap() as u32 + "parent.".len() as u32;
+
+        assert_eq!(
+            index.definition_at(file, selected_call),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("String choose").unwrap() as u32 + "String ".len() as u32,
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, chained_call),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Parent next").unwrap() as u32 + "Parent ".len() as u32,
+            })
+        );
+        let selected_references = index.references_at(file, selected_call, true).unwrap();
+        assert_eq!(selected_references.len(), 2);
+        assert!(selected_references.iter().any(|reference| {
+            reference.offset
+                == source.find("String choose").unwrap() as u32 + "String ".len() as u32
+        }));
+        assert!(
+            selected_references
+                .iter()
+                .any(|reference| reference.offset == selected_call)
+        );
+        assert_eq!(index.definition_at(file, uncertain_call), None);
+        assert_eq!(
+            index.definition_at(file, field_use),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Integer value").unwrap() as u32 + "Integer ".len() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn body_queries_respect_private_public_and_protected_source_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Access.cls";
+        let source = "class Gate { private void secret() {} private Integer hidden; public Integer shown; public void open() {} protected void shield() {} } class Other { void call(Gate gate) { gate.secret(); gate.open(); gate.shield(); Integer value = gate.hidden; } } class Derived extends Gate { void call() { shield(); } }";
+        index.update_file(file, source);
+
+        assert_eq!(
+            index.definition_at(file, source.find("gate.secret").unwrap() as u32 + 5),
+            None
+        );
+        assert_eq!(
+            index.definition_at(file, source.find("gate.open").unwrap() as u32 + 5),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("open()").unwrap() as u32,
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, source.find("gate.shield").unwrap() as u32 + 5),
+            None
+        );
+        let other = index
+            .body_keys()
+            .into_iter()
+            .find(|body| {
+                body.owner
+                    .qualified_name
+                    .last()
+                    .is_some_and(|name| name == "other")
+            })
+            .unwrap();
+        let hidden_field = source.find("gate.hidden").unwrap() as u32 + "gate.".len() as u32;
+        assert_eq!(index.infer_expression_type(&other, hidden_field), None);
+        assert_eq!(
+            index.definition_at(file, source.rfind("shield();").unwrap() as u32),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("shield()").unwrap() as u32,
             })
         );
     }

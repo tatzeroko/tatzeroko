@@ -12,7 +12,7 @@ describe.each<BackendKind>([
 		const workspace = backend.createSemanticWorkspace("/workspace");
 		const path = "/workspace/classes/Factory.cls";
 		const source =
-			"class Factory { String make(Integer n) { return ''; } Integer make(String s) { return 1; } " +
+			"class Factory { public String make(Integer n) { return ''; } public Integer make(String s) { return 1; } " +
 			"class Use { String helper(Integer n) { return ''; } String run(Factory factory) { // 😀\n" +
 			"String local = factory.make(1); helper(1); return local; } } }";
 		const call = source.indexOf("make(1");
@@ -29,6 +29,18 @@ describe.each<BackendKind>([
 				file: path,
 				offset: source.indexOf("helper(Integer"),
 			});
+			expect(workspace.definitionAt(path, call)).toEqual({
+				file: path,
+				offset: source.indexOf("String make") + "String ".length,
+			});
+			expect(workspace.referencesAt(path, call)).toEqual([
+				{
+					file: path,
+					offset: source.indexOf("String make") + "String ".length,
+					length: 4,
+				},
+				{ file: path, offset: call, length: 4 },
+			]);
 			expect(workspace.referencesAt(path, localUse + 2)).toEqual([
 				{ file: path, offset: source.indexOf("local ="), length: 5 },
 				{ file: path, offset: localUse, length: 5 },

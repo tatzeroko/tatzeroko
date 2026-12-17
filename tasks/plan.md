@@ -3,10 +3,9 @@
 ## Overview
 
 Grow `tatzeroko-core` from position-free declarations and an initial workspace
-index into a semantically useful Apex engine. Add expression HIR and
-conservative type/overload queries, dependency-aware invalidation, and measured
-memory/performance improvements. TypeScript remains the production
-reference/default; bindings and routing do not change during this work.
+index into a representative Apex semantic query pipeline. TypeScript remains
+the production reference/default; bindings expose experimental coarse queries
+and production routing does not change.
 
 ## Architecture decisions
 
@@ -81,8 +80,9 @@ reference/default; bindings and routing do not change during this work.
   selected platform-string call types; return unknown for ambiguity.
 - [ ] Complete expression coverage for construction, casts,
   assignments and malformed/incomplete constructs; preserve separate positions.
-- [ ] Extend type propagation to full generic substitution, source/platform
-  conversions, and metadata-backed Salesforce types.
+- [ ] Extend type propagation for supported platform collections, established
+  Apex conversions, and metadata-backed Salesforce types. Do not assume
+  user-defined generic classes.
 - [ ] Add TypeScript-recorded differential cases for equivalent inference and
   reference queries.
 
@@ -91,8 +91,8 @@ reference/default; bindings and routing do not change during this work.
   (descendants, subtype certainty and override families).
 - [ ] Resolve overloads by arity and known argument types, retaining candidates
   where conversions or platform types make the answer uncertain.
-- [ ] Resolve generic and array/list type forms conservatively, including
-  substitution only where the source establishes it.
+- [ ] Resolve collection and array/list type forms conservatively, including
+  substitutions established by supported Apex declarations.
 
 ### Phase 8: Dependency-aware incremental queries
 - [ ] Track typed dependencies (type, member signature, hierarchy, local/body)
@@ -114,12 +114,59 @@ reference/default; bindings and routing do not change during this work.
   unique unqualified source members, exposed through Node and WASM.
 - [x] Add references for those same supported names, preserving local
   shadowing and optional declaration inclusion.
-- [ ] Resolve explicit receiver members and selected overload targets to their
-  declaration locations; keep ambiguous answers empty.
+- [x] Resolve explicit instance receiver fields/methods and exact known
+  overload targets through chained expressions; keep ambiguous answers empty.
+- [ ] Resolve constructors and static receiver targets to declarations.
 - [ ] Compose definition, hover, references, completion and signature help
   from shared semantic resolution and source-position indexes.
 - [ ] Differentially compare query results and malformed/incomplete edits with
   TypeScript fixtures before any production routing change.
+
+## Extended implementation round: representative semantic queries
+
+Prioritize behavior already established by `packages/core/src/semantic/`,
+`packages/core/src/index/infer.ts`, TypeScript regression fixtures, and the
+pinned Apex corpora (`apex-recipes`, `fflib-apex-common`, `NebulaLogger`, and
+NPSP). Keep unsupported/platform-dependent results unknown. Introduce no new
+production routing or workspace file access in Rust.
+
+1. **Shared source member resolution:** model explicit receiver members and
+   selected call targets, including chained calls, fields, inherited members,
+   constructors, overload ambiguity, local shadowing and static/instance
+   context. Apply access rules only where Apex and existing fixtures establish
+   them; cover completion candidates and navigation with the same resolver.
+2. **Supported platform and collection signatures:** add a compact, reviewed
+   platform signature table for evidenced receiver/member/arity forms; preserve
+   `List<T>`, `Set<T>`, `Map<K,V>`, and array element types through supported
+   methods, index access and chains. Use Rust regression fixtures recorded from
+   TypeScript; do not add Java-like user-defined generics.
+3. **Metadata and SOQL inputs:** define explicit host-supplied metadata facts
+   for object/field/reference/child-relationship semantics, then answer
+   supported SObject member and inline SOQL query questions from the Rust
+   syntax/position model. Keep standard-object facts absent unless the host
+   supplies them; leave `TYPEOF`, dynamic SOQL and unresolved relationships
+   unknown unless evidence establishes an answer.
+4. **Coarse editor queries:** compose shared resolution into source definition,
+   hover, completion, references and signature-help outputs for implemented
+   syntax and declaration kinds, exposed through both experimental bindings.
+   Unsupported cases return empty/unknown rather than fabricate items.
+5. **Incrementality and differential evidence:** add resolved dependency kinds
+   only where query consumers can be invalidated precisely; compare incremental
+   results to fresh builds. Record equivalent Rust/TypeScript query workloads
+   and memory on the same pinned corpus/host, and report any phases that cannot
+   be compared.
+
+### Extended-round checkpoints
+- [ ] Shared source-member path works end-to-end for explicit receivers,
+  chained expressions, navigation and signature candidate selection.
+- [ ] Platform collection, scope/static/access and constructor behavior have
+  differential cases grounded in the TypeScript suite and Apex corpora.
+- [ ] Schema-backed SObject and SOQL queries work through explicit host-fed
+  metadata facts; uncertain query forms remain unanswered.
+- [ ] Hover, definition, completion, references and signature-help use shared
+  semantic results and work through native and WASM bindings.
+- [ ] Typed invalidation and fresh-build equivalence are tested; equivalent
+  Rust/TypeScript accuracy and performance evidence is recorded.
 
 ### Checkpoint: initial workspace index with name queries
 - [x] Rust tests and lint/format checks pass.

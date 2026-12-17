@@ -130,15 +130,21 @@ native/WASM adoption point for each subsystem.
   APIs, or metadata-backed SObjects. Unresolved or ambiguous cases return no
   type; equal-best type candidates remain ambiguous.
 - `definition_at` maps a body name to a local/parameter declaration or a unique
-  unqualified source member/type declaration. It preserves UTF-16 offsets and
-  returns no location for overload ambiguity, explicit receiver members,
-  platform symbols, or unsupported cases. This is a navigation primitive, not
-  yet a complete LSP definition provider.
+  source member/type declaration. Explicit instance-receiver fields and methods
+  resolve through chained expressions; exact known argument types select a
+  unique source overload, while unresolved/ambiguous calls remain unknown.
+  Source member access currently handles same top-level type, `public` within
+  the declaring package, `protected` from indexed subclasses, and `global`;
+  unsupported package/access cases remain unanswered. Static receiver forms,
+  constructors and platform declarations are not yet covered. Offsets remain
+  UTF-16 code units; this is a navigation primitive, not a complete LSP
+  definition provider.
 - `references_at` groups references by the resolved local binding (including
   lexical shadowing), unique unqualified source member, or type identity. It
-  includes declaration spans only when requested; explicit receiver and
-  ambiguous symbols remain unknown. Search currently walks lowered body names
-  across the indexed workspace; no result cache is retained.
+  includes declaration spans only when requested, and includes explicit
+  receiver member uses when resolution is unique. Ambiguous symbols remain
+  unknown. Search currently walks lowered body names across the indexed
+  workspace; no result cache is retained.
 - Body dependencies are conservative lexical identifier mentions, not resolved
   references. A declaration-name change invalidates bodies mentioning that
   name, including formerly missing names; a layout change invalidates every
