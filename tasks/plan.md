@@ -197,9 +197,10 @@ and production routing does not change.
 - [x] Record fallback frequency, unsupported requests, host/binding
   serialization overhead and duplicate indexing, separating Rust-authored
   answers from TypeScript fallback answers.
-- [x] Profile and remove deferred dependency construction from position-only
-  edits without moving it into startup; retain semantic-change invalidation
-  coverage.
+- [x] Profile and avoid full deferred dependency construction on position-only
+  and first semantic edits without moving it into startup; retain
+  fresh/incremental invalidation coverage. Conservative reverse-edge
+  over-invalidation and retained-capacity refinement remain open.
 - [ ] Use the measurements to identify redundant TypeScript structures and
   remove only duplication covered by correctness and fallback gates.
 

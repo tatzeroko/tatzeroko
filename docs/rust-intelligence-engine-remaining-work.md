@@ -12,12 +12,18 @@ evidence are recorded; an unsupported answer is not treated as a parity answer.
 
 **Evidence:** Initial Rust indexing defers dependency construction. Profiling
 found that `replace_file` constructed the full dependency graph before checking
-whether an update was position-only. Structural dependency-key ordering then
-removed avoidable debug-string allocations. The position-only first edit now
-skips graph construction; the latest NPSP integrated run measured 2.3 ms native
-and 5.1 ms WASM for that edit, with warm sustained medians of 0.046/0.077 ms.
-Warm fact transfer is approximately 0.06 ms, so binding serialization is not
-the dominant cost.
+whether an update was position-only. Structural dependency-key ordering removed
+avoidable debug-string allocations. Position-only edits now skip graph work,
+and the first declaration-changing edit builds a conservative name/metadata
+reverse graph once before refining only affected bodies. The latest NPSP
+integrated run measured startup at 597/731 ms native/WASM, position-only edits
+at 2.1/5.0 ms, declaration-changing edits at 59.8/187.2 ms, and warm
+sustained medians at 0.042/0.075 ms. This is down from the prior
+approximately 3.2/5.7-second exact-graph spike without moving the work into
+startup. Warm fact transfer is approximately 0.06 ms, so binding serialization
+is not the dominant cost. The conservative graph increases retained capacity
+after semantic refinement and may over-invalidate same-named bodies; exact
+refinement and invalidation precision remain follow-up work.
 
 **Work:**
 
@@ -34,6 +40,9 @@ the dominant cost.
   corpora in native and WASM.
 - The chosen design has fresh-vs-incremental equivalence and no unexplained
   invalidation changes.
+- Conservative first-edit invalidation is measured against exact fresh
+  answers; broad invalidation is acceptable only while it remains bounded and
+  is explicitly reported.
 - No sustained-edit regression, and the first edit has a documented latency
   budget or an explicit reason it cannot meet it.
 - Retained capacity, peak RSS and lifecycle behavior are measured before and

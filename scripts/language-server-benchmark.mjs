@@ -303,6 +303,15 @@ const restoredLargeEditStarted = performance.now();
 service.documentChanged(largestFile, largestText, { version: 3 });
 const restoredLargeEditMs = performance.now() - restoredLargeEditStarted;
 await service.idle();
+const semanticEditText = `${largestText}\nclass RustBenchmarkAddedType {}`;
+const semanticEditStarted = performance.now();
+service.documentChanged(largestFile, semanticEditText, { version: 4 });
+const semanticEditMs = performance.now() - semanticEditStarted;
+await service.idle();
+const restoredSemanticEditStarted = performance.now();
+service.documentChanged(largestFile, largestText, { version: 5 });
+const restoredSemanticEditMs = performance.now() - restoredSemanticEditStarted;
+await service.idle();
 
 const typingFile = definitionSamples[0]?.file ?? largestFile;
 const typingText = texts.get(typingFile);
@@ -399,6 +408,8 @@ const report = {
 		largestFileBytes: Buffer.byteLength(largestText),
 		largeEditMs,
 		restoredLargeEditMs,
+		semanticEditMs,
+		restoredSemanticEditMs,
 		sustainedEdits: sustainedEditTimes.length,
 		sustainedMedianMs: median(sustainedEditTimes),
 		sustainedTotalMs: sustainedEditTimes.reduce(

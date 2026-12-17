@@ -330,7 +330,10 @@ pub struct WorkspaceIndex {
     body_ids: HashMap<Arc<BodyKey>, BodyId>,
     body_keys: Vec<Arc<BodyKey>>,
     dependencies: HashMap<DependencyKey, HashSet<BodyId>>,
+    /// Whether the reverse graph has been prepared for invalidation.
     dependencies_ready: bool,
+    /// Whether every body has exact, resolution-based dependency keys.
+    dependencies_complete: bool,
     metadata: MetadataIndex,
 }
 
@@ -352,7 +355,7 @@ impl WorkspaceIndex {
     ) -> Self {
         let mut index = Self::new(layout);
         let _ = index.index_files(files);
-        index.ensure_dependencies();
+        index.complete_dependencies();
         index
     }
 
@@ -387,7 +390,6 @@ impl WorkspaceIndex {
             }
             self.store_file(path, lowered);
         }
-        self.dependencies_ready = false;
         indexed_facts
     }
 
@@ -596,6 +598,7 @@ impl WorkspaceIndex {
     pub fn set_layout(&mut self, layout: WorkspaceLayout) -> Vec<BodyKey> {
         self.layout = normalize_layout(layout);
         self.dependencies_ready = false;
+        self.dependencies_complete = false;
         let mut bodies: Vec<_> = self
             .files
             .values()
@@ -1338,7 +1341,11 @@ impl WorkspaceIndex {
             };
         }
 
-        self.ensure_dependencies();
+        if !self.dependencies_ready {
+            self.initialize_name_dependencies();
+            self.dependencies_ready = true;
+            self.dependencies_complete = false;
+        }
         let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
             return UpdateReport::default();
@@ -1618,8 +1625,8 @@ impl WorkspaceIndex {
         self.dependencies_ready = true;
     }
 
-    fn ensure_dependencies(&mut self) {
-        if self.dependencies_ready {
+    fn complete_dependencies(&mut self) {
+        if self.dependencies_complete {
             return;
         }
         let bodies: HashSet<_> = self
@@ -1628,6 +1635,49 @@ impl WorkspaceIndex {
             .flat_map(|file| file.bodies.bodies.keys().cloned())
             .collect();
         self.refresh_dependencies(&bodies);
+        self.dependencies_complete = true;
+    }
+
+    fn initialize_name_dependencies(&mut self) {
+        // Name edges are conservative but cheap. They make the first semantic
+        // edit incremental; affected bodies are replaced with exact edges by
+        // `refresh_dependencies` below.
+        self.dependencies.clear();
+        for state in self.files.values_mut() {
+            state.body_dependencies.clear();
+        }
+        let bodies: Vec<_> = self
+            .files
+            .values()
+            .flat_map(|file| {
+                file.body_names.iter().filter_map(|(body_id, names)| {
+                    self.body_keys
+                        .get(body_id.0)
+                        .cloned()
+                        .map(|body| (*body_id, body, names.clone()))
+                })
+            })
+            .collect();
+        for (body_id, body, names) in bodies {
+            let mut dependencies = Vec::with_capacity(names.len() * 2);
+            for name_id in names {
+                dependencies.push(DependencyKey::Name(name_id));
+                if let Some(name) = self.names.names.get(name_id.0) {
+                    dependencies.push(DependencyKey::Metadata(name.clone()));
+                }
+            }
+            dependencies.sort_unstable();
+            dependencies.dedup();
+            for dependency in &dependencies {
+                self.dependencies
+                    .entry(dependency.clone())
+                    .or_default()
+                    .insert(body_id);
+            }
+            if let Some(state) = self.files.get_mut(&body.owner.file) {
+                state.body_dependencies.insert(body_id, dependencies);
+            }
+        }
     }
 
     fn dependencies_for_body(&self, body: &BodyKey) -> Vec<DependencyKey> {
@@ -2691,7 +2741,7 @@ mod tests {
     }
 
     #[test]
-    fn split_initial_batches_defer_dependencies_until_the_first_edit() {
+    fn split_initial_batches_defer_dependencies_until_a_semantic_edit() {
         let client = "/consumer/app/Client.cls";
         let shared = "/provider/core/Shared.cls";
         let mut index = WorkspaceIndex::new(layout());

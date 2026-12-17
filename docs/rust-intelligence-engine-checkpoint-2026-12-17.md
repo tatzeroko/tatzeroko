@@ -211,17 +211,18 @@ run recorded:
 | apex-recipes | 142 | 3,368 | 638 | 846 |
 
 On the NPSP integrated workload, the latest native/WASM runs had initialization
-of 581/771 ms, warm request rounds of 10.3/12.7 ms, sustained-edit medians of
-0.046/0.077 ms, unsupported frequency 0.409 for both, retained Rust capacity
-of 107/95 MiB, and in-process peak RSS of 412/414 MiB. No Rust fallback
-occurred. The position-only first edit now checks semantic equivalence before
-constructing deferred dependencies; it measured 2.3/5.1 ms. The earlier
-3.2/5.7-second spikes were dependency construction, not fact transfer.
-Structural dependency-key ordering and the reordered fast path removed that
-cost without moving it into startup. After the graph was warm, transferring
-facts for a declaration-changing source update measured about 0.06 ms and is
-not the dominant cost. Semantic-changing edits and multi-file invalidation
-remain the next dependency-construction workload to profile.
+of 597/731 ms, warm request rounds of 8.6/12.0 ms, sustained-edit medians of
+0.042/0.075 ms, unsupported frequency 0.409 for both, retained Rust capacity
+of 154/121 MiB after semantic refinement, and in-process peak RSS of 501/508
+MiB. No Rust fallback occurred. Position-only edits measured 2.1/5.0 ms; a
+declaration-changing edit measured 59.8/187.2 ms. The earlier 3.2/5.7-second
+spikes were full dependency construction, not fact transfer. Structural
+dependency-key ordering and the reordered fast path removed that cost without
+moving it into startup. A conservative name/metadata reverse graph is now
+prepared once before the first semantic edit, then affected bodies are refined
+exactly. This materially reduces first-edit latency, but retains more capacity
+and can over-invalidate same-named bodies; precision and multi-file semantic
+edits remain open.
 
 ## Production-readiness gaps
 
