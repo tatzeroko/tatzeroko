@@ -211,15 +211,17 @@ run recorded:
 | apex-recipes | 142 | 3,368 | 638 | 846 |
 
 On the NPSP integrated workload, the latest native/WASM runs had initialization
-of 601/763 ms, warm request rounds of 9.3/12.7 ms, sustained-edit medians of
-0.048/0.076 ms, unsupported frequency 0.409 for both, retained Rust capacity
-of 188/143 MiB, and in-process peak RSS of 512/451 MiB. No Rust fallback
-occurred. The first edit after indexing still paid deferred dependency graph
-construction (about 3.2 s native and 5.7 s WASM); this is separate from fact
-transfer. After the graph was warm, transferring facts for a large source
-update measured about 0.06 ms and is not the dominant cost. The next
-efficiency target is phase-equivalent dependency preparation, not moving the
-remaining host responsibilities into Rust prematurely.
+of 581/771 ms, warm request rounds of 10.3/12.7 ms, sustained-edit medians of
+0.046/0.077 ms, unsupported frequency 0.409 for both, retained Rust capacity
+of 107/95 MiB, and in-process peak RSS of 412/414 MiB. No Rust fallback
+occurred. The position-only first edit now checks semantic equivalence before
+constructing deferred dependencies; it measured 2.3/5.1 ms. The earlier
+3.2/5.7-second spikes were dependency construction, not fact transfer.
+Structural dependency-key ordering and the reordered fast path removed that
+cost without moving it into startup. After the graph was warm, transferring
+facts for a declaration-changing source update measured about 0.06 ms and is
+not the dominant cost. Semantic-changing edits and multi-file invalidation
+remain the next dependency-construction workload to profile.
 
 ## Production-readiness gaps
 

@@ -19,7 +19,7 @@ use crate::syntax::{Utf16Map, parse_tree};
 /// `qualified_name` is ordered from the outermost type to the innermost type.
 /// A rename or file move changes this key; moving text within the file does
 /// not.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeKey {
     /// Normalized project-relative source path.
     pub file: String,
@@ -58,7 +58,7 @@ pub enum MemberKind {
 /// `ordinal` disambiguates declarations with the same kind and name, such as
 /// overloads. Inserting an earlier same-name member can therefore change later
 /// ordinals.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MemberKey {
     /// Owning type identity.
     pub owner: TypeKey,

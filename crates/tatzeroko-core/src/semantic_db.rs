@@ -277,7 +277,7 @@ struct FileState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct BodyId(usize);
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum DependencyKey {
     Name(NameId),
     Type(TypeKey),
@@ -1317,7 +1317,6 @@ impl WorkspaceIndex {
     }
 
     fn replace_file(&mut self, path: &str, lowered: Option<LoweredFile>) -> UpdateReport {
-        self.ensure_dependencies();
         if let Some(lowered) = lowered.as_ref()
             && self.file_semantics_match(path, lowered)
         {
@@ -1339,6 +1338,7 @@ impl WorkspaceIndex {
             };
         }
 
+        self.ensure_dependencies();
         let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
             return UpdateReport::default();
@@ -1668,7 +1668,7 @@ impl WorkspaceIndex {
                 }
             }
         }
-        dependencies.sort_by_key(|dependency| format!("{dependency:?}"));
+        dependencies.sort_unstable();
         dependencies.dedup();
         dependencies
     }
@@ -2710,6 +2710,18 @@ mod tests {
                 .any(|body| body.owner.file == client)
         );
         assert!(index.dependency_stats().bodies > 0);
+    }
+
+    #[test]
+    fn position_only_edit_does_not_construct_deferred_dependencies() {
+        let file = "/consumer/app/Client.cls";
+        let mut index = WorkspaceIndex::new(layout());
+        index.index_files([(file, "class Client { void run() {} }")]);
+
+        let update = index.update_file(file, "\nclass Client { void run() {} }\n");
+
+        assert_eq!(update.kind, UpdateKind::PositionsOnly);
+        assert_eq!(index.dependency_stats().bodies, 0);
     }
 
     #[test]

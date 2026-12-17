@@ -197,6 +197,9 @@ and production routing does not change.
 - [x] Record fallback frequency, unsupported requests, host/binding
   serialization overhead and duplicate indexing, separating Rust-authored
   answers from TypeScript fallback answers.
+- [x] Profile and remove deferred dependency construction from position-only
+  edits without moving it into startup; retain semantic-change invalidation
+  coverage.
 - [ ] Use the measurements to identify redundant TypeScript structures and
   remove only duplication covered by correctness and fallback gates.
 
@@ -210,6 +213,8 @@ and production routing does not change.
 
 See [`docs/rust-semantic-parity.md`](../docs/rust-semantic-parity.md) for the
 capability-by-capability matrix, evidence, and selected implementation order.
+See [`docs/rust-intelligence-engine-remaining-work.md`](../docs/rust-intelligence-engine-remaining-work.md)
+for the consolidated completion inventory and acceptance criteria.
 
 ## Extended implementation round: representative semantic queries
 
