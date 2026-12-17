@@ -4,8 +4,8 @@
 //
 //   node scripts/rust-semantic-differential.mjs [.corpora] [report.json]
 //
-// The single-root Rust workspace is not equivalent to TypeScript's package
-// model yet; report that limitation with the corpus evidence.
+// Both engines receive the scanned project/package layout. Metadata is still
+// omitted from this source-definition workload.
 import { execFileSync } from "node:child_process";
 import {
 	existsSync,
@@ -17,6 +17,7 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rustWorkspaceLayout } from "./rust-semantic-workspace.mjs";
 
 const repositoryRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
@@ -126,7 +127,39 @@ function emptyCounts() {
 		different: 0,
 		tsAmbiguous: 0,
 		bothUnresolved: 0,
+		rootCauses: {
+			"platform-or-metadata": 0,
+			"nested-type-enum-static": 0,
+			"receiver-inference-scope": 0,
+			"source-member-inheritance": 0,
+		},
 	};
+}
+
+function rootCause(receiver, member) {
+	const standard =
+		/^(database|test|schema|messaging|system|restclient|http|json|math|date|datetime|list|map|set|string|blob|id|limits|userinfo)$/i;
+	if (
+		standard.test(receiver.split(".").at(-1) ?? receiver) ||
+		/(__c|__r|sobjectdescribe|platformcache|cachepartition)/i.test(
+			`${receiver}.${member}`,
+		)
+	) {
+		return "platform-or-metadata";
+	}
+	if (
+		/[A-Z]/.test(member) ||
+		receiver.includes(".") ||
+		(/^(get|set|contains|add|remove|put|size|isEmpty)$/i.test(member) ===
+			false &&
+			/^[A-Z]/.test(receiver))
+	) {
+		return "nested-type-enum-static";
+	}
+	if (/^(this|[a-z])/.test(receiver)) {
+		return "receiver-inference-scope";
+	}
+	return "source-member-inheritance";
 }
 
 function classify(counts, typescriptDefinitions, rustDefinition) {
@@ -176,7 +209,10 @@ async function compareCorpus(core, backend, root) {
 	}
 
 	const projectRoot = scan.model.projects[0]?.root ?? root;
-	const rust = backend.createSemanticWorkspace(projectRoot);
+	const rust = backend.createSemanticWorkspace(
+		projectRoot,
+		rustWorkspaceLayout(scan.model),
+	);
 	for (const file of sourceFiles) {
 		rust.updateFile(file, sourceTexts.get(file));
 	}
@@ -184,6 +220,11 @@ async function compareCorpus(core, backend, root) {
 	const counts = emptyCounts();
 	const byCorpus = [];
 	const examples = [];
+	const examplesByCategory = Object.fromEntries(
+		["tsOnly", "rustOnly", "different", "tsAmbiguous", "bothUnresolved"].map(
+			(category) => [category, []],
+		),
+	);
 	const exactQueries = [];
 	for (const file of sourceFiles) {
 		const text = sourceTexts.get(file);
@@ -196,9 +237,19 @@ async function compareCorpus(core, backend, root) {
 		const perFile = emptyCounts();
 		for (const token of memberTokens) {
 			const offset = tokens.start[token];
+			const receiverRange = resolver.receiverOf(token);
+			const receiverText =
+				receiverRange.start >= 0 && receiverRange.end >= receiverRange.start
+					? text.slice(receiverRange.start, receiverRange.end)
+					: "";
+			const memberText = text.slice(tokens.start[token], tokens.end[token]);
 			const tsDefinitions = typescript.definitions(file, text, offset);
 			const rustDefinition = rust.definitionAt(file, offset) ?? undefined;
 			const category = classify(perFile, tsDefinitions, rustDefinition);
+			if (category !== "exact" && category !== "bothUnresolved") {
+				const cause = rootCause(receiverText, memberText);
+				perFile.rootCauses[cause] += 1;
+			}
 			if (category === "exact") {
 				exactQueries.push({
 					source: path.relative(root, file),
@@ -207,21 +258,13 @@ async function compareCorpus(core, backend, root) {
 					targetOffset: tsDefinitions[0].offset,
 				});
 			}
-			if (
-				category &&
-				category !== "exact" &&
-				examples.length < MAX_EXAMPLES_PER_CORPUS
-			) {
-				const receiver = resolver.receiverOf(token);
-				examples.push({
+			if (category && category !== "exact") {
+				const example = {
 					category,
 					file: path.relative(root, file),
 					offset,
-					receiver:
-						receiver.start >= 0 && receiver.end >= receiver.start
-							? text.slice(receiver.start, receiver.end)
-							: "",
-					member: text.slice(tokens.start[token], tokens.end[token]),
+					receiver: receiverText,
+					member: memberText,
 					ts: tsDefinitions.map(
 						({ file: targetFile, offset: targetOffset }) => ({
 							file: path.relative(root, targetFile),
@@ -234,10 +277,26 @@ async function compareCorpus(core, backend, root) {
 								offset: rustDefinition.offset,
 							}
 						: undefined,
-				});
+				};
+				if (examples.length < MAX_EXAMPLES_PER_CORPUS) {
+					examples.push(example);
+				}
+				const categoryExamples = examplesByCategory[category];
+				if (
+					categoryExamples &&
+					categoryExamples.length < MAX_EXAMPLES_PER_CORPUS
+				) {
+					categoryExamples.push(example);
+				}
 			}
 		}
 		for (const key of Object.keys(counts)) {
+			if (key === "rootCauses") {
+				for (const cause of Object.keys(counts.rootCauses)) {
+					counts.rootCauses[cause] += perFile.rootCauses[cause];
+				}
+				continue;
+			}
 			counts[key] += perFile[key];
 		}
 		if (perFile.queries > 0) {
@@ -307,6 +366,7 @@ async function compareCorpus(core, backend, root) {
 			samples: edits,
 		},
 		examples,
+		examplesByCategory,
 		files: byCorpus,
 	};
 }
@@ -326,7 +386,7 @@ const report = {
 	node: process.version,
 	platform: `${process.platform}-${process.arch}`,
 	engineScope:
-		"Source member-access definitions only; one Rust project root; metadata facts are not yet ingested by this harness.",
+		"Source member-access definitions only; both engines receive the host-scanned project/package layout; metadata facts are not yet ingested by this harness.",
 	querySampling: `Up to ${MAX_QUERIES_PER_FILE} evenly spaced TypeScript member-access positions per Apex file.`,
 	corpora: {},
 };

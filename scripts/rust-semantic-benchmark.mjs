@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rustWorkspaceLayout } from "./rust-semantic-workspace.mjs";
 
 const repositoryRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
@@ -18,9 +19,10 @@ const repositoryRoot = path.resolve(
 );
 const corpus = process.argv[2];
 const engine = process.argv[3];
+const configuredCorpusRoot = process.argv[4];
 if (!corpus || !["typescript", "native"].includes(engine)) {
 	throw new Error(
-		"usage: node scripts/rust-semantic-benchmark.mjs <corpus> <typescript|native>",
+		"usage: node scripts/rust-semantic-benchmark.mjs <corpus> <typescript|native> [corpus-root]",
 	);
 }
 
@@ -37,18 +39,24 @@ if (!corpusReport?.exactQueries?.length) {
 	);
 }
 
-const corpusRoot = path.join(repositoryRoot, ".corpora", corpus);
+const corpusRoot = path.resolve(
+	configuredCorpusRoot ?? path.join(repositoryRoot, ".corpora", corpus),
+);
 const require = createRequire(import.meta.url);
 const core = require(path.join(repositoryRoot, "packages/core/dist/index.js"));
 const native =
 	engine === "native"
 		? require(path.join(repositoryRoot, "packages/native/dist/index.js"))
 		: undefined;
+const scanStarted = performance.now();
 const scan = await core.scanWorkspace([corpusRoot]);
+const workspaceScanMs = performance.now() - scanStarted;
 const sourceFiles = [...scan.apexFiles].sort();
+const sourceReadStarted = performance.now();
 const texts = new Map(
 	sourceFiles.map((file) => [file, readFileSync(file, "utf8")]),
 );
+const sourceReadMs = performance.now() - sourceReadStarted;
 const expectedQueries = corpusReport.exactQueries.map((query) => ({
 	...query,
 	sourceFile: path.join(corpusRoot, query.source),
@@ -67,7 +75,10 @@ function createWorkspace() {
 	if (engine === "native") {
 		return native
 			.loadBackend("native")
-			.createSemanticWorkspace(scan.model.projects[0]?.root ?? corpusRoot);
+			.createSemanticWorkspace(
+				scan.model.projects[0]?.root ?? corpusRoot,
+				rustWorkspaceLayout(scan.model),
+			);
 	}
 	const workspace = new core.SemanticWorkspace();
 	workspace.setModel(scan.model);
@@ -133,12 +144,16 @@ function assertEquivalent(
 
 collectGarbage();
 const beforeIndexRssBytes = memoryRssBytes();
-const indexStarted = performance.now();
+const workspaceConstructionStarted = performance.now();
 const workspace = createWorkspace();
+const workspaceConstructionMs =
+	performance.now() - workspaceConstructionStarted;
+const fileIndexingStarted = performance.now();
 for (const file of sourceFiles) {
 	updateFile(workspace, file, texts.get(file));
 }
-const coldIndexMs = performance.now() - indexStarted;
+const fileIndexingMs = performance.now() - fileIndexingStarted;
+const coldIndexMs = workspaceConstructionMs + fileIndexingMs;
 collectGarbage();
 const indexedRssBytes = memoryRssBytes();
 
@@ -223,6 +238,17 @@ const output = {
 		(total, text) => total + Buffer.byteLength(text),
 		0,
 	),
+	setupPhases: {
+		workspaceScanMs,
+		sourceReadMs,
+		workspaceConstructionMs,
+		fileIndexingMs,
+		coldIndexMs,
+		note:
+			"Scan and source reads are separate from engine construction/indexing. " +
+			"Both engines receive the same host-scanned project and package layout; " +
+			"the host scan itself remains common setup rather than engine work.",
+	},
 	equivalentWarmQueries: expectedQueries.length,
 	equivalence:
 		"All query answers checked before timing and across edit states.",

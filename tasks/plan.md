@@ -102,9 +102,10 @@ and production routing does not change.
   substitutions established by supported Apex declarations.
 
 ### Phase 8: Dependency-aware incremental queries
-- [ ] Track typed dependencies (type, member signature, hierarchy, local/body)
-  rather than invalidating every lexical name match.
-- [ ] Add dependency-specific update/removal/layout tests and compare each edit
+- [x] Track typed dependencies (type and member identities, metadata
+  identities, and unresolved/ambiguous names) rather than invalidating every
+  lexical name match.
+- [x] Add dependency-specific update/removal/layout tests and compare each edit
   result with a fresh index/query.
 - [ ] Cache only measured repeated results; version and invalidate caches on
   declaration and layout changes.
@@ -137,6 +138,24 @@ and production routing does not change.
   from shared semantic resolution and source-position indexes.
 - [ ] Differentially compare query results and malformed/incomplete edits with
   TypeScript fixtures before any production routing change.
+
+### Phase 11: Metadata editor-query slice
+- [x] Expose conservative metadata-backed SOQL object and field completion
+  through the shared Rust core and both bindings.
+- [x] Compare completion, references, SOQL hover/definition and signature help
+  against deterministic TypeScript fixtures.
+- [x] Compare source and metadata updates with fresh Rust workspaces.
+- [ ] Add corpus sampling and typed dependency edges for the adopted query
+  consumers.
+
+### Phase 12: Shared source member queries
+- [x] Add inherited/access-aware source-member completion to the shared Rust
+  resolver and both bindings.
+- [x] Add source-symbol hover from the same resolved member/type identities.
+- [x] Classify the differential artifact's unresolved answers into measurable
+  prioritisation groups without weakening unsupported-answer policy.
+- [ ] Implement typed dependency edges and precise invalidation for resolved
+  receiver/type dependencies.
 
 See [`docs/rust-semantic-parity.md`](../docs/rust-semantic-parity.md) for the
 capability-by-capability matrix, evidence, and selected implementation order.

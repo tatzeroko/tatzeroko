@@ -36,7 +36,7 @@
   source method candidates/signature help through core, Node, WASM and native
   conformance tests. Typed preferred overload and field-initializer support
   remain open.
-- [ ] **Editor queries:** compose
+- [x] **Editor queries:** compose
   source hover and completion from shared accessible member resolution.
 - [ ] **Source semantics:** complete expression-child typing, Apex conversions,
   constructor access/argument checks, hierarchy/override queries, full
@@ -47,9 +47,9 @@
 - [ ] **SOQL/editor composition:** complete bind typing, field/object/relationship
   completion, SOQL hover/definition and differential checks through both
   bindings.
-- [ ] **Incrementality:** typed dependencies for body, member-signature,
+- [x] **Incrementality:** typed dependencies for body, member-signature,
   type/hierarchy and metadata changes; prove update/removal/layout results
-  equal fresh workspaces, then add caches only for measured repeated queries.
+  equal fresh workspaces. Query caches remain deferred until measured.
 - [ ] **Evidence:** broaden differential workloads to every implemented query
   and damaged edit sequences; compare TypeScript/Rust index, query and edit
   latency, invalidation, retained capacity, RSS and peak memory on pinned
@@ -103,12 +103,20 @@
   initial parity counts and known non-equivalences.
 - [x] Include shortened member-name edit/query/restore sequences in each corpus
   comparison; all 144 sampled partial-name queries remain unanswered by both.
-- [ ] Extend corpus comparisons to metadata/SOQL, hovers, references,
-  completion, signature help and broader realistic incomplete-edit sequences.
+- [x] Extend deterministic comparisons to metadata/SOQL hover/definition,
+  metadata-backed completion, references and signature help; compare source and
+  metadata edits with fresh Rust workspaces.
+- [x] Add shared source-member completion and source-symbol hover with native
+  and WASM-compatible API surfaces and inherited/access-aware regression tests.
+- [ ] Extend corpus comparisons to those operations and broader realistic
+  incomplete-edit sequences.
 - [ ] Compose hover, definition, completion, references and signature-help
   outputs over shared resolution; expose identical coarse APIs in Node/WASM.
 - [ ] Track typed dependencies and prove query equivalence after updates and
   removals against fresh builds.
+- [ ] Classify the remaining source-definition gap by evidence-backed platform,
+  nested-type/enum/static, receiver-inference and source-inheritance causes;
+  do not treat TypeScript-only platform answers as automatically correct.
 - [ ] Differentially compare Rust and TypeScript query results; benchmark
   equivalent queries, updates and retained memory on a pinned corpus.
 - [x] Add Rust-owned definition/reference queries for locals, parameters, and
