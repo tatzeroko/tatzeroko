@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseProject, SemanticWorkspace, WorkspaceModel } from "../src";
+import {
+	extractApexFacts,
+	parseProject,
+	SemanticWorkspace,
+	SymbolPool,
+	WorkspaceModel,
+} from "../src";
 
 // Completion in Apex where Tatzeroko answers it: SOQL objects and fields
 // along relationship paths, field names of `new SObject(`, and variables in
@@ -43,6 +49,8 @@ const FILES: Record<string, string> = {
 		"Lines",
 	),
 	"/w/app/classes/Svc.cls": "public class Svc { public Svc(Integer n) {} }",
+	"/w/app/classes/SoftCredit.cls":
+		"public class SoftCredit { public Integer contactRoleHashCode() { return 0; } }",
 	"/w/app/classes/Base.cls": `public virtual class Base {
 	public Integer baseCount;
 	protected String guarded;
@@ -124,6 +132,59 @@ function complete(body: string) {
 	);
 }
 const labels = (body: string) => complete(body)?.labels;
+
+describe("completion in malformed Apex", () => {
+	it.each([
+		[
+			"an unclosed if inside a loop",
+			`public class CreditController {
+	void check() {
+		for (SoftCredit sc : softCredits) {
+			if (sc.|`,
+		],
+		[
+			"an unclosed call inside nested blocks",
+			`public class CreditController {
+	void check() {
+		for (SoftCredit sc : softCredits) {
+			if (ready) { consume(sc.|`,
+		],
+	])("keeps nested type facts after %s", (_name, prefix) => {
+		const file = "/w/app/classes/CreditController.cls";
+		const text = `${prefix}
+	public void afterCheck() {}
+	public void anotherMember() {}
+	public class SoftCredit {
+		public ContactRole contactRole;
+		public Decimal fullCredit;
+		public Decimal partial;
+	}
+}
+`;
+		const offset = text.indexOf("|");
+		const source = text.replace("|", "");
+		workspace.update(file, source);
+		const facts = extractApexFacts(source, new SymbolPool());
+		const controller = facts.types.find(
+			({ name }) => name === "CreditController",
+		);
+		const labels = workspace
+			.apexCompletion(file, source, offset)
+			?.items.map(({ label }) => label);
+
+		expect(controller?.members.map(({ name }) => name)).toContain("afterCheck");
+		expect(
+			facts.types.some(
+				({ name, outer }) =>
+					name === "SoftCredit" && outer === "CreditController",
+			),
+		).toBe(true);
+		expect(labels).toEqual(
+			expect.arrayContaining(["contactRole", "fullCredit", "partial"]),
+		);
+		expect(labels).not.toContain("contactRoleHashCode");
+	});
+});
 
 /** Labels at the `MARK` placeholder of `Child.cls`, replaced by `marked`. */
 function labelsInChild(mark: string, marked: string) {
