@@ -13,14 +13,16 @@ describe.each<BackendKind>([
 		const path = "/workspace/classes/Factory.cls";
 		const source =
 			"class Factory { public String make(Integer n) { return ''; } public Integer make(String s) { return 1; } " +
-			"class Use { String helper(Integer n) { return ''; } String run(Factory factory) { // 😀\n" +
+			"class Use { String helper(Integer n) { return ''; } Set<Id> keys(Map<Id, Account> entries) { return entries.keySet(); } String run(Factory factory) { // 😀\n" +
 			"String local = factory.make(1); helper(1); return local; } } }";
 		const call = source.indexOf("make(1");
 		const localUse = source.lastIndexOf("local");
 		const helperUse = source.indexOf("helper(1");
+		const keySetCall = source.indexOf("keySet()");
 		try {
 			workspace.updateFile(path, source);
 			expect(workspace.inferExpressionType(path, call)).toBe("String");
+			expect(workspace.inferExpressionType(path, keySetCall)).toBe("Set<Id>");
 			expect(workspace.definitionAt(path, localUse + 2)).toEqual({
 				file: path,
 				offset: source.indexOf("local ="),
