@@ -19,6 +19,7 @@
 		"package:vsix": "node scripts/package-vsix.mjs",
 		"baseline:compare": "node scripts/compare-core.mjs",
 		"semantic:differential": "node scripts/rust-semantic-differential.mjs",
+		"semantic:benchmark": "node scripts/rust-semantic-benchmark.mjs",
 		"test": "pnpm -r --filter '!tatzeroko-vscode' --if-present run test",
 		"typecheck": "pnpm -r --if-present run typecheck",
 		"lint": "biome check .",

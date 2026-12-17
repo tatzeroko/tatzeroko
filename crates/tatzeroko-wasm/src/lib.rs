@@ -782,6 +782,15 @@ impl SemanticWorkspace {
             .map(|value_type| value_type.written)
     }
 
+    /// Approximate bytes retained by indexed Rust-owned collections.
+    #[wasm_bindgen(js_name = estimatedOwnedCapacityBytes)]
+    #[must_use]
+    // Exact below 2^53 bytes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn estimated_owned_capacity_bytes(&self) -> f64 {
+        self.index.estimated_owned_capacity_bytes() as f64
+    }
+
     /// Resolves source signature help as serialized JSON.
     ///
     /// # Errors

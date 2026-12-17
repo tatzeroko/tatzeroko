@@ -23,6 +23,7 @@ describe.each<BackendKind>([
 		const cast = source.indexOf("(Factory)");
 		try {
 			workspace.updateFile(path, source);
+			expect(workspace.estimatedOwnedCapacityBytes()).toBeGreaterThan(0);
 			expect(workspace.inferExpressionType(path, call)).toBe("String");
 			expect(workspace.inferExpressionType(path, keySetCall)).toBe("Set<Id>");
 			expect(workspace.inferExpressionType(path, construction)).toBe("Factory");

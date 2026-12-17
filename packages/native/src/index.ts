@@ -359,6 +359,8 @@ export type SemanticWorkspace = {
 	resolveSoqlPlace(place: SoqlPlace): SoqlResolution | undefined;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
 	inferExpressionType(path: string, offset: number): string | undefined;
+	/** Rust-owned retained capacity estimate, excluding allocator overhead. */
+	estimatedOwnedCapacityBytes(): number;
 	/** Accessible source signatures at a call in current source text. */
 	signatureHelp(
 		path: string,
@@ -520,6 +522,7 @@ type AddonExports = {
 		removeMetadataObject(name: string): void;
 		resolveSoqlPlace(place: SoqlPlace): SoqlResolution | null;
 		inferExpressionType(path: string, offset: number): string | null;
+		estimatedOwnedCapacityBytes(): number;
 		signatureHelp(
 			path: string,
 			text: string,
@@ -594,6 +597,7 @@ type WasmExports = {
 		removeMetadataObject(name: string): void;
 		resolveSoqlPlace(place: string): string | undefined;
 		inferExpressionType(path: string, offset: number): string | undefined;
+		estimatedOwnedCapacityBytes(): number;
 		signatureHelp(
 			path: string,
 			text: string,
@@ -683,6 +687,8 @@ export function loadBackend(
 					},
 					inferExpressionType: (path, offset) =>
 						workspace.inferExpressionType(path, offset) ?? undefined,
+					estimatedOwnedCapacityBytes: () =>
+						workspace.estimatedOwnedCapacityBytes(),
 					signatureHelp: (path, text, offset) =>
 						workspace.signatureHelp(path, text, offset) ?? undefined,
 					definitionAt: (path, offset) =>
@@ -801,6 +807,8 @@ export function loadBackend(
 				},
 				inferExpressionType: (path, offset) =>
 					workspace.inferExpressionType(path, offset),
+				estimatedOwnedCapacityBytes: () =>
+					workspace.estimatedOwnedCapacityBytes(),
 				signatureHelp: (path, text, offset) => {
 					const help = workspace.signatureHelp(path, text, offset);
 					return help === undefined

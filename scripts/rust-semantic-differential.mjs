@@ -184,6 +184,7 @@ async function compareCorpus(core, backend, root) {
 	const counts = emptyCounts();
 	const byCorpus = [];
 	const examples = [];
+	const exactQueries = [];
 	for (const file of sourceFiles) {
 		const text = sourceTexts.get(file);
 		const resolver = typescript.resolver(file, text);
@@ -198,6 +199,14 @@ async function compareCorpus(core, backend, root) {
 			const tsDefinitions = typescript.definitions(file, text, offset);
 			const rustDefinition = rust.definitionAt(file, offset) ?? undefined;
 			const category = classify(perFile, tsDefinitions, rustDefinition);
+			if (category === "exact") {
+				exactQueries.push({
+					source: path.relative(root, file),
+					offset,
+					target: path.relative(root, tsDefinitions[0].file),
+					targetOffset: tsDefinitions[0].offset,
+				});
+			}
 			if (
 				category &&
 				category !== "exact" &&
@@ -290,6 +299,7 @@ async function compareCorpus(core, backend, root) {
 		apexFiles: sourceFiles.length,
 		sampledFiles: byCorpus.length,
 		counts,
+		exactQueries,
 		incompleteEditSequences: {
 			description:
 				"Shorten one member identifier by one UTF-16 code unit, query, then restore the original file.",
