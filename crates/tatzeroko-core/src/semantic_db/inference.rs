@@ -1,5 +1,6 @@
 //! Conservative body expression typing over the workspace index.
 
+use super::platform::call_type as platform_call_type;
 use super::{
     BodyKey, BodyNameUseKind, MemberKind, MemberResolution, TypeRef, WorkspaceIndex,
     normalize_path, split_type_arguments,
@@ -788,6 +789,12 @@ impl WorkspaceIndex {
             }) {
                 return Some(value_type);
             }
+            if let Some(value_type) = self
+                .receiver_spelling(body, receiver)
+                .and_then(|receiver| platform_call_type(&receiver, member_name, children.len() - 1))
+            {
+                return Some(value_type);
+            }
             let (owner, is_type_receiver) = self.resolve_receiver_owner(body, receiver)?;
             (owner, member_name.to_owned(), is_type_receiver)
         } else if callee_kind == NAME_REF {
@@ -868,6 +875,35 @@ impl WorkspaceIndex {
             .filter(|entry| entry.0.kind == kind && start <= *entry.1 && *entry.1 < end)
             .max_by_key(|entry| *entry.1)
             .map(|entry| entry.0)
+    }
+
+    fn receiver_spelling(&self, body: &BodyKey, receiver: usize) -> Option<String> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let (start, end) = *positions.expression_ranges.get(receiver)?;
+        let tokens: Vec<_> = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .filter(|(_, offset)| start <= **offset && **offset < end)
+            .map(|(index, _)| index)
+            .collect();
+        let mut spelling = String::new();
+        for (part, token_index) in tokens.iter().enumerate() {
+            let token = hir.tokens.get(*token_index)?;
+            let text = hir.symbol_text(token.text)?;
+            match (part % 2, token.kind) {
+                (0, IDENT) if !text.is_empty() => spelling.push_str(text),
+                (1, DOT) if text == "." => spelling.push('.'),
+                _ => return None,
+            }
+        }
+        (tokens.len() % 2 == 1).then_some(spelling)
     }
 
     fn infer_binary_type(
@@ -1174,5 +1210,42 @@ mod overload_tests {
             panic!("numeric call should retain compatible overloads");
         };
         assert_eq!(candidates.len(), 2);
+    }
+
+    #[test]
+    fn platform_calls_propagate_conservative_return_types() {
+        let file = "/workspace/Platform.cls";
+        let source = "class Platform { Datetime now() { return System.now(); } String text() { return String.valueOf(1).trim(); } Date next() { return Date.today().addDays(1); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+
+        for (method, spelling) in [
+            ("now", "System.now"),
+            ("text", "String.valueOf"),
+            ("next", "Date.today"),
+        ] {
+            let body = index
+                .body_keys()
+                .into_iter()
+                .find(|body| body.name == method)
+                .unwrap();
+            assert_eq!(
+                index.infer_expression_type(&body, source.find(spelling).unwrap() as u32),
+                Some(TypeRef {
+                    written: match method {
+                        "now" => "Datetime",
+                        "text" => "String",
+                        _ => "Date",
+                    }
+                    .to_owned(),
+                }),
+                "{method} should retain its platform return type"
+            );
+        }
     }
 }

@@ -259,6 +259,30 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("propagates shared platform return types through native and WASM bindings", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Platform.cls";
+		const source =
+			"class Platform { Datetime now() { return System.now(); } " +
+			"String text() { return String.valueOf(1).trim(); } " +
+			"Date next() { return Date.today().addDays(1); } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(
+				workspace.inferExpressionType(path, source.indexOf("System.now")),
+			).toBe("Datetime");
+			expect(
+				workspace.inferExpressionType(path, source.indexOf("String.valueOf")),
+			).toBe("String");
+			expect(
+				workspace.inferExpressionType(path, source.indexOf("Date.today")),
+			).toBe("Date");
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves this and super receiver definitions", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

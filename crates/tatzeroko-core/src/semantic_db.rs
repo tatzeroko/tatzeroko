@@ -15,6 +15,7 @@ use crate::syntax::kinds::SyntaxKind::IDENT;
 mod completion;
 mod inference;
 mod metadata;
+mod platform;
 mod signatures;
 
 pub use completion::{CompletionItem, CompletionResult};
