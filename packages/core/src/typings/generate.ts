@@ -11,6 +11,17 @@ import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { ApexTypeMapper, auraMethods } from "./apex-types";
 import { type Mapping, sourceMap } from "./source-map";
 
+/** What a generated module declares, for readers that answer about its import. */
+export type ScriptDeclaration =
+	/** An Apex method: the module's default export is the method. */
+	| { readonly kind: "method"; readonly signature: string }
+	/** A named value: a label, permission, resource, channel or schema entry. */
+	| {
+			readonly kind: "value";
+			readonly type: string;
+			readonly documentation?: string;
+	  };
+
 /** Declarations of one project. Nothing here is written to disk. */
 export type ProjectTypings = {
 	readonly root: string;
@@ -18,6 +29,8 @@ export type ProjectTypings = {
 	readonly modules: Readonly<Record<string, string>>;
 	/** Virtual path to content. Paths are inside the project but do not exist. */
 	readonly files: Readonly<Record<string, string>>;
+	/** Module name to what it declares, in the same terms the file is written from. */
+	readonly declarations: Readonly<Record<string, ScriptDeclaration>>;
 };
 
 /** The indexes declarations are generated from. */
@@ -129,10 +142,14 @@ export function generateTypings(
 	const mapper = new ApexTypeMapper(input.index, input.sobjects);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
+	const declarations: Record<string, ScriptDeclaration> = {};
 	for (const method of importableMethods(input.model, input.index, project)) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
-		renderMethod(file, method, mapper, files);
+		declarations[method.module] = {
+			kind: "method",
+			signature: renderMethod(file, method, mapper, files),
+		};
 	}
 
 	// Shapes are collected while methods render, so they are written after.
@@ -152,6 +169,11 @@ export function generateTypings(
 
 		modules[entry.module] =
 			`${virtualFolder}${NAMED_FOLDER}${namedExport(entry.module)}.d.ts`;
+		declarations[entry.module] = {
+			kind: "value",
+			type: entry.type,
+			...(entry.doc !== undefined ? { documentation: entry.doc } : {}),
+		};
 		entries.push(entry);
 	};
 	for (const definition of input.named?.visible(project) ?? []) {
@@ -174,7 +196,7 @@ export function generateTypings(
 		renderNamed(`${virtualFolder}${NAMED_FILE}`, entries, files);
 	}
 
-	return { root: project.root, modules, files };
+	return { root: project.root, modules, files, declarations };
 }
 
 /**
@@ -296,14 +318,14 @@ class Writer {
 /**
  * One method's module: a default export that can be called with its
  * parameters, or used with `@wire`, whose configuration may also hold reactive
- * strings.
+ * strings. Returns the method's call signature, as a hover writes it.
  */
 function renderMethod(
 	declarationFile: string,
 	{ indexed: { file }, method }: Method,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
-) {
+): string {
 	const writer = new Writer(declarationFile);
 	const parameters = method.params.map(
 		(param) => [param.name, mapper.parameter(param.type, file)] as const,
@@ -328,8 +350,9 @@ function renderMethod(
 	const callParameterList = callParameters
 		? `params: { ${callParameters} }`
 		: "params?: {}";
+	const call = `(${callParameterList}): Promise<${mapper.map(method.type, file)}>`;
 	// Callable, and constructable because that is what `@wire` accepts.
-	const signatures = `: { (${callParameterList}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
+	const signatures = `: { ${call}; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
 	writer.mapped(
 		"declare const ",
 		name,
@@ -345,6 +368,8 @@ function renderMethod(
 	);
 	writer.line(`export default ${name};`);
 	writer.finish(files);
+
+	return `${name}${call}`;
 }
 
 /** What each kind of named metadata is at run time. */

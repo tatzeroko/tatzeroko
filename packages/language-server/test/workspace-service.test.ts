@@ -95,6 +95,72 @@ describe("WorkspaceService", () => {
 		).toBeUndefined();
 	});
 
+	it("keeps a label's text that spans lines in the hover", async () => {
+		write(
+			"app/labels/CustomLabels.labels-meta.xml",
+			"<CustomLabels><labels><fullName>Hi</fullName><value>Hello\r\nworld</value></labels></CustomLabels>",
+		);
+		const script =
+			'import greeting from "@salesforce/label/c.Hi";\nconst x = greeting;\n';
+		write("app/lwc/btn/btn.js", script);
+		await changed(
+			"app/labels/CustomLabels.labels-meta.xml",
+			"app/lwc/btn/btn.js",
+		);
+		expect(
+			service.signature(
+				at("app/lwc/btn/btn.js"),
+				script,
+				script.indexOf("greeting"),
+			),
+		).toEqual({
+			signature: "const greeting: string",
+			documentation: "Hello\r\nworld",
+		});
+	});
+
+	it("describes an Apex import by the signature of the method it names", async () => {
+		const script =
+			'import search from "@salesforce/apex/Ctl.search";\nconst x = search({ query: "" });\n';
+		write("app/lwc/btn/btn.js", script);
+		await changed("app/lwc/btn/btn.js");
+		expect(
+			service.signature(
+				at("app/lwc/btn/btn.js"),
+				script,
+				script.indexOf("search"),
+			),
+		).toEqual({
+			signature:
+				"search(params: { query?: string | null }): Promise<SObjectRecord[]>",
+		});
+	});
+
+	it("describes a schema field import by its type and its place in the schema", async () => {
+		write(
+			"app/objects/Thing__c/fields/Total__c.field-meta.xml",
+			"<CustomField><fullName>Total__c</fullName><type>Currency</type></CustomField>",
+		);
+		const script =
+			'import total from "@salesforce/schema/Thing__c.Total__c";\nconst x = total;\n';
+		write("app/lwc/btn/btn.js", script);
+		await changed(
+			"app/objects/Thing__c/fields/Total__c.field-meta.xml",
+			"app/lwc/btn/btn.js",
+		);
+		expect(
+			service.signature(
+				at("app/lwc/btn/btn.js"),
+				script,
+				script.indexOf("total"),
+			),
+		).toEqual({
+			signature:
+				"const total: { readonly fieldApiName: string; readonly objectApiName: string }",
+			documentation: "`Thing__c.Total__c`: Currency",
+		});
+	});
+
 	it("tells declared package dependencies between projects from guesses", async () => {
 		write(
 			"base/sfdx-project.json",

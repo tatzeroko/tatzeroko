@@ -90,11 +90,6 @@ code. `packages/language-server` is the reference implementation of its
 patterns: start with `src/index.ts`, `src/context.ts`, `src/handlers.ts`,
 `src/workspace/index.ts` and `src/native-overlay/index.ts`.
 
-It still contains known debt. Do not copy these as approved patterns:
-
-- regular-expression parsing of generated declarations
-  (`workspace/queries.ts`).
-
 `packages/core` is the reference for algorithmic code. Its indexes and symbol
 pool are classes, and its lexer is a function over typed arrays; their compact
 representations (typed arrays, interned strings, incremental per-file updates)
