@@ -7,6 +7,159 @@ describe.each<BackendKind>([
 	"native",
 	"wasm",
 ])("the %s semantic workspace", (kind) => {
+	it("uses the host-scanned package layout for dependency visibility", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace", {
+			projects: [
+				{
+					root: "/consumer",
+					namespace: "",
+					units: [
+						{
+							root: "/consumer/app",
+							packageName: "App",
+							dependencies: [{ name: "Core" }],
+						},
+					],
+				},
+				{
+					root: "/provider",
+					namespace: "acme",
+					units: [
+						{
+							root: "/provider/core",
+							packageName: "Core",
+							dependencies: [],
+						},
+					],
+				},
+			],
+		});
+		const clientPath = "/consumer/app/Client.cls";
+		const client =
+			"class Client { void run() { acme.Shared value; acme.Shared.call(); acme.Hidden.call(); } }";
+		const providerPath = "/provider/core/Api.cls";
+		try {
+			workspace.updateFile(clientPath, client);
+			workspace.updateFile(
+				providerPath,
+				"global class Shared { global static void call() {} } " +
+					"class Hidden { public static void call() {} }",
+			);
+			expect(
+				workspace.definitionAt(
+					clientPath,
+					client.indexOf("acme.Shared.call") + "acme.Shared.".length,
+				),
+			).toEqual({
+				file: providerPath,
+				offset: "global class Shared { global static void ".length,
+			});
+			expect(
+				workspace.definitionAt(clientPath, client.indexOf("acme.Hidden.call")),
+			).toBeUndefined();
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("resolves methods on typed for-each locals", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Query { List<Query> children; String toSOQL() { return ''; } " +
+			"String run() { for (Query child : children) { return child.toSOQL(); } return ''; } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(
+				workspace.definitionAt(path, source.lastIndexOf("toSOQL")),
+			).toEqual({
+				file: path,
+				offset: source.indexOf("toSOQL"),
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("shares source-member completion and hover through both bindings", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Base { public String read(Integer value) { return ''; } } " +
+			"class Query extends Base { String run() { Query child = new Query(); return child.read(1); } }";
+		try {
+			workspace.updateFile(path, source);
+			const memberOffset = source.lastIndexOf("child.read") + "child.".length;
+			const completion = workspace.completionAt(
+				path,
+				source,
+				memberOffset + "rea".length,
+			);
+			expect(completion).toEqual({
+				context: "source-member",
+				replace: [memberOffset, memberOffset + 3],
+				items: [{ label: "read", kind: "method" }],
+			});
+			expect(
+				workspace.sourceHoverAt(
+					path,
+					source.lastIndexOf("child.read") + "child.".length,
+				),
+			).toEqual({
+				definition: {
+					file: path,
+					offset: "class Base { public String ".length,
+				},
+				contents: "String read(Integer value)",
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("resolves enum values as static members of enum receivers", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Query { enum SortOrder { ASCENDING, DESCENDING } " +
+			"String run() { return SortOrder.ASCENDING.name(); } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(
+				workspace.definitionAt(path, source.lastIndexOf("ASCENDING")),
+			).toEqual({
+				file: path,
+				offset: source.indexOf("ASCENDING"),
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("resolves sibling nested types from an enclosing nested body", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Query { enum SortOrder { ASCENDING } class Ordering { " +
+			"String run() { return SortOrder.ASCENDING.name(); } } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(
+				workspace.definitionAt(path, source.lastIndexOf("ASCENDING")),
+			).toEqual({
+				file: path,
+				offset: source.indexOf("ASCENDING"),
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("indexes files, infers an overloaded call at a UTF-16 offset, and removes stale answers", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
@@ -138,9 +291,11 @@ describe.each<BackendKind>([
 		const markedSource =
 			"public class Library { public Library() {} public Library(Integer size, String label) {} private Library(Boolean hidden) {} " +
 			"public static String find(Integer count) { return ''; } public static String find(String query, Integer limit) { return ''; } private static String find(Boolean hidden) { return ''; } } " +
-			"public class Consumer { void run() { Library item = new Library(1, |); Library.find('x', |); } }";
+			"public class Consumer { void run() { Library item = new Library(1, |); Library.find('x', |); Library.find(1, |); } }";
 		const constructorOffset = markedSource.indexOf("|");
-		const methodOffset = markedSource.lastIndexOf("|") - 1;
+		const methodMarker = markedSource.indexOf("|", constructorOffset + 1);
+		const methodOffset = methodMarker - 1;
+		const typedMethodOffset = markedSource.lastIndexOf("|");
 		const source = markedSource.replaceAll("|", "");
 		try {
 			workspace.updateFile(path, source);
@@ -167,6 +322,13 @@ describe.each<BackendKind>([
 			]);
 			expect(method?.activeParameter).toBe(1);
 			expect(method?.activeSignature).toBe(1);
+
+			const typedMethod = workspace.signatureHelp(
+				path,
+				source,
+				typedMethodOffset - 2,
+			);
+			expect(typedMethod?.activeSignature).toBe(0);
 		} finally {
 			workspace.dispose();
 		}
@@ -257,6 +419,52 @@ describe.each<BackendKind>([
 			workspace.removeMetadataObject("User");
 			expect(workspace.inferExpressionType(path, fieldUse)).toBeUndefined();
 			expect(workspace.definitionAt(path, fieldUse)).toBeUndefined();
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("completes metadata-backed SOQL objects and fields", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Query { void run() { List<Account> rows = [SELECT Na FROM Account]; } }";
+		try {
+			workspace.updateFile(path, source);
+			workspace.updateMetadataObject({
+				name: "Account",
+				fields: [
+					{
+						name: "Name",
+						metadataType: "Text",
+						referenceTo: [],
+						file: "/schema/Account/Name.xml",
+						offset: 1,
+					},
+				],
+			});
+			workspace.updateMetadataObject({
+				name: "User",
+				fields: [],
+			});
+			const fieldOffset = source.indexOf("Na") + 2;
+			expect(workspace.completionAt(path, source, fieldOffset)).toEqual({
+				context: "soql-field",
+				replace: [fieldOffset - 2, fieldOffset],
+				items: [{ label: "Name", kind: "field" }],
+			});
+			const objectSource =
+				"class Query { void run() { List<Account> rows = [SELECT Name FROM Ac]; } }";
+			const objectOffset = objectSource.lastIndexOf("Ac") + 2;
+			expect(workspace.completionAt(path, objectSource, objectOffset)).toEqual({
+				context: "soql-object",
+				replace: [objectOffset - 2, objectOffset],
+				items: [
+					{ label: "Account", kind: "object" },
+					{ label: "User", kind: "object" },
+				],
+			});
 		} finally {
 			workspace.dispose();
 		}

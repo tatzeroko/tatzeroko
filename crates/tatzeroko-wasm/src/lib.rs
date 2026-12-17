@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
-    MetadataField, MetadataObject, ProjectSpec, WorkspaceIndex, WorkspaceLayout,
+    DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec, WorkspaceIndex,
+    WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -263,6 +264,30 @@ struct JsDefinitionLocation {
     offset: u32,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSourceHover {
+    definition: JsDefinitionLocation,
+    contents: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsUpdateReport {
+    kind: String,
+    changed_types: u32,
+    invalidated_bodies: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsDependencyStats {
+    bodies: u32,
+    edges: u32,
+    reverse_entries: u32,
+    memory_bytes: usize,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct JsSoqlPlaceInput {
@@ -317,6 +342,24 @@ struct JsSignatureHelp {
     signatures: Vec<JsSemanticSignature>,
     active_signature: u32,
     active_parameter: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCompletionItem {
+    label: String,
+    kind: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCompletionResult {
+    context: String,
+    replace_offset: u32,
+    replace_length: u32,
+    items: Vec<JsCompletionItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unresolved: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -718,6 +761,81 @@ pub struct SemanticWorkspace {
     index: WorkspaceIndex,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceLayoutInput {
+    projects: Vec<ProjectInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectInput {
+    root: String,
+    #[serde(default)]
+    namespace: String,
+    #[serde(default)]
+    units: Vec<PackageUnitInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackageUnitInput {
+    root: String,
+    package_name: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<DependencyInput>,
+    #[serde(default)]
+    transitive_dependencies: bool,
+    #[serde(default)]
+    package_ids: Vec<String>,
+    #[serde(default)]
+    version_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DependencyInput {
+    #[serde(default)]
+    name: String,
+    package_id: Option<String>,
+    version_id: Option<String>,
+}
+
+impl From<WorkspaceLayoutInput> for WorkspaceLayout {
+    fn from(input: WorkspaceLayoutInput) -> Self {
+        Self {
+            projects: input
+                .projects
+                .into_iter()
+                .map(|project| ProjectSpec {
+                    root: project.root,
+                    namespace: project.namespace,
+                    units: project
+                        .units
+                        .into_iter()
+                        .map(|unit| PackageUnit {
+                            root: unit.root,
+                            package_name: unit.package_name,
+                            dependencies: unit
+                                .dependencies
+                                .into_iter()
+                                .map(|dependency| DependencySpec {
+                                    name: dependency.name,
+                                    package_id: dependency.package_id,
+                                    version_id: dependency.version_id,
+                                })
+                                .collect(),
+                            transitive_dependencies: unit.transitive_dependencies,
+                            package_ids: unit.package_ids,
+                            version_ids: unit.version_ids,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[wasm_bindgen]
 impl SemanticWorkspace {
     /// Creates an index scoped to one Salesforce project root.
@@ -734,24 +852,72 @@ impl SemanticWorkspace {
         }
     }
 
+    /// Replaces the initially empty project layout with host-scanned data.
+    ///
+    /// The JSON fields use camelCase and match the native workspace layout
+    /// contract. Files should be indexed after setting the layout.
+    ///
+    /// # Errors
+    ///
+    /// When the layout JSON is invalid.
+    #[wasm_bindgen(js_name = setLayout)]
+    pub fn set_layout(&mut self, layout_json: &str) -> Result<(), JsError> {
+        let input: WorkspaceLayoutInput = serde_json::from_str(layout_json)
+            .map_err(|error| JsError::new(&format!("invalid workspace layout: {error}")))?;
+        self.index.set_layout(input.into());
+        Ok(())
+    }
+
     /// Replaces or adds one Apex source file.
     ///
     /// # Errors
     ///
     /// When the text is 4 GiB or longer.
     #[wasm_bindgen(js_name = updateFile)]
-    pub fn update_file(&mut self, path: &str, text: &str) -> Result<(), JsError> {
+    pub fn update_file(&mut self, path: &str, text: &str) -> Result<String, JsError> {
         if u32::try_from(text.len()).is_err() {
             return Err(JsError::new("text too long"));
         }
-        self.index.update_file(path, text);
-        Ok(())
+        let report = self.index.update_file(path, text);
+        serde_json::to_string(&JsUpdateReport {
+            kind: format!("{:?}", report.kind),
+            changed_types: report.changed_types.len() as u32,
+            invalidated_bodies: report.invalidated_bodies.len() as u32,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Removes a file from the semantic workspace.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the update report fails.
     #[wasm_bindgen(js_name = removeFile)]
-    pub fn remove_file(&mut self, path: &str) {
-        self.index.remove_file(path);
+    pub fn remove_file(&mut self, path: &str) -> Result<String, JsError> {
+        let report = self.index.remove_file(path);
+        serde_json::to_string(&JsUpdateReport {
+            kind: format!("{:?}", report.kind),
+            changed_types: report.changed_types.len() as u32,
+            invalidated_bodies: report.invalidated_bodies.len() as u32,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Returns retained typed dependency graph sizes as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the statistics fails.
+    #[wasm_bindgen(js_name = dependencyStats)]
+    pub fn dependency_stats(&self) -> Result<String, JsError> {
+        let stats = self.index.dependency_stats();
+        serde_json::to_string(&JsDependencyStats {
+            bodies: stats.bodies as u32,
+            edges: stats.edges as u32,
+            reverse_entries: stats.reverse_entries as u32,
+            memory_bytes: stats.memory_bytes,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Replaces one Salesforce object from host-provided metadata facts.
@@ -760,17 +926,16 @@ impl SemanticWorkspace {
     ///
     /// When `object` is not valid metadata JSON.
     #[wasm_bindgen(js_name = updateMetadataObject)]
-    pub fn update_metadata_object(&mut self, object: &str) -> Result<(), JsError> {
+    pub fn update_metadata_object(&mut self, object: &str) -> Result<u32, JsError> {
         let object: JsMetadataObject =
             serde_json::from_str(object).map_err(|error| JsError::new(&error.to_string()))?;
-        self.index.update_metadata_object(object.into());
-        Ok(())
+        Ok(self.index.update_metadata_object(object.into()).len() as u32)
     }
 
     /// Removes one host-provided Salesforce object.
     #[wasm_bindgen(js_name = removeMetadataObject)]
-    pub fn remove_metadata_object(&mut self, name: &str) {
-        self.index.remove_metadata_object(name);
+    pub fn remove_metadata_object(&mut self, name: &str) -> u32 {
+        self.index.remove_metadata_object(name).len() as u32
     }
 
     /// Infers an expression type at a UTF-16 offset, when known.
@@ -829,6 +994,61 @@ impl SemanticWorkspace {
         serde_json::to_string(&help)
             .map(Some)
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds completion items at an inline SOQL or source-member position.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the result fails.
+    #[wasm_bindgen(js_name = completionAt)]
+    pub fn completion_at(
+        &self,
+        path: &str,
+        text: &str,
+        offset: u32,
+    ) -> Result<Option<String>, JsError> {
+        let Some(result) = self.index.completion_at(path, text, offset) else {
+            return Ok(None);
+        };
+        let result = JsCompletionResult {
+            context: result.context.to_owned(),
+            replace_offset: result.replace_offset,
+            replace_length: result.replace_length,
+            items: result
+                .items
+                .into_iter()
+                .map(|item| JsCompletionItem {
+                    label: item.label,
+                    kind: item.kind.to_owned(),
+                })
+                .collect(),
+            unresolved: result.unresolved,
+        };
+        serde_json::to_string(&result)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds source-symbol hover at a uniquely resolved name as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the hover fails.
+    #[wasm_bindgen(js_name = sourceHoverAt)]
+    pub fn source_hover_at(&self, path: &str, offset: u32) -> Result<Option<String>, JsError> {
+        let Some(hover) = self.index.source_hover_at(path, offset) else {
+            return Ok(None);
+        };
+        serde_json::to_string(&JsSourceHover {
+            definition: JsDefinitionLocation {
+                file: hover.definition.file,
+                offset: hover.definition.offset,
+            },
+            contents: hover.contents,
+        })
+        .map(Some)
+        .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Finds a unique source definition at a UTF-16 offset as serialized JSON.

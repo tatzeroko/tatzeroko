@@ -54,6 +54,53 @@ pub(super) struct MetadataIndex {
 }
 
 impl MetadataIndex {
+    pub(super) fn object_names(&self) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .objects
+            .values()
+            .map(|object| object.name.clone())
+            .collect();
+        names.sort_unstable_by_key(|name| name.to_ascii_lowercase());
+        names
+    }
+
+    pub(super) fn field_names(&self, object: &str) -> Option<Vec<String>> {
+        let object = self.object(object)?;
+        let mut names: Vec<_> = object
+            .fields
+            .iter()
+            .flat_map(|field| {
+                field
+                    .relationship_name
+                    .as_ref()
+                    .into_iter()
+                    .chain(std::iter::once(&field.name))
+            })
+            .cloned()
+            .collect();
+        names.sort_unstable_by_key(|name| name.to_ascii_lowercase());
+        names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+        Some(names)
+    }
+
+    pub(super) fn child_relationship_names(&self, parent: &str) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .objects
+            .values()
+            .flat_map(|object| object.fields.iter())
+            .filter(|field| {
+                field
+                    .reference_to
+                    .iter()
+                    .any(|target| target.eq_ignore_ascii_case(parent))
+            })
+            .filter_map(|field| field.relationship_name.clone())
+            .collect();
+        names.sort_unstable_by_key(|name| name.to_ascii_lowercase());
+        names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+        names
+    }
+
     pub(super) fn update(&mut self, object: MetadataObject) -> Option<MetadataObject> {
         let object_key = object.name.to_ascii_lowercase();
         let mut field_index = HashMap::with_capacity(object.fields.len());

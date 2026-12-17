@@ -3,7 +3,7 @@
 use crate::positions::{CallSyntax, position_syntax};
 use crate::semantic::MemberKind;
 use crate::semantic_db::{
-    BodyNameResolution, DefinitionLocation, MemberResolution, WorkspaceIndex,
+    BodyNameResolution, DefinitionLocation, MemberResolution, TypeRef, WorkspaceIndex,
 };
 use crate::syntax::Document;
 use crate::syntax::kinds::SyntaxKind::{CALL_EXPR, FIELD_EXPR};
@@ -55,10 +55,13 @@ impl WorkspaceIndex {
             return None;
         }
 
-        let active_signature = candidates
+        let fallback_signature = candidates
             .iter()
             .position(|candidate| candidate.member.params.len() > call.active_parameter as usize)
             .unwrap_or(0);
+        let active_signature = self
+            .preferred_signature(body, &document, &call, &candidates)
+            .unwrap_or(fallback_signature);
         let signatures: Vec<_> = candidates
             .iter()
             .filter_map(|candidate| self.format_signature(candidate))
@@ -71,6 +74,45 @@ impl WorkspaceIndex {
             active_signature: u32::try_from(active_signature).unwrap_or(0),
             active_parameter: call.active_parameter,
         })
+    }
+
+    fn preferred_signature(
+        &self,
+        body: &super::BodyKey,
+        document: &Document,
+        call: &CallSyntax,
+        candidates: &[MemberResolution],
+    ) -> Option<usize> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let open = document.utf16.to_utf16(call.open);
+        let (call_index, _) = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(index, expression)| {
+                expression.kind == CALL_EXPR
+                    && positions.expression_ranges[*index].0 <= open
+                    && open < positions.expression_ranges[*index].1
+            })
+            .min_by_key(|(index, _)| {
+                let (start, end) = positions.expression_ranges[*index];
+                end - start
+            })?;
+        let argument_types: Vec<Option<TypeRef>> = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(_, expression)| expression.parent == Some(call_index as u32))
+            .skip(1)
+            .map(|(index, _)| self.infer_expression_node(body, index, 0))
+            .collect();
+        self.preferred_candidate_index(candidates, &argument_types, &body.owner)
     }
 
     fn body_for_call<'a>(

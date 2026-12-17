@@ -6,11 +6,12 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
+use serde::Deserialize;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
-    DefinitionLocation, MetadataField, MetadataObject, ProjectSpec, ReferenceLocation,
-    WorkspaceIndex, WorkspaceLayout,
+    DefinitionLocation, DependencySpec, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
+    ReferenceLocation, SourceHover, UpdateReport, WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 
@@ -775,6 +776,81 @@ pub struct SemanticWorkspace {
     index: WorkspaceIndex,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceLayoutInput {
+    projects: Vec<ProjectInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectInput {
+    root: String,
+    #[serde(default)]
+    namespace: String,
+    #[serde(default)]
+    units: Vec<PackageUnitInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackageUnitInput {
+    root: String,
+    package_name: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<DependencyInput>,
+    #[serde(default)]
+    transitive_dependencies: bool,
+    #[serde(default)]
+    package_ids: Vec<String>,
+    #[serde(default)]
+    version_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DependencyInput {
+    #[serde(default)]
+    name: String,
+    package_id: Option<String>,
+    version_id: Option<String>,
+}
+
+impl From<WorkspaceLayoutInput> for WorkspaceLayout {
+    fn from(input: WorkspaceLayoutInput) -> Self {
+        Self {
+            projects: input
+                .projects
+                .into_iter()
+                .map(|project| ProjectSpec {
+                    root: project.root,
+                    namespace: project.namespace,
+                    units: project
+                        .units
+                        .into_iter()
+                        .map(|unit| PackageUnit {
+                            root: unit.root,
+                            package_name: unit.package_name,
+                            dependencies: unit
+                                .dependencies
+                                .into_iter()
+                                .map(|dependency| DependencySpec {
+                                    name: dependency.name,
+                                    package_id: dependency.package_id,
+                                    version_id: dependency.version_id,
+                                })
+                                .collect(),
+                            transitive_dependencies: unit.transitive_dependencies,
+                            package_ids: unit.package_ids,
+                            version_ids: unit.version_ids,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
 /// A source definition location in UTF-16 code units.
 #[napi(object)]
 pub struct JsDefinitionLocation {
@@ -824,6 +900,63 @@ pub struct JsSignatureHelp {
     pub active_signature: u32,
     /// Zero-based parameter at the query offset.
     pub active_parameter: u32,
+}
+
+/// One source or metadata completion item.
+#[napi(object)]
+pub struct JsCompletionItem {
+    /// API name to insert.
+    pub label: String,
+    /// Completion category.
+    pub kind: String,
+}
+
+/// Completion at an inline SOQL or source-member position.
+#[napi(object)]
+pub struct JsCompletionResult {
+    /// `soql-object` or `soql-field`.
+    pub context: String,
+    /// UTF-16 replacement start.
+    pub replace_offset: u32,
+    /// UTF-16 replacement width.
+    pub replace_length: u32,
+    /// Deterministically ordered candidates.
+    pub items: Vec<JsCompletionItem>,
+    /// Missing metadata object, when the syntax was understood.
+    pub unresolved: Option<String>,
+}
+
+/// Source-symbol hover from the shared resolver.
+#[napi(object)]
+pub struct JsSourceHover {
+    /// Declaration selected by the resolver.
+    pub definition: JsDefinitionLocation,
+    /// Conservative display text.
+    pub contents: String,
+}
+
+/// Incremental update scope and invalidation counts.
+#[napi(object)]
+pub struct JsUpdateReport {
+    /// `unchanged`, `positionsOnly`, `semanticChange` or `removed`.
+    pub kind: String,
+    /// Changed source type identities.
+    pub changed_types: u32,
+    /// Bodies whose semantic answers require recomputation.
+    pub invalidated_bodies: u32,
+}
+
+/// Retained dependency graph sizes.
+#[napi(object)]
+pub struct JsDependencyStats {
+    /// Indexed executable bodies.
+    pub bodies: u32,
+    /// Forward dependency edges.
+    pub edges: u32,
+    /// Reverse dependency memberships.
+    pub reverse_entries: u32,
+    /// Estimated retained graph capacity.
+    pub memory_bytes: f64,
 }
 
 /// A host-fed Salesforce metadata field.
@@ -896,6 +1029,23 @@ impl SemanticWorkspace {
         }
     }
 
+    /// Replaces the initially empty project layout with host-scanned data.
+    ///
+    /// The JSON fields use camelCase and match the native workspace layout
+    /// contract. Files should be indexed after setting the layout.
+    ///
+    /// # Errors
+    ///
+    /// When the layout JSON is invalid.
+    #[napi(js_name = "setLayout")]
+    #[allow(clippy::needless_pass_by_value)] // napi-rs requires owned JS strings at this boundary.
+    pub fn set_layout(&mut self, layout_json: String) -> Result<()> {
+        let input: WorkspaceLayoutInput = serde_json::from_str(&layout_json)
+            .map_err(|error| Error::from_reason(format!("invalid workspace layout: {error}")))?;
+        self.index.set_layout(input.into());
+        Ok(())
+    }
+
     /// Replaces or adds one Apex source file.
     ///
     /// # Errors
@@ -903,31 +1053,46 @@ impl SemanticWorkspace {
     /// When the text is 4 GiB or longer.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn update_file(&mut self, path: String, text: String) -> Result<()> {
+    pub fn update_file(&mut self, path: String, text: String) -> Result<JsUpdateReport> {
         check_length(&text)?;
-        self.index.update_file(&path, &text);
-        Ok(())
+        Ok(js_update_report(self.index.update_file(&path, &text)))
     }
 
     /// Removes a file from the semantic workspace.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn remove_file(&mut self, path: String) {
-        self.index.remove_file(&path);
+    pub fn remove_file(&mut self, path: String) -> JsUpdateReport {
+        js_update_report(self.index.remove_file(&path))
+    }
+
+    /// Returns retained typed dependency graph sizes.
+    #[napi]
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn dependency_stats(&self) -> JsDependencyStats {
+        let stats = self.index.dependency_stats();
+        JsDependencyStats {
+            bodies: stats.bodies as u32,
+            edges: stats.edges as u32,
+            reverse_entries: stats.reverse_entries as u32,
+            memory_bytes: stats.memory_bytes as f64,
+        }
     }
 
     /// Replaces one Salesforce object from host-provided metadata facts.
     #[napi]
-    pub fn update_metadata_object(&mut self, object: JsMetadataObject) {
-        self.index.update_metadata_object(metadata_object(object));
+    pub fn update_metadata_object(&mut self, object: JsMetadataObject) -> u32 {
+        self.index
+            .update_metadata_object(metadata_object(object))
+            .len() as u32
     }
 
     /// Removes one host-provided Salesforce object.
     #[napi]
     // napi-rs converts the JavaScript string into an owned `String`.
     #[allow(clippy::needless_pass_by_value)]
-    pub fn remove_metadata_object(&mut self, name: String) {
-        self.index.remove_metadata_object(&name);
+    pub fn remove_metadata_object(&mut self, name: String) -> u32 {
+        self.index.remove_metadata_object(&name).len() as u32
     }
 
     /// Infers an expression type at a UTF-16 offset, when known.
@@ -962,6 +1127,31 @@ impl SemanticWorkspace {
         self.index
             .signature_help_at(&path, &text, offset)
             .map(js_signature_help)
+    }
+
+    /// Finds metadata-backed completion items at an inline SOQL position.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn completion_at(
+        &self,
+        path: String,
+        text: String,
+        offset: u32,
+    ) -> Option<JsCompletionResult> {
+        self.index
+            .completion_at(&path, &text, offset)
+            .map(js_completion)
+    }
+
+    /// Finds source-symbol hover at a uniquely resolved name.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn source_hover_at(&self, path: String, offset: u32) -> Option<JsSourceHover> {
+        self.index
+            .source_hover_at(&path, offset)
+            .map(js_source_hover)
     }
 
     /// Finds a unique source definition at a UTF-16 offset.
@@ -1023,6 +1213,39 @@ fn js_signature_help(help: tatzeroko_core::semantic_db::SignatureHelp) -> JsSign
             .collect(),
         active_signature: help.active_signature,
         active_parameter: help.active_parameter,
+    }
+}
+
+fn js_completion(result: tatzeroko_core::semantic_db::CompletionResult) -> JsCompletionResult {
+    JsCompletionResult {
+        context: result.context.to_owned(),
+        replace_offset: result.replace_offset,
+        replace_length: result.replace_length,
+        items: result
+            .items
+            .into_iter()
+            .map(|item| JsCompletionItem {
+                label: item.label,
+                kind: item.kind.to_owned(),
+            })
+            .collect(),
+        unresolved: result.unresolved,
+    }
+}
+
+fn js_source_hover(hover: SourceHover) -> JsSourceHover {
+    JsSourceHover {
+        definition: js_definition(hover.definition),
+        contents: hover.contents,
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn js_update_report(report: UpdateReport) -> JsUpdateReport {
+    JsUpdateReport {
+        kind: format!("{:?}", report.kind),
+        changed_types: report.changed_types.len() as u32,
+        invalidated_bodies: report.invalidated_bodies.len() as u32,
     }
 }
 

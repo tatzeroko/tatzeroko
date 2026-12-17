@@ -347,14 +347,16 @@ export type ApexDocuments = {
 
 /** Experimental project-local Rust semantic query workspace. */
 export type SemanticWorkspace = {
+	/** Replaces the initially empty project layout; set before indexing files. */
+	setLayout(layout: NativeWorkspaceLayout): void;
 	/** Replaces or adds one Apex source file. */
-	updateFile(path: string, text: string): void;
+	updateFile(path: string, text: string): SemanticUpdateReport;
 	/** Removes a file and its indexed answers. */
-	removeFile(path: string): void;
+	removeFile(path: string): SemanticUpdateReport;
 	/** Replaces one host-fed Salesforce object and its fields. */
-	updateMetadataObject(object: NativeMetadataObject): void;
+	updateMetadataObject(object: NativeMetadataObject): number;
 	/** Removes one host-fed Salesforce object. */
-	removeMetadataObject(name: string): void;
+	removeMetadataObject(name: string): number;
 	/** Resolves a previously parsed SOQL place from supplied metadata facts. */
 	resolveSoqlPlace(place: SoqlPlace): SoqlResolution | undefined;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
@@ -375,6 +377,16 @@ export type SemanticWorkspace = {
 		offset: number,
 		includeDeclaration?: boolean,
 	): ReadonlyArray<ReferenceLocation> | undefined;
+	/** Metadata-backed completion for supported inline SOQL positions. */
+	completionAt(
+		path: string,
+		text: string,
+		offset: number,
+	): CompletionResult | undefined;
+	/** Source-symbol hover from the shared Rust resolver. */
+	sourceHoverAt(path: string, offset: number): SourceHover | undefined;
+	/** Retained typed dependency graph sizes. */
+	dependencyStats(): DependencyStats;
 	/** Releases retained workspace state; required for WebAssembly. */
 	dispose(): void;
 };
@@ -387,11 +399,82 @@ export type SemanticSignature = {
 	readonly declaration: DefinitionLocation;
 };
 
+/** One package dependency in the host-scanned Salesforce workspace. */
+export type NativeDependencySpec = {
+	readonly name: string;
+	readonly packageId?: string;
+	readonly versionId?: string;
+};
+
+/** One package directory in the host-scanned workspace. */
+export type NativePackageUnit = {
+	readonly root: string;
+	readonly packageName?: string;
+	readonly dependencies: ReadonlyArray<NativeDependencySpec>;
+	readonly transitiveDependencies?: boolean;
+	readonly packageIds?: ReadonlyArray<string>;
+	readonly versionIds?: ReadonlyArray<string>;
+};
+
+/** One Salesforce project and its package directories. */
+export type NativeProjectSpec = {
+	readonly root: string;
+	readonly namespace: string;
+	readonly units: ReadonlyArray<NativePackageUnit>;
+};
+
+/** Host-scanned project/package visibility facts for the Rust workspace. */
+export type NativeWorkspaceLayout = {
+	readonly projects: ReadonlyArray<NativeProjectSpec>;
+};
+
 /** Source overloads and active argument at a call. */
 export type SignatureHelp = {
 	readonly signatures: ReadonlyArray<SemanticSignature>;
 	readonly activeSignature: number;
 	readonly activeParameter: number;
+};
+
+/** One metadata-backed completion item. */
+export type CompletionItem = {
+	readonly label: string;
+	readonly kind:
+		| "object"
+		| "field"
+		| "relationship"
+		| "property"
+		| "enum"
+		| "constructor"
+		| "method";
+};
+
+/** Metadata-backed completion at an inline SOQL position. */
+export type CompletionResult = {
+	readonly context: "soql-object" | "soql-field" | "source-member";
+	readonly replace: TextRange;
+	readonly items: ReadonlyArray<CompletionItem>;
+	readonly unresolved?: string;
+};
+
+/** Source-symbol hover from an indexed source declaration. */
+export type SourceHover = {
+	readonly definition: DefinitionLocation;
+	readonly contents: string;
+};
+
+/** Scope of one incremental source update. */
+export type SemanticUpdateReport = {
+	readonly kind: string;
+	readonly changedTypes: number;
+	readonly invalidatedBodies: number;
+};
+
+/** Retained typed dependency graph sizes. */
+export type DependencyStats = {
+	readonly bodies: number;
+	readonly edges: number;
+	readonly reverseEntries: number;
+	readonly memoryBytes: number;
 };
 
 /** SOQL metadata hover and definition from the Rust workspace database. */
@@ -443,8 +526,11 @@ export type Backend = {
 	createFactsExtractor(threads?: number): FactsExtractor;
 	/** An empty store; with `verify`, every edit is checked against a fresh parse. */
 	createDocuments(verify?: boolean): ApexDocuments;
-	/** Creates an experimental Rust semantic workspace under one project root. */
-	createSemanticWorkspace(root: string): SemanticWorkspace;
+	/** Creates an experimental Rust semantic workspace from host workspace data. */
+	createSemanticWorkspace(
+		root: string,
+		layout?: NativeWorkspaceLayout,
+	): SemanticWorkspace;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
@@ -516,10 +602,11 @@ type AddonExports = {
 	SemanticWorkspace: new (
 		root: string,
 	) => {
-		updateFile(path: string, text: string): void;
-		removeFile(path: string): void;
-		updateMetadataObject(object: NativeMetadataObject): void;
-		removeMetadataObject(name: string): void;
+		setLayout(layoutJson: string): void;
+		updateFile(path: string, text: string): JsUpdateReport;
+		removeFile(path: string): JsUpdateReport;
+		updateMetadataObject(object: NativeMetadataObject): number;
+		removeMetadataObject(name: string): number;
 		resolveSoqlPlace(place: SoqlPlace): SoqlResolution | null;
 		inferExpressionType(path: string, offset: number): string | null;
 		estimatedOwnedCapacityBytes(): number;
@@ -534,6 +621,13 @@ type AddonExports = {
 			offset: number,
 			includeDeclaration: boolean,
 		): JsReferenceLocation[] | null;
+		completionAt(
+			path: string,
+			text: string,
+			offset: number,
+		): JsCompletionResult | null;
+		sourceHoverAt(path: string, offset: number): JsSourceHover | null;
+		dependencyStats(): JsDependencyStats;
 	};
 };
 
@@ -591,10 +685,11 @@ type WasmExports = {
 	SemanticWorkspace: new (
 		root: string,
 	) => {
-		updateFile(path: string, text: string): void;
-		removeFile(path: string): void;
-		updateMetadataObject(object: string): void;
-		removeMetadataObject(name: string): void;
+		setLayout(layoutJson: string): void;
+		updateFile(path: string, text: string): string;
+		removeFile(path: string): string;
+		updateMetadataObject(object: string): number;
+		removeMetadataObject(name: string): number;
 		resolveSoqlPlace(place: string): string | undefined;
 		inferExpressionType(path: string, offset: number): string | undefined;
 		estimatedOwnedCapacityBytes(): number;
@@ -609,9 +704,32 @@ type WasmExports = {
 			offset: number,
 			includeDeclaration: boolean,
 		): string | undefined;
+		completionAt(
+			path: string,
+			text: string,
+			offset: number,
+		): string | undefined;
+		sourceHoverAt(path: string, offset: number): string | undefined;
+		dependencyStats(): string;
 		free(): void;
 	};
 };
+
+type JsCompletionResult = {
+	context: "soql-object" | "soql-field" | "source-member";
+	replaceOffset: number;
+	replaceLength: number;
+	items: ReadonlyArray<CompletionItem>;
+	unresolved?: string;
+};
+
+type JsSourceHover = {
+	definition: DefinitionLocation;
+	contents: string;
+};
+
+type JsUpdateReport = SemanticUpdateReport;
+type JsDependencyStats = DependencyStats;
 
 /**
  * Loads one build from `artifacts`.
@@ -667,9 +785,14 @@ export function loadBackend(
 					dispose: () => {},
 				};
 			},
-			createSemanticWorkspace(root) {
+			createSemanticWorkspace(root, layout) {
 				const workspace = new addon.SemanticWorkspace(root);
+				if (layout) {
+					workspace.setLayout(JSON.stringify(layout));
+				}
 				return {
+					setLayout: (nextLayout) =>
+						workspace.setLayout(JSON.stringify(nextLayout)),
 					updateFile: (path, text) => workspace.updateFile(path, text),
 					removeFile: (path) => workspace.removeFile(path),
 					updateMetadataObject: (object) =>
@@ -696,6 +819,25 @@ export function loadBackend(
 					referencesAt: (path, offset, includeDeclaration = true) =>
 						workspace.referencesAt(path, offset, includeDeclaration) ??
 						undefined,
+					completionAt: (path, text, offset) => {
+						const result = workspace.completionAt(path, text, offset);
+						return result
+							? {
+									context: result.context,
+									replace: [
+										result.replaceOffset,
+										result.replaceOffset + result.replaceLength,
+									],
+									items: result.items,
+									...(result.unresolved
+										? { unresolved: result.unresolved }
+										: {}),
+								}
+							: undefined;
+					},
+					sourceHoverAt: (path, offset) =>
+						workspace.sourceHoverAt(path, offset) ?? undefined,
+					dependencyStats: () => workspace.dependencyStats(),
 					dispose: () => {},
 				};
 			},
@@ -791,11 +933,18 @@ export function loadBackend(
 				dispose: () => documents.free(),
 			};
 		},
-		createSemanticWorkspace(root) {
+		createSemanticWorkspace(root, layout) {
 			const workspace = new wasm.SemanticWorkspace(root);
+			if (layout) {
+				workspace.setLayout(JSON.stringify(layout));
+			}
 			return {
-				updateFile: (path, text) => workspace.updateFile(path, text),
-				removeFile: (path) => workspace.removeFile(path),
+				setLayout: (nextLayout) =>
+					workspace.setLayout(JSON.stringify(nextLayout)),
+				updateFile: (path, text) =>
+					JSON.parse(workspace.updateFile(path, text)) as SemanticUpdateReport,
+				removeFile: (path) =>
+					JSON.parse(workspace.removeFile(path)) as SemanticUpdateReport,
 				updateMetadataObject: (object) =>
 					workspace.updateMetadataObject(JSON.stringify(object)),
 				removeMetadataObject: (name) => workspace.removeMetadataObject(name),
@@ -831,6 +980,30 @@ export function loadBackend(
 						? undefined
 						: (JSON.parse(references) as ReadonlyArray<ReferenceLocation>);
 				},
+				completionAt: (path, text, offset) => {
+					const result = workspace.completionAt(path, text, offset);
+					if (result === undefined) {
+						return undefined;
+					}
+					const parsed = JSON.parse(result) as JsCompletionResult;
+					return {
+						context: parsed.context,
+						replace: [
+							parsed.replaceOffset,
+							parsed.replaceOffset + parsed.replaceLength,
+						],
+						items: parsed.items,
+						...(parsed.unresolved ? { unresolved: parsed.unresolved } : {}),
+					};
+				},
+				sourceHoverAt: (path, offset) => {
+					const hover = workspace.sourceHoverAt(path, offset);
+					return hover === undefined
+						? undefined
+						: (JSON.parse(hover) as SourceHover);
+				},
+				dependencyStats: () =>
+					JSON.parse(workspace.dependencyStats()) as DependencyStats,
 				dispose: () => workspace.free(),
 			};
 		},

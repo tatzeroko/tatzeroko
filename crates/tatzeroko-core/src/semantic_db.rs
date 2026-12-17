@@ -12,10 +12,12 @@ use crate::semantic::{
 };
 use crate::syntax::kinds::SyntaxKind::IDENT;
 
+mod completion;
 mod inference;
 mod metadata;
 mod signatures;
 
+pub use completion::{CompletionItem, CompletionResult};
 use metadata::MetadataIndex;
 pub use metadata::{ChildRelationship, MetadataField, MetadataObject};
 pub use signatures::{SemanticSignature, SignatureHelp};
@@ -153,6 +155,15 @@ pub struct DefinitionLocation {
     pub offset: u32,
 }
 
+/// Source symbol hover backed by the indexed declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceHover {
+    /// Declaration selected by the resolver.
+    pub definition: DefinitionLocation,
+    /// Conservative display text for the declaration.
+    pub contents: String,
+}
+
 /// Metadata-backed answer for one SOQL object, relationship or field place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SoqlResolution {
@@ -209,6 +220,19 @@ pub struct UpdateReport {
     pub invalidated_bodies: Vec<BodyKey>,
 }
 
+/// Retained dependency graph sizes used to judge incremental overhead.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DependencyStats {
+    /// Indexed executable bodies.
+    pub bodies: usize,
+    /// Forward body-to-identity edges.
+    pub edges: usize,
+    /// Reverse identity-to-body entries.
+    pub reverse_entries: usize,
+    /// Estimated retained capacity for the graph.
+    pub memory_bytes: usize,
+}
+
 #[derive(Debug, Default)]
 struct NameInterner {
     ids: HashMap<String, NameId>,
@@ -245,10 +269,19 @@ struct FileState {
     declaration_positions: DeclarationPositions,
     bodies: LoweredBodies,
     body_names: HashMap<BodyId, Vec<NameId>>,
+    body_dependencies: HashMap<BodyId, Vec<DependencyKey>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct BodyId(usize);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum DependencyKey {
+    Name(NameId),
+    Type(TypeKey),
+    Member(MemberKey),
+    Metadata(String),
+}
 
 /// Estimated retained container and string capacities by workspace subsystem.
 ///
@@ -271,6 +304,8 @@ pub struct WorkspaceMemoryBreakdown {
     pub source_position_bytes: usize,
     /// Host-fed Salesforce objects, fields and relationships.
     pub metadata_bytes: usize,
+    /// Forward and reverse typed dependency edges.
+    pub dependency_bytes: usize,
     /// Retained semantic query caches (zero; none are currently stored).
     pub cached_result_bytes: usize,
     /// Sum of the owned-capacity estimates above.
@@ -292,7 +327,7 @@ pub struct WorkspaceIndex {
     files: HashMap<String, FileState>,
     body_ids: HashMap<Arc<BodyKey>, BodyId>,
     body_keys: Vec<Arc<BodyKey>>,
-    body_dependents: HashMap<NameId, HashSet<BodyId>>,
+    dependencies: HashMap<DependencyKey, HashSet<BodyId>>,
     metadata: MetadataIndex,
 }
 
@@ -323,12 +358,13 @@ impl WorkspaceIndex {
     pub fn update_file(&mut self, path: &str, text: &str) -> UpdateReport {
         let path = normalize_path(path);
         let lowered = lower_file(&path, text);
-        self.replace_file(path, Some(lowered))
+        self.replace_file(&path, Some(lowered))
     }
 
     /// Removes a source file and invalidates bodies that depended on its names.
     pub fn remove_file(&mut self, path: &str) -> UpdateReport {
-        self.replace_file(normalize_path(path), None)
+        let path = normalize_path(path);
+        self.replace_file(&path, None)
     }
 
     /// Replaces one host-fed Salesforce object and returns bodies mentioning
@@ -340,17 +376,13 @@ impl WorkspaceIndex {
         let mut invalidated = HashSet::new();
         for changed in previous.iter().chain(current) {
             for name in metadata_names(changed) {
-                if let Some(name_id) = self.names.lookup(name)
-                    && let Some(bodies) = self.body_dependents.get(&name_id)
-                {
-                    invalidated.extend(bodies.iter().filter_map(|id| self.body_keys.get(id.0)));
-                }
+                self.invalidate_dependency(
+                    &DependencyKey::Metadata(name.to_ascii_lowercase()),
+                    &mut invalidated,
+                );
             }
         }
-        let mut keys: Vec<_> = invalidated
-            .into_iter()
-            .map(|key| key.as_ref().clone())
-            .collect();
+        let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
         keys.dedup();
         keys
@@ -364,16 +396,12 @@ impl WorkspaceIndex {
         };
         let mut invalidated = HashSet::new();
         for name in metadata_names(&removed) {
-            if let Some(name_id) = self.names.lookup(name)
-                && let Some(bodies) = self.body_dependents.get(&name_id)
-            {
-                invalidated.extend(bodies.iter().filter_map(|id| self.body_keys.get(id.0)));
-            }
+            self.invalidate_dependency(
+                &DependencyKey::Metadata(name.to_ascii_lowercase()),
+                &mut invalidated,
+            );
         }
-        let mut keys: Vec<_> = invalidated
-            .into_iter()
-            .map(|key| key.as_ref().clone())
-            .collect();
+        let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
         keys.dedup();
         keys
@@ -451,6 +479,71 @@ impl WorkspaceIndex {
             SoqlPlace::Other => return None,
         };
         Some(SoqlResolution { definition, hover })
+    }
+
+    /// Lists completion items for a supported SOQL or source-member position.
+    #[must_use]
+    pub fn completion_at(
+        &self,
+        file: &str,
+        text: &str,
+        offset: u32,
+    ) -> Option<crate::semantic_db::CompletionResult> {
+        self.metadata_completion_at(file, text, offset)
+            .or_else(|| self.source_completion_at(file, text, offset))
+    }
+
+    /// Finds source-member hover at a uniquely resolved body name.
+    #[must_use]
+    pub fn source_hover_at(&self, file: &str, offset: u32) -> Option<SourceHover> {
+        let file = normalize_path(file);
+        let state = self.files.get(&file)?;
+        for (body, hir) in &state.bodies.bodies {
+            let positions = state.bodies.positions.get(body)?;
+            let Some(question) = body_name_question_at(hir, positions, offset) else {
+                continue;
+            };
+            let (definition, contents) = match self.resolve_body_name(body, question) {
+                BodyNameResolution::Members(members) if members.len() == 1 => {
+                    let member = &members[0];
+                    let offset = *self
+                        .files
+                        .get(&member.owner.file)?
+                        .declaration_positions
+                        .members
+                        .get(&member.member.key)?;
+                    (
+                        DefinitionLocation {
+                            file: member.owner.file.clone(),
+                            offset,
+                        },
+                        format_member_hover(member),
+                    )
+                }
+                BodyNameResolution::Types(types) if types.len() == 1 => {
+                    let candidate = &types[0];
+                    let offset = *self
+                        .files
+                        .get(&candidate.key.file)?
+                        .declaration_positions
+                        .types
+                        .get(&candidate.key)?;
+                    (
+                        DefinitionLocation {
+                            file: candidate.key.file.clone(),
+                            offset,
+                        },
+                        format!("type {}", candidate.key.qualified_name.join(".")),
+                    )
+                }
+                _ => continue,
+            };
+            return Some(SourceHover {
+                definition,
+                contents,
+            });
+        }
+        None
     }
 
     /// Replaces project configuration; all body answers must be reconsidered.
@@ -805,27 +898,29 @@ impl WorkspaceIndex {
         if parts.len() == 1
             && let Some(scope) = scope
         {
-            let mut nested_path = scope.qualified_name.clone();
-            nested_path.push(parts[0].clone());
-            let nested: Vec<_> = self
-                .by_name
-                .get(&wanted)
-                .into_iter()
-                .flatten()
-                .filter_map(|&id| self.type_record(id).map(|candidate| (id, candidate)))
-                .filter(|(_, candidate)| {
-                    scope.file == from_file
-                        && candidate.file == from_file
-                        && candidate.item.key.qualified_name == nested_path
-                })
-                .map(|(id, candidate)| TypeResolution {
-                    id,
-                    key: candidate.item.key.clone(),
-                    visibility: Visibility::Own,
-                })
-                .collect();
-            if !nested.is_empty() {
-                return nested;
+            for prefix_length in (0..=scope.qualified_name.len()).rev() {
+                let mut nested_path = scope.qualified_name[..prefix_length].to_vec();
+                nested_path.push(parts[0].clone());
+                let nested: Vec<_> = self
+                    .by_name
+                    .get(&wanted)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|&id| self.type_record(id).map(|candidate| (id, candidate)))
+                    .filter(|(_, candidate)| {
+                        scope.file == from_file
+                            && candidate.file == from_file
+                            && candidate.item.key.qualified_name == nested_path
+                    })
+                    .map(|(id, candidate)| TypeResolution {
+                        id,
+                        key: candidate.item.key.clone(),
+                        visibility: Visibility::Own,
+                    })
+                    .collect();
+                if !nested.is_empty() {
+                    return nested;
+                }
             }
         }
 
@@ -1019,6 +1114,26 @@ impl WorkspaceIndex {
         self.estimated_owned_capacity_breakdown().total_bytes
     }
 
+    /// Returns graph sizes without exposing dependency identity internals.
+    #[must_use]
+    pub fn dependency_stats(&self) -> DependencyStats {
+        DependencyStats {
+            bodies: self
+                .files
+                .values()
+                .map(|file| file.body_dependencies.len())
+                .sum(),
+            edges: self
+                .files
+                .values()
+                .flat_map(|file| file.body_dependencies.values())
+                .map(Vec::len)
+                .sum(),
+            reverse_entries: self.dependencies.values().map(HashSet::len).sum(),
+            memory_bytes: dependency_capacity(self),
+        }
+    }
+
     /// Estimates retained capacity, attributed to non-overlapping subsystems.
     #[must_use]
     pub fn estimated_owned_capacity_breakdown(&self) -> WorkspaceMemoryBreakdown {
@@ -1030,6 +1145,7 @@ impl WorkspaceIndex {
             index_bytes: index_capacity(self),
             source_position_bytes: source_position_capacity(self),
             metadata_bytes: self.metadata.owned_capacity_bytes(),
+            dependency_bytes: dependency_capacity(self),
             cached_result_bytes: 0,
             total_bytes: 0,
         };
@@ -1040,6 +1156,7 @@ impl WorkspaceIndex {
             + memory.index_bytes
             + memory.source_position_bytes
             + memory.metadata_bytes
+            + memory.dependency_bytes
             + memory.cached_result_bytes;
         memory
     }
@@ -1062,11 +1179,11 @@ impl WorkspaceIndex {
         FileItems { types }
     }
 
-    fn replace_file(&mut self, path: String, lowered: Option<LoweredFile>) -> UpdateReport {
+    fn replace_file(&mut self, path: &str, lowered: Option<LoweredFile>) -> UpdateReport {
         if let Some(lowered) = lowered.as_ref()
-            && self.file_semantics_match(&path, lowered)
+            && self.file_semantics_match(path, lowered)
         {
-            let Some(state) = self.files.get_mut(&path) else {
+            let Some(state) = self.files.get_mut(path) else {
                 return UpdateReport::default();
             };
             if state.declaration_positions == lowered.declarations.positions
@@ -1084,7 +1201,7 @@ impl WorkspaceIndex {
             };
         }
 
-        let old = self.files.remove(&path);
+        let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
             return UpdateReport::default();
         }
@@ -1105,15 +1222,22 @@ impl WorkspaceIndex {
         let file_was_removed = lowered.is_none();
         let position_changes = positions_changed(old.as_ref(), lowered.as_ref());
         let mut invalidated: HashSet<_> = body_changes.into_iter().collect();
+        let mut refresh = invalidated.clone();
         self.invalidate_name_dependents(changed_names, &mut invalidated);
+        self.invalidate_type_dependents(&changed_types, &mut invalidated);
+        refresh.extend(invalidated.iter().cloned());
 
         if let Some(old) = &old {
             self.remove_file_state(old);
         }
 
         if let Some(lowered) = lowered {
-            self.store_file(path, lowered);
+            self.store_file(path.to_owned(), lowered);
+            if let Some(state) = self.files.get(path) {
+                refresh.extend(state.bodies.bodies.keys().cloned());
+            }
         }
+        self.refresh_dependencies(&refresh);
 
         let mut invalidated_bodies: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut invalidated_bodies);
@@ -1211,35 +1335,53 @@ impl WorkspaceIndex {
     ) {
         for changed_name in changed_names {
             if let Some(name_id) = self.names.lookup(&changed_name) {
-                invalidated.extend(
-                    self.body_dependents
-                        .get(&name_id)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|body_id| {
-                            self.body_keys
-                                .get(body_id.0)
-                                .map(|key| key.as_ref().clone())
-                        }),
-                );
+                self.invalidate_dependency(&DependencyKey::Name(name_id), invalidated);
             }
         }
+    }
+
+    fn invalidate_type_dependents(
+        &self,
+        changed_types: &[TypeKey],
+        invalidated: &mut HashSet<BodyKey>,
+    ) {
+        for key in changed_types {
+            self.invalidate_dependency(&DependencyKey::Type(key.clone()), invalidated);
+        }
+    }
+
+    fn invalidate_dependency(
+        &self,
+        dependency: &DependencyKey,
+        invalidated: &mut HashSet<BodyKey>,
+    ) {
+        invalidated.extend(
+            self.dependencies
+                .get(dependency)
+                .into_iter()
+                .flatten()
+                .filter_map(|body_id| {
+                    self.body_keys
+                        .get(body_id.0)
+                        .map(|key| key.as_ref().clone())
+                }),
+        );
     }
 
     fn remove_file_state(&mut self, state: &FileState) {
         for id in &state.types {
             self.remove_type(*id);
         }
-        for (body, names) in &state.body_names {
-            for name in names {
-                let remove_entry = if let Some(dependents) = self.body_dependents.get_mut(name) {
+        for (body, dependencies) in &state.body_dependencies {
+            for dependency in dependencies {
+                let remove_entry = if let Some(dependents) = self.dependencies.get_mut(dependency) {
                     dependents.remove(body);
                     dependents.is_empty()
                 } else {
                     false
                 };
                 if remove_entry {
-                    self.body_dependents.remove(name);
+                    self.dependencies.remove(dependency);
                 }
             }
         }
@@ -1289,8 +1431,95 @@ impl WorkspaceIndex {
                 declaration_positions: lowered.declarations.positions,
                 bodies: lowered.bodies,
                 body_names,
+                body_dependencies: HashMap::new(),
             },
         );
+    }
+
+    fn refresh_dependencies(&mut self, bodies: &HashSet<BodyKey>) {
+        let body_ids: Vec<_> = bodies
+            .iter()
+            .filter_map(|body| {
+                self.body_ids
+                    .get(body)
+                    .copied()
+                    .map(|id| (id, body.clone()))
+            })
+            .collect();
+        for (body_id, body) in body_ids {
+            let old_dependencies = self
+                .files
+                .get(&body.owner.file)
+                .and_then(|state| state.body_dependencies.get(&body_id))
+                .cloned()
+                .unwrap_or_default();
+            for dependency in old_dependencies {
+                let remove_entry = if let Some(dependents) = self.dependencies.get_mut(&dependency)
+                {
+                    dependents.remove(&body_id);
+                    dependents.is_empty()
+                } else {
+                    false
+                };
+                if remove_entry {
+                    self.dependencies.remove(&dependency);
+                }
+            }
+
+            let next = self.dependencies_for_body(&body);
+            for dependency in &next {
+                self.dependencies
+                    .entry(dependency.clone())
+                    .or_default()
+                    .insert(body_id);
+            }
+            if let Some(state) = self.files.get_mut(&body.owner.file) {
+                state.body_dependencies.insert(body_id, next);
+            }
+        }
+    }
+
+    fn dependencies_for_body(&self, body: &BodyKey) -> Vec<DependencyKey> {
+        let Some(hir) = self.body_hir(body) else {
+            return Vec::new();
+        };
+        let mut dependencies = Vec::new();
+        for (question, name_use) in hir.names.iter().enumerate() {
+            let Some(name) = hir.symbol_text(name_use.name) else {
+                continue;
+            };
+            if let Some(name_id) = self.names.lookup(name) {
+                dependencies.push(DependencyKey::Metadata(name.to_ascii_lowercase()));
+                match self.resolve_body_name(body, question) {
+                    BodyNameResolution::Members(members) if members.len() == 1 => {
+                        dependencies.push(DependencyKey::Type(members[0].owner.clone()));
+                        dependencies.push(DependencyKey::Member(members[0].member.key.clone()));
+                    }
+                    BodyNameResolution::Types(types) if types.len() == 1 => {
+                        dependencies.push(DependencyKey::Type(types[0].key.clone()));
+                    }
+                    BodyNameResolution::Local(_) => {}
+                    BodyNameResolution::Members(_)
+                    | BodyNameResolution::Types(_)
+                    | BodyNameResolution::Unresolved => {
+                        if name_use.kind == BodyNameUseKind::Member {
+                            if let Some((owner, _)) =
+                                self.receiver_owner_for_question(body, question)
+                            {
+                                dependencies.push(DependencyKey::Type(owner));
+                            } else {
+                                dependencies.push(DependencyKey::Name(name_id));
+                            }
+                        } else {
+                            dependencies.push(DependencyKey::Name(name_id));
+                        }
+                    }
+                }
+            }
+        }
+        dependencies.sort_by_key(|dependency| format!("{dependency:?}"));
+        dependencies.dedup();
+        dependencies
     }
 
     fn register_body_names(&mut self, bodies: &LoweredBodies) -> HashMap<BodyId, Vec<NameId>> {
@@ -1308,12 +1537,6 @@ impl WorkspaceIndex {
                         mentions.push(name_id);
                     }
                 }
-            }
-            for name_id in &mentions {
-                self.body_dependents
-                    .entry(*name_id)
-                    .or_default()
-                    .insert(body_id);
             }
             body_names.insert(body_id, mentions);
         }
@@ -1374,6 +1597,25 @@ impl WorkspaceIndex {
     }
 
     fn visibility(
+        &self,
+        from_project: Option<&ProjectSpec>,
+        from_unit: Option<(usize, usize)>,
+        candidate_file: &str,
+        candidate: &TypeItem,
+    ) -> Option<Visibility> {
+        for depth in 1..candidate.key.qualified_name.len() {
+            let key = TypeKey::new(
+                candidate_file,
+                candidate.key.qualified_name[..depth].to_vec(),
+            );
+            let id = self.type_ids.get(&key)?;
+            let enclosing = &self.type_record(*id)?.item;
+            self.type_visibility(from_project, from_unit, candidate_file, enclosing)?;
+        }
+        self.type_visibility(from_project, from_unit, candidate_file, candidate)
+    }
+
+    fn type_visibility(
         &self,
         from_project: Option<&ProjectSpec>,
         from_unit: Option<(usize, usize)>,
@@ -1714,8 +1956,7 @@ fn semantic_identity_capacity(index: &WorkspaceIndex) -> usize {
 
 fn index_capacity(index: &WorkspaceIndex) -> usize {
     let mut bytes = index.by_name.capacity() * size_of::<(NameId, Vec<TypeId>)>()
-        + index.files.capacity() * size_of::<(String, FileState)>()
-        + index.body_dependents.capacity() * size_of::<(NameId, HashSet<BodyId>)>();
+        + index.files.capacity() * size_of::<(String, FileState)>();
     for ids in index.by_name.values() {
         bytes += ids.capacity() * size_of::<TypeId>();
     }
@@ -1729,10 +1970,33 @@ fn index_capacity(index: &WorkspaceIndex) -> usize {
                 .map(|names| names.capacity() * size_of::<NameId>())
                 .sum::<usize>();
     }
-    for dependents in index.body_dependents.values() {
+    bytes
+}
+
+fn dependency_capacity(index: &WorkspaceIndex) -> usize {
+    let mut bytes = index.dependencies.capacity() * size_of::<(DependencyKey, HashSet<BodyId>)>();
+    for (dependency, dependents) in &index.dependencies {
+        bytes += dependency_capacity_bytes(dependency);
         bytes += dependents.capacity() * size_of::<BodyId>();
     }
+    for file in index.files.values() {
+        bytes += file.body_dependencies.capacity() * size_of::<(BodyId, Vec<DependencyKey>)>();
+        bytes += file
+            .body_dependencies
+            .values()
+            .map(|dependencies| dependencies.capacity() * size_of::<DependencyKey>())
+            .sum::<usize>();
+    }
     bytes
+}
+
+fn dependency_capacity_bytes(dependency: &DependencyKey) -> usize {
+    match dependency {
+        DependencyKey::Name(_) => size_of::<NameId>(),
+        DependencyKey::Type(key) => size_of::<TypeKey>() + type_key_capacity_bytes(key),
+        DependencyKey::Member(key) => size_of::<MemberKey>() + member_key_capacity_bytes(key),
+        DependencyKey::Metadata(name) => size_of::<String>() + name.capacity(),
+    }
 }
 
 fn body_hir_capacity(index: &WorkspaceIndex) -> usize {
@@ -1914,6 +2178,37 @@ fn body_name_question_at(hir: &BodyHir, positions: &BodyPositions, offset: u32) 
         })
 }
 
+fn format_member_hover(member: &MemberResolution) -> String {
+    let declaration = &member.member;
+    match declaration.key.kind {
+        MemberKind::Method | MemberKind::Constructor => {
+            let parameters = declaration
+                .params
+                .iter()
+                .map(|(name, ty)| format!("{} {}", ty.written, name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let prefix = if declaration.key.kind == MemberKind::Constructor {
+                "constructor"
+            } else {
+                declaration
+                    .value_type
+                    .as_ref()
+                    .map_or("method", |ty| ty.written.as_str())
+            };
+            format!("{prefix} {}({parameters})", declaration.name)
+        }
+        _ => format!(
+            "{} {}",
+            declaration
+                .value_type
+                .as_ref()
+                .map_or("member", |ty| ty.written.as_str()),
+            declaration.name
+        ),
+    }
+}
+
 fn normalize_path(path: &str) -> String {
     let replaced = path.replace('\\', "/");
     let absolute = replaced.starts_with('/');
@@ -2010,6 +2305,125 @@ mod tests {
         assert_eq!(update.kind, UpdateKind::PositionsOnly);
         assert_eq!(update.invalidated_bodies, Vec::new());
         assert_eq!(index.interned_name_count(), names_before);
+    }
+
+    #[test]
+    fn nested_type_visibility_requires_every_enclosing_type_to_be_visible() {
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![
+                ProjectSpec {
+                    root: "/managed".into(),
+                    namespace: "mgd".into(),
+                    units: vec![PackageUnit {
+                        root: "/managed/src".into(),
+                        package_name: Some("Managed".into()),
+                        ..PackageUnit::default()
+                    }],
+                },
+                ProjectSpec {
+                    root: "/peer".into(),
+                    namespace: "mgd".into(),
+                    units: vec![PackageUnit {
+                        root: "/peer/src".into(),
+                        package_name: Some("Peer".into()),
+                        ..PackageUnit::default()
+                    }],
+                },
+                ProjectSpec {
+                    root: "/foreign".into(),
+                    namespace: "ext".into(),
+                    units: vec![PackageUnit {
+                        root: "/foreign/src".into(),
+                        package_name: Some("Foreign".into()),
+                        ..PackageUnit::default()
+                    }],
+                },
+            ],
+        });
+        index.update_file(
+            "/managed/src/Bags.cls",
+            "public class Bag { global class GlobalIn {} } \
+             @NamespaceAccessible public class SharedBag { \
+               @NamespaceAccessible public class SharedIn {} \
+             } \
+             public class OuterRestricted { \
+               @NamespaceAccessible public class SharedInner {} \
+             } \
+             global class WideBag { private class SecretIn {} } \
+             global class OpenBag { global class OpenIn {} }",
+        );
+
+        assert!(
+            index
+                .resolve_type("/foreign/src/Use.cls", None, "mgd.Bag.GlobalIn")
+                .is_empty(),
+            "a globally visible inner type cannot widen its public outer type"
+        );
+        assert_eq!(
+            index
+                .resolve_type("/peer/src/Use.cls", None, "mgd.SharedBag.SharedIn")
+                .len(),
+            1,
+            "namespace access on both declarations permits a same-namespace peer"
+        );
+        assert!(
+            index
+                .resolve_type("/peer/src/Use.cls", None, "mgd.OuterRestricted.SharedInner")
+                .is_empty(),
+            "namespace access on an inner type cannot widen its public outer type"
+        );
+        assert!(
+            index
+                .resolve_type("/foreign/src/Use.cls", None, "mgd.WideBag.SecretIn")
+                .is_empty(),
+            "a private inner type stays private inside a global outer type"
+        );
+        assert_eq!(
+            index
+                .resolve_type("/foreign/src/Use.cls", None, "mgd.OpenBag.OpenIn")
+                .len(),
+            1,
+            "globally visible enclosing and inner types remain visible cross-namespace"
+        );
+    }
+
+    #[test]
+    fn host_package_layout_resolves_declared_namespaced_dependencies() {
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![
+                ProjectSpec {
+                    root: "/consumer".into(),
+                    namespace: String::new(),
+                    units: vec![PackageUnit {
+                        root: "/consumer/app".into(),
+                        package_name: Some("App".into()),
+                        dependencies: vec![DependencySpec::name("Core")],
+                        ..PackageUnit::default()
+                    }],
+                },
+                ProjectSpec {
+                    root: "/provider".into(),
+                    namespace: "acme".into(),
+                    units: vec![PackageUnit {
+                        root: "/provider/core".into(),
+                        package_name: Some("Core".into()),
+                        ..PackageUnit::default()
+                    }],
+                },
+            ],
+        });
+        index.update_file(
+            "/consumer/app/Client.cls",
+            "class Client { void run() { acme.Shared value; } }",
+        );
+        index.update_file(
+            "/provider/core/Api.cls",
+            "global class Shared { global static void call() {} }",
+        );
+
+        let visible = index.resolve_type("/consumer/app/Client.cls", None, "acme.Shared");
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].visibility, Visibility::Declared);
     }
 
     #[test]
@@ -2119,6 +2533,41 @@ mod tests {
             incremental.resolve_type(client, None, "Shared"),
             fresh_without_shared.resolve_type(client, None, "Shared")
         );
+        assert_eq!(
+            incremental.dependency_stats(),
+            fresh_without_shared.dependency_stats()
+        );
+    }
+
+    #[test]
+    fn typed_member_dependencies_avoid_same_named_unrelated_bodies() {
+        let mut index = WorkspaceIndex::new(layout());
+        let shared = "/consumer/app/Shared.cls";
+        let other = "/consumer/app/Other.cls";
+        let client = "/consumer/app/Client.cls";
+        let unrelated = "/consumer/app/Unrelated.cls";
+        index.update_file(shared, "class Shared { void make() {} }");
+        index.update_file(other, "class Other { void make() {} }");
+        index.update_file(client, "class Client { void run() { Shared.make(); } }");
+        index.update_file(
+            unrelated,
+            "class Unrelated { void run() { Other.make(); } }",
+        );
+
+        let update = index.update_file(shared, "class Shared { void make(Integer value) {} }");
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .all(|body| body.owner.file != unrelated)
+        );
+        assert!(index.dependency_stats().edges >= 4);
     }
 
     #[test]
@@ -2751,6 +3200,75 @@ mod tests {
     }
 
     #[test]
+    fn soql_metadata_completion_lists_objects_and_fields() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![
+                MetadataField {
+                    name: "Name".to_owned(),
+                    metadata_type: Some("Text".to_owned()),
+                    apex_type: None,
+                    reference_to: Vec::new(),
+                    relationship_name: None,
+                    file: "/schema/Account/Name.xml".to_owned(),
+                    offset: 1,
+                },
+                MetadataField {
+                    name: "OwnerId".to_owned(),
+                    metadata_type: Some("Lookup".to_owned()),
+                    apex_type: None,
+                    reference_to: vec!["User".to_owned()],
+                    relationship_name: Some("Owner".to_owned()),
+                    file: "/schema/Account/OwnerId.xml".to_owned(),
+                    offset: 2,
+                },
+            ],
+        });
+        index.update_metadata_object(MetadataObject {
+            name: "User".to_owned(),
+            file: None,
+            offset: None,
+            fields: Vec::new(),
+        });
+
+        let field_source =
+            "class Query { void run() { List<Account> rows = [SELECT Na FROM Account]; } }";
+        let field_offset = field_source.find("Na").unwrap() as u32 + 2;
+        let fields = index
+            .completion_at("/consumer/app/Query.cls", field_source, field_offset)
+            .unwrap();
+        assert_eq!(fields.context, "soql-field");
+        assert_eq!(fields.replace_offset, field_offset - 2);
+        assert_eq!(
+            fields
+                .items
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Name", "Owner", "OwnerId"]
+        );
+
+        let object_source =
+            "class Query { void run() { List<Account> rows = [SELECT Name FROM Ac]; } }";
+        let object_offset = object_source.rfind("Ac").unwrap() as u32 + 2;
+        let objects = index
+            .completion_at("/consumer/app/Query.cls", object_source, object_offset)
+            .unwrap();
+        assert_eq!(objects.context, "soql-object");
+        assert_eq!(
+            objects
+                .items
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Account", "User"]
+        );
+    }
+
+    #[test]
     fn body_name_query_returns_declared_members_without_guessing_receivers() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Queries.cls";
@@ -2881,6 +3399,64 @@ mod tests {
     }
 
     #[test]
+    fn definition_query_resolves_nested_enum_values_on_type_receivers() {
+        let mut index = WorkspaceIndex::new(layout());
+        let source = "class Query { enum SortOrder { ASCENDING, DESCENDING } String run() { return SortOrder.ASCENDING.name(); } }";
+        index.update_file("/consumer/app/Query.cls", source);
+
+        let snapshot = index.snapshot();
+        let sort_order = snapshot
+            .types
+            .iter()
+            .find(|item| item.key.qualified_name.last() == Some(&"sortorder".to_owned()))
+            .expect("nested enum should be indexed");
+        assert!(
+            sort_order
+                .members
+                .iter()
+                .any(|member| member.key.name == "ascending")
+        );
+        let query = snapshot
+            .types
+            .iter()
+            .find(|item| item.key.qualified_name == ["query"])
+            .expect("outer type should be indexed");
+        let resolved_type =
+            index.resolve_type("/consumer/app/Query.cls", Some(&query.key), "SortOrder");
+        assert_eq!(resolved_type.len(), 1);
+        assert_eq!(
+            index
+                .resolve_members(&resolved_type[0].key, "ascending")
+                .len(),
+            1
+        );
+        let value_offset = source.rfind("ASCENDING").unwrap() as u32;
+        assert_eq!(
+            index.definition_at("/consumer/app/Query.cls", value_offset),
+            Some(DefinitionLocation {
+                file: "/consumer/app/Query.cls".into(),
+                offset: source.find("ASCENDING").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn nested_body_resolves_sibling_types_through_enclosing_types() {
+        let mut index = WorkspaceIndex::new(layout());
+        let source = "class Query { enum SortOrder { ASCENDING } class Ordering { String run() { return SortOrder.ASCENDING.name(); } } }";
+        index.update_file("/consumer/app/Query.cls", source);
+
+        let value_offset = source.rfind("ASCENDING").unwrap() as u32;
+        assert_eq!(
+            index.definition_at("/consumer/app/Query.cls", value_offset),
+            Some(DefinitionLocation {
+                file: "/consumer/app/Query.cls".into(),
+                offset: source.find("ASCENDING").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
     fn definition_query_resolves_this_receiver_members() {
         let mut index = WorkspaceIndex::new(layout());
         let path = "/consumer/app/ThisReceiver.cls";
@@ -2893,6 +3469,38 @@ mod tests {
             Some(DefinitionLocation {
                 file: path.to_owned(),
                 offset: source.find("value").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_private_this_members_in_nested_bodies() {
+        let mut index = WorkspaceIndex::new(layout());
+        let source = "class Query { private Integer offsetCount; class Clone { Integer run(Query value) { return value.offsetCount; } } Integer read() { return this.offsetCount; } }";
+        index.update_file("/consumer/app/Query.cls", source);
+
+        let this_offset = source.rfind("offsetCount").unwrap() as u32;
+        assert_eq!(
+            index.definition_at("/consumer/app/Query.cls", this_offset),
+            Some(DefinitionLocation {
+                file: "/consumer/app/Query.cls".into(),
+                offset: source.find("offsetCount").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_methods_on_typed_for_each_locals() {
+        let mut index = WorkspaceIndex::new(layout());
+        let source = "class Query { List<Query> children; String toSOQL() { return ''; } String run() { for (Query child : children) { return child.toSOQL(); } return ''; } }";
+        index.update_file("/consumer/app/Query.cls", source);
+
+        let call_offset = source.rfind("toSOQL").unwrap() as u32;
+        assert_eq!(
+            index.definition_at("/consumer/app/Query.cls", call_offset),
+            Some(DefinitionLocation {
+                file: "/consumer/app/Query.cls".into(),
+                offset: source.find("toSOQL").unwrap() as u32,
             })
         );
     }

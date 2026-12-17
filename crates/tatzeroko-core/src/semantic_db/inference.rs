@@ -271,6 +271,49 @@ impl WorkspaceIndex {
         }
     }
 
+    pub(super) fn preferred_candidate_index(
+        &self,
+        candidates: &[MemberResolution],
+        argument_types: &[Option<TypeRef>],
+        from: &crate::semantic::TypeKey,
+    ) -> Option<usize> {
+        let compatible: Vec<_> =
+            candidates
+                .iter()
+                .enumerate()
+                .filter(|(_, candidate)| candidate.member.params.len() >= argument_types.len())
+                .filter(|(_, candidate)| {
+                    candidate.member.params.iter().zip(argument_types).all(
+                        |((_, expected), actual)| {
+                            actual.as_ref().is_none_or(|actual| {
+                                self.argument_fit(from, actual, expected) != ArgumentFit::No
+                            })
+                        },
+                    )
+                })
+                .map(|(index, _)| index)
+                .collect();
+        let exact: Vec<_> = compatible
+            .iter()
+            .copied()
+            .filter(|index| {
+                candidates[*index]
+                    .member
+                    .params
+                    .iter()
+                    .zip(argument_types)
+                    .all(|((_, expected), actual)| {
+                        actual.as_ref().is_none_or(|actual| {
+                            self.argument_fit(from, actual, expected) == ArgumentFit::Exact
+                        })
+                    })
+            })
+            .collect();
+        (exact.len() == 1)
+            .then(|| exact[0])
+            .or_else(|| compatible.first().copied())
+    }
+
     pub(super) fn resolve_receiver_members(
         &self,
         body: &BodyKey,
@@ -298,13 +341,7 @@ impl WorkspaceIndex {
                 end - start
             })
             .map(|(index, _)| index)?;
-        let receiver = hir
-            .expressions
-            .iter()
-            .enumerate()
-            .find(|(_, expression)| expression.parent == Some(field as u32))
-            .map(|(index, _)| index)?;
-        let (owner, is_type_receiver) = self.resolve_receiver_owner(body, receiver)?;
+        let (owner, is_type_receiver) = self.receiver_owner_for_field(body, field)?;
         let name = hir.symbol_text(hir.names.get(question)?.name)?;
         let call = hir
             .expressions
@@ -321,13 +358,14 @@ impl WorkspaceIndex {
             let fields: Vec<_> = members
                 .into_iter()
                 .filter(|member| {
+                    let is_static = member
+                        .member
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier == "static")
+                        || member.member.key.kind == MemberKind::EnumValue;
                     self.member_accessible_from(&body.owner, member)
-                        && member
-                            .member
-                            .modifiers
-                            .iter()
-                            .any(|modifier| modifier == "static")
-                            == is_type_receiver
+                        && is_static == is_type_receiver
                         && matches!(
                             member.member.key.kind,
                             MemberKind::Field | MemberKind::Property | MemberKind::EnumValue
@@ -366,6 +404,51 @@ impl WorkspaceIndex {
             })
             .collect();
         (!methods.is_empty()).then_some(methods)
+    }
+
+    pub(super) fn receiver_owner_for_question(
+        &self,
+        body: &BodyKey,
+        question: usize,
+    ) -> Option<(crate::semantic::TypeKey, bool)> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name_offset = *positions.name_offsets.get(question)?;
+        let field = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(index, expression)| {
+                expression.kind == FIELD_EXPR
+                    && positions.expression_ranges[*index].0 <= name_offset
+                    && name_offset < positions.expression_ranges[*index].1
+            })
+            .min_by_key(|(index, _)| {
+                let (start, end) = positions.expression_ranges[*index];
+                end - start
+            })
+            .map(|(index, _)| index)?;
+        self.receiver_owner_for_field(body, field)
+    }
+
+    fn receiver_owner_for_field(
+        &self,
+        body: &BodyKey,
+        field: usize,
+    ) -> Option<(crate::semantic::TypeKey, bool)> {
+        let hir = self.body_hir(body)?;
+        let receiver = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .find(|(_, expression)| expression.parent == Some(field as u32))
+            .map(|(index, _)| index)?;
+        self.resolve_receiver_owner(body, receiver)
     }
 
     /// Infers an expression type at a UTF-16 token start when source syntax and
@@ -425,7 +508,7 @@ impl WorkspaceIndex {
         self.infer_expression_type(body, offset)
     }
 
-    fn infer_expression_node(
+    pub(super) fn infer_expression_node(
         &self,
         body: &BodyKey,
         expression: usize,

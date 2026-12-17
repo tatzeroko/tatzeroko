@@ -1045,22 +1045,20 @@ fn visit_body_node(
         operations.push(BodyOperation::ReadName(question));
     }
 
-    for child in tree.children(node) {
-        visit_body_node(
-            text,
-            tree,
-            utf16,
-            child,
-            scope,
-            false,
-            scopes,
-            names,
-            operations,
-            name_offsets,
-            local_offsets,
-            symbols,
-        );
-    }
+    visit_body_children(
+        text,
+        tree,
+        utf16,
+        node,
+        kind,
+        scope,
+        scopes,
+        names,
+        operations,
+        name_offsets,
+        local_offsets,
+        symbols,
+    );
 
     if let Some((name, offset)) = declared_local {
         let local_index = scopes[scope as usize].locals.len() as u32;
@@ -1077,6 +1075,90 @@ fn visit_body_node(
     }
     if starts_scope {
         operations.push(BodyOperation::LeaveScope(scope));
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // Keep the lowering accumulators explicit.
+fn visit_body_children(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    node: NodeId,
+    kind: SyntaxKind,
+    scope: u32,
+    scopes: &mut Vec<BodyScope>,
+    names: &mut Vec<BodyNameUse>,
+    operations: &mut Vec<BodyOperation>,
+    name_offsets: &mut Vec<u32>,
+    local_offsets: &mut Vec<u32>,
+    symbols: &mut BodySymbols,
+) {
+    if kind != FOR_EACH_STMT {
+        for child in tree.children(node) {
+            visit_body_node(
+                text,
+                tree,
+                utf16,
+                child,
+                scope,
+                false,
+                scopes,
+                names,
+                operations,
+                name_offsets,
+                local_offsets,
+                symbols,
+            );
+        }
+        return;
+    }
+
+    let children: Vec<_> = tree.children(node).collect();
+    let (before_body, body) = children.split_at(children.len().saturating_sub(1));
+    for &child in before_body {
+        visit_body_node(
+            text,
+            tree,
+            utf16,
+            child,
+            scope,
+            false,
+            scopes,
+            names,
+            operations,
+            name_offsets,
+            local_offsets,
+            symbols,
+        );
+    }
+    if let Some((name, offset)) = last_direct_identifier(text, tree, utf16, node) {
+        let local_index = scopes[scope as usize].locals.len() as u32;
+        scopes[scope as usize].locals.push(BodyLocal {
+            name: symbols.intern(name, true),
+            value_type: declaration_type(text, tree, node)
+                .map(|value_type| symbols.intern(value_type, false)),
+            scope,
+            kind: BodyLocalKind::Variable,
+            order: operations.len() as u32,
+        });
+        local_offsets.push(offset);
+        operations.push(BodyOperation::DeclareLocal(local_index));
+    }
+    for &child in body {
+        visit_body_node(
+            text,
+            tree,
+            utf16,
+            child,
+            scope,
+            false,
+            scopes,
+            names,
+            operations,
+            name_offsets,
+            local_offsets,
+            symbols,
+        );
     }
 }
 
@@ -1130,6 +1212,17 @@ fn add_parameters_to_root(
 fn declaration_type<'a>(text: &'a str, tree: &Tree, declaration: NodeId) -> Option<&'a str> {
     use crate::syntax::kinds::SyntaxKind::{LOCAL_VAR_STMT, PARAM, TYPE_REF};
 
+    if tree.node_kind[declaration as usize] == FOR_EACH_STMT {
+        let type_node = tree
+            .children(declaration)
+            .find(|&child| tree.node_kind[child as usize] == TYPE_REF)?;
+        let (start, end) = tree.node_range(type_node);
+        return text
+            .get(start as usize..end as usize)
+            .map(str::trim)
+            .filter(|written| !written.is_empty());
+    }
+
     let mut parent = if tree.node_kind[declaration as usize] == PARAM {
         declaration
     } else {
@@ -1159,6 +1252,21 @@ fn direct_identifier<'a>(
 ) -> Option<(&'a str, u32)> {
     tree.direct_tokens(node)
         .find(|&token| tree.tok_kind[token as usize] == IDENT)
+        .map(|token| {
+            let (start, end) = tree.tok_range(token);
+            (&text[start as usize..end as usize], utf16.to_utf16(start))
+        })
+}
+
+fn last_direct_identifier<'a>(
+    text: &'a str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    node: NodeId,
+) -> Option<(&'a str, u32)> {
+    tree.direct_tokens(node)
+        .filter(|&token| tree.tok_kind[token as usize] == IDENT)
+        .last()
         .map(|token| {
             let (start, end) = tree.tok_range(token);
             (&text[start as usize..end as usize], utf16.to_utf16(start))
