@@ -6,7 +6,7 @@ use super::{
 };
 use crate::syntax::kinds::SyntaxKind::{
     self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL, NAME_REF,
-    PAREN_EXPR, TERNARY_EXPR,
+    NEW_EXPR, PAREN_EXPR, TERNARY_EXPR,
 };
 
 const MAX_INFERENCE_DEPTH: usize = 128;
@@ -267,6 +267,7 @@ impl WorkspaceIndex {
             PAREN_EXPR => children.into_iter().find_map(child_type),
             FIELD_EXPR => self.infer_field_type(body, &children, start, end, depth),
             CALL_EXPR => self.infer_call_type(body, &children, start, end, depth),
+            NEW_EXPR => self.infer_constructed_source_type(body, start, end),
             INDEX_EXPR => self.infer_index_type(body, &children, depth),
             ASSIGN_EXPR => children.last().copied().and_then(child_type),
             TERNARY_EXPR => {
@@ -277,6 +278,45 @@ impl WorkspaceIndex {
             BIN_EXPR => self.infer_binary_type(body, &children, start, end, depth),
             _ => None,
         }
+    }
+
+    fn infer_constructed_source_type(
+        &self,
+        body: &BodyKey,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeRef> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let token = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .filter(|(_, offset)| start <= **offset && **offset < end)
+            .map(|(index, _)| index)
+            .find(|&index| {
+                hir.tokens
+                    .get(index)
+                    .and_then(|token| hir.symbol_text(token.text))
+                    .is_some_and(|text| text.eq_ignore_ascii_case("new"))
+            })?
+            .checked_add(1)?;
+        let name = hir
+            .tokens
+            .get(token)
+            .and_then(|token| hir.symbol_text(token.text))?;
+        if hir.tokens.get(token)?.kind != IDENT {
+            return None;
+        }
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), name);
+        (types.len() == 1).then(|| TypeRef {
+            written: name.to_owned(),
+        })
     }
 
     fn infer_leaf_type(&self, body: &BodyKey, start: u32, end: u32) -> Option<TypeRef> {

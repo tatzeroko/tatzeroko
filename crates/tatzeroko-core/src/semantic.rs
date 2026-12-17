@@ -717,7 +717,7 @@ fn lower_block(
             let spelling = &text[token_start as usize..token_end as usize];
             tokens.push(BodyToken {
                 kind,
-                text: symbols.intern(spelling, kind == IDENT),
+                text: symbols.intern(spelling, false),
             });
             token_offsets.push(utf16.to_utf16(token_start));
         }

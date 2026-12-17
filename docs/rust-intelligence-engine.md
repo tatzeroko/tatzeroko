@@ -128,9 +128,11 @@ native/WASM adoption point for each subsystem.
   set of List, Set, Map and String method return types. This includes collection
   element/key/value propagation, Set removal's Boolean result, and nested
   Map/List access. Iterator call chaining is not yet verified. It does not yet handle
-  construction, casts, broad generic substitution, custom platform
-  APIs, or metadata-backed SObjects. Unresolved or ambiguous cases return no
-  type; equal-best type candidates remain ambiguous.
+  casts, broad generic substitution, custom platform APIs, or metadata-backed
+  SObjects. `new` expressions infer a unique source type by its simple written
+  name; constructor overload/access validation and dotted/generic construction
+  remain unsupported. Unresolved or ambiguous cases return no type; equal-best
+  type candidates remain ambiguous.
 - `definition_at` maps a body name to a local/parameter declaration or a unique
   source member/type declaration. Explicit instance-receiver fields and methods
   resolve through chained expressions; exact known argument types select a

@@ -78,8 +78,10 @@ and production routing does not change.
 - [x] Infer literal, local, arithmetic, comparison, assignment, ternary,
   inherited-source-member, exact-argument overload, selected collection and
   selected platform-string call types; return unknown for ambiguity.
-- [ ] Complete expression coverage for construction, casts,
-  assignments and malformed/incomplete constructs; preserve separate positions.
+- [x] Infer the type of a simple `new SourceType()` expression when the source
+  type resolves uniquely; constructor selection/access validation remains open.
+- [ ] Complete expression coverage for casts, assignments and malformed/
+  incomplete constructs; preserve separate positions.
 - [x] Extend type propagation for supported platform collection methods,
   including list/set/map return distinctions and nested map/list element types.
 - [ ] Extend type propagation for established Apex conversions and

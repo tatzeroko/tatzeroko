@@ -2534,6 +2534,26 @@ mod tests {
     }
 
     #[test]
+    fn expression_inference_recognizes_construction_of_a_unique_source_type() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Construction.cls";
+        let source = "class Made {} class Use { Made create() { return new Made(); } }";
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "create")
+            .unwrap();
+
+        assert_eq!(
+            index.infer_expression_type(&body, source.find("new Made").unwrap() as u32),
+            Some(TypeRef {
+                written: "Made".to_owned(),
+            })
+        );
+    }
+
+    #[test]
     fn body_queries_respect_private_public_and_protected_source_members() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Access.cls";
