@@ -10,8 +10,9 @@
 // with that platform's Node-API addon from packages/native/artifacts, which
 // `build:rust` fills. Without it the VSIX is universal and has no addon: it
 // is what VS Code installs where no target matches, and there the
-// experimental native backend reports that it cannot load. Every VSIX has
-// the WebAssembly build. Build the artifacts first; this script does not.
+// experimental native backend reports that it is missing and falls back to
+// the WebAssembly build, which every VSIX has. Build the artifacts first;
+// this script does not.
 // --no-rust leaves the Rust builds out altogether, as releases did before
 // them; it cannot be combined with --target.
 //

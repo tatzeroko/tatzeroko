@@ -213,6 +213,11 @@ jobs:
       - if: runner.os != 'Linux'
         working-directory: packages/tatzeroko-vscode
         run: node scripts/vscode-test.mjs rust-native
+      # The WebAssembly build, which the universal VSIX ships for platforms
+      # without their own: one system suffices, as it is the same module everywhere.
+      - if: runner.os == 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs rust-wasm
 
   # The VSIX, built as the release builds it, installed into a throwaway VS Code
   # and tested there; the source tree is not loaded. Kept as an artifact for

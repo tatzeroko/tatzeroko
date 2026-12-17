@@ -1,6 +1,6 @@
 import { Kind, type ReadonlyTokens, tokenize } from "../apex/lexer";
 import { matchBrackets } from "../syntax/brackets";
-import { groupEnd, isWord, readInlineQuery } from "../syntax/read-bodies";
+import { isWord, queryEnd, readInlineQuery } from "../syntax/read-bodies";
 import { Clause, Flag, Syntax, type SyntaxTree } from "../syntax/tree";
 
 /** What a name in an inline SOQL query stands for. */
@@ -96,8 +96,10 @@ export function soqlAt(
 /**
  * The `[` of the outermost query holding an offset, either bracket included,
  * or -1. A query in a bind of another is read with it. A query left unclosed
- * while typing is read up to the end of its statement, as the body reader
- * ends it; a query submitted for evaluation still needs its closing bracket.
+ * while typing is read up to where Apex resumes (`queryEnd`): the end of its
+ * statement, the next statement or the next member, as the body reader and
+ * the Rust document store end it. A query submitted for evaluation still
+ * needs its closing bracket.
  */
 function queryAround(
 	tokens: ReadonlyTokens,
@@ -124,8 +126,8 @@ function queryAround(
 		if (!isWord({ tokens }, i + 1, "select")) {
 			continue;
 		}
-		// No closing bracket yet: the query ends where its statement does.
-		const boundary = groupEnd({ tokens, pairs }, i + 1, count);
+		// No closing bracket yet: the query ends where Apex resumes.
+		const boundary = queryEnd({ tokens, pairs }, i + 1, count);
 		const last = boundary - 1;
 		if (offset <= end[last]) {
 			return i;

@@ -40,7 +40,7 @@ that npx refuses instead.
 
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `rust-native`,
-`rust-fallback` (only with `--vsix` of a universal VSIX), `native`, `coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
+`rust-wasm`, `rust-fallback` (only with `--vsix` of a universal VSIX), `native`, `coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
 Code in a throw-away profile. `salesforce-coverage` is a measurement, run only
 by name: which Apex completions and signatures Salesforce's pinned server
 offers. Rerun it when the Salesforce pin moves; `auto` routing depends on it. Manual checks
@@ -89,11 +89,6 @@ Use the `engineering-standards` skill
 code. `packages/language-server` is the reference implementation of its
 patterns: start with `src/index.ts`, `src/context.ts`, `src/handlers.ts`,
 `src/workspace/index.ts` and `src/native-overlay/index.ts`.
-
-It still contains known debt. Do not copy these as approved patterns:
-
-- regular-expression parsing of generated declarations
-  (`workspace/queries.ts`).
 
 `packages/core` is the reference for algorithmic code. Its indexes and symbol
 pool are classes, and its lexer is a function over typed arrays; their compact

@@ -690,16 +690,20 @@ export class ApexIndex {
 	 * - Between units, the model decides `own`, `declared` or `undeclared`.
 	 * - A named package never sees a package directory without a package name.
 	 * - When the result is not already `own` and the candidate is packaged, a
-	 *   type of a namespaced project, unless `global`, is visible only from
-	 *   the same namespace and only with `@NamespaceAccessible`.
+	 *   type of a namespaced project is visible outside its own namespace only
+	 *   when it and every type enclosing it are `global`, and within the
+	 *   namespace only when it and every type enclosing it are
+	 *   `@NamespaceAccessible`.
 	 *
-	 * Only the type's own modifiers are checked, not those of an outer type.
+	 * An inner type is never more visible than the types that enclose it: the
+	 * chain's modifiers hold between them, not the inner type's alone.
 	 */
 	private visibilityOf(
 		fromUnit: SourceUnit | undefined,
 		fromProject: SalesforceProject | undefined,
-		{ unit, type, file }: IndexedType,
+		candidate: IndexedType,
 	): Visibility | undefined {
+		const { unit, file } = candidate;
 		if (!fromUnit) {
 			// Code outside package directories belongs to its project as a whole,
 			// as unpackaged source does.
@@ -730,10 +734,14 @@ export class ApexIndex {
 		const sameNamespace =
 			unit.project.namespace.toLowerCase() ===
 			(fromProject?.namespace ?? "").toLowerCase();
+		const enclosing = this.enclosingTypes(candidate);
 		// Managed code exposes global, or NamespaceAccessible within a namespace.
-		if (namespaced && !type.modifiers.includes("global")) {
-			const shared = type.annotations.some(
-				({ name }) => name.toLowerCase() === "namespaceaccessible",
+		const global = enclosing.every(({ modifiers }) =>
+			modifiers.includes("global"),
+		);
+		if (namespaced && !global) {
+			const shared = enclosing.every((type) =>
+				hasAnnotation(type, "namespaceaccessible"),
 			);
 			if (!sameNamespace || !shared) {
 				return undefined;
@@ -741,6 +749,32 @@ export class ApexIndex {
 		}
 
 		return visibility;
+	}
+
+	/**
+	 * A type and the types enclosing it, innermost first, for the access its
+	 * chain allows. An inner type is declared in the same file as its outer
+	 * types, which the parser lists before it.
+	 */
+	private enclosingTypes({ file, type }: IndexedType): ApexType[] {
+		const chain = [type];
+		const declared = this.typesIn(file);
+		let current = type;
+		while (current.outer !== undefined) {
+			const outer = current.outer.toLowerCase();
+			const parent = declared.find(
+				({ type: candidate }) =>
+					candidate.name.toLowerCase() === outer &&
+					candidate.offset < current.offset &&
+					candidate.end >= current.end,
+			);
+			if (!parent) {
+				break;
+			}
+			chain.push(parent.type);
+			current = parent.type;
+		}
+		return chain;
 	}
 
 	/**

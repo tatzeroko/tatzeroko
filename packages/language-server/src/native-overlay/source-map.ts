@@ -40,13 +40,21 @@ export const resolveOriginalDefinition = async (
 			continue;
 		}
 
+		// The end segment holds the name's length in its source, which is not
+		// the generated spelling's length when the map renames it.
+		const end = originalPosition(sourceMap, line, column + symbol.name.length);
+		const length =
+			end && end.source === original.source && end.line === original.line
+				? Math.max(0, end.column - original.column)
+				: symbol.name.length;
+
 		return {
 			file: path.posix.normalize(
 				`${path.posix.dirname(declarationFile)}/${original.source}`,
 			),
 			line: original.line,
 			column: original.column,
-			length: symbol.name.length,
+			length,
 		};
 	}
 

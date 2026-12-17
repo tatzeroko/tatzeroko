@@ -4,6 +4,7 @@ import * as path from "node:path";
 import {
 	generateTypings,
 	normalizePath,
+	originalPosition,
 	parseProject,
 	SemanticWorkspace,
 	WorkspaceModel,
@@ -17,6 +18,25 @@ const APEX = `public class Ctl {
 	@AuraEnabled public static List<Row> find() { return null; }
 }`;
 
+const LABELS = `<?xml version="1.0" encoding="UTF-8"?>
+<CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata">
+    <labels>
+        <fullName>Greeting</fullName>
+        <language>en_US</language>
+        <value>Hello</value>
+    </labels>
+</CustomLabels>`;
+
+/** Line and column of the first `needle` in `text`, zero-based. */
+const at = (text: string, needle: string) => {
+	const offset = text.indexOf(needle);
+	const before = text.slice(0, offset);
+	return {
+		line: before.split("\n").length - 1,
+		column: offset - before.lastIndexOf("\n") - 1,
+	};
+};
+
 /** A symbol declared at `name` in `declarationPath`, as the compiler gives one. */
 const symbolIn = (declarationPath: string, text: string): NativeSymbol =>
 	({
@@ -25,6 +45,22 @@ const symbolIn = (declarationPath: string, text: string): NativeSymbol =>
 			{
 				path: declarationPath,
 				resolve: async () => ({ getStart: () => text.indexOf("name:") }),
+			},
+		],
+	}) as unknown as NativeSymbol;
+
+/** A symbol named `name` whose declaration starts at `start`. */
+const symbolAt = (
+	name: string,
+	declarationPath: string,
+	start: number,
+): NativeSymbol =>
+	({
+		name,
+		declarations: [
+			{
+				path: declarationPath,
+				resolve: async () => ({ getStart: () => start }),
 			},
 		],
 	}) as unknown as NativeSymbol;
@@ -46,8 +82,15 @@ describe("resolveOriginalDefinition", () => {
 			]),
 		);
 		ws.update(`${root}/app/Ctl.cls`, APEX);
+		ws.update(`${root}/app/labels/CustomLabels.labels-meta.xml`, LABELS);
 		const { files } = generateTypings(
-			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			{
+				model: ws.model,
+				index: ws.apex,
+				sobjects: ws.sobjects,
+				lwc: ws.lwc,
+				named: ws.named,
+			},
 			ws.model.projects[0],
 		);
 		const shapes = `${root}/.tatzeroko-virtual/shapes.d.ts`;
@@ -105,5 +148,58 @@ describe("resolveOriginalDefinition", () => {
 		expect(
 			await resolveOriginalDefinition(files, symbolIn(elsewhere, text)),
 		).toBeUndefined();
+	});
+
+	it("takes the length from the map when the generated name is longer", async () => {
+		const { files } = virtualFilesAt(linkedRoot);
+		const declaration = `${linkedRoot}/.tatzeroko-virtual/named.d.ts`;
+		const text = files.get(declaration) as string;
+		const exportName = "label$c$$Greeting";
+		const start = text.indexOf(exportName);
+		const authored = at(LABELS, "Greeting");
+
+		expect(
+			await resolveOriginalDefinition(
+				files,
+				symbolAt(exportName, declaration, start),
+			),
+		).toEqual({
+			file: `${linkedRoot}/app/labels/CustomLabels.labels-meta.xml`,
+			line: authored.line,
+			column: authored.column,
+			length: "Greeting".length,
+		});
+		// The end segment is where the mapped range stops.
+		const generated = at(text, exportName);
+		expect(
+			originalPosition(
+				files.get(`${declaration}.map`) as string,
+				generated.line,
+				generated.column + exportName.length,
+			),
+		).toMatchObject({
+			line: authored.line,
+			column: authored.column + "Greeting".length,
+		});
+	});
+
+	it("keeps an Apex declaration's range as it was", async () => {
+		const { files } = virtualFilesAt(linkedRoot);
+		const declaration = `${linkedRoot}/.tatzeroko-virtual/apex/Ctl.find.d.ts`;
+		const text = files.get(declaration) as string;
+		const start = text.indexOf("find");
+		const authored = at(APEX, "find");
+
+		expect(
+			await resolveOriginalDefinition(
+				files,
+				symbolAt("find", declaration, start),
+			),
+		).toEqual({
+			file: `${linkedRoot}/app/Ctl.cls`,
+			line: authored.line,
+			column: authored.column,
+			length: "find".length,
+		});
 	});
 });

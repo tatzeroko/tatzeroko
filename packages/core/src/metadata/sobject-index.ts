@@ -388,6 +388,15 @@ export class SObjectIndex {
 	}
 
 	/**
+	 * The project whose metadata and dependencies a file sees, which is what
+	 * an object's view depends on: `object` keeps its views by this key.
+	 * Undefined outside every project.
+	 */
+	askingProject(fromFile: string): SalesforceProject | undefined {
+		return this.model.projectOf(fromFile);
+	}
+
+	/**
 	 * An object as code in `fromFile` can name it, or undefined if unknown.
 	 * Metadata of every project contributes, its names prefixed with the
 	 * namespace unless that is the asker's own; in the asker's own namespace,

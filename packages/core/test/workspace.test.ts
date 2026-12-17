@@ -239,6 +239,55 @@ describe("ApexIndex", () => {
 		expect(index.resolveType("Site", "/w/managed/src/X.cls")).toHaveLength(1);
 	});
 
+	it("judges an inner type by the types that enclose it too", () => {
+		const model = new WorkspaceModel([
+			project("/managed", {
+				namespace: "mgd",
+				packageDirectories: [{ path: "src", package: "Managed" }],
+			}),
+			project("/peer", {
+				namespace: "mgd",
+				packageDirectories: [{ path: "src", package: "Peer" }],
+			}),
+			project("/foreign", {
+				namespace: "ext",
+				packageDirectories: [{ path: "src", package: "Foreign" }],
+			}),
+		]);
+		const index = new ApexIndex(model);
+		index.update(
+			"/managed/src/Bags.cls",
+			`public class Bag {
+	global class GlobalIn {}
+}
+@NamespaceAccessible public class SharedBag {
+	@NamespaceAccessible public class SharedIn {}
+}
+global class WideBag {
+	private class SecretIn {}
+}`,
+		);
+		const at = (name: string, from: string) =>
+			index.resolveType(name, from).map(({ file }) => file);
+
+		// A global inner type of a public outer type is not global.
+		expect(at("mgd.Bag.GlobalIn", "/foreign/src/Use.cls")).toEqual([]);
+		// A public inner type of a public outer type is unchanged.
+		expect(at("mgd.SharedBag.SharedIn", "/peer/src/Use.cls")).toEqual([
+			"/managed/src/Bags.cls",
+		]);
+		// A private inner type stays private, even inside a global outer type
+		// shared with every namespace.
+		expect(at("mgd.WideBag.SecretIn", "/foreign/src/Use.cls")).toEqual([]);
+		// A global inner type of a global outer type still crosses namespaces.
+		const { index: fixture } = monorepo();
+		expect(
+			fixture
+				.resolveType("mgd.Api.In", "/w/force-app/X.cls")
+				.map(({ file }) => file),
+		).toEqual(["/w/managed/src/Api.cls"]);
+	});
+
 	it("prefers declared dependencies over undeclared packages", () => {
 		const { index } = monorepo();
 		expect(index.resolveType("shared", "/w/pkgs/sales/Sale.cls")).toMatchObject(
@@ -294,14 +343,21 @@ describe("scanWorkspace", () => {
 			write("sfdx-project.json", '{"packageDirectories":[{"path":"f"}]}');
 			write("f/classes/A.cls", "class A {}");
 			write("f/lwc/btn/btn.js", "");
+			write("f/lwc/btn/btn.js-meta.xml", "<isExposed>true</isExposed>");
 			write("f/lwc/btn/__tests__/btn.test.js", "");
 			write("node_modules/x/B.cls", "class B {}");
 			write(".sfdx/C.cls", "class C {}");
 			const scan = await scanWorkspace([root, root]);
 			expect(scan.model.projects).toHaveLength(1);
 			expect(scan.apexFiles).toEqual([`${root}/f/classes/A.cls`]);
-			expect(scan.lwcFiles).toEqual([`${root}/f/lwc/btn/btn.js`]);
+			expect(scan.lwcFiles).toEqual([
+				`${root}/f/lwc/btn/btn.js`,
+				`${root}/f/lwc/btn/btn.js-meta.xml`,
+			]);
 			expect(isRelevantPath(root, `${root}/f/classes/A.cls`)).toBe(true);
+			expect(isRelevantPath(root, `${root}/f/lwc/btn/btn.js-meta.xml`)).toBe(
+				true,
+			);
 			expect(isRelevantPath(root, `${root}/node_modules/x/B.cls`)).toBe(false);
 			expect(isRelevantPath(root, `${root}/.git/index`)).toBe(false);
 			// Only below the root: not beside it, above it or elsewhere.

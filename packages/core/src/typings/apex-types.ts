@@ -3,11 +3,13 @@ import type { Position } from "../apex/position";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
 import { elementType } from "../index/infer";
 import { isSObjectName } from "../index/platform";
+import { isStandardObjectName } from "../index/standard-objects";
 import {
 	fieldTypeScript,
 	type SObjectIndex,
 	type SObjectView,
 } from "../metadata/sobject-index";
+import type { SalesforceProject } from "../workspace/model";
 
 /** Names the shapes file declares itself, which no shape may take. */
 const RESERVED_SHAPE_NAMES = new Set(["SObjectRecord", "ApexWire"]);
@@ -53,6 +55,8 @@ export type ShapeField = {
 	readonly optional: boolean;
 	readonly file: string;
 	readonly position: Position;
+	/** Length of the field's name in `file`; a relationship differs. */
+	readonly length: number;
 };
 
 /** An interface in the shapes file, for an Apex class or an SObject. */
@@ -72,7 +76,17 @@ export class ApexTypeMapper {
 	/** By shape name; undefined while a shape's members are still being mapped. */
 	private readonly shapes = new Map<string, Shape | undefined>();
 	private readonly names = new Map<ApexType, string>();
-	private readonly objects = new Map<string, string>();
+	/**
+	 * Objects' shapes by asking project (undefined outside every project) and
+	 * then by lower-case object name. A shape's fields depend on which
+	 * project's metadata and dependencies the asking file sees, so one
+	 * generation run, which imports methods from several projects, keeps one
+	 * shape per context.
+	 */
+	private readonly objects = new Map<
+		SalesforceProject | undefined,
+		Map<string, string>
+	>();
 
 	constructor(
 		private readonly index: ApexIndex,
@@ -121,12 +135,20 @@ export class ApexTypeMapper {
 		}
 
 		// A name nothing declares may be a class, an enum, a platform type or an
-		// object without metadata here: only an SObject suffix tells which.
+		// object without metadata here: only an SObject suffix tells which, or a
+		// standard object's name, which the reference fixes.
 		const object = this.sobjects.object(type, fromFile);
 		if (object) {
 			return this.objectShape(object, fromFile);
 		}
-		return isSObjectName(type) ? "_.SObjectRecord" : "any";
+		// AggregateResult is Salesforce's read-only SObject query-result type,
+		// not a standard object. Its fields depend on the aggregate query.
+		if (type.toLowerCase() === "aggregateresult") {
+			return "_.SObjectRecord";
+		}
+		return isSObjectName(type) || isStandardObjectName(type)
+			? "_.SObjectRecord"
+			: "any";
 	}
 
 	/**
@@ -161,13 +183,20 @@ export class ApexTypeMapper {
 	 * described fields with the same name, the first is kept.
 	 */
 	private objectShape(view: SObjectView, fromFile: string): string {
-		const known = this.objects.get(view.name.toLowerCase());
+		const from = this.sobjects.askingProject(fromFile);
+		const shapesOfProject = this.objects.get(from);
+		const key = view.name.toLowerCase();
+		const known = shapesOfProject?.get(key);
 		if (known) {
 			return `_.${known}`;
 		}
 
 		const name = this.reserve(view.name);
-		this.objects.set(view.name.toLowerCase(), name);
+		if (shapesOfProject) {
+			shapesOfProject.set(key, name);
+		} else {
+			this.objects.set(from, new Map([[key, name]]));
+		}
 		const fields: ShapeField[] = [];
 		for (const field of view.fields.values()) {
 			const { file, position } = field;
@@ -182,6 +211,7 @@ export class ApexTypeMapper {
 					optional: false,
 					file,
 					position,
+					length: field.nameLength ?? field.name.length,
 				});
 				continue;
 			}
@@ -192,17 +222,20 @@ export class ApexTypeMapper {
 				optional: false,
 				file,
 				position,
+				length: field.nameLength ?? field.name.length,
 			});
 			if (!field.referenceTo || !field.name.endsWith("__c")) {
 				continue;
 			}
 
+			// The relationship is spelt `__r` where the field is `__c`.
 			fields.push({
 				name: `${field.name.slice(0, -1)}r`,
 				type: this.map(field.referenceTo, fromFile),
 				optional: false,
 				file,
 				position,
+				length: field.nameLength ?? field.name.length,
 			});
 		}
 
@@ -258,6 +291,7 @@ export class ApexTypeMapper {
 					optional: false,
 					file: owner.file,
 					position: exposed,
+					length: member.name.length,
 				});
 			}
 

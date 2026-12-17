@@ -16,7 +16,7 @@ import {
 import type { PositionSyntax } from "../syntax/positions";
 import { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
-import { isApexFile, isLwcFile } from "../workspace/scan";
+import { isApexFile, isComponentMetaFile, isLwcFile } from "../workspace/scan";
 import { type ApexCompletion, apexCompletionAt } from "./apex-completion";
 import { apexHoverAt, templateHoverAt } from "./hovers";
 import { componentUses, referencesAt } from "./references";
@@ -173,7 +173,10 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 			return true;
 		}
 
-		return isLwcFile(file) && this.lwc.update(file, text);
+		return (
+			(isLwcFile(file) || isComponentMetaFile(file)) &&
+			this.lwc.update(file, text)
+		);
 	}
 
 	/**

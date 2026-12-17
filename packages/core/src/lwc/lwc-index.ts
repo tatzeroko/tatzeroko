@@ -1,10 +1,12 @@
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
+import { isComponentMetaFile } from "../workspace/scan";
 import {
 	type LwcApi,
 	type LwcImport,
 	type LwcTag,
 	lwcApi,
+	lwcExposed,
 	lwcImports,
 	lwcTags,
 } from "./facts";
@@ -15,6 +17,8 @@ type Entry = {
 	readonly tags: ReadonlyArray<LwcTag>;
 	/** Public members, for a component's own script. */
 	readonly api: ReadonlyArray<LwcApi>;
+	/** `isExposed` of a bundle's metadata; undefined for anything else. */
+	readonly exposed?: boolean;
 };
 
 /** Imports and template tags of the workspace's components. */
@@ -37,10 +41,21 @@ export class LwcIndex {
 		return this.files.keys();
 	}
 
-	/** Indexes a script or template, replacing what was known. Returns true when the file is new. */
+	/**
+	 * Indexes a script, template or component metadata file, replacing what was
+	 * known. Returns true when the file is new, or when its component's
+	 * exposure changed.
+	 */
 	update(path: string, text: string): boolean {
 		const file = normalizePath(path);
 		const isNew = !this.files.has(file);
+		if (isComponentMetaFile(file)) {
+			const exposed = lwcExposed(text);
+			const changed = this.files.get(file)?.exposed !== exposed;
+			this.files.set(file, { imports: [], tags: [], api: [], exposed });
+			return isNew || changed;
+		}
+
 		const isTemplate = file.endsWith(".html");
 		this.files.set(file, {
 			imports: isTemplate ? [] : lwcImports(text),
@@ -73,7 +88,9 @@ export class LwcIndex {
 	 * Component modules a project can import, with their script files. Its own
 	 * namespace's components are `c/name`, from its own project and those it
 	 * declares a dependency on; other namespaced projects' keep their
-	 * namespace, and components of other unnamespaced projects are left out. The
+	 * namespace, and components of other unnamespaced projects are left out.
+	 * A component of another namespace counts only when its bundle is exposed,
+	 * and a bundle whose metadata is missing or unreadable is not. The
 	 * project's own component outranks another; a module that two components
 	 * of the same rank provide is left out, as which one the org has is not
 	 * known.
@@ -98,6 +115,10 @@ export class LwcIndex {
 			}
 			// `c/name` of an unrelated project would pass for the project's own.
 			if (isSameNamespace && !this.model.reaches(project, file)) {
+				continue;
+			}
+			// Salesforce offers another namespace only what the bundle exposes.
+			if (!isSameNamespace && !this.isExposed(file)) {
 				continue;
 			}
 			const module = `${isSameNamespace ? "c" : owner.namespace}/${match[1]}`;
@@ -148,6 +169,14 @@ export class LwcIndex {
 		}
 
 		return locations;
+	}
+
+	/** Whether a component's bundle metadata says it is exposed. */
+	private isExposed(script: string): boolean {
+		return (
+			this.files.get(script.replace(/\.(?:js|ts)$/, ".js-meta.xml"))
+				?.exposed === true
+		);
 	}
 }
 

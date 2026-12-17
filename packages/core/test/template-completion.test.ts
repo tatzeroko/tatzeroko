@@ -7,6 +7,10 @@ import { attributeOfProperty } from "../src/lwc/template-completion";
 const component = (cls: string, api: string[]) =>
 	`import { LightningElement, api } from "lwc";\nexport default class ${cls} extends LightningElement {\n${api.map((a) => `\t@api ${a};`).join("\n")}\n}\n`;
 
+/** A bundle's metadata; only an exposed component is offered to another namespace. */
+const meta = (isExposed: boolean) =>
+	`<LightningComponentBundle><isExposed>${isExposed}</isExposed></LightningComponentBundle>`;
+
 function workspace() {
 	const model = new WorkspaceModel([
 		parseProject(
@@ -27,9 +31,14 @@ function workspace() {
 		"/w/nested/src/lwc/nestedCard/nestedCard.js",
 		component("NestedCard", ["label", "ariaDescribedBy"]),
 	);
+	lwc.update("/w/nested/src/lwc/nestedCard/nestedCard.js-meta.xml", meta(true));
 	lwc.update(
 		"/w/nested/src/lwc/nestedHost/nestedHost.js",
 		component("NestedHost", []),
+	);
+	lwc.update(
+		"/w/nested/src/lwc/nestedHost/nestedHost.js-meta.xml",
+		meta(false),
 	);
 	return { model, lwc };
 }
@@ -59,13 +68,14 @@ describe("completion in templates", () => {
 			"c-nested-card",
 			"c-nested-host",
 		]);
-		// From the root project, the nested project's components carry its namespace.
+		// From the root project, only the exposed components of the nested one,
+		// which carry its namespace; the unexposed one stays inside it.
 		expect(
 			at(
 				"<template><|</template>",
 				"/w/app/lwc/rootHost/rootHost.html",
 			)?.items.map((i) => i.label),
-		).toEqual(["c-root-card", "ns-nested-card", "ns-nested-host"]);
+		).toEqual(["c-root-card", "ns-nested-card"]);
 	});
 
 	it("offers a component's @api properties as attributes, as the compiler maps them", () => {

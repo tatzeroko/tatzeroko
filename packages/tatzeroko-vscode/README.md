@@ -63,7 +63,9 @@ TypeScript server plugin.
 **TypeScript 7 native preview (experimental).** The preview loads no plugins. Tatzeroko corrects its answers for the
 modules it knows through the preview's middleware API: diagnostics, go to definition, hover and module-name completion.
 TypeScript 7's own type checking still treats those imports as `any`. If a preview changes or drops that API, the
-affected answers fall back to TypeScript's own and nothing else stops working.
+affected answers fall back to TypeScript's own and nothing else stops working. Which diagnostics are kept, added or
+removed, and what the correction does not cover, is specified in
+[docs/native-typescript.md](../../docs/native-typescript.md).
 
 This needs a TypeScript 7 build with a compatible API, and it is tested on current VS Code versions. Older VS Code
 versions may be offered an earlier preview without that API. Tatzeroko then answers navigation in scripts itself, and
@@ -88,8 +90,10 @@ that has not reached the Marketplace.
 - `tatzeroko.experimental.apexFactsBackend`: `typescript` (default), `native` or `wasm`, the build that reads
   declarations from Apex files when the workspace is indexed. The Rust builds also keep open Apex editors parsed between
   edits. On complete code the builds give the same answers; on code still being typed, the Rust parser recovers more of
-  the file. If the chosen one cannot load or fails, Tatzeroko logs why, shows it in **Tatzeroko: Show Status**, and
-  continues with TypeScript. Reload the window after changing it.
+  the file. If the native build cannot load, Tatzeroko uses the WebAssembly build, which every VSIX includes, and if that
+  cannot load either, TypeScript; a build that fails after it loaded hands over to TypeScript.
+  **Tatzeroko: Show Status** shows the build in use, the one asked for, and why any was passed over. Reload the window
+  after changing it.
 - Org schemas (experimental): `tatzeroko.experimental.orgBindings` binds a project folder to a Salesforce CLI alias, for
   example `{ ".": "dev" }`.
   - **Tatzeroko: Sync Org Schemas** asks the Salesforce CLI (`sf`) for each bound alias's session and describes the

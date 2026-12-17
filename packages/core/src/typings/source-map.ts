@@ -26,8 +26,14 @@ export type Mapping = {
 	/** Relative to the generated file's folder. */
 	readonly source: string;
 	readonly original: Position;
-	/** Length of the name; nothing after it maps to the source. */
-	readonly length: number;
+	/** Length of the generated token; nothing after it maps to the source. */
+	readonly generatedLength: number;
+	/**
+	 * Length of the name in the source. It can differ from the generated one:
+	 * a label's export escapes its module name, and a relationship field is
+	 * spelled `Parent__r` beside the source's `Parent__c`.
+	 */
+	readonly originalLength: number;
 };
 
 /**
@@ -58,17 +64,24 @@ export function sourceMap(
 		}
 
 		// Start and end of the name, so nothing after it maps to the source.
-		for (const offsetInName of [0, mapping.length]) {
+		// The generated and original ends differ when the two spellings do.
+		for (const [generatedColumn, originalColumn] of [
+			[mapping.generated.column, mapping.original.column],
+			[
+				mapping.generated.column + mapping.generatedLength,
+				mapping.original.column + mapping.originalLength,
+			],
+		]) {
 			lines[lines.length - 1].push(
-				vlq(mapping.generated.column + offsetInName - previousGeneratedColumn) +
+				vlq(generatedColumn - previousGeneratedColumn) +
 					vlq(sourceIndex - previousSource) +
 					vlq(mapping.original.line - previousLine) +
-					vlq(mapping.original.column + offsetInName - previousColumn),
+					vlq(originalColumn - previousColumn),
 			);
-			previousGeneratedColumn = mapping.generated.column + offsetInName;
+			previousGeneratedColumn = generatedColumn;
 			previousSource = sourceIndex;
 			previousLine = mapping.original.line;
-			previousColumn = mapping.original.column + offsetInName;
+			previousColumn = originalColumn;
 		}
 	}
 

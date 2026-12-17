@@ -82,8 +82,13 @@ reference), the native addon or WebAssembly.
   does not republish them. For completion and signature help, the server
   also requests syntax at the cursor from the store for the open document
   version. TypeScript still tokenizes the text for the resolver. Without a Rust build, open editors go through TypeScript.
-- A build that cannot load, or throws, is logged and shown in the status.
-  TypeScript then indexes from that batch on. On complete files the answers
+- Requested `native`, the server loads the native addon, or where it is
+  missing, refused by the platform or fails to start, the WebAssembly build,
+  then TypeScript (`apex-facts-backend.ts`). Each build passed over is shown
+  in the status with why, without file paths. Only loading falls back: a
+  build that throws after it loaded is logged and shown in the status, and
+  TypeScript then indexes from that batch on, so a defect in one build is
+  never hidden behind another. On complete files the answers
   stay the same, because the two builds give the same facts there; only an
   open editor's unfinished code is read differently.
 
@@ -196,6 +201,10 @@ checking, inference and quick fixes treat imported values as `any`; Tatzeroko
 removes the unresolved-module errors, adds the diagnostics it computes for those
 imports, and replaces hovers that fell back to `any`.
 
+How the diagnostics are reconciled — which are kept, added, replaced or
+removed, and what is not covered — is specified in
+[native-typescript.md](native-typescript.md).
+
 The server computes those answers in its own TypeScript 7 session, which reads
 unsaved editor text first and the disk otherwise. Changes on disk reach it from
 the editor's file watcher, as created, changed or deleted, and are reported to
@@ -220,8 +229,9 @@ commits, with more coming close to the limit.
   `core/test/adversarial.test.ts`.
 - VS Code integration suites (`packages/tatzeroko-vscode/scripts/vscode-test.mjs`),
   each in a throw-away profile: `default`; `rust-native` (the Rust build
-  extracting Apex facts, after `build:rust`); `rust-fallback` (the same setting
-  in a universal VSIX, which has no addon; only with `--vsix`); `coexistence` (Salesforce's Apex and
+  extracting Apex facts, after `build:rust`); `rust-wasm` (the WebAssembly
+  build chosen); `rust-fallback` (native chosen in a universal VSIX, which has
+  no addon, so WebAssembly is used; only with `--vsix`); `coexistence` (Salesforce's Apex and
   LWC extensions); `native` (TypeScript 7); `salesforce-native` (both, as
   users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
   current releases); `salesforce-disabled` (Salesforce's Apex extension
@@ -232,8 +242,8 @@ commits, with more coming close to the limit.
   tests, packed npm packages (also on the oldest Node they support), accuracy
   on pinned public projects, and the VSIX tested installed with `default` on
   Linux (also on the oldest VS Code it supports), plus `salesforce-native` as a
-  check that is not required, and the Rust bindings with `rust-native` on three
-  systems. `vsix-targets.yml`, on pull requests that touch the Rust builds or
+  check that is not required, and the Rust bindings with `rust-native` on Linux
+  and Windows (macOS by dispatch, decision 10) and `rust-wasm` on Linux. `vsix-targets.yml`, on pull requests that touch the Rust builds or
   the extension: every per-platform VSIX built, installed and tested where it
   runs. `verify.yml`, by hand before a release: four systems,
   `default` on macOS and Windows, `coexistence`, `native`, `salesforce-native`

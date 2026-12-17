@@ -11,6 +11,17 @@ import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { ApexTypeMapper, auraMethods } from "./apex-types";
 import { type Mapping, sourceMap } from "./source-map";
 
+/** What a generated module declares, for readers that answer about its import. */
+export type ScriptDeclaration =
+	/** An Apex method: the module's default export is the method. */
+	| { readonly kind: "method"; readonly signature: string }
+	/** A named value: a label, permission, resource, channel or schema entry. */
+	| {
+			readonly kind: "value";
+			readonly type: string;
+			readonly documentation?: string;
+	  };
+
 /** Declarations of one project. Nothing here is written to disk. */
 export type ProjectTypings = {
 	readonly root: string;
@@ -18,6 +29,8 @@ export type ProjectTypings = {
 	readonly modules: Readonly<Record<string, string>>;
 	/** Virtual path to content. Paths are inside the project but do not exist. */
 	readonly files: Readonly<Record<string, string>>;
+	/** Module name to what it declares, in the same terms the file is written from. */
+	readonly declarations: Readonly<Record<string, ScriptDeclaration>>;
 };
 
 /** The indexes declarations are generated from. */
@@ -129,10 +142,14 @@ export function generateTypings(
 	const mapper = new ApexTypeMapper(input.index, input.sobjects);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
+	const declarations: Record<string, ScriptDeclaration> = {};
 	for (const method of importableMethods(input.model, input.index, project)) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
-		renderMethod(file, method, mapper, files);
+		declarations[method.module] = {
+			kind: "method",
+			signature: renderMethod(file, method, mapper, files),
+		};
 	}
 
 	// Shapes are collected while methods render, so they are written after.
@@ -152,13 +169,22 @@ export function generateTypings(
 
 		modules[entry.module] =
 			`${virtualFolder}${NAMED_FOLDER}${namedExport(entry.module)}.d.ts`;
+		declarations[entry.module] = {
+			kind: "value",
+			type: entry.type,
+			...(entry.doc !== undefined ? { documentation: entry.doc } : {}),
+		};
 		entries.push(entry);
 	};
 	for (const definition of input.named?.visible(project) ?? []) {
 		addNamedEntry({
 			module: moduleOf(definition, definition.namespace),
 			type: NAMED_TYPES[definition.kind],
-			source: definition,
+			source: {
+				file: definition.file,
+				position: definition.position,
+				length: definition.length,
+			},
 			...(definition.value !== undefined ? { doc: definition.value } : {}),
 		});
 	}
@@ -170,7 +196,7 @@ export function generateTypings(
 		renderNamed(`${virtualFolder}${NAMED_FILE}`, entries, files);
 	}
 
-	return { root: project.root, modules, files };
+	return { root: project.root, modules, files, declarations };
 }
 
 /**
@@ -220,6 +246,10 @@ const RESERVED_WORDS = new Set(
 	),
 );
 
+/** Length of the token at `column`: a word, or the one character there. */
+const tokenLength = (line: string, column: number) =>
+	/^[\w$]+/.exec(line.slice(column))?.[0].length ?? 1;
+
 /**
  * Collects a declaration file's lines and the positions of mapped names within
  * them, then writes the file and its declaration map.
@@ -234,16 +264,26 @@ class Writer {
 		this.lines.push(...text.split("\n"));
 	}
 
-	/** A line holding `name`, which leads to `source`. */
+	/**
+	 * A line holding `name`, which leads to `source`. `source.length` is the
+	 * name's length in its own file; it defaults to the generated name's, which
+	 * is only right when the two are spelt the same.
+	 */
 	mapped(
 		before: string,
 		name: string,
 		after: string,
-		source: { readonly file: string; readonly position: Position },
+		source: {
+			readonly file: string;
+			readonly position: Position;
+			readonly length?: number;
+		},
 		/** Offsets into `after` that lead to the same place. */
 		also: ReadonlyArray<number> = [],
 	) {
+		const line = before + name + after;
 		const nameEnd = before.length + name.length;
+		const originalLength = source.length ?? name.length;
 		for (const column of [
 			before.length,
 			...also.map((offsetInAfter) => nameEnd + offsetInAfter),
@@ -252,16 +292,23 @@ class Writer {
 				generated: { line: this.lines.length, column },
 				source: path.posix.relative(path.posix.dirname(this.file), source.file),
 				original: source.position,
-				length: name.length,
+				generatedLength: tokenLength(line, column),
+				originalLength,
 			});
 		}
 
-		this.lines.push(before + name + after);
+		this.lines.push(line);
 	}
 
 	/** Adds the file and its map to `files`, under the writer's path. */
 	finish(files: Record<string, string>) {
 		const base = path.posix.basename(this.file);
+		// `also` columns can follow the primary name's end, so order the lot.
+		this.mappings.sort(
+			(left, right) =>
+				left.generated.line - right.generated.line ||
+				left.generated.column - right.generated.column,
+		);
 		files[this.file] =
 			`${this.lines.join("\n")}\n//# sourceMappingURL=${base}.map\n`;
 		files[`${this.file}.map`] = sourceMap(base, this.mappings);
@@ -271,14 +318,14 @@ class Writer {
 /**
  * One method's module: a default export that can be called with its
  * parameters, or used with `@wire`, whose configuration may also hold reactive
- * strings.
+ * strings. Returns the method's call signature, as a hover writes it.
  */
 function renderMethod(
 	declarationFile: string,
 	{ indexed: { file }, method }: Method,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
-) {
+): string {
 	const writer = new Writer(declarationFile);
 	const parameters = method.params.map(
 		(param) => [param.name, mapper.parameter(param.type, file)] as const,
@@ -303,18 +350,26 @@ function renderMethod(
 	const callParameterList = callParameters
 		? `params: { ${callParameters} }`
 		: "params?: {}";
+	const call = `(${callParameterList}): Promise<${mapper.map(method.type, file)}>`;
 	// Callable, and constructable because that is what `@wire` accepts.
-	const signatures = `: { (${callParameterList}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
+	const signatures = `: { ${call}; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
 	writer.mapped(
 		"declare const ",
 		name,
 		signatures,
-		{ file, position: exposed ?? { line: 0, column: 0 } },
+		{
+			file,
+			position: exposed ?? { line: 0, column: 0 },
+			// A reserved word gains a suffix in the generated name only.
+			length: method.name.length,
+		},
 		// A call leads to its signature as well, not only to the constant.
 		[signatures.indexOf("("), signatures.indexOf("new (")],
 	);
 	writer.line(`export default ${name};`);
 	writer.finish(files);
+
+	return `${name}${call}`;
 }
 
 /** What each kind of named metadata is at run time. */
@@ -329,7 +384,11 @@ const NAMED_TYPES: Record<NamedKind, string> = {
 type NamedEntry = {
 	readonly module: string;
 	readonly type: string;
-	readonly source: { readonly file: string; readonly position: Position };
+	readonly source: {
+		readonly file: string;
+		readonly position: Position;
+		readonly length: number;
+	};
 	/** Shown on hover, e.g. a label's text. */
 	readonly doc?: string;
 };
@@ -376,7 +435,11 @@ function* schemaImports(
 					yield {
 						module,
 						type: SCHEMA_OBJECT,
-						source: { file: objectFile, position: { line: 0, column: 0 } },
+						source: {
+							file: objectFile,
+							position: { line: 0, column: 0 },
+							length: 0,
+						},
 						doc: `\`${object}\`: object`,
 					};
 				}
@@ -399,7 +462,13 @@ function* schemaImports(
 				yield {
 					module,
 					type: SCHEMA_FIELD,
-					source: field,
+					source: {
+						file: field.file,
+						position: field.position,
+						// A view from outside the namespace prefixes the name in
+						// memory only; the file holds the unprefixed spelling.
+						length: field.nameLength ?? field.name.length,
+					},
 					doc: `\`${[object, ...fieldPath].join(".")}\`: ${fieldKind(field)}`,
 				};
 			}
@@ -464,7 +533,11 @@ function renderShapes(
 				"\t",
 				field.name,
 				`${field.optional ? "?" : ""}: ${field.type};`,
-				field,
+				{
+					file: field.file,
+					position: field.position,
+					length: field.length,
+				},
 			);
 		}
 		writer.line("}");

@@ -4,8 +4,8 @@ import * as vscode from "vscode";
 
 // The native backend chosen where the extension has no addon: the universal
 // VSIX, which VS Code installs on platforms without their own, or a missing
-// binary. The server must say so and index with TypeScript, answering as
-// it always does.
+// binary. The server must say so and fall back to the WebAssembly build the
+// universal VSIX carries, answering as it always does.
 
 /** The status report once the first scan is done. */
 const statusWhenReady = async (): Promise<string> => {
@@ -20,7 +20,7 @@ const statusWhenReady = async (): Promise<string> => {
 };
 
 suite("Apex facts without the addon", () => {
-	test("report that the native build cannot load, and index with TypeScript", async () => {
+	test("report that the native build is missing, and index with WebAssembly", async () => {
 		const extension = vscode.extensions.getExtension(
 			"tatzeroko.tatzeroko-vscode",
 		);
@@ -31,12 +31,18 @@ suite("Apex facts without the addon", () => {
 		assert.match(status, /Server: ready/);
 		assert.match(
 			status,
-			/Apex facts: TypeScript, as native failed: cannot load/,
+			/Apex facts: wasm \(1 thread\) \(experimental\), in place of native/,
 		);
+		// Why, without the path the addon was looked for at.
+		assert.match(
+			status,
+			/^  Apex facts: native not loaded: missing: no build for [a-z0-9]+-[a-z0-9]+$/m,
+		);
+		assert.doesNotMatch(status, /not loaded: .*[\\/]/);
 		assert.match(status, /Files: .*\d+ apex/);
 	});
 
-	test("answer go to definition as TypeScript indexed it", async () => {
+	test("answer go to definition as WebAssembly indexed it", async () => {
 		const [folder] = vscode.workspace.workspaceFolders ?? [];
 		assert.ok(folder);
 		const caller = vscode.Uri.file(

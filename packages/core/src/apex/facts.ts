@@ -694,9 +694,56 @@ class Parser {
 	/** Skips a body, or the `;` of an abstract or interface method. */
 	private bodyOrSemi() {
 		if (this.kind() === LBRACE) {
-			this.skipBalanced();
+			this.skipMethodBody();
 		} else if (this.kind() === SEMI) {
 			this.p++;
 		}
+	}
+
+	/**
+	 * Skips a method body, stopping before a following member declaration if
+	 * the body's braces were left open while the source was being edited.
+	 */
+	private skipMethodBody() {
+		let depth = 1;
+		this.p++;
+		while (this.p < this.t.count) {
+			if (this.isMemberDeclarationAt(this.p)) {
+				return;
+			}
+			if (this.kind() === LBRACE) {
+				depth++;
+			} else if (this.kind() === RBRACE) {
+				depth--;
+				if (depth === 0) {
+					this.p++;
+					return;
+				}
+			}
+			this.p++;
+		}
+	}
+
+	/** Whether `at` starts a declared member, rather than a method-body token. */
+	private isMemberDeclarationAt(at: number) {
+		const token = this.kind(at);
+		if (
+			token !== AT &&
+			!(token === Kind.Ident && MODIFIERS.has(this.word(at)))
+		) {
+			return false;
+		}
+
+		const before = this.p;
+		this.p = at;
+		this.head();
+		const isType = this.atTypeKeyword();
+		const type = isType ? undefined : this.typeRef();
+		const isMethod =
+			type !== undefined &&
+			this.kind() === Kind.Ident &&
+			this.kind(this.p + 1) === LPAREN;
+		this.p = before;
+		return isType || isMethod;
 	}
 }

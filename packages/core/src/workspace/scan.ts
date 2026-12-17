@@ -22,6 +22,7 @@ const SKIPPED_DIRECTORIES = new Set([
 export type WorkspaceScan = {
 	readonly model: WorkspaceModel;
 	readonly apexFiles: ReadonlyArray<string>;
+	/** Component scripts and templates, and the metadata that exposes them. */
 	readonly lwcFiles: ReadonlyArray<string>;
 	readonly sobjectFiles: ReadonlyArray<string>;
 	/** Other files that name code: flows, layouts, markup, Jest tests. */
@@ -67,6 +68,7 @@ export function isRelevantPath(root: string, file: string): boolean {
 		name === "sfdx-project.json" ||
 		isApexFile(name) ||
 		isLwcFile(path) ||
+		isComponentMetaFile(path) ||
 		isSObjectFile(path) ||
 		metadataKind(path) !== undefined ||
 		namedKindOf(path) !== undefined
@@ -97,6 +99,10 @@ export function isWalkedFolder(root: string, folder: string): boolean {
 export function isLwcFile(path: string): boolean {
 	return /\/lwc\/([^/]+)\/[^/]+\.(js|ts|html)$/.test(path);
 }
+
+/** `lwc/name/name.js-meta.xml`: a component's metadata, which says if it is exposed. */
+export const isComponentMetaFile = (path: string) =>
+	/\/lwc\/([^/]+)\/\1\.js-meta\.xml$/.test(path);
 
 /**
  * One walk over the workspace. Does not follow symlinks.
@@ -147,7 +153,7 @@ export async function scanWorkspace(
 				manifests.push(path);
 			} else if (isApexFile(entry.name)) {
 				apexFiles.push(path);
-			} else if (isLwcFile(path)) {
+			} else if (isLwcFile(path) || isComponentMetaFile(path)) {
 				lwcFiles.push(path);
 			} else if (isSObjectFile(path)) {
 				sobjectFiles.push(path);
