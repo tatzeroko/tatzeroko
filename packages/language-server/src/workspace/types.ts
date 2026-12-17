@@ -86,6 +86,16 @@ type ScanTimings = {
 	readonly declarationsMs: number;
 	/** Until metadata references are complete too. */
 	readonly totalMs: number;
+	/** Host project scan and layout discovery. */
+	readonly scanMs: number;
+	/** Source reads performed by the host. */
+	readonly sourceReadMs: number;
+	/** TypeScript workspace construction and indexing. */
+	readonly typeScriptIndexMs: number;
+	/** Rust workspace construction and source indexing, when selected. */
+	readonly rustIndexMs: number;
+	/** Rust metadata update work, when selected. */
+	readonly rustMetadataMs: number;
 };
 
 /**
@@ -317,6 +327,13 @@ export type WorkspaceState = {
 	isDisposed: boolean;
 	isIndexing: boolean;
 	lastScan?: ScanTimings;
+	indexingMetrics: {
+		scanMs: number;
+		sourceReadMs: number;
+		typeScriptIndexMs: number;
+		rustIndexMs: number;
+		rustMetadataMs: number;
+	};
 	/**
 	 * Set when the configured Apex facts backend failed: TypeScript extracts
 	 * from then on, so that every file is read the same way.

@@ -134,6 +134,58 @@ edits showed no statistically significant change. This is Rust-only evidence,
 not a TypeScript comparison. `rust-objcopy` emitted a missing
 `libLLVM.dylib` warning while stripping debug info; the bench completed.
 
+## Integrated language-server benchmark
+
+`scripts/language-server-benchmark.mjs` exercises the real
+`createWorkspaceService` path in a fresh process for each backend. It records
+scan, source-read, TypeScript-index, Rust-index and metadata phases; sampled
+definitions, references, hover, completion and signature-help requests;
+large-file, sustained, cross-package and metadata edits; lifecycle timing;
+RSS/peak RSS; Rust-retained capacity; unsupported counts; binding time; and
+whether Apex was indexed by both engines.
+
+Run it with:
+
+```sh
+node scripts/language-server-benchmark.mjs <corpus> <typescript|native|wasm>
+```
+
+For OS peak RSS, wrap the same command with
+`/usr/bin/time -l -o artifacts/<corpus>-<backend>.time`. The JSON
+`memory.peakRssBytes` value is the in-process `resourceUsage` companion.
+
+The measured runs used the pinned NPSP, NebulaLogger, fflib-apex-common and
+apex-recipes corpora on the host above. Times are milliseconds; memory is
+rounded MiB:
+
+| Corpus | Backend | Init | Rust index | Warm requests | Sustained edit median | Peak RSS | Rust capacity | Unsupported |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| NPSP | TypeScript | 662 | 0 | 13.5 | 0.046 | 334 | — | 0 |
+| NPSP | Native | 870 | 235 | 9.1 | 0.091 | 428 | 107 | 183 |
+| NPSP | WASM | 1,028 | 389 | 14.9 | 0.132 | 439 | 95 | 183 |
+| NebulaLogger | TypeScript | 210 | 0 | 4.7 | 0.018 | 186 | — | 0 |
+| NebulaLogger | Native | 322 | 76 | 3.1 | 0.025 | 218 | 29 | 149 |
+| NebulaLogger | WASM | 375 | 116 | 5.5 | 0.031 | 209 | 27 | 149 |
+| fflib-apex-common | TypeScript | 15 | 0 | 12.6 | 0.199 | 111 | — | 0 |
+| fflib-apex-common | Native | 27 | 10 | 9.0 | 0.403 | 103 | 5 | 185 |
+| fflib-apex-common | WASM | 39 | 23 | 15.5 | 0.559 | 111 | 4 | 185 |
+| apex-recipes | TypeScript | 105 | 0 | 4.6 | 0.026 | 119 | — | 0 |
+| apex-recipes | Native | 96 | 12 | 2.3 | 0.052 | 121 | 5 | 173 |
+| apex-recipes | WASM | 95 | 26 | 4.1 | 0.076 | 130 | 5 | 173 |
+
+The initial batch-index boundary and deferred dependency graph construction
+removed repeated per-file invalidation work from cold startup while preserving
+`updateFile` invalidation: the first real incremental update builds the graph
+before calculating affected bodies. NPSP native startup fell from
+approximately 50.7 seconds to 0.87 seconds, and WASM from 81.8 seconds to
+1.03 seconds in comparable reruns.
+
+Native and WASM authored all sampled definitions in every corpus. References
+were Rust-authored except for one unsupported fflib sample; hover, completion
+and signature-help samples were mostly unsupported, with no TypeScript
+fallback in Rust mode. Rust still duplicates Apex indexing with TypeScript;
+production routing remains unchanged.
+
 ## Production-readiness gaps
 
 1. **Behavioral coverage:** sampled definitions are far from a full

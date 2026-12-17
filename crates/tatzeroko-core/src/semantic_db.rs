@@ -329,6 +329,7 @@ pub struct WorkspaceIndex {
     body_ids: HashMap<Arc<BodyKey>, BodyId>,
     body_keys: Vec<Arc<BodyKey>>,
     dependencies: HashMap<DependencyKey, HashSet<BodyId>>,
+    dependencies_ready: bool,
     metadata: MetadataIndex,
 }
 
@@ -349,10 +350,35 @@ impl WorkspaceIndex {
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Self {
         let mut index = Self::new(layout);
-        for (path, text) in files {
-            index.update_file(path, text);
-        }
+        index.index_files(files);
+        index.ensure_dependencies();
         index
+    }
+
+    /// Indexes an initially empty workspace in one semantic pass.
+    ///
+    /// Initial files do not need invalidation reports. Storing declarations
+    /// and bodies before resolving dependencies avoids repeating the
+    /// name/type-dependent work once per file and permits source-read batches.
+    /// Once dependencies are ready, this preserves the ordinary incremental
+    /// update contract.
+    pub fn index_files<'a>(&mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        if self.dependencies_ready {
+            for (path, text) in files {
+                self.update_file(path, text);
+            }
+            return;
+        }
+
+        for (path, text) in files {
+            let path = normalize_path(path);
+            let lowered = lower_file(&path, text);
+            if let Some(old) = self.files.remove(&path) {
+                self.remove_file_state(&old);
+            }
+            self.store_file(path, lowered);
+        }
+        self.dependencies_ready = false;
     }
 
     /// Replaces or adds a source file and reports semantic invalidation.
@@ -550,6 +576,7 @@ impl WorkspaceIndex {
     /// Replaces project configuration; all body answers must be reconsidered.
     pub fn set_layout(&mut self, layout: WorkspaceLayout) -> Vec<BodyKey> {
         self.layout = normalize_layout(layout);
+        self.dependencies_ready = false;
         let mut bodies: Vec<_> = self
             .files
             .values()
@@ -1271,6 +1298,7 @@ impl WorkspaceIndex {
     }
 
     fn replace_file(&mut self, path: &str, lowered: Option<LoweredFile>) -> UpdateReport {
+        self.ensure_dependencies();
         if let Some(lowered) = lowered.as_ref()
             && self.file_semantics_match(path, lowered)
         {
@@ -1568,6 +1596,19 @@ impl WorkspaceIndex {
                 state.body_dependencies.insert(body_id, next);
             }
         }
+        self.dependencies_ready = true;
+    }
+
+    fn ensure_dependencies(&mut self) {
+        if self.dependencies_ready {
+            return;
+        }
+        let bodies: HashSet<_> = self
+            .files
+            .values()
+            .flat_map(|file| file.bodies.bodies.keys().cloned())
+            .collect();
+        self.refresh_dependencies(&bodies);
     }
 
     fn dependencies_for_body(&self, body: &BodyKey) -> Vec<DependencyKey> {
@@ -2628,6 +2669,28 @@ mod tests {
             incremental.dependency_stats(),
             fresh_without_shared.dependency_stats()
         );
+    }
+
+    #[test]
+    fn split_initial_batches_defer_dependencies_until_the_first_edit() {
+        let client = "/consumer/app/Client.cls";
+        let shared = "/provider/core/Shared.cls";
+        let mut index = WorkspaceIndex::new(layout());
+
+        index.index_files([(client, "class Client { void run() { Shared.make(); } }")]);
+        index.index_files([(shared, "class Shared { void make() {} }")]);
+
+        assert_eq!(index.dependency_stats().bodies, 0);
+        assert_eq!(index.resolve_type(client, None, "Shared").len(), 1);
+
+        let update = index.update_file(shared, "class Shared { void make(Integer value) {} }");
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+        assert!(index.dependency_stats().bodies > 0);
     }
 
     #[test]

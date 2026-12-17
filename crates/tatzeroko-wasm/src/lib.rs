@@ -279,6 +279,13 @@ struct JsUpdateReport {
     invalidated_bodies: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSourceFile {
+    path: String,
+    text: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct JsDependencyStats {
@@ -994,6 +1001,29 @@ impl SemanticWorkspace {
         serde_json::to_string(&help)
             .map(Some)
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Indexes the initial source set without per-file invalidation work.
+    ///
+    /// # Errors
+    ///
+    /// When the JSON is invalid or a source text is 4 GiB or longer.
+    #[wasm_bindgen(js_name = indexFiles)]
+    pub fn index_files(&mut self, files_json: &str) -> Result<(), JsError> {
+        let files: Vec<JsSourceFile> = serde_json::from_str(files_json)
+            .map_err(|error| JsError::new(&format!("invalid source files: {error}")))?;
+        if files
+            .iter()
+            .any(|file| u32::try_from(file.text.len()).is_err())
+        {
+            return Err(JsError::new("text too long"));
+        }
+        self.index.index_files(
+            files
+                .iter()
+                .map(|file| (file.path.as_str(), file.text.as_str())),
+        );
+        Ok(())
     }
 
     /// Finds completion items at an inline SOQL or source-member position.

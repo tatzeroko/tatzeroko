@@ -1,0 +1,436 @@
+// Measure the integrated language-server workspace service on one real
+// workspace. Run this in a fresh process for each backend so peak RSS and
+// module/runtime costs belong to one configuration:
+//
+//   node scripts/language-server-benchmark.mjs NPSP typescript
+//   node scripts/language-server-benchmark.mjs NPSP native
+//   node scripts/language-server-benchmark.mjs NPSP wasm
+//
+// Use /usr/bin/time -l around each command for the OS peak-RSS measurement.
+// The report's resourceUsage peak is a portable in-process companion.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repositoryRoot = path.resolve(
+	path.dirname(fileURLToPath(import.meta.url)),
+	"..",
+);
+const corpus = process.argv[2];
+const requestedBackend = process.argv[3];
+const configuredCorpusRoot = process.argv[4];
+if (!corpus || !["typescript", "native", "wasm"].includes(requestedBackend)) {
+	throw new Error(
+		"usage: node scripts/language-server-benchmark.mjs " +
+			"<corpus> <typescript|native|wasm> [corpus-root]",
+	);
+}
+
+const corpusRoot = path.resolve(
+	configuredCorpusRoot ?? path.join(repositoryRoot, ".corpora", corpus),
+);
+const require = createRequire(import.meta.url);
+const core = require(path.join(repositoryRoot, "packages/core/dist/index.js"));
+const languageServer = require(
+	path.join(repositoryRoot, "packages/language-server/dist/index.js"),
+);
+const native = require(
+	path.join(repositoryRoot, "packages/native/dist/index.js"),
+);
+const outputPath = path.join(
+	repositoryRoot,
+	"artifacts",
+	`language-server-${corpus}-${requestedBackend}.json`,
+);
+
+const moduleReadyMs = performance.now();
+const scanStarted = performance.now();
+const scan = await core.scanWorkspace([corpusRoot]);
+const scanMs = performance.now() - scanStarted;
+const sourceFiles = [...scan.apexFiles].sort();
+const texts = new Map(
+	sourceFiles.map((file) => [file, readFileSync(file, "utf8")]),
+);
+const sourceBytes = [...texts.values()].reduce(
+	(total, text) => total + Buffer.byteLength(text),
+	0,
+);
+const differentialPath = path.join(
+	repositoryRoot,
+	"artifacts",
+	"rust-semantic-differential-continuation.json",
+);
+const differential = JSON.parse(readFileSync(differentialPath, "utf8"));
+const exactQueries = differential.corpora?.[corpus]?.exactQueries ?? [];
+const projectRoots = new Map(
+	sourceFiles.map((file) => [file, scan.model.projectOf(file)?.root]),
+);
+
+const backend =
+	requestedBackend === "typescript"
+		? undefined
+		: languageServer.loadRustSemanticBackend(
+				requestedBackend,
+				native.ARTIFACTS,
+			);
+const serviceStarted = performance.now();
+const service = languageServer.createWorkspaceService({
+	roots: [corpusRoot],
+	onTypings: () => {},
+	...(backend ? { rustSemantic: backend } : {}),
+});
+const serviceConstructionMs = performance.now() - serviceStarted;
+
+function rssBytes() {
+	return process.memoryUsage().rss;
+}
+
+function peakRssBytes() {
+	const maxRss = process.resourceUsage?.().maxRSS;
+	return typeof maxRss === "number" ? maxRss * 1024 : undefined;
+}
+
+function timed(action) {
+	const started = performance.now();
+	const result = action();
+	return { result, milliseconds: performance.now() - started };
+}
+
+async function timedAsync(action) {
+	const started = performance.now();
+	const result = await action();
+	return { result, milliseconds: performance.now() - started };
+}
+
+function status() {
+	return service.status();
+}
+
+function classifyRequest(before, after, result) {
+	if (requestedBackend === "typescript") {
+		return result === undefined ? "typescript-empty" : "typescript";
+	}
+	if (
+		after.rustSemantic.unsupportedRequests >
+		before.rustSemantic.unsupportedRequests
+	) {
+		return "unsupported";
+	}
+	return result === undefined ? "rust-empty" : "rust";
+}
+
+function recordRequest(report, operation, measurement, source) {
+	const operationReport = report[operation] ?? {
+		calls: 0,
+		milliseconds: 0,
+		sources: {},
+	};
+	operationReport.calls += 1;
+	operationReport.milliseconds += measurement.milliseconds;
+	operationReport.sources[source] = (operationReport.sources[source] ?? 0) + 1;
+	report[operation] = operationReport;
+}
+
+function sampleOffsets(limit = 96) {
+	if (exactQueries.length > 0) {
+		return exactQueries.slice(0, limit).flatMap((query) => {
+			const file = path.join(corpusRoot, query.source);
+			const text = texts.get(file);
+			return text === undefined ? [] : [{ file, text, offset: query.offset }];
+		});
+	}
+	const samples = [];
+	for (const file of sourceFiles) {
+		const text = texts.get(file);
+		for (const match of text.matchAll(/\b[A-Za-z_][A-Za-z0-9_]*\b/g)) {
+			if (
+				/^(class|interface|enum|trigger|public|private|protected|global|static)$/.test(
+					match[0],
+				)
+			) {
+				continue;
+			}
+			samples.push({ file, text, offset: match.index });
+			if (samples.length >= limit) {
+				return samples;
+			}
+		}
+	}
+	return samples;
+}
+
+function memberOffsets(limit = 32) {
+	const samples = [];
+	for (const file of sourceFiles) {
+		const text = texts.get(file);
+		for (const match of text.matchAll(/\.\s*[A-Za-z_][A-Za-z0-9_]*/g)) {
+			samples.push({
+				file,
+				text,
+				offset: match.index + match[0].indexOf(".") + 1,
+			});
+			if (samples.length >= limit) {
+				return samples;
+			}
+		}
+	}
+	return samples;
+}
+
+function callRequest(report, operation, sample, call) {
+	const before = status();
+	const measurement = timed(() => call(sample));
+	const after = status();
+	recordRequest(
+		report,
+		operation,
+		measurement,
+		classifyRequest(before, after, measurement.result),
+	);
+	return measurement.result;
+}
+
+async function callAsyncRequest(report, operation, sample, call) {
+	const before = status();
+	const measurement = await timedAsync(() => call(sample));
+	const after = status();
+	recordRequest(
+		report,
+		operation,
+		measurement,
+		classifyRequest(before, after, measurement.result),
+	);
+	return measurement.result;
+}
+
+function metadataSnapshot(index) {
+	return {
+		origin: {
+			orgId: "00Dbenchmark00001",
+			userId: "005benchmark00001",
+			capturedAt: "2026-12-17T00:00:00.000Z",
+			isComplete: true,
+			missingObjects: [],
+			file: path.join(corpusRoot, ".benchmark-schema.json"),
+			generation: index + 1,
+		},
+		objects: [
+			{
+				name: "TatzerokoBenchmark__c",
+				fields: [
+					{
+						name: "Value__c",
+						type: index % 2 ? "Text" : "LongTextArea",
+						offset: 0,
+						position: { line: 0, character: 0 },
+					},
+				],
+			},
+		],
+	};
+}
+
+const requestReport = {};
+const beforeIndexRssBytes = rssBytes();
+const initializeMeasurement = await timedAsync(() => service.initialize());
+const afterIndexRssBytes = rssBytes();
+const initialStatus = status();
+
+const definitionSamples = sampleOffsets();
+const memberSamples = memberOffsets();
+for (const sample of definitionSamples) {
+	callRequest(requestReport, "definition", sample, ({ file, text, offset }) =>
+		service.definitions(file, text, offset),
+	);
+}
+for (const sample of memberSamples) {
+	callRequest(requestReport, "hover", sample, ({ file, text, offset }) =>
+		service.apexHover(file, text, offset),
+	);
+	callRequest(requestReport, "completion", sample, ({ file, text, offset }) =>
+		service.apexCompletion(file, text, offset),
+	);
+}
+for (const sample of definitionSamples.slice(0, 24)) {
+	await callAsyncRequest(
+		requestReport,
+		"references",
+		sample,
+		({ file, text, offset }) => service.references(file, text, offset),
+	);
+}
+for (const sample of memberSamples.slice(0, 24)) {
+	const open = sample.text.indexOf("(", sample.offset);
+	if (open >= 0) {
+		await callAsyncRequest(
+			requestReport,
+			"signatureHelp",
+			{ ...sample, offset: open + 1 },
+			({ file, text, offset }) => service.signatureHelp(file, text, offset),
+		);
+	}
+}
+
+const warmRequestStarted = performance.now();
+const warmBindingBefore = status().rustSemantic;
+for (let round = 0; round < 3; round += 1) {
+	for (const sample of definitionSamples.slice(0, 48)) {
+		service.definitions(sample.file, sample.text, sample.offset);
+	}
+	for (const sample of memberSamples.slice(0, 16)) {
+		service.apexHover(sample.file, sample.text, sample.offset);
+		service.apexCompletion(sample.file, sample.text, sample.offset);
+	}
+}
+const warmRequestMs = performance.now() - warmRequestStarted;
+const warmBindingAfter = status().rustSemantic;
+const warmBindingMs =
+	warmBindingAfter.bindingMilliseconds - warmBindingBefore.bindingMilliseconds;
+
+const largestFile = sourceFiles.reduce((largest, file) =>
+	Buffer.byteLength(texts.get(file)) > Buffer.byteLength(texts.get(largest))
+		? file
+		: largest,
+);
+const largestText = texts.get(largestFile);
+const largeEditText = `// benchmark large edit\n${largestText}`;
+const largeEditStarted = performance.now();
+service.documentChanged(largestFile, largeEditText, { version: 2 });
+const largeEditMs = performance.now() - largeEditStarted;
+await service.idle();
+const restoredLargeEditStarted = performance.now();
+service.documentChanged(largestFile, largestText, { version: 3 });
+const restoredLargeEditMs = performance.now() - restoredLargeEditStarted;
+await service.idle();
+
+const typingFile = definitionSamples[0]?.file ?? largestFile;
+const typingText = texts.get(typingFile);
+const sustainedEditTimes = [];
+for (let edit = 0; edit < 40; edit += 1) {
+	const edited = `// typing ${edit}\n${typingText}`;
+	const measurement = timed(() =>
+		service.documentChanged(typingFile, edited, { version: 10 + edit }),
+	);
+	sustainedEditTimes.push(measurement.milliseconds);
+}
+await service.idle();
+
+const lifecycleStarted = performance.now();
+service.documentChanged(typingFile, typingText, { version: 100 });
+await service.idle();
+service.documentClosed(typingFile);
+await service.idle();
+service.documentChanged(typingFile, typingText, { version: 101 });
+await service.idle();
+const lifecycleMs = performance.now() - lifecycleStarted;
+
+const crossPackageFiles = [];
+for (const file of sourceFiles) {
+	const projectRoot = projectRoots.get(file);
+	if (
+		projectRoot !== undefined &&
+		crossPackageFiles.every(
+			(existing) => projectRoots.get(existing) !== projectRoot,
+		)
+	) {
+		crossPackageFiles.push(file);
+	}
+	if (crossPackageFiles.length === 2) {
+		break;
+	}
+}
+const crossPackageStarted = performance.now();
+for (const [index, file] of crossPackageFiles.entries()) {
+	const text = texts.get(file);
+	service.documentChanged(file, `// cross-package edit ${index}\n${text}`, {
+		version: 200 + index,
+	});
+}
+await service.idle();
+const crossPackageMs = performance.now() - crossPackageStarted;
+
+const metadataStarted = performance.now();
+service.setSchemaSnapshots(new Map([[corpusRoot, metadataSnapshot(0)]]));
+service.setSchemaSnapshots(new Map([[corpusRoot, metadataSnapshot(1)]]));
+service.setSchemaSnapshots(new Map([[corpusRoot, undefined]]));
+const metadataMs = performance.now() - metadataStarted;
+
+const finalStatus = status();
+const rustMetrics = finalStatus.rustSemantic;
+const report = {
+	formatVersion: 1,
+	corpus,
+	corpusRoot,
+	backend: requestedBackend,
+	selectedRustBackend: rustMetrics.backend,
+	requestedRustBackend: rustMetrics.requested,
+	rustFallbacks: rustMetrics.fallbacks ?? [],
+	rustFailure: rustMetrics.failure,
+	platform: `${process.platform}-${process.arch}`,
+	node: process.version,
+	files: sourceFiles.length,
+	sourceBytes,
+	projects: scan.model.projects.length,
+	projectRoots: [...new Set(projectRoots.values())].filter(Boolean),
+	setup: {
+		moduleReadyMs,
+		hostScanMs: scanMs,
+		sourceReadMs: initialStatus.lastScan?.sourceReadMs ?? 0,
+		serviceConstructionMs,
+		initializeMs: initializeMeasurement.milliseconds,
+		phases: initialStatus.lastScan ?? null,
+	},
+	requests: {
+		...requestReport,
+		warmRounds: 3,
+		warmRequestMs,
+		rustBindingMs: rustMetrics.bindingMilliseconds,
+		rustBindingCalls: rustMetrics.bindingCalls,
+		unsupportedRequests: rustMetrics.unsupportedRequests,
+		unsupportedFrequency:
+			rustMetrics.bindingCalls === 0
+				? 0
+				: rustMetrics.unsupportedRequests / rustMetrics.bindingCalls,
+		rustAdapterAndSerializationMs: Math.max(0, warmRequestMs - warmBindingMs),
+	},
+	editing: {
+		largestFile: path.relative(corpusRoot, largestFile),
+		largestFileBytes: Buffer.byteLength(largestText),
+		largeEditMs,
+		restoredLargeEditMs,
+		sustainedEdits: sustainedEditTimes.length,
+		sustainedMedianMs: median(sustainedEditTimes),
+		sustainedTotalMs: sustainedEditTimes.reduce(
+			(total, milliseconds) => total + milliseconds,
+			0,
+		),
+		crossPackageFiles: crossPackageFiles.map((file) =>
+			path.relative(corpusRoot, file),
+		),
+		crossPackageMs,
+		metadataMs,
+		lifecycleMs,
+	},
+	memory: {
+		beforeIndexBytes: beforeIndexRssBytes,
+		afterIndexBytes: afterIndexRssBytes,
+		finalRssBytes: rssBytes(),
+		peakRssBytes: peakRssBytes(),
+		retainedRustCapacityBytes: rustMetrics.retainedCapacityBytes ?? null,
+		duplicateApexIndexing: rustMetrics.duplicateApexIndexing,
+	},
+	status: {
+		final: rustMetrics,
+	},
+};
+
+service.dispose();
+mkdirSync(path.dirname(outputPath), { recursive: true });
+writeFileSync(outputPath, `${JSON.stringify(report, null, 2)}\n`);
+console.log(JSON.stringify({ outputPath, report }, null, 2));
+
+function median(values) {
+	const sorted = [...values].sort((left, right) => left - right);
+	return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}

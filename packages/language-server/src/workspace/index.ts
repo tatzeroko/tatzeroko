@@ -51,6 +51,13 @@ export const createWorkspaceService = (
 			queue: Promise.resolve(),
 			isDisposed: false,
 			isIndexing: false,
+			indexingMetrics: {
+				scanMs: 0,
+				sourceReadMs: 0,
+				typeScriptIndexMs: 0,
+				rustIndexMs: 0,
+				rustMetadataMs: 0,
+			},
 			...(options.rustSemantic
 				? {
 						rustSemantic: {

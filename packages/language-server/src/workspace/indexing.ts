@@ -10,7 +10,7 @@ import {
 import {
 	removeRustFile,
 	rustLayout,
-	updateRustFile,
+	updateRustFiles,
 	updateRustMetadata,
 } from "./rust-semantic";
 import { schedulePublish } from "./schedule";
@@ -96,6 +96,13 @@ export const forgetReadFailures = (
  */
 export const rescan = async (context: WorkspaceContext): Promise<void> => {
 	const startedAt = performance.now();
+	context.state.indexingMetrics = {
+		scanMs: 0,
+		sourceReadMs: 0,
+		typeScriptIndexMs: 0,
+		rustIndexMs: 0,
+		rustMetadataMs: 0,
+	};
 	context.state.unreadableFiles.clear();
 	setIndexing(context, true);
 
@@ -118,11 +125,18 @@ const indexWorkspace = async (
 ): Promise<void> => {
 	const { state } = context;
 
+	const scanStarted = performance.now();
 	const scan = await scanWorkspace(state.roots);
+	state.indexingMetrics.scanMs = performance.now() - scanStarted;
+
+	const typeScriptConstructionStarted = performance.now();
 	const workspace = new SemanticWorkspace();
 	workspace.setModel(scan.model);
+	state.indexingMetrics.typeScriptIndexMs +=
+		performance.now() - typeScriptConstructionStarted;
 	const previousRustWorkspace = state.rustSemantic?.workspace;
 	if (state.rustSemantic && !state.rustSemantic.backend.failure) {
+		const rustConstructionStarted = performance.now();
 		try {
 			state.rustSemantic.workspace = state.rustSemantic.backend.createWorkspace(
 				scan.model.projects[0]?.root ?? state.roots[0] ?? "",
@@ -133,6 +147,8 @@ const indexWorkspace = async (
 				error instanceof Error ? error.message : String(error);
 			state.rustSemantic.workspace = undefined;
 		}
+		state.indexingMetrics.rustIndexMs +=
+			performance.now() - rustConstructionStarted;
 	}
 	previousRustWorkspace?.dispose();
 	// Org snapshots belong to the service, not to one workspace instance.
@@ -158,6 +174,11 @@ const indexWorkspace = async (
 		files,
 		declarationsMs,
 		totalMs: Math.round(performance.now() - startedAt),
+		scanMs: state.indexingMetrics.scanMs,
+		sourceReadMs: state.indexingMetrics.sourceReadMs,
+		typeScriptIndexMs: state.indexingMetrics.typeScriptIndexMs,
+		rustIndexMs: state.indexingMetrics.rustIndexMs,
+		rustMetadataMs: state.indexingMetrics.rustMetadataMs,
 	};
 };
 
@@ -217,9 +238,12 @@ const loadFiles = async (
 	const { openDocuments } = context.state;
 	for (let start = 0; start < files.length; start += READ_CONCURRENCY) {
 		const batch = files.slice(start, start + READ_CONCURRENCY);
+		const sourceReadStarted = performance.now();
 		const texts = await Promise.all(
 			batch.map((file) => (isNamedByPath(file) ? "" : read(file))),
 		);
+		context.state.indexingMetrics.sourceReadMs +=
+			performance.now() - sourceReadStarted;
 
 		const loaded: [string, string][] = [];
 		for (const [index, textRead] of texts.entries()) {
@@ -252,20 +276,24 @@ export const updateFiles = (
 		context.state.apexFactsFailure === undefined
 	) {
 		try {
+			const typeScriptStarted = performance.now();
 			workspace.updateAll(files, backend.extract);
-			for (const [file, text] of files) {
-				updateRustFile(context.state, file, text);
-			}
+			context.state.indexingMetrics.typeScriptIndexMs +=
+				performance.now() - typeScriptStarted;
+			updateRustFiles(context.state, files);
 			return;
 		} catch (error) {
 			recordBackendFailure(context, error);
 		}
 	}
 
+	const typeScriptStarted = performance.now();
 	for (const [file, text] of files) {
 		workspace.update(file, text);
-		updateRustFile(context.state, file, text);
 	}
+	context.state.indexingMetrics.typeScriptIndexMs +=
+		performance.now() - typeScriptStarted;
+	updateRustFiles(context.state, files);
 };
 
 /**

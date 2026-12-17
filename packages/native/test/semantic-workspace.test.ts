@@ -40,12 +40,15 @@ describe.each<BackendKind>([
 			"class Client { void run() { acme.Shared value; acme.Shared.call(); acme.Hidden.call(); } }";
 		const providerPath = "/provider/core/Api.cls";
 		try {
-			workspace.updateFile(clientPath, client);
-			workspace.updateFile(
-				providerPath,
-				"global class Shared { global static void call() {} } " +
-					"class Hidden { public static void call() {} }",
-			);
+			workspace.indexFiles([
+				{ path: clientPath, text: client },
+				{
+					path: providerPath,
+					text:
+						"global class Shared { global static void call() {} } " +
+						"class Hidden { public static void call() {} }",
+				},
+			]);
 			expect(
 				workspace.definitionAt(
 					clientPath,

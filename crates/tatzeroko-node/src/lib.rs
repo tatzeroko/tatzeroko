@@ -946,6 +946,15 @@ pub struct JsUpdateReport {
     pub invalidated_bodies: u32,
 }
 
+/// One host-owned Apex source file for initial batch indexing.
+#[napi(object)]
+pub struct JsSourceFile {
+    /// Normalized or absolute source path.
+    pub path: String,
+    /// Apex source text.
+    pub text: String,
+}
+
 /// Retained dependency graph sizes.
 #[napi(object)]
 pub struct JsDependencyStats {
@@ -1056,6 +1065,25 @@ impl SemanticWorkspace {
     pub fn update_file(&mut self, path: String, text: String) -> Result<JsUpdateReport> {
         check_length(&text)?;
         Ok(js_update_report(self.index.update_file(&path, &text)))
+    }
+
+    /// Indexes the initial source set without per-file invalidation work.
+    ///
+    /// # Errors
+    ///
+    /// When a source text is 4 GiB or longer.
+    #[napi(js_name = "indexFiles")]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn index_files(&mut self, files: Vec<JsSourceFile>) -> Result<()> {
+        for file in &files {
+            check_length(&file.text)?;
+        }
+        self.index.index_files(
+            files
+                .iter()
+                .map(|file| (file.path.as_str(), file.text.as_str())),
+        );
+        Ok(())
     }
 
     /// Removes a file from the semantic workspace.

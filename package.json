@@ -24,6 +24,7 @@
 		"semantic:invalidation-benchmark": "node scripts/rust-semantic-invalidation-benchmark.mjs",
 		"semantic:invalidation-corpus-benchmark": "node scripts/rust-semantic-invalidation-corpus-benchmark.mjs",
 		"semantic:benchmark": "node scripts/rust-semantic-benchmark.mjs",
+		"language-server:benchmark": "node scripts/language-server-benchmark.mjs",
 		"test": "pnpm -r --filter '!tatzeroko-vscode' --if-present run test",
 		"typecheck": "pnpm -r --if-present run typecheck",
 		"lint": "biome check .",

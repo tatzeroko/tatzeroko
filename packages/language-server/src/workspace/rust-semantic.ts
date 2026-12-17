@@ -65,16 +65,34 @@ export const updateRustFile = (
 	file: string,
 	text: string,
 ): void => {
-	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
+	updateRustFiles(state, [[file, text]]);
+};
+
+/** Updates a batch through one binding call, preserving incremental semantics. */
+export const updateRustFiles = (
+	state: WorkspaceState,
+	files: ReadonlyArray<readonly [string, string]>,
+): void => {
+	const semantic = state.rustSemantic;
+	const workspace = semantic?.workspace;
+	const apexFiles = files
+		.filter(([file]) => isApexFile(file))
+		.map(([file, text]) => ({
+			path: normalizePath(file),
+			text,
+		}));
+	if (!workspace || apexFiles.length === 0) {
 		return;
 	}
 	const started = performance.now();
 	try {
-		state.rustSemantic.workspace.updateFile(normalizePath(file), text);
+		workspace.indexFiles(apexFiles);
 	} catch (error) {
 		recordFailure(state, error);
 	} finally {
-		state.rustSemantic.updateMilliseconds += performance.now() - started;
+		const elapsed = performance.now() - started;
+		semantic.updateMilliseconds += elapsed;
+		state.indexingMetrics.rustIndexMs += elapsed;
 	}
 };
 
@@ -88,7 +106,9 @@ export const removeRustFile = (state: WorkspaceState, file: string): void => {
 	} catch (error) {
 		recordFailure(state, error);
 	} finally {
-		state.rustSemantic.updateMilliseconds += performance.now() - started;
+		const elapsed = performance.now() - started;
+		state.rustSemantic.updateMilliseconds += elapsed;
+		state.indexingMetrics.rustIndexMs += elapsed;
 	}
 };
 
@@ -109,7 +129,9 @@ export const updateRustMetadata = (
 		} catch (error) {
 			recordFailure(state, error);
 		}
-		state.rustSemantic.updateMilliseconds += performance.now() - started;
+		const elapsed = performance.now() - started;
+		state.rustSemantic.updateMilliseconds += elapsed;
+		state.indexingMetrics.rustMetadataMs += elapsed;
 	}
 };
 
@@ -130,7 +152,9 @@ export const removeRustMetadata = (
 		} catch (error) {
 			recordFailure(state, error);
 		}
-		state.rustSemantic.updateMilliseconds += performance.now() - started;
+		const elapsed = performance.now() - started;
+		state.rustSemantic.updateMilliseconds += elapsed;
+		state.indexingMetrics.rustMetadataMs += elapsed;
 	}
 };
 

@@ -158,6 +158,8 @@ dist
 /artifacts/rust-semantic-differential.json
 /artifacts/rust-semantic-benchmark-*.json
 /artifacts/rust-semantic-benchmark-*.time
+/artifacts/language-server-*.json
+/artifacts/language-server-*.time
 # and their copy in the extension, made by its esbuild.mjs
 /packages/tatzeroko-vscode/artifacts/
 

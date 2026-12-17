@@ -349,6 +349,8 @@ export type ApexDocuments = {
 export type SemanticWorkspace = {
 	/** Replaces the initially empty project layout; set before indexing files. */
 	setLayout(layout: NativeWorkspaceLayout): void;
+	/** Indexes the initial source set without per-file invalidation work. */
+	indexFiles(files: ReadonlyArray<NativeSourceFile>): void;
 	/** Replaces or adds one Apex source file. */
 	updateFile(path: string, text: string): SemanticUpdateReport;
 	/** Removes a file and its indexed answers. */
@@ -502,6 +504,12 @@ export type NativeMetadataObject = {
 	readonly fields: ReadonlyArray<NativeMetadataField>;
 };
 
+/** One Apex source file supplied for initial semantic indexing. */
+export type NativeSourceFile = {
+	readonly path: string;
+	readonly text: string;
+};
+
 /** Declaration name location, with offsets measured in UTF-16 code units. */
 export type DefinitionLocation = {
 	file: string;
@@ -603,6 +611,7 @@ type AddonExports = {
 		root: string,
 	) => {
 		setLayout(layoutJson: string): void;
+		indexFiles(files: ReadonlyArray<NativeSourceFile>): void;
 		updateFile(path: string, text: string): JsUpdateReport;
 		removeFile(path: string): JsUpdateReport;
 		updateMetadataObject(object: NativeMetadataObject): number;
@@ -686,6 +695,7 @@ type WasmExports = {
 		root: string,
 	) => {
 		setLayout(layoutJson: string): void;
+		indexFiles(filesJson: string): void;
 		updateFile(path: string, text: string): string;
 		removeFile(path: string): string;
 		updateMetadataObject(object: string): number;
@@ -793,6 +803,7 @@ export function loadBackend(
 				return {
 					setLayout: (nextLayout) =>
 						workspace.setLayout(JSON.stringify(nextLayout)),
+					indexFiles: (files) => workspace.indexFiles(files),
 					updateFile: (path, text) => workspace.updateFile(path, text),
 					removeFile: (path) => workspace.removeFile(path),
 					updateMetadataObject: (object) =>
@@ -941,6 +952,7 @@ export function loadBackend(
 			return {
 				setLayout: (nextLayout) =>
 					workspace.setLayout(JSON.stringify(nextLayout)),
+				indexFiles: (files) => workspace.indexFiles(JSON.stringify(files)),
 				updateFile: (path, text) =>
 					JSON.parse(workspace.updateFile(path, text)) as SemanticUpdateReport,
 				removeFile: (path) =>

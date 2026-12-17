@@ -170,9 +170,9 @@ and production routing does not change.
 - [x] Preserve TypeScript declarations, LWC/metadata responsibilities and
   existing fallback behavior; expose backend selection, unsupported requests,
   fallback and failure state in service status/logging.
-- [ ] Measure duplicate core/Rust indexing, semantic query time, retained
+- [x] Measure duplicate core/Rust indexing, semantic query time, retained
   memory and native/WASM binding overhead on representative editor sessions.
-- [ ] Cover native/WASM initialization, cross-package resolution, malformed
+- [x] Cover native/WASM initialization, cross-package resolution, malformed
   edits, workspace changes and sustained editing through language-server
   integration tests.
 
@@ -183,6 +183,28 @@ and production routing does not change.
   answers from TypeScript.
 - [ ] Focused integration, native/WASM, malformed-edit and sustained-edit
   measurements are recorded.
+
+### Phase 14: Integrated architecture and performance evidence
+- [x] Add phase-level service instrumentation for scan, source loading,
+  TypeScript indexing, Rust indexing, metadata, requests and lifecycle events.
+- [x] Add a reproducible language-server benchmark over the real workspace
+  service for TypeScript, native Rust and WASM, using pinned public corpora.
+- [x] Measure cold startup, indexing phases, warm requests, sustained typing,
+  large-file edits, cross-package changes, metadata updates, document lifecycle,
+  process RSS, peak RSS and Rust-retained capacity.
+- [x] Record fallback frequency, unsupported requests, host/binding
+  serialization overhead and duplicate indexing, separating Rust-authored
+  answers from TypeScript fallback answers.
+- [ ] Use the measurements to identify redundant TypeScript structures and
+  remove only duplication covered by correctness and fallback gates.
+
+### Phase 15: Workflow-driven semantic completeness
+- [ ] Prioritize parity gaps observed in integrated editor workloads, starting
+  with source access/static rules, metadata/SOQL precedence and overloads.
+- [ ] Add malformed-edit, fresh-rebuild equivalence and native/WASM conformance
+  coverage for every newly supported operation.
+- [ ] Reassess the thin-host boundary only after the measured subsystem gates
+  pass; keep production routing unchanged until then.
 
 See [`docs/rust-semantic-parity.md`](../docs/rust-semantic-parity.md) for the
 capability-by-capability matrix, evidence, and selected implementation order.
