@@ -2332,6 +2332,44 @@ mod tests {
     }
 
     #[test]
+    fn platform_collection_methods_preserve_nested_type_arguments() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/CollectionMethods.cls";
+        let source = "class CollectionMethods { Account remove(List<Account> values) { return values.remove(0); } Boolean removeFromSet(Set<Account> values, Account value) { return values.remove(value); } Account removeFromMap(Map<Id, Account> entries, Id key) { return entries.remove(key); } Account put(Map<Id, Account> entries, Id key, Account value) { return entries.put(key, value); } List<Account> values(Map<Id, Account> entries) { return entries.values(); } Set<Id> keys(Map<Id, Account> entries) { return entries.keySet(); } Account chained(Map<Id, List<Account>> entries, Id key) { return entries.get(key).get(0); } Account next(List<Account> values) { return values.iterator().next(); } }";
+        index.update_file(file, source);
+
+        for (name, expression, expected) in [
+            ("remove", "values.remove", "Account"),
+            ("removeFromSet", "values.remove", "Boolean"),
+            ("removeFromMap", "entries.remove", "Account"),
+            ("put", "entries.put", "Account"),
+            ("values", "entries.values", "List<Account>"),
+            ("keys", "entries.keySet", "Set<Id>"),
+            ("chained", "get(0)", "Account"),
+        ] {
+            let body = index
+                .body_keys()
+                .into_iter()
+                .find(|body| body.name.eq_ignore_ascii_case(name))
+                .unwrap();
+            let method_start = source
+                .find(&format!(" {name}("))
+                .unwrap_or_else(|| source.find(&format!(" {name}FromSet(")).unwrap());
+            let offset = source[method_start..]
+                .find(expression)
+                .map(|offset| offset + method_start)
+                .unwrap() as u32;
+            assert_eq!(
+                index.infer_expression_type(&body, offset),
+                Some(TypeRef {
+                    written: expected.to_owned(),
+                }),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn retained_capacity_estimate_tracks_indexed_semantics() {
         let mut index = WorkspaceIndex::new(layout());
         let empty = index.estimated_owned_capacity_bytes();

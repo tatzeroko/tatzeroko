@@ -124,8 +124,10 @@ native/WASM adoption point for each subsystem.
   access modifiers or complete Apex conversion behavior. `infer_expression_type`
   handles literals, declared locals/parameters, collection indexing, selected operators and
   conditionals, uniquely resolved source members (including inherited ones),
-  overloads selected by arity and exact known argument types, and a small
-  explicit set of collection and String methods. It does not yet handle
+  overloads selected by arity and exact known argument types, and an explicit
+  set of List, Set, Map and String method return types. This includes collection
+  element/key/value propagation, Set removal's Boolean result, and nested
+  Map/List access. Iterator call chaining is not yet verified. It does not yet handle
   construction, casts, broad generic substitution, custom platform
   APIs, or metadata-backed SObjects. Unresolved or ambiguous cases return no
   type; equal-best type candidates remain ambiguous.

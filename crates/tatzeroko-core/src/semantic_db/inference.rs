@@ -530,8 +530,10 @@ fn builtin_call_type(receiver: &str, name: &str, argument_count: usize) -> Optio
             "Boolean".to_owned()
         }
         ("list", "get" | "remove") if argument_count == 1 => arguments.first().copied()?.to_owned(),
+        ("set", "remove") if argument_count == 1 => "Boolean".to_owned(),
         ("list" | "set", "clone" | "deepclone") if argument_count == 0 => receiver.to_owned(),
-        ("map", "get") if argument_count == 1 => arguments.get(1).copied()?.to_owned(),
+        ("map", "get" | "remove") if argument_count == 1 => arguments.get(1).copied()?.to_owned(),
+        ("map", "put") if argument_count == 2 => arguments.get(1).copied()?.to_owned(),
         ("map", "keyset") if argument_count == 0 => format!("Set<{}>", arguments.first()?),
         ("map", "values") if argument_count == 0 => format!("List<{}>", arguments.get(1)?),
         ("iterator", "next") if argument_count == 0 => arguments.first().copied()?.to_owned(),

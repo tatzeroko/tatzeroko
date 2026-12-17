@@ -80,9 +80,10 @@ and production routing does not change.
   selected platform-string call types; return unknown for ambiguity.
 - [ ] Complete expression coverage for construction, casts,
   assignments and malformed/incomplete constructs; preserve separate positions.
-- [ ] Extend type propagation for supported platform collections, established
-  Apex conversions, and metadata-backed Salesforce types. Do not assume
-  user-defined generic classes.
+- [x] Extend type propagation for supported platform collection methods,
+  including list/set/map return distinctions and nested map/list element types.
+- [ ] Extend type propagation for established Apex conversions and
+  metadata-backed Salesforce types. Do not assume user-defined generic classes.
 - [ ] Add TypeScript-recorded differential cases for equivalent inference and
   reference queries.
 

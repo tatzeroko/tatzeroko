@@ -49,6 +49,8 @@
   selection, chained receiver navigation and receiver-aware references.
 - [x] Apply conservative source member visibility for same top-level type,
   package-local `public`, indexed-subclass `protected`, and `global`.
+- [x] Add platform collection return propagation for List, Set, Map, nested
+  type arguments and key/value access; preserve the distinct Set.remove result.
 - [ ] Extend source target resolution to static receivers and constructors;
   enforce static/instance context for candidates.
 - [ ] Apply supported source visibility, static-context and lexical-shadowing
