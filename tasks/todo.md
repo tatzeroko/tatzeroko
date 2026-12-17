@@ -73,6 +73,13 @@
   hover through the shared workspace metadata index on Node and WASM.
 - [ ] Match TypeScript metadata precedence, package/namespace visibility,
   describes and schema-snapshot provenance; complete standard-object facts.
+- [x] Establish pinned-corpus source-definition comparison for sampled member
+  accesses across NPSP, NebulaLogger, fflib and Apex Recipes; document its
+  initial parity counts and known non-equivalences.
+- [x] Include shortened member-name edit/query/restore sequences in each corpus
+  comparison; all 144 sampled partial-name queries remain unanswered by both.
+- [ ] Extend corpus comparisons to metadata/SOQL, hovers, references,
+  completion, signature help and broader realistic incomplete-edit sequences.
 - [ ] Compose hover, definition, completion, references and signature-help
   outputs over shared resolution; expose identical coarse APIs in Node/WASM.
 - [ ] Track typed dependencies and prove query equivalence after updates and

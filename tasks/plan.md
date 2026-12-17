@@ -183,6 +183,12 @@ production routing or workspace file access in Rust.
   remain unanswered.
 - [ ] Complete standard describe relationships, metadata project visibility,
   polymorphic relationship rules and full SOQL bind semantics.
+- [x] Add a reproducible sampled source-definition differential harness on the
+  four pinned Apex corpora and document initial coverage and answer categories.
+- [x] Add a shortened-member editing sequence to the corpus harness and verify
+  it does not invent a definition before restoring source.
+- [ ] Extend the harness to metadata/SOQL/editor queries and incremental edit
+  sequences; resolve classified divergences rather than masking them.
 - [ ] Hover, definition, completion, references and signature-help use shared
   semantic results and work through native and WASM bindings.
 - [ ] Typed invalidation and fresh-build equivalence are tested; equivalent

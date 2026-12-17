@@ -105,6 +105,31 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("resolves this and super receiver definitions", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/ReceiverKeywords.cls";
+		const source =
+			"class Parent { public String read() { return ''; } } " +
+			"class Child extends Parent { String value; String run() { " +
+			"return this.value + super.read(); } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(workspace.definitionAt(path, source.lastIndexOf("value"))).toEqual(
+				{
+					file: path,
+					offset: source.indexOf("value;"),
+				},
+			);
+			expect(workspace.definitionAt(path, source.lastIndexOf("read"))).toEqual({
+				file: path,
+				offset: source.indexOf("read()"),
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves nested static receivers and constructed source types", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

@@ -152,6 +152,34 @@ native/WASM adoption point for each subsystem.
   remains a separate query gap. Host-fed metadata fields resolve to their
   supplied declaration locations. This is a navigation primitive, not a
   complete LSP provider.
+
+## Initial corpus differential
+
+`pnpm semantic:differential` runs TypeScript and the native Rust workspace over
+the Apex source files in pinned NPSP, NebulaLogger, fflib-apex-common and
+apex-recipes revisions. It samples up to 64 evenly spaced member-access
+positions per Apex file and classifies source-definition answers. This run
+covers 1,488 Apex files and 47,525 query positions:
+
+| Corpus | Query positions | TypeScript unique | Exact Rust match | TypeScript-only | Different |
+|---|---:|---:|---:|---:|---:|
+| NPSP | 36,676 | 16,083 | 8,097 | 7,965 | 23 |
+| NebulaLogger | 6,460 | 2,177 | 968 | 1,209 | 3 |
+| fflib-apex-common | 1,021 | 342 | 138 | 204 | 0 |
+| apex-recipes | 3,368 | 846 | 515 | 331 | 0 |
+
+Among the 19,448 TypeScript-unique sampled answers, 9,718 match Rust exactly,
+9,709 are unanswered by Rust, and 21 point to different locations. The report
+also records 95 TypeScript-ambiguous positions; five receive a Rust answer.
+Rust produced no answer where TypeScript produced none in this sample. A
+shortened-member edit on 144 sampled call sites produced no answer from either
+engine, then restored the original source before continuing. These are baseline
+findings, not a parity claim: the harness presently models each
+corpus as one Rust project, does not feed its SObject metadata, and samples only
+member-access definitions. It does not yet compare SOQL, hovers, references,
+completion, signature help or edits. Run the command again after implementing
+those capabilities and inspect the report's mismatch examples before changing
+resolution behavior.
 - `references_at` groups references by the resolved local binding (including
   lexical shadowing), unique unqualified source member, or type identity. It
   includes declaration spans only when requested, and includes explicit

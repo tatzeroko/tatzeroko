@@ -2877,6 +2877,41 @@ mod tests {
     }
 
     #[test]
+    fn definition_query_resolves_this_receiver_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        let path = "/consumer/app/ThisReceiver.cls";
+        let source = "class ThisReceiver { String value; String read() { return this.value; } }";
+        index.update_file(path, source);
+        let usage = source.rfind("value").unwrap() as u32;
+
+        assert_eq!(
+            index.definition_at(path, usage),
+            Some(DefinitionLocation {
+                file: path.to_owned(),
+                offset: source.find("value").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_super_receiver_members_on_the_parent_type() {
+        let mut index = WorkspaceIndex::new(layout());
+        let path = "/consumer/app/SuperReceiver.cls";
+        let source = "class Parent { public String read() { return 'parent'; } } class Child extends Parent { String readAgain() { return super.read(); } }";
+        index.update_file(path, source);
+        let usage = source.rfind("read").unwrap() as u32;
+        let declaration = source.find("read()").unwrap() as u32;
+
+        assert_eq!(
+            index.definition_at(path, usage),
+            Some(DefinitionLocation {
+                file: path.to_owned(),
+                offset: declaration,
+            })
+        );
+    }
+
+    #[test]
     fn definition_query_resolves_constructor_types_and_dotted_static_receivers() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Use.cls";

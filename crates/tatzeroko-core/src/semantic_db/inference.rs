@@ -55,6 +55,13 @@ impl WorkspaceIndex {
             .filter(|_| token_indices.len() % 2 == 1);
         if let Some(name) = type_name {
             let first_offset = *positions.token_offsets.get(*token_indices.first()?)?;
+            if name.eq_ignore_ascii_case("this") {
+                return Some((body.owner.clone(), false));
+            }
+            if name.eq_ignore_ascii_case("super") {
+                let parent = self.ancestors(&body.owner).types.into_iter().next()?;
+                return Some((parent, false));
+            }
             let local_question = positions
                 .name_offsets
                 .iter()
