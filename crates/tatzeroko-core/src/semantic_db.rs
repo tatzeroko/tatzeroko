@@ -640,6 +640,9 @@ impl WorkspaceIndex {
             return BodyNameResolution::Unresolved;
         };
         if name_use.kind == BodyNameUseKind::Member {
+            if let Some(types) = self.resolve_nested_type_receiver(body, question) {
+                return BodyNameResolution::Types(types);
+            }
             return self
                 .resolve_receiver_members(body, question)
                 .map_or(BodyNameResolution::Unresolved, BodyNameResolution::Members);
@@ -665,7 +668,34 @@ impl WorkspaceIndex {
         }
     }
 
+    fn resolve_nested_type_receiver(
+        &self,
+        body: &BodyKey,
+        question: usize,
+    ) -> Option<Vec<TypeResolution>> {
+        let (owner, is_type_receiver) = self.receiver_owner_for_question(body, question)?;
+        if !is_type_receiver {
+            return None;
+        }
+        let hir = self.body_hir(body)?;
+        let name = hir.symbol_text(hir.names.get(question)?.name)?;
+        let mut qualified_name = owner.qualified_name;
+        qualified_name.push(name.to_ascii_lowercase());
+        let reference = qualified_name.join(".");
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &reference);
+        (!types.is_empty()).then_some(types)
+    }
+
     pub(super) fn member_accessible_from(&self, from: &TypeKey, member: &MemberResolution) -> bool {
+        if member.member.key.kind == MemberKind::EnumValue {
+            let owner_name = member.owner.qualified_name.join(".");
+            return self
+                .resolve_type(&from.file, Some(from), &owner_name)
+                .into_iter()
+                .any(|candidate| {
+                    candidate.key == member.owner && candidate.visibility != Visibility::Undeclared
+                });
+        }
         let same_defining_type = from.file == member.owner.file
             && from.qualified_name.first() == member.owner.qualified_name.first();
         if same_defining_type {
@@ -3452,6 +3482,31 @@ mod tests {
             Some(DefinitionLocation {
                 file: "/consumer/app/Query.cls".into(),
                 offset: source.find("ASCENDING").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_qualified_nested_type_and_static_member() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/QualifiedNested.cls";
+        let source = "class Outer { public enum Mode { FAST, SAFE } } class Use { String run() { return Outer.Mode.FAST.name(); } }";
+        index.update_file(file, source);
+
+        let nested_type_offset = source.find("Mode.FAST").unwrap() as u32;
+        let enum_value_offset = source.rfind("FAST").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, nested_type_offset),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Mode").unwrap() as u32,
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, enum_value_offset),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("FAST").unwrap() as u32,
             })
         );
     }
