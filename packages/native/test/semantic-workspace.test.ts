@@ -70,4 +70,38 @@ describe.each<BackendKind>([
 			workspace.dispose();
 		}
 	});
+
+	it("selects subtype-compatible overloads and keeps uncertain calls ambiguous", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Overloads.cls";
+		const source =
+			"class Base {} class Child extends Base {} " +
+			"class Chooser { public static String choose(Base value) { return ''; } " +
+			"public static Integer choose(String value) { return 1; } " +
+			"public static String numeric(Long value) { return ''; } " +
+			"public static Integer numeric(Decimal value) { return 1; } } " +
+			"class Use { String run(Child child) { return Chooser.choose(child); } " +
+			"Object uncertain() { return Chooser.choose(missing); } " +
+			"Object numeric() { return Chooser.numeric(1); } }";
+		const subtypeCall = source.indexOf("choose(child");
+		const uncertainCall = source.indexOf("choose(missing");
+		const numericCall = source.indexOf("numeric(1");
+		try {
+			workspace.updateFile(path, source);
+			expect(workspace.inferExpressionType(path, subtypeCall)).toBe("String");
+			expect(workspace.definitionAt(path, subtypeCall)).toEqual({
+				file: path,
+				offset: source.indexOf("String choose") + "String ".length,
+			});
+			expect(
+				workspace.inferExpressionType(path, uncertainCall),
+			).toBeUndefined();
+			expect(workspace.definitionAt(path, uncertainCall)).toBeUndefined();
+			expect(workspace.inferExpressionType(path, numericCall)).toBeUndefined();
+			expect(workspace.definitionAt(path, numericCall)).toBeUndefined();
+		} finally {
+			workspace.dispose();
+		}
+	});
 });

@@ -93,8 +93,11 @@ and production routing does not change.
 ### Phase 7: Semantic resolution
 - [ ] Add visibility/access-aware member queries and complete hierarchy queries
   (descendants, subtype certainty and override families).
-- [ ] Resolve overloads by arity and known argument types, retaining candidates
-  where conversions or platform types make the answer uncertain.
+- [x] Resolve overloads by arity, exact matches, known source-subtype
+  compatibility, and primitive/collection categories; retain maybe-compatible
+  overloads when evidence cannot distinguish them.
+- [ ] Complete Apex conversion and platform-type compatibility from TypeScript
+  and authoritative fixtures; preserve uncertainty for unproven cases.
 - [ ] Resolve collection and array/list type forms conservatively, including
   substitutions established by supported Apex declarations.
 
@@ -120,6 +123,8 @@ and production routing does not change.
   shadowing and optional declaration inclusion.
 - [x] Resolve explicit instance receiver fields/methods and exact known
   overload targets through chained expressions; keep ambiguous answers empty.
+- [x] Extend overload target selection to source-subtype compatibility and
+  conservative maybe-compatible overload sets.
 - [x] Resolve simple static type receivers to static source method declarations,
   respecting local shadowing and rejecting instance methods through a type.
 - [ ] Resolve dotted static receivers and constructor targets to declarations.

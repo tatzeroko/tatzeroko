@@ -79,10 +79,11 @@
 
 ### Next batch selected from the parity matrix
 
-- [ ] Trace and fix typed argument propagation through nested HIR calls, then
-  add conservative exact/maybe/no overload fitting for source subtypes and
-  known primitive/collection groups; preserve ambiguity for uncertain matches.
-- [ ] Differentially test against TypeScript `selectOverloads`, `fit` and
-  `callTargets`, then exercise the same cases through Node and WASM.
+- [x] Propagate declared local argument types into call inference and filter
+  overloads conservatively by exact/source-subtype/primitive/collection
+  compatibility; preserve uncertain overload sets.
+- [x] Differentially test source subtype selection, unknown arguments and
+  numeric ambiguity against TypeScript; exercise the same queries through
+  Node and WASM. Nested construction/cast argument inference remains open.
 - [ ] Measure semantic query/update workloads against TypeScript on pinned
   Apex fixtures before expanding the corpus benchmark workload.

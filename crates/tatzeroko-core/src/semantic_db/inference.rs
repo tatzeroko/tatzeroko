@@ -11,6 +11,13 @@ use crate::syntax::kinds::SyntaxKind::{
 
 const MAX_INFERENCE_DEPTH: usize = 128;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArgumentFit {
+    Exact,
+    Maybe,
+    No,
+}
+
 impl WorkspaceIndex {
     fn resolve_receiver_owner(
         &self,
@@ -55,8 +62,9 @@ impl WorkspaceIndex {
         owner: &crate::semantic::TypeKey,
         name: &str,
         argument_types: &[Option<TypeRef>],
+        from: &crate::semantic::TypeKey,
     ) -> Vec<MemberResolution> {
-        let mut candidates: Vec<_> = self
+        let candidates: Vec<_> = self
             .resolve_members(owner, name)
             .into_iter()
             .filter(|member| {
@@ -64,21 +72,88 @@ impl WorkspaceIndex {
                     && member.member.params.len() == argument_types.len()
             })
             .collect();
-        if candidates.len() > 1 && argument_types.iter().all(Option::is_some) {
-            candidates.retain(|candidate| {
-                candidate
-                    .member
-                    .params
-                    .iter()
-                    .zip(argument_types)
-                    .all(|((_, expected), actual)| {
-                        actual.as_ref().is_some_and(|actual| {
-                            expected.written.eq_ignore_ascii_case(&actual.written)
-                        })
-                    })
-            });
+        let compatible: Vec<_> =
+            candidates
+                .into_iter()
+                .filter(|candidate| {
+                    candidate.member.params.iter().zip(argument_types).all(
+                        |((_, expected), actual)| {
+                            actual.as_ref().is_none_or(|actual| {
+                                self.argument_fit(from, actual, expected) != ArgumentFit::No
+                            })
+                        },
+                    )
+                })
+                .collect();
+        let exact: Vec<_> =
+            compatible
+                .iter()
+                .filter(|candidate| {
+                    candidate.member.params.iter().zip(argument_types).all(
+                        |((_, expected), actual)| {
+                            actual.as_ref().is_some_and(|actual| {
+                                self.argument_fit(from, actual, expected) == ArgumentFit::Exact
+                            })
+                        },
+                    )
+                })
+                .cloned()
+                .collect();
+        if exact.len() == 1 { exact } else { compatible }
+    }
+
+    fn argument_fit(
+        &self,
+        from: &crate::semantic::TypeKey,
+        actual: &TypeRef,
+        expected: &TypeRef,
+    ) -> ArgumentFit {
+        if actual.written.eq_ignore_ascii_case(&expected.written) {
+            return ArgumentFit::Exact;
         }
-        candidates
+
+        let actual_types = self.resolve_type(&from.file, Some(from), &actual.written);
+        let expected_types = self.resolve_type(&from.file, Some(from), &expected.written);
+        match (actual_types.as_slice(), expected_types.as_slice()) {
+            ([actual_type], [expected_type]) => {
+                if actual_type.key == expected_type.key {
+                    return ArgumentFit::Exact;
+                }
+                let ancestors = self.ancestors(&actual_type.key);
+                return if ancestors.types.contains(&expected_type.key) || !ancestors.complete {
+                    ArgumentFit::Maybe
+                } else {
+                    ArgumentFit::No
+                };
+            }
+            ([], [_]) if overload_type_group(&actual.written).is_some() => {
+                return ArgumentFit::No;
+            }
+            ([_], []) if overload_type_group(&expected.written).is_some() => {
+                return ArgumentFit::No;
+            }
+            ([], []) => {}
+            _ => return ArgumentFit::Maybe,
+        }
+
+        match (
+            overload_type_group(&actual.written),
+            overload_type_group(&expected.written),
+        ) {
+            (Some((actual_kind, actual_group)), Some((expected_kind, expected_group))) => {
+                if actual_kind != expected_kind || actual_group != expected_group {
+                    ArgumentFit::No
+                } else {
+                    ArgumentFit::Maybe
+                }
+            }
+            _ if actual.written.eq_ignore_ascii_case("Object")
+                || expected.written.eq_ignore_ascii_case("Object") =>
+            {
+                ArgumentFit::Maybe
+            }
+            _ => ArgumentFit::Maybe,
+        }
     }
 
     pub(super) fn resolve_receiver_members(
@@ -163,7 +238,7 @@ impl WorkspaceIndex {
             .map(|&argument| self.infer_expression_node(body, argument, 1))
             .collect();
         let methods: Vec<_> = self
-            .resolve_method_candidates(&owner, name, &argument_types)
+            .resolve_method_candidates(&owner, name, &argument_types, &body.owner)
             .into_iter()
             .filter(|member| {
                 self.member_accessible_from(&body.owner, member)
@@ -444,14 +519,13 @@ impl WorkspaceIndex {
             .get(body)?;
         let callee = *children.first()?;
         let callee_kind = hir.expressions.get(callee)?.kind;
-        let (owner, name) = if callee_kind == FIELD_EXPR {
+        let (owner, name, is_type_receiver) = if callee_kind == FIELD_EXPR {
             let receiver = hir
                 .expressions
                 .iter()
                 .enumerate()
                 .find(|(_, expression)| expression.parent == Some(callee as u32))
                 .map(|(receiver, _)| receiver)?;
-            let receiver_type = self.infer_expression_node(body, receiver, depth + 1)?;
             let callee_range = positions.expression_ranges.get(callee)?;
             let name_use = self.body_name_in_range(
                 body,
@@ -460,22 +534,20 @@ impl WorkspaceIndex {
                 BodyNameUseKind::Member,
             )?;
             let member_name = hir.symbol_text(name_use.name)?;
-            if let Some(value_type) =
+            let receiver_type = self.infer_expression_node(body, receiver, depth + 1);
+            if let Some(value_type) = receiver_type.as_ref().and_then(|receiver_type| {
                 builtin_call_type(&receiver_type.written, member_name, children.len() - 1)
-            {
+            }) {
                 return Some(value_type);
             }
-            let types =
-                self.resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written);
-            let [owner] = types.as_slice() else {
-                return None;
-            };
-            (owner.key.clone(), member_name.to_owned())
+            let (owner, is_type_receiver) = self.resolve_receiver_owner(body, receiver)?;
+            (owner, member_name.to_owned(), is_type_receiver)
         } else if callee_kind == NAME_REF {
             let name_use = self.body_name_in_range(body, start, end, BodyNameUseKind::Value)?;
             (
                 body.owner.clone(),
                 hir.symbol_text(name_use.name)?.to_owned(),
+                false,
             )
         } else {
             return None;
@@ -486,9 +558,18 @@ impl WorkspaceIndex {
             .map(|&argument| self.infer_expression_node(body, argument, depth + 1))
             .collect();
         let candidates: Vec<_> = self
-            .resolve_method_candidates(&owner, &name, &argument_types)
+            .resolve_method_candidates(&owner, &name, &argument_types, &body.owner)
             .into_iter()
-            .filter(|member| self.member_accessible_from(&body.owner, member))
+            .filter(|member| {
+                self.member_accessible_from(&body.owner, member)
+                    && (member
+                        .member
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier == "static")
+                        == is_type_receiver
+                        || callee_kind == NAME_REF)
+            })
             .collect();
         let [candidate] = candidates.as_slice() else {
             return None;
@@ -622,6 +703,25 @@ fn infer_numeric_literal(spelling: &str) -> Option<&'static str> {
     }
 }
 
+fn overload_type_group(type_name: &str) -> Option<(&'static str, &'static str)> {
+    let normalized = type_name.to_ascii_lowercase();
+    let type_name = normalized.strip_prefix("system.").unwrap_or(&normalized);
+    let base = type_name.split('<').next().unwrap_or(type_name);
+    match base {
+        "string" | "id" => Some(("primitive", "text")),
+        "integer" | "long" | "double" | "decimal" => Some(("primitive", "number")),
+        "boolean" => Some(("primitive", "boolean")),
+        "date" | "datetime" => Some(("primitive", "time")),
+        "time" => Some(("primitive", "clock")),
+        "blob" => Some(("primitive", "blob")),
+        "list" => Some(("collection", "list")),
+        "set" => Some(("collection", "set")),
+        "map" => Some(("collection", "map")),
+        _ if type_name.ends_with("[]") => Some(("collection", "list")),
+        _ => None,
+    }
+}
+
 fn builtin_call_type(receiver: &str, name: &str, argument_count: usize) -> Option<TypeRef> {
     let lower_name = name.to_ascii_lowercase();
     let (base, arguments) = split_generic_type(receiver);
@@ -704,4 +804,127 @@ fn infer_numeric_binary(left: &str, right: &str) -> Option<TypeRef> {
     Some(TypeRef {
         written: written.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod overload_tests {
+    use super::*;
+    use crate::semantic_db::{BodyNameResolution, ProjectSpec, WorkspaceLayout};
+
+    #[test]
+    fn a_known_source_subtype_favors_its_base_parameter_over_an_incompatible_primitive() {
+        let file = "/workspace/Overloads.cls";
+        let source = "class Base {} class Child extends Base {} class Chooser { public static String choose(Base value) { return ''; } public static Integer choose(String value) { return 1; } } class Use { void run() {} }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let owner = index.resolve_type(file, None, "Chooser")[0].key.clone();
+        let from = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap()
+            .owner;
+
+        let candidates = index.resolve_method_candidates(
+            &owner,
+            "choose",
+            &[Some(TypeRef {
+                written: "Child".to_owned(),
+            })],
+            &from,
+        );
+
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].member.params[0].1.written, "Base");
+    }
+
+    #[test]
+    fn a_receiver_call_uses_the_declared_type_of_an_argument_local() {
+        let file = "/workspace/Overloads.cls";
+        let source = "class Base {} class Child extends Base {} class Chooser { public static String choose(Base value) { return ''; } public static Integer choose(String value) { return 1; } public static String numeric(Long value) { return ''; } public static Integer numeric(Decimal value) { return 1; } } class Use { String run(Child child) { return Chooser.choose(child); } Object uncertain() { return Chooser.choose(missing); } Object numeric() { return Chooser.numeric(1); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let call = source.find("choose(child").unwrap() as u32;
+        let run = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        assert_eq!(
+            index.infer_expression_type(&run, call),
+            Some(TypeRef {
+                written: "String".to_owned(),
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, call),
+            Some(crate::semantic_db::DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("String choose").unwrap() as u32 + "String ".len() as u32,
+            })
+        );
+
+        let uncertain = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "uncertain")
+            .unwrap();
+        let uncertain_call = source.find("choose(missing").unwrap() as u32;
+        let hir = index.body_hir(&uncertain).unwrap();
+        let positions = index
+            .files
+            .get(&uncertain.owner.file)
+            .unwrap()
+            .bodies
+            .positions
+            .get(&uncertain)
+            .unwrap();
+        let question = super::super::body_name_question_at(hir, positions, uncertain_call).unwrap();
+
+        let BodyNameResolution::Members(candidates) = index.resolve_body_name(&uncertain, question)
+        else {
+            panic!("call should resolve to source member candidates");
+        };
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(index.definition_at(file, uncertain_call), None);
+
+        let numeric = index
+            .body_keys()
+            .into_iter()
+            .find(|body| {
+                body.name == "numeric"
+                    && body
+                        .owner
+                        .qualified_name
+                        .last()
+                        .is_some_and(|name| name == "use")
+            })
+            .unwrap();
+        let numeric_call = source.find("numeric(1").unwrap() as u32;
+        let hir = index.body_hir(&numeric).unwrap();
+        let positions = index
+            .files
+            .get(&numeric.owner.file)
+            .unwrap()
+            .bodies
+            .positions
+            .get(&numeric)
+            .unwrap();
+        let question = super::super::body_name_question_at(hir, positions, numeric_call).unwrap();
+        let BodyNameResolution::Members(candidates) = index.resolve_body_name(&numeric, question)
+        else {
+            panic!("numeric call should retain compatible overloads");
+        };
+        assert_eq!(candidates.len(), 2);
+    }
 }

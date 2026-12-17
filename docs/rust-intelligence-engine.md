@@ -123,7 +123,9 @@ native/WASM adoption point for each subsystem.
   locals, then accessible source members, then source types. `infer_expression_type`
   handles literals, declared locals/parameters, collection indexing, selected operators and
   conditionals, uniquely resolved source members (including inherited ones),
-  overloads selected by arity and exact known argument types, and an explicit
+  overloads selected by arity and argument compatibility: exact matches win,
+  definite subtype/category mismatches are excluded, and uncertain compatible
+  candidates remain ambiguous. It also includes an explicit
   set of List, Set, Map and String method return types. This includes collection
   element/key/value propagation, Set removal's Boolean result, and nested
   Map/List access. Iterator call chaining is not yet verified. It does not yet handle
@@ -135,8 +137,8 @@ native/WASM adoption point for each subsystem.
   type candidates remain ambiguous.
 - `definition_at` maps a body name to a local/parameter declaration or a unique
   source member/type declaration. Explicit instance-receiver fields and methods
-  resolve through chained expressions; exact known argument types select a
-  unique source overload, while unresolved/ambiguous calls remain unknown.
+  resolve through chained expressions; compatible known argument types select
+  a unique source overload, while unresolved/ambiguous calls remain unknown.
   Source member access currently handles same top-level type, `public` within
   the declaring package, `protected` from indexed subclasses, and `global`;
   unsupported package/access cases remain unanswered. Offsets remain UTF-16
