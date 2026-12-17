@@ -162,16 +162,29 @@ not a TypeScript comparison. `rust-objcopy` emitted a missing
 
 1. Preserve the current narrow signature-help scope; record its partial
    contract. Do not add further editor features during this assessment.
-2. Make the differential benchmark reproducible and structurally fair: exact
-   package layouts, shared query manifests, explicit setup/query/conversion
-   phases, mismatch classification and confidence intervals.
-3. Use evidence to prioritize semantic gaps from real mismatches. First target
-   high-impact source-call/access parity and metadata/SOQL behavior; leave
-   unsupported platform and malformed cases conservative until fixtures exist.
-4. Profile the cold-index and fflib edit outliers before considering structural
-   optimization. Avoid interpreting logical capacity as RSS or adding caches
-   without query/edit evidence.
-5. Reassess production adoption only after the decision 9 subsystem gates pass;
+2. Establish phase-equivalent cold-index measurements. Include workspace scan,
+   package model/layout construction, Rust/TypeScript indexing and binding
+   conversion explicitly, and report setup phases separately instead of
+   comparing prebuilt TypeScript state with Rust construction.
+3. Profile the cold-index and fflib edit outliers before considering structural
+   optimization. Keep query, file-read, parsing/lowering, indexing and boundary
+   conversion costs separately visible; do not optimize without repeatable
+   evidence.
+4. Expand semantic parity against the real package layouts and metadata inputs.
+   Classify exact, missing, ambiguous and differing answers; prioritize
+   source-call/access behavior, metadata/SOQL and supported signature help.
+   Keep unsupported platform and malformed cases conservative until fixtures
+   exist.
+5. Test dependency-aware invalidation: compare incremental results with fresh
+   workspace rebuilds after declaration, body, dependency-layout, metadata,
+   file-addition and file-removal changes. Measure invalidation breadth and
+   latency as part of the same workloads.
+6. Measure process RSS snapshots and peak RSS in separate, comparable
+   processes, while reporting Rust-owned retained capacity separately. Include
+   realistic source loading, warm queries and sustained multi-file editing;
+   account for runtime, source text and result allocations rather than calling
+   process RSS index memory.
+7. Reassess production adoption only after the decision 9 subsystem gates pass;
    keep all routing changes in a separate reviewed decision.
 
 ## Related material
