@@ -1,6 +1,7 @@
 import { isApexFile, normalizePath, type SoqlAnswer } from "@tatzeroko/core";
 import type { ApexDocuments, PositionSyntax } from "@tatzeroko/native";
 import { recordBackendFailure } from "./indexing";
+import { updateRustFile } from "./rust-semantic";
 import type { DocumentVersion, WorkspaceContext } from "./types";
 
 /**
@@ -26,6 +27,7 @@ export const updateOpenDocument = (
 		state.isDisposed ||
 		state.apexFactsFailure !== undefined
 	) {
+		updateRustFile(state, file, text);
 		return state.workspace.update(file, text, true);
 	}
 
@@ -44,9 +46,11 @@ export const updateOpenDocument = (
 			}
 			return facts;
 		});
+		updateRustFile(state, file, text);
 		return mayChangeDeclarations;
 	} catch (error) {
 		recordBackendFailure(context, error);
+		updateRustFile(state, file, text);
 		return state.workspace.update(file, text, true);
 	}
 };

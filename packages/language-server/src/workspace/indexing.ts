@@ -7,6 +7,12 @@ import {
 	scanWorkspace,
 	type WorkspaceScan,
 } from "@tatzeroko/core";
+import {
+	removeRustFile,
+	rustLayout,
+	updateRustFile,
+	updateRustMetadata,
+} from "./rust-semantic";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
 import type { WorkspaceContext, WorkspaceState } from "./types";
@@ -115,9 +121,24 @@ const indexWorkspace = async (
 	const scan = await scanWorkspace(state.roots);
 	const workspace = new SemanticWorkspace();
 	workspace.setModel(scan.model);
+	const previousRustWorkspace = state.rustSemantic?.workspace;
+	if (state.rustSemantic && !state.rustSemantic.backend.failure) {
+		try {
+			state.rustSemantic.workspace = state.rustSemantic.backend.createWorkspace(
+				scan.model.projects[0]?.root ?? state.roots[0] ?? "",
+				rustLayout(scan.model),
+			);
+		} catch (error) {
+			state.rustSemantic.failure =
+				error instanceof Error ? error.message : String(error);
+			state.rustSemantic.workspace = undefined;
+		}
+	}
+	previousRustWorkspace?.dispose();
 	// Org snapshots belong to the service, not to one workspace instance.
 	for (const [root, snapshot] of state.schemaSnapshots) {
 		workspace.setSchemaSnapshot(root, snapshot);
+		updateRustMetadata(state, snapshot);
 	}
 
 	let declarationsMs = 0;
@@ -232,6 +253,9 @@ export const updateFiles = (
 	) {
 		try {
 			workspace.updateAll(files, backend.extract);
+			for (const [file, text] of files) {
+				updateRustFile(context.state, file, text);
+			}
 			return;
 		} catch (error) {
 			recordBackendFailure(context, error);
@@ -240,6 +264,7 @@ export const updateFiles = (
 
 	for (const [file, text] of files) {
 		workspace.update(file, text);
+		updateRustFile(context.state, file, text);
 	}
 };
 
@@ -322,6 +347,7 @@ export const refreshFile = async (
 	const text = state.openDocuments.get(file) ?? textRead;
 	if (text === undefined) {
 		state.workspace.remove(file);
+		removeRustFile(state, file);
 	} else {
 		updateFiles(context, state.workspace, [[file, text]]);
 	}

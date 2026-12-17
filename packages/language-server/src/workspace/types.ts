@@ -8,7 +8,12 @@ import type {
 	Span,
 	TemplateCompletion,
 } from "@tatzeroko/core";
-import type { ApexDocuments, OffsetChange } from "@tatzeroko/native";
+import type {
+	ApexDocuments,
+	OffsetChange,
+	SemanticWorkspace as RustSemanticWorkspace,
+} from "@tatzeroko/native";
+import type { RustSemanticBackend } from "../rust-semantic-backend";
 
 /** Stable dependencies of a workspace service, fixed at creation. */
 export type WorkspaceServiceOptions = {
@@ -27,6 +32,12 @@ export type WorkspaceServiceOptions = {
 	 * parsed when it has a store for them.
 	 */
 	readonly apexFacts?: ApexFactsBackend;
+	/**
+	 * Explicitly selects the experimental Rust semantic query workspace. It
+	 * never falls back to TypeScript answers; unsupported Rust requests remain
+	 * unanswered and appear in status counters.
+	 */
+	readonly rustSemantic?: RustSemanticBackend;
 };
 
 /** A build passed over while loading the requested one, and why. */
@@ -120,6 +131,26 @@ export type ServiceStatus = IndexState & {
 		readonly failure?: string;
 		/** Open Apex documents the build keeps parsed, while it works. */
 		readonly openDocuments?: number;
+	};
+	readonly rustSemantic: {
+		/** The build answering supported Apex semantic requests. */
+		readonly backend: string;
+		/** The explicitly requested build. */
+		readonly requested: string;
+		readonly fallbacks?: ReadonlyArray<ApexFactsFallback>;
+		readonly failure?: string;
+		/** Rust-owned operations that the experimental adapter can answer. */
+		readonly supported: ReadonlyArray<string>;
+		/** Requests with no Rust answer; TypeScript was not queried. */
+		readonly unsupportedRequests: number;
+		/** Calls crossing the TypeScript/native or TypeScript/WASM seam. */
+		readonly bindingCalls: number;
+		readonly bindingMilliseconds: number;
+		/** Rust workspace update cost and retained capacity. */
+		readonly updateMilliseconds: number;
+		readonly retainedCapacityBytes?: number;
+		/** The TypeScript workspace remains indexed for declarations/LWC today. */
+		readonly duplicateApexIndexing: boolean;
 	};
 	readonly memoryMB: { readonly heap: number; readonly rss: number };
 };
@@ -291,6 +322,15 @@ export type WorkspaceState = {
 	 * from then on, so that every file is read the same way.
 	 */
 	apexFactsFailure?: string;
+	rustSemantic?: {
+		readonly backend: RustSemanticBackend;
+		workspace?: RustSemanticWorkspace;
+		failure?: string;
+		unsupportedRequests: number;
+		bindingCalls: number;
+		bindingMilliseconds: number;
+		updateMilliseconds: number;
+	};
 };
 
 export type WorkspaceContext = {

@@ -1,0 +1,174 @@
+import {
+	isApexFile,
+	normalizePath,
+	type SchemaSnapshot,
+	type WorkspaceModel,
+} from "@tatzeroko/core";
+import type {
+	NativeMetadataObject,
+	NativeWorkspaceLayout,
+	SemanticWorkspace,
+} from "@tatzeroko/native";
+import type { WorkspaceState } from "./types";
+
+export const RUST_SUPPORTED_OPERATIONS = [
+	"definition",
+	"references",
+	"source-hover",
+	"source-member-completion",
+	"signature-help",
+	"soql-resolution",
+] as const;
+
+export const rustLayout = (model: WorkspaceModel): NativeWorkspaceLayout => ({
+	projects: model.projects.map((project) => ({
+		root: project.root,
+		namespace: project.namespace,
+		units: project.units.map((unit) => ({
+			root: unit.root,
+			...(unit.packageName ? { packageName: unit.packageName } : {}),
+			dependencies: unit.dependencies.map((dependency) => ({
+				name: dependency.name,
+				...(dependency.packageId ? { packageId: dependency.packageId } : {}),
+				...(dependency.versionId ? { versionId: dependency.versionId } : {}),
+			})),
+			...(unit.transitive ? { transitiveDependencies: true } : {}),
+			...(unit.packageIds.size > 0 ? { packageIds: [...unit.packageIds] } : {}),
+			...(unit.versionIds.size > 0
+				? { versionIds: [...unit.versionIds.keys()] }
+				: {}),
+		})),
+	})),
+});
+
+export const snapshotObjects = (
+	snapshot: SchemaSnapshot,
+): ReadonlyArray<NativeMetadataObject> =>
+	snapshot.objects.map((object) => ({
+		name: object.name,
+		file: snapshot.origin.file,
+		offset: 0,
+		fields: object.fields.map((field) => ({
+			name: field.name,
+			metadataType: field.type,
+			referenceTo: field.referenceTo ?? [],
+			...(field.relationshipName
+				? { relationshipName: field.relationshipName }
+				: {}),
+			file: snapshot.origin.file,
+			offset: field.offset,
+		})),
+	}));
+
+export const updateRustFile = (
+	state: WorkspaceState,
+	file: string,
+	text: string,
+): void => {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
+		return;
+	}
+	const started = performance.now();
+	try {
+		state.rustSemantic.workspace.updateFile(normalizePath(file), text);
+	} catch (error) {
+		recordFailure(state, error);
+	} finally {
+		state.rustSemantic.updateMilliseconds += performance.now() - started;
+	}
+};
+
+export const removeRustFile = (state: WorkspaceState, file: string): void => {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
+		return;
+	}
+	const started = performance.now();
+	try {
+		state.rustSemantic.workspace.removeFile(normalizePath(file));
+	} catch (error) {
+		recordFailure(state, error);
+	} finally {
+		state.rustSemantic.updateMilliseconds += performance.now() - started;
+	}
+};
+
+export const updateRustMetadata = (
+	state: WorkspaceState,
+	snapshot: SchemaSnapshot,
+): void => {
+	if (!state.rustSemantic?.workspace) {
+		return;
+	}
+	for (const object of snapshotObjects(snapshot)) {
+		if (!state.rustSemantic.workspace) {
+			return;
+		}
+		const started = performance.now();
+		try {
+			state.rustSemantic.workspace.updateMetadataObject(object);
+		} catch (error) {
+			recordFailure(state, error);
+		}
+		state.rustSemantic.updateMilliseconds += performance.now() - started;
+	}
+};
+
+export const removeRustMetadata = (
+	state: WorkspaceState,
+	snapshot: SchemaSnapshot,
+): void => {
+	if (!state.rustSemantic?.workspace) {
+		return;
+	}
+	for (const object of snapshotObjects(snapshot)) {
+		if (!state.rustSemantic.workspace) {
+			return;
+		}
+		const started = performance.now();
+		try {
+			state.rustSemantic.workspace.removeMetadataObject(object.name);
+		} catch (error) {
+			recordFailure(state, error);
+		}
+		state.rustSemantic.updateMilliseconds += performance.now() - started;
+	}
+};
+
+export const callRust = <T>(
+	state: WorkspaceState,
+	call: (workspace: SemanticWorkspace) => T | undefined,
+): T | undefined => {
+	const semantic = state.rustSemantic;
+	if (!semantic?.workspace) {
+		if (semantic) {
+			semantic.unsupportedRequests += 1;
+		}
+		return undefined;
+	}
+
+	semantic.bindingCalls += 1;
+	const started = performance.now();
+	try {
+		const result = call(semantic.workspace);
+		if (result === undefined) {
+			semantic.unsupportedRequests += 1;
+		}
+		return result;
+	} catch (error) {
+		recordFailure(state, error);
+		semantic.unsupportedRequests += 1;
+		return undefined;
+	} finally {
+		semantic.bindingMilliseconds += performance.now() - started;
+	}
+};
+
+const recordFailure = (state: WorkspaceState, error: unknown): void => {
+	const semantic = state.rustSemantic;
+	if (!semantic) {
+		return;
+	}
+	semantic.failure = error instanceof Error ? error.message : String(error);
+	semantic.workspace?.dispose();
+	semantic.workspace = undefined;
+};

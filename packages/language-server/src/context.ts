@@ -13,6 +13,7 @@ import type { ApexFactsBackendKind } from "./apex-facts-backend";
 import type { ConnectedSchemas } from "./connected";
 import type { NativeOverlay } from "./native-overlay";
 import type { RoutingOptions } from "./routing";
+import type { RustSemanticBackendKind } from "./rust-semantic-backend";
 import type { DocumentVersion, WorkspaceService } from "./workspace";
 
 /** Initialization options the client sends. */
@@ -20,6 +21,8 @@ export type ServerOptions = RoutingOptions & {
 	readonly workspaceRoot?: string;
 	/** Which build extracts Apex facts of files read from disk; TypeScript when absent. */
 	readonly apexFactsBackend?: ApexFactsBackendKind;
+	/** Explicitly selects the experimental Rust language-server backend. */
+	readonly rustSemanticBackend?: RustSemanticBackendKind;
 	/** Folder of the Rust builds `apexFactsBackend` loads, laid out as `build:rust` does. */
 	readonly nativeArtifacts?: string;
 	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */

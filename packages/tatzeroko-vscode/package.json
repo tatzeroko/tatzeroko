@@ -95,6 +95,22 @@
 					"scope": "window",
 					"markdownDescription": "Experimental. Which build reads declarations from Apex files when the workspace is indexed. The Rust builds also keep open Apex editors parsed between edits. On complete code the builds give the same answers; on code still being typed, the Rust parser recovers more of the file. If the native build cannot load, Tatzeroko uses the WebAssembly build, and if that cannot load either, TypeScript; a build that fails after it loaded hands over to TypeScript. **Tatzeroko: Show Status** shows the build in use, the one asked for, and why any was passed over. Reload the window after changing this."
 				},
+				"tatzeroko.experimental.rustSemanticBackend": {
+					"type": "string",
+					"enum": [
+						"typescript",
+						"native",
+						"wasm"
+					],
+					"enumDescriptions": [
+						"TypeScript, the production default.",
+						"Rust native semantic queries; where the addon cannot load, WebAssembly is tried.",
+						"Rust WebAssembly semantic queries."
+					],
+					"default": "typescript",
+					"scope": "window",
+					"markdownDescription": "Experimental. Selects the Rust language-server semantic backend for supported Apex definition, references, hover, completion and signature-help requests. Rust answers are not silently replaced with TypeScript answers: unsupported or unresolved requests remain unanswered and are counted in **Tatzeroko: Show Status**. The TypeScript backend remains the production default. Reload the window after changing this."
+				},
 				"tatzeroko.experimental.orgBindings": {
 					"type": "object",
 					"default": {},

@@ -80,6 +80,9 @@ export const createLanguageClient = (
 			apexFactsBackend: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<string>("experimental.apexFactsBackend", "typescript"),
+			rustSemanticBackend: vscode.workspace
+				.getConfiguration("tatzeroko")
+				.get<string>("experimental.rustSemanticBackend", "typescript"),
 			nativeArtifacts,
 			...readApexFeatureSettings(),
 			scriptNavigation: typeScript.isScriptNavigationEnabled,

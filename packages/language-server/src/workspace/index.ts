@@ -4,14 +4,18 @@ import { changeWorkspaceFolders } from "./folders";
 import { readText, rescan } from "./indexing";
 import { storedPositionSyntax, storedSoqlPlace } from "./open-documents";
 import {
+	apexCompletion,
+	apexHover,
 	declaresDependency,
 	definitions,
 	describeScriptImport,
 	references,
 	sameProject,
+	signatureHelp,
 	templateCompletion,
 	templateHover,
 } from "./queries";
+import { removeRustMetadata, updateRustMetadata } from "./rust-semantic";
 import { enqueue, schedulePublish } from "./schedule";
 import { createStatus } from "./status";
 import type {
@@ -47,6 +51,17 @@ export const createWorkspaceService = (
 			queue: Promise.resolve(),
 			isDisposed: false,
 			isIndexing: false,
+			...(options.rustSemantic
+				? {
+						rustSemantic: {
+							backend: options.rustSemantic,
+							unsupportedRequests: 0,
+							bindingCalls: 0,
+							bindingMilliseconds: 0,
+							updateMilliseconds: 0,
+						},
+					}
+				: {}),
 		},
 	};
 	const { state } = context;
@@ -59,6 +74,7 @@ export const createWorkspaceService = (
 			clearTimeout(state.publishTimer);
 			options.apexFacts?.documents?.dispose();
 			options.apexFacts?.dispose();
+			state.rustSemantic?.workspace?.dispose();
 		},
 
 		idle: async () => {
@@ -100,21 +116,24 @@ export const createWorkspaceService = (
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
 		apexCompletion: (file, text, offset, version) =>
-			state.workspace.apexCompletion(
+			apexCompletion(
+				state,
 				file,
 				text,
 				offset,
 				storedPositionSyntax(context, file, version, offset),
 			),
 		signatureHelp: (file, text, offset, version) =>
-			state.workspace.signatureHelp(
+			signatureHelp(
+				state,
 				file,
 				text,
 				offset,
 				storedPositionSyntax(context, file, version, offset),
 			),
 		apexHover: (file, text, offset, version) =>
-			state.workspace.apexHover(
+			apexHover(
+				state,
 				file,
 				text,
 				offset,
@@ -136,8 +155,13 @@ export const createWorkspaceService = (
 				const key = normalizePath(root);
 				if (snapshot) {
 					state.schemaSnapshots.set(key, snapshot);
+					updateRustMetadata(state, snapshot);
 				} else {
+					const previous = state.schemaSnapshots.get(key);
 					state.schemaSnapshots.delete(key);
+					if (previous) {
+						removeRustMetadata(state, previous);
+					}
 				}
 				state.workspace.setSchemaSnapshot(key, snapshot);
 			}

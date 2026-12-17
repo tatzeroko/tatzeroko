@@ -17,6 +17,10 @@ import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
 import type { FeatureMode } from "./routing";
+import {
+	loadRustSemanticBackend,
+	type RustSemanticBackendKind,
+} from "./rust-semantic-backend";
 import { createWorkspaceService } from "./workspace";
 
 /** Files whose changes on disk the workspace service follows. */
@@ -151,6 +155,14 @@ const decorateInitialize = ({
 				options.apexFactsBackend ?? "typescript",
 				options.nativeArtifacts,
 			),
+			...(options.rustSemanticBackend
+				? {
+						rustSemantic: loadRustSemanticBackend(
+							options.rustSemanticBackend,
+							options.nativeArtifacts,
+						),
+					}
+				: {}),
 		});
 
 		if (options.nativeTypeScript) {
@@ -318,6 +330,10 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		crossProjectApex: options.crossProjectApex === true,
 		apexFactsBackend: APEX_FACTS_BACKEND_KINDS.find(
 			(kind): kind is ApexFactsBackendKind => kind === options.apexFactsBackend,
+		),
+		rustSemanticBackend: ["native", "wasm"].find(
+			(kind): kind is RustSemanticBackendKind =>
+				kind === options.rustSemanticBackend,
 		),
 		...readFeatureSettings(options),
 	};

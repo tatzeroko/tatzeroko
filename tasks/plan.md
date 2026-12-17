@@ -157,6 +157,33 @@ and production routing does not change.
 - [ ] Implement typed dependency edges and precise invalidation for resolved
   receiver/type dependencies.
 
+### Phase 13: Experimental end-to-end language-server integration
+- [x] Define an explicitly selected Rust intelligence backend at the workspace
+  service seam; TypeScript remains the default and no routing changes occur
+  when it is absent.
+- [x] Feed the selected Rust backend host-owned project layout, source edits,
+  metadata snapshots and open-document changes through one coarse workspace
+  adapter.
+- [x] Route supported definition, references, hover, completion and signature
+  help requests through Rust, returning explicit unsupported outcomes instead
+  of silently asking TypeScript for parity answers.
+- [x] Preserve TypeScript declarations, LWC/metadata responsibilities and
+  existing fallback behavior; expose backend selection, unsupported requests,
+  fallback and failure state in service status/logging.
+- [ ] Measure duplicate core/Rust indexing, semantic query time, retained
+  memory and native/WASM binding overhead on representative editor sessions.
+- [ ] Cover native/WASM initialization, cross-package resolution, malformed
+  edits, workspace changes and sustained editing through language-server
+  integration tests.
+
+### Checkpoint: experimental Rust language-server slice
+- [x] TypeScript default behavior and production routing are unchanged.
+- [x] Explicit native/WASM sessions answer supported requests through Rust.
+- [x] Unsupported Rust queries are observable and are not counted as parity
+  answers from TypeScript.
+- [ ] Focused integration, native/WASM, malformed-edit and sustained-edit
+  measurements are recorded.
+
 See [`docs/rust-semantic-parity.md`](../docs/rust-semantic-parity.md) for the
 capability-by-capability matrix, evidence, and selected implementation order.
 
