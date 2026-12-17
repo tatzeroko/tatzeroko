@@ -70,6 +70,13 @@ export type ApexFacts = {
 	readonly symbols: Uint32Array;
 };
 
+/** Facts supplied by a parser that has not adopted this workspace's symbol pool. */
+export type ApexFactsInput = {
+	readonly types: ReadonlyArray<ApexType>;
+	/** Lower-case identifiers in first-appearance order. */
+	readonly identifiers: ReadonlyArray<string>;
+};
+
 const MODIFIERS = new Set([
 	"public",
 	"private",

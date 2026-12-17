@@ -40,7 +40,7 @@ describe.each<BackendKind>([
 			"class Client { void run() { acme.Shared value; acme.Shared.call(); acme.Hidden.call(); } }";
 		const providerPath = "/provider/core/Api.cls";
 		try {
-			workspace.indexFiles([
+			const indexedFacts = workspace.indexFiles([
 				{ path: clientPath, text: client },
 				{
 					path: providerPath,
@@ -49,6 +49,12 @@ describe.each<BackendKind>([
 						"class Hidden { public static void call() {} }",
 				},
 			]);
+			expect(indexedFacts.map(({ path }) => path)).toEqual([
+				clientPath,
+				providerPath,
+			]);
+			expect(indexedFacts[1]?.facts.types[0]?.name).toBe("Shared");
+			expect(indexedFacts[1]?.facts.identifiers).toContain("shared");
 			expect(
 				workspace.definitionAt(
 					clientPath,

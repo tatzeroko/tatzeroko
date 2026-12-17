@@ -955,6 +955,15 @@ pub struct JsSourceFile {
     pub text: String,
 }
 
+/// Facts returned alongside a batch indexed by the semantic workspace.
+#[napi(object)]
+pub struct JsIndexedFacts {
+    /// The normalized source path.
+    pub path: String,
+    /// Parser facts reusable by the host declaration index.
+    pub facts: JsFacts,
+}
+
 /// Retained dependency graph sizes.
 #[napi(object)]
 pub struct JsDependencyStats {
@@ -1074,16 +1083,23 @@ impl SemanticWorkspace {
     /// When a source text is 4 GiB or longer.
     #[napi(js_name = "indexFiles")]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn index_files(&mut self, files: Vec<JsSourceFile>) -> Result<()> {
+    pub fn index_files(&mut self, files: Vec<JsSourceFile>) -> Result<Vec<JsIndexedFacts>> {
         for file in &files {
             check_length(&file.text)?;
         }
-        self.index.index_files(
-            files
-                .iter()
-                .map(|file| (file.path.as_str(), file.text.as_str())),
-        );
-        Ok(())
+        Ok(self
+            .index
+            .index_files(
+                files
+                    .iter()
+                    .map(|file| (file.path.as_str(), file.text.as_str())),
+            )
+            .into_iter()
+            .map(|(path, facts)| JsIndexedFacts {
+                path,
+                facts: to_js(facts),
+            })
+            .collect())
     }
 
     /// Removes a file from the semantic workspace.

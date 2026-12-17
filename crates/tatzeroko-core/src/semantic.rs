@@ -452,15 +452,25 @@ pub fn lower_bodies(file: &str, text: &str) -> LoweredBodies {
 /// Parses a file once and lowers both its declarations and executable bodies.
 #[must_use]
 pub fn lower_file(file: &str, text: &str) -> LoweredFile {
+    lower_file_with_facts(file, text).1
+}
+
+/// Parses and lowers a file, returning the parser facts separately for a host
+/// index that can consume them without retaining a second facts representation.
+#[must_use]
+pub fn lower_file_with_facts(file: &str, text: &str) -> (Facts, LoweredFile) {
     let tree = parse_tree(text);
     let utf16 = Utf16Map::new(text);
     let source = facts::extract_from(text, &tree, &utf16);
     let declarations = lower_declarations(file, &source);
     let bodies = lower_bodies_from(text, &tree, &utf16, &source, &declarations);
-    LoweredFile {
-        declarations,
-        bodies,
-    }
+    (
+        source,
+        LoweredFile {
+            declarations,
+            bodies,
+        },
+    )
 }
 
 fn lower_bodies_from(

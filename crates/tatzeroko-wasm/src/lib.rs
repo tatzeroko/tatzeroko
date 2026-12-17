@@ -125,6 +125,13 @@ struct JsFacts<'a> {
     identifiers: &'a [String],
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsIndexedFactsOwned {
+    path: String,
+    facts: serde_json::Value,
+}
+
 fn annotations(list: &[facts::Annotation]) -> Vec<JsAnnotation<'_>> {
     list.iter()
         .map(|a| JsAnnotation {
@@ -1009,7 +1016,7 @@ impl SemanticWorkspace {
     ///
     /// When the JSON is invalid or a source text is 4 GiB or longer.
     #[wasm_bindgen(js_name = indexFiles)]
-    pub fn index_files(&mut self, files_json: &str) -> Result<(), JsError> {
+    pub fn index_files(&mut self, files_json: &str) -> Result<String, JsError> {
         let files: Vec<JsSourceFile> = serde_json::from_str(files_json)
             .map_err(|error| JsError::new(&format!("invalid source files: {error}")))?;
         if files
@@ -1018,12 +1025,21 @@ impl SemanticWorkspace {
         {
             return Err(JsError::new("text too long"));
         }
-        self.index.index_files(
+        let indexed = self.index.index_files(
             files
                 .iter()
                 .map(|file| (file.path.as_str(), file.text.as_str())),
         );
-        Ok(())
+        let indexed: Result<Vec<JsIndexedFactsOwned>, serde_json::Error> = indexed
+            .into_iter()
+            .map(|(path, facts)| {
+                Ok(JsIndexedFactsOwned {
+                    path,
+                    facts: serde_json::to_value(to_js(&facts))?,
+                })
+            })
+            .collect();
+        serde_json::to_string(&indexed?).map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Finds completion items at an inline SOQL or source-member position.

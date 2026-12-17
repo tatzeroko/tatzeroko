@@ -350,7 +350,9 @@ export type SemanticWorkspace = {
 	/** Replaces the initially empty project layout; set before indexing files. */
 	setLayout(layout: NativeWorkspaceLayout): void;
 	/** Indexes the initial source set without per-file invalidation work. */
-	indexFiles(files: ReadonlyArray<NativeSourceFile>): void;
+	indexFiles(
+		files: ReadonlyArray<NativeSourceFile>,
+	): ReadonlyArray<NativeIndexedFacts>;
 	/** Replaces or adds one Apex source file. */
 	updateFile(path: string, text: string): SemanticUpdateReport;
 	/** Removes a file and its indexed answers. */
@@ -510,6 +512,12 @@ export type NativeSourceFile = {
 	readonly text: string;
 };
 
+/** Rust parser facts returned with an indexed source batch. */
+export type NativeIndexedFacts = {
+	readonly path: string;
+	readonly facts: NativeFacts;
+};
+
 /** Declaration name location, with offsets measured in UTF-16 code units. */
 export type DefinitionLocation = {
 	file: string;
@@ -611,7 +619,9 @@ type AddonExports = {
 		root: string,
 	) => {
 		setLayout(layoutJson: string): void;
-		indexFiles(files: ReadonlyArray<NativeSourceFile>): void;
+		indexFiles(
+			files: ReadonlyArray<NativeSourceFile>,
+		): ReadonlyArray<NativeIndexedFacts>;
 		updateFile(path: string, text: string): JsUpdateReport;
 		removeFile(path: string): JsUpdateReport;
 		updateMetadataObject(object: NativeMetadataObject): number;
@@ -695,7 +705,7 @@ type WasmExports = {
 		root: string,
 	) => {
 		setLayout(layoutJson: string): void;
-		indexFiles(filesJson: string): void;
+		indexFiles(filesJson: string): string;
 		updateFile(path: string, text: string): string;
 		removeFile(path: string): string;
 		updateMetadataObject(object: string): number;
@@ -952,7 +962,10 @@ export function loadBackend(
 			return {
 				setLayout: (nextLayout) =>
 					workspace.setLayout(JSON.stringify(nextLayout)),
-				indexFiles: (files) => workspace.indexFiles(JSON.stringify(files)),
+				indexFiles: (files) =>
+					JSON.parse(
+						workspace.indexFiles(JSON.stringify(files)),
+					) as ReadonlyArray<NativeIndexedFacts>,
 				updateFile: (path, text) =>
 					JSON.parse(workspace.updateFile(path, text)) as SemanticUpdateReport,
 				removeFile: (path) =>

@@ -1,4 +1,5 @@
 import type { ApexFactsExtractor } from "../apex/encoded-facts";
+import type { ApexFactsInput } from "../apex/facts";
 import { ApexIndex } from "../index/apex-index";
 import type { FileResolver } from "../index/infer";
 import type { SoqlAnswer } from "../index/soql";
@@ -141,6 +142,43 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		// Only the Apex index's own symbol pool sees these files, so taking
 		// them after the others keeps its ids.
 		this.apex.updateAll(apexFiles, extractApex);
+		return true;
+	}
+
+	/**
+	 * Updates files whose Apex facts were extracted by another parser.
+	 * Non-Apex indexes still receive their source text normally.
+	 */
+	updateAllFacts(
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+		facts: ReadonlyArray<ApexFactsInput>,
+	): boolean {
+		let changed = false;
+		const apexFiles: [string, string][] = [];
+		const apexFacts: ApexFactsInput[] = [];
+		let factIndex = 0;
+		for (const [path, text] of files) {
+			const file = normalizePath(path);
+			const claimed = this.updateBesideApex(file, text);
+			if (claimed === "apex") {
+				apexFiles.push([file, text]);
+				const fact = facts[factIndex++];
+				if (fact === undefined) {
+					throw new Error("Apex fact count does not match source files");
+				}
+				apexFacts.push(fact);
+			} else {
+				changed = claimed || changed;
+			}
+		}
+
+		if (factIndex !== facts.length) {
+			throw new Error("Apex fact count does not match Apex source files");
+		}
+		if (apexFiles.length === 0) {
+			return changed;
+		}
+		this.apex.updateAllFacts(apexFiles, apexFacts);
 		return true;
 	}
 

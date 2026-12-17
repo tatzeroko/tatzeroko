@@ -4,6 +4,7 @@ import {
 } from "../apex/encoded-facts";
 import {
 	type ApexFacts,
+	type ApexFactsInput,
 	type ApexMember,
 	type ApexType,
 	extractApexFacts,
@@ -213,11 +214,37 @@ export class ApexIndex {
 		const texts = files.map(([, text]) => text);
 		const facts = decodeApexFacts(extract(texts), texts, this.pool);
 
+		return this.updateAllFacts(files, facts);
+	}
+
+	/**
+	 * Re-indexes facts already extracted by another parser. Identifiers are
+	 * interned into this index's pool before dependency search uses them.
+	 */
+	updateAllFacts(
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+		facts: ReadonlyArray<ApexFactsInput | ApexFacts>,
+	): boolean {
+		if (files.length !== facts.length) {
+			throw new Error("Apex fact count does not match source file count");
+		}
+		const internedFacts = facts.map((file) =>
+			"identifiers" in file
+				? {
+						types: file.types,
+						symbols: Uint32Array.from(
+							file.identifiers.map((identifier) =>
+								this.pool.intern(identifier),
+							),
+						).sort(),
+					}
+				: file,
+		);
 		let changed = false;
 		for (const [index, [path]] of files.entries()) {
 			const file = normalizePath(path);
 			this.lexed.forget(file);
-			changed = this.replace(file, facts[index]) || changed;
+			changed = this.replace(file, internedFacts[index]) || changed;
 		}
 		this.pool.trim();
 		return changed;

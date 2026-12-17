@@ -5,6 +5,7 @@ import {
 	type WorkspaceModel,
 } from "@tatzeroko/core";
 import type {
+	NativeIndexedFacts,
 	NativeMetadataObject,
 	NativeWorkspaceLayout,
 	SemanticWorkspace,
@@ -72,7 +73,7 @@ export const updateRustFile = (
 export const updateRustFiles = (
 	state: WorkspaceState,
 	files: ReadonlyArray<readonly [string, string]>,
-): void => {
+): ReadonlyArray<NativeIndexedFacts> | undefined => {
 	const semantic = state.rustSemantic;
 	const workspace = semantic?.workspace;
 	const apexFiles = files
@@ -82,11 +83,11 @@ export const updateRustFiles = (
 			text,
 		}));
 	if (!workspace || apexFiles.length === 0) {
-		return;
+		return undefined;
 	}
 	const started = performance.now();
 	try {
-		workspace.indexFiles(apexFiles);
+		return workspace.indexFiles(apexFiles);
 	} catch (error) {
 		recordFailure(state, error);
 	} finally {
@@ -94,6 +95,7 @@ export const updateRustFiles = (
 		semantic.updateMilliseconds += elapsed;
 		state.indexingMetrics.rustIndexMs += elapsed;
 	}
+	return undefined;
 };
 
 export const removeRustFile = (state: WorkspaceState, file: string): void => {

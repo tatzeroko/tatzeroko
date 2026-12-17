@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import {
+	isApexFile,
 	isInside,
 	isNamedByPath,
 	namedKindOf,
@@ -258,16 +259,29 @@ const loadFiles = async (
 };
 
 /**
- * Gives loaded texts to the workspace, through the configured Apex facts
- * backend while it works. Its first failure is logged and kept for the
- * status, and TypeScript reads this batch and every later one: the two give
- * the same facts, so answers stay consistent.
+ * Gives loaded texts to the workspace. A Rust semantic workspace supplies
+ * declaration facts directly to the host index; otherwise the configured Apex
+ * facts backend is used, with TypeScript's per-file path as the final fallback.
+ * Backend failures are logged and kept for status.
  */
 export const updateFiles = (
 	context: WorkspaceContext,
 	workspace: SemanticWorkspace,
 	files: ReadonlyArray<readonly [string, string]>,
 ): void => {
+	const rustFacts = updateRustFiles(context.state, files);
+	const apexFileCount = files.filter(([file]) => isApexFile(file)).length;
+	if (rustFacts && rustFacts.length === apexFileCount) {
+		const typeScriptStarted = performance.now();
+		workspace.updateAllFacts(
+			files,
+			rustFacts.map(({ facts }) => facts),
+		);
+		context.state.indexingMetrics.typeScriptIndexMs +=
+			performance.now() - typeScriptStarted;
+		return;
+	}
+
 	const backend = context.options.apexFacts;
 	// A disposed service's backend has stopped; a rescan can still finish.
 	if (
@@ -280,7 +294,6 @@ export const updateFiles = (
 			workspace.updateAll(files, backend.extract);
 			context.state.indexingMetrics.typeScriptIndexMs +=
 				performance.now() - typeScriptStarted;
-			updateRustFiles(context.state, files);
 			return;
 		} catch (error) {
 			recordBackendFailure(context, error);
@@ -293,7 +306,6 @@ export const updateFiles = (
 	}
 	context.state.indexingMetrics.typeScriptIndexMs +=
 		performance.now() - typeScriptStarted;
-	updateRustFiles(context.state, files);
 };
 
 /**

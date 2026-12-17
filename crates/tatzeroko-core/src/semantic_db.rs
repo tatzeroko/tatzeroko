@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::size_of;
 use std::sync::Arc;
 
+use crate::facts::Facts;
 use crate::positions::soql::SoqlPlace;
 use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
     DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
-    TypeItem, TypeKey, TypeKind, TypeRef, changed_bodies, lower_file,
+    TypeItem, TypeKey, TypeKind, TypeRef, changed_bodies, lower_file, lower_file_with_facts,
 };
 use crate::syntax::kinds::SyntaxKind::{self, IDENT};
 
@@ -350,7 +351,7 @@ impl WorkspaceIndex {
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Self {
         let mut index = Self::new(layout);
-        index.index_files(files);
+        let _ = index.index_files(files);
         index.ensure_dependencies();
         index
     }
@@ -362,23 +363,32 @@ impl WorkspaceIndex {
     /// name/type-dependent work once per file and permits source-read batches.
     /// Once dependencies are ready, this preserves the ordinary incremental
     /// update contract.
-    pub fn index_files<'a>(&mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) {
+    pub fn index_files<'a>(
+        &mut self,
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Vec<(String, Facts)> {
+        let mut indexed_facts = Vec::new();
         if self.dependencies_ready {
             for (path, text) in files {
-                self.update_file(path, text);
+                let path = normalize_path(path);
+                let (facts, lowered) = lower_file_with_facts(&path, text);
+                indexed_facts.push((path.clone(), facts));
+                self.replace_file(&path, Some(lowered));
             }
-            return;
+            return indexed_facts;
         }
 
         for (path, text) in files {
             let path = normalize_path(path);
-            let lowered = lower_file(&path, text);
+            let (facts, lowered) = lower_file_with_facts(&path, text);
+            indexed_facts.push((path.clone(), facts));
             if let Some(old) = self.files.remove(&path) {
                 self.remove_file_state(&old);
             }
             self.store_file(path, lowered);
         }
         self.dependencies_ready = false;
+        indexed_facts
     }
 
     /// Replaces or adds a source file and reports semantic invalidation.
