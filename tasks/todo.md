@@ -55,6 +55,7 @@
   selection with local-shadowing precedence.
 - [x] Infer unique simple source types from `new Type()` expressions and expose
   that result through both native and WASM semantic workspaces.
+- [x] Preserve the explicit type of simple casts and test both native and WASM.
 - [ ] Extend source target resolution to dotted static receivers and
   constructors.
 - [ ] Apply supported source visibility, static-context and lexical-shadowing

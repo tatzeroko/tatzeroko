@@ -5,8 +5,8 @@ use super::{
     normalize_path, split_type_arguments,
 };
 use crate::syntax::kinds::SyntaxKind::{
-    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL, NAME_REF,
-    NEW_EXPR, PAREN_EXPR, TERNARY_EXPR,
+    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL,
+    NAME_REF, NEW_EXPR, PAREN_EXPR, TERNARY_EXPR,
 };
 
 const MAX_INFERENCE_DEPTH: usize = 128;
@@ -268,6 +268,7 @@ impl WorkspaceIndex {
             FIELD_EXPR => self.infer_field_type(body, &children, start, end, depth),
             CALL_EXPR => self.infer_call_type(body, &children, start, end, depth),
             NEW_EXPR => self.infer_constructed_source_type(body, start, end),
+            CAST_EXPR => self.infer_simple_cast_type(body, start, end),
             INDEX_EXPR => self.infer_index_type(body, &children, depth),
             ASSIGN_EXPR => children.last().copied().and_then(child_type),
             TERNARY_EXPR => {
@@ -278,6 +279,30 @@ impl WorkspaceIndex {
             BIN_EXPR => self.infer_binary_type(body, &children, start, end, depth),
             _ => None,
         }
+    }
+
+    fn infer_simple_cast_type(&self, body: &BodyKey, start: u32, end: u32) -> Option<TypeRef> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .filter(|(_, offset)| start <= **offset && **offset < end)
+            .find_map(|(index, _)| {
+                let token = hir.tokens.get(index)?;
+                (token.kind == IDENT)
+                    .then(|| hir.symbol_text(token.text))
+                    .flatten()
+            })?;
+        Some(TypeRef {
+            written: name.to_owned(),
+        })
     }
 
     fn infer_constructed_source_type(

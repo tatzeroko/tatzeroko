@@ -130,7 +130,8 @@ native/WASM adoption point for each subsystem.
   Map/List access. Iterator call chaining is not yet verified. It does not yet handle
   casts, broad generic substitution, custom platform APIs, or metadata-backed
   SObjects. `new` expressions infer a unique source type by its simple written
-  name; constructor overload/access validation and dotted/generic construction
+  name, and simple cast expressions preserve their explicitly written target
+  type. Constructor overload/access validation and dotted/generic construction
   remain unsupported. Unresolved or ambiguous cases return no type; equal-best
   type candidates remain ambiguous.
 - `definition_at` maps a body name to a local/parameter declaration or a unique

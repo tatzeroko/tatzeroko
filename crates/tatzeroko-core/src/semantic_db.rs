@@ -2554,6 +2554,26 @@ mod tests {
     }
 
     #[test]
+    fn expression_inference_uses_a_simple_explicit_cast_type() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Cast.cls";
+        let source = "class Made {} class Use { Made cast(Object value) { return (Made) value; } }";
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "cast")
+            .unwrap();
+
+        assert_eq!(
+            index.infer_expression_type(&body, source.find("(Made)").unwrap() as u32),
+            Some(TypeRef {
+                written: "Made".to_owned(),
+            })
+        );
+    }
+
+    #[test]
     fn body_queries_respect_private_public_and_protected_source_members() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Access.cls";

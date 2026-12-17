@@ -80,8 +80,9 @@ and production routing does not change.
   selected platform-string call types; return unknown for ambiguity.
 - [x] Infer the type of a simple `new SourceType()` expression when the source
   type resolves uniquely; constructor selection/access validation remains open.
-- [ ] Complete expression coverage for casts, assignments and malformed/
-  incomplete constructs; preserve separate positions.
+- [x] Infer simple explicit cast target types while preserving source spelling.
+- [ ] Complete expression coverage for assignments and malformed/incomplete
+  constructs; preserve separate positions.
 - [x] Extend type propagation for supported platform collection methods,
   including list/set/map return distinctions and nested map/list element types.
 - [ ] Extend type propagation for established Apex conversions and
