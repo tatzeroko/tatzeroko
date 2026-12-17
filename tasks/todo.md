@@ -51,8 +51,10 @@
   package-local `public`, indexed-subclass `protected`, and `global`.
 - [x] Add platform collection return propagation for List, Set, Map, nested
   type arguments and key/value access; preserve the distinct Set.remove result.
-- [ ] Extend source target resolution to static receivers and constructors;
-  enforce static/instance context for candidates.
+- [x] Resolve simple static type receivers and enforce static/instance member
+  selection with local-shadowing precedence.
+- [ ] Extend source target resolution to dotted static receivers and
+  constructors.
 - [ ] Apply supported source visibility, static-context and lexical-shadowing
   rules to queries and completion candidates.
 - [ ] Add evidence-backed platform and collection signatures, including

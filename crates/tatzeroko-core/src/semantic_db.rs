@@ -2513,6 +2513,27 @@ mod tests {
     }
 
     #[test]
+    fn definition_query_resolves_static_receiver_methods_without_instance_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/StaticQueries.cls";
+        let source = "class Factory { public static String build(Integer size) { return ''; } public String instance() { return ''; } } class Use { String run() { return Factory.build(1); } String invalid() { return Factory.instance(); } String shadow(Factory Factory) { return Factory.build(1); } }";
+        index.update_file(file, source);
+        let static_use = source.find("build(1").unwrap() as u32;
+        let instance_use = source.find("instance();").unwrap() as u32;
+        let shadow_use = source.rfind("build(1").unwrap() as u32;
+
+        assert_eq!(
+            index.definition_at(file, static_use),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("String build").unwrap() as u32 + "String ".len() as u32,
+            })
+        );
+        assert_eq!(index.definition_at(file, instance_use), None);
+        assert_eq!(index.definition_at(file, shadow_use), None);
+    }
+
+    #[test]
     fn body_queries_respect_private_public_and_protected_source_members() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Access.cls";

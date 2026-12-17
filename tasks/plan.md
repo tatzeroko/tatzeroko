@@ -117,7 +117,9 @@ and production routing does not change.
   shadowing and optional declaration inclusion.
 - [x] Resolve explicit instance receiver fields/methods and exact known
   overload targets through chained expressions; keep ambiguous answers empty.
-- [ ] Resolve constructors and static receiver targets to declarations.
+- [x] Resolve simple static type receivers to static source method declarations,
+  respecting local shadowing and rejecting instance methods through a type.
+- [ ] Resolve dotted static receivers and constructor targets to declarations.
 - [ ] Compose definition, hover, references, completion and signature help
   from shared semantic resolution and source-position indexes.
 - [ ] Differentially compare query results and malformed/incomplete edits with

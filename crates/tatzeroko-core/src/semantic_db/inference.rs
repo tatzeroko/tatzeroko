@@ -12,6 +12,44 @@ use crate::syntax::kinds::SyntaxKind::{
 const MAX_INFERENCE_DEPTH: usize = 128;
 
 impl WorkspaceIndex {
+    fn resolve_receiver_owner(
+        &self,
+        body: &BodyKey,
+        receiver: usize,
+    ) -> Option<(crate::semantic::TypeKey, bool)> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        if hir.expressions.get(receiver)?.kind == NAME_REF {
+            let (receiver_start, receiver_end) = *positions.expression_ranges.get(receiver)?;
+            let receiver_question = positions
+                .name_offsets
+                .iter()
+                .position(|offset| receiver_start <= *offset && *offset < receiver_end);
+            let type_name = receiver_question
+                .filter(|&question| self.resolve_local(body, question).is_none())
+                .and_then(|question| hir.names.get(question))
+                .and_then(|name| hir.symbol_text(name.name));
+            if let Some(name) = type_name {
+                let types = self.resolve_type(&body.owner.file, Some(&body.owner), name);
+                if let [owner] = types.as_slice() {
+                    return Some((owner.key.clone(), true));
+                }
+            }
+        }
+
+        let receiver_type = self.infer_expression_node(body, receiver, 0)?;
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written);
+        let [owner] = types.as_slice() else {
+            return None;
+        };
+        Some((owner.key.clone(), false))
+    }
+
     fn resolve_method_candidates(
         &self,
         owner: &crate::semantic::TypeKey,
@@ -76,11 +114,7 @@ impl WorkspaceIndex {
             .enumerate()
             .find(|(_, expression)| expression.parent == Some(field as u32))
             .map(|(index, _)| index)?;
-        let receiver_type = self.infer_expression_node(body, receiver, 0)?;
-        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written);
-        let [owner] = types.as_slice() else {
-            return None;
-        };
+        let (owner, is_type_receiver) = self.resolve_receiver_owner(body, receiver)?;
         let name = hir.symbol_text(hir.names.get(question)?.name)?;
         let call = hir
             .expressions
@@ -93,11 +127,17 @@ impl WorkspaceIndex {
                 .is_some_and(|expression| expression.kind == CALL_EXPR)
         });
         let Some(call) = call else {
-            let members = self.resolve_members(&owner.key, name);
+            let members = self.resolve_members(&owner, name);
             let fields: Vec<_> = members
                 .into_iter()
                 .filter(|member| {
                     self.member_accessible_from(&body.owner, member)
+                        && member
+                            .member
+                            .modifiers
+                            .iter()
+                            .any(|modifier| modifier == "static")
+                            == is_type_receiver
                         && matches!(
                             member.member.key.kind,
                             MemberKind::Field | MemberKind::Property | MemberKind::EnumValue
@@ -123,9 +163,17 @@ impl WorkspaceIndex {
             .map(|&argument| self.infer_expression_node(body, argument, 1))
             .collect();
         let methods: Vec<_> = self
-            .resolve_method_candidates(&owner.key, name, &argument_types)
+            .resolve_method_candidates(&owner, name, &argument_types)
             .into_iter()
-            .filter(|member| self.member_accessible_from(&body.owner, member))
+            .filter(|member| {
+                self.member_accessible_from(&body.owner, member)
+                    && member
+                        .member
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier == "static")
+                        == is_type_receiver
+            })
             .collect();
         (!methods.is_empty()).then_some(methods)
     }

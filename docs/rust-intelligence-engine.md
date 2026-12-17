@@ -139,8 +139,9 @@ native/WASM adoption point for each subsystem.
   the declaring package, `protected` from indexed subclasses, and `global`;
   unsupported package/access cases remain unanswered. Static receiver forms,
   constructors and platform declarations are not yet covered. Offsets remain
-  UTF-16 code units; this is a navigation primitive, not a complete LSP
-  definition provider.
+  UTF-16 code units. Simple source-type receivers resolve only static members;
+  local shadowing takes precedence. Dotted type receivers and constructors are
+  not yet covered. This is a navigation primitive, not a complete LSP provider.
 - `references_at` groups references by the resolved local binding (including
   lexical shadowing), unique unqualified source member, or type identity. It
   includes declaration spans only when requested, and includes explicit
