@@ -55,7 +55,8 @@ resource and robustness gates.
 6. **Editor queries (initial navigation slice):** Rust answers source
     definitions and references for visible locals/parameters and supported
     source members/types; experimental Node/WASM bindings expose these
-    operations. Hover, completion and signature help remain future work.
+    operations. Rust also has SOQL/metadata queries and initial signature
+    help; hover and completion candidates remain future work.
 7. **Salesforce and cross-language semantics:** add metadata-backed types,
    SObjects, LWC and SOQL relationships without crossing undeclared project
    boundaries.
@@ -154,6 +155,10 @@ native/WASM adoption point for each subsystem.
   complete LSP provider.
 
 ## Initial corpus differential
+
+See [the 2026-12-17 architecture and performance checkpoint](rust-intelligence-engine-checkpoint-2026-12-17.md)
+for the current parity inventory, equivalent-query measurements, limitations
+and prioritized production-readiness recommendations.
 
 `pnpm semantic:differential` runs TypeScript and the native Rust workspace over
 the Apex source files in pinned NPSP, NebulaLogger, fflib-apex-common and

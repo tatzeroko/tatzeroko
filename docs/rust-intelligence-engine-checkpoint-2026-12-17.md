@@ -1,0 +1,183 @@
+# Rust intelligence engine: architecture and performance checkpoint
+
+**Date:** 2026-12-17  
+**Status:** Experimental; TypeScript routing remains the production default.  
+**Code revision measured:** `eb02e410e21b49ae28b28d22acafe441f10704f7`  
+**Host:** macOS Apple Silicon, Node v24.22.1, Rust 1.100.1.
+
+## Decision
+
+The Rust engine has demonstrated a useful architectural separation and faster
+warm source-definition queries on a deliberately narrow, answer-equivalent
+workload. It has **not** demonstrated production readiness or a general
+performance win. Cold index construction was slower in every measured corpus,
+edit performance was mixed, and the query workload covers only sampled source
+member definitions. Keep production routing unchanged.
+
+Do not expand feature scope as a response to these results. Finish the current
+signature-help milestone as partial, then prioritize correctness coverage,
+measurement comparability, and existing subsystem gaps before proposing
+adoption.
+
+## Architecture assessment
+
+The intended boundary is holding: `crates/tatzeroko-core` owns parsing,
+position-free semantic state, project-aware resolution, metadata-fed facts,
+and editor queries. Node-API and WASM crates convert values; TypeScript still
+owns workspace access, file scheduling, editor/LSP integration and Salesforce
+configuration. The Rust workspace has no file-system or network access and
+does not write generated declarations into user workspaces. Production routing
+is unchanged.
+
+Rust is not yet a replacement for `packages/core/src/semantic/index.ts`. The
+TypeScript workspace coordinates Apex, LWC, SObject/describe, named metadata,
+links, schema snapshots, definitions, references, hovers, completion and
+signature help. Rust currently has its strongest coverage in Apex declarations,
+source resolution/inference, definitions and references; it also accepts
+host-fed SObject facts and supports a partial SOQL path and initial source
+signature help. LWC/template/module/label integration and completion candidates
+are deferred or missing. Many Apex and metadata rules remain conservative or
+unsupported; the detailed status and contracts are in
+[`rust-semantic-parity.md`](rust-semantic-parity.md).
+
+This is a coherent subsystem migration, not a second editor host. Continue
+moving computation in bounded Rust subsystems; do not rewrite TypeScript
+integration or switch routing to make the Rust implementation appear more
+complete.
+
+## Answer-verified benchmark
+
+`scripts/rust-semantic-benchmark.mjs` times only source-definition positions
+where the differential harness found exactly one TypeScript target and an
+exact Rust target at the same file and UTF-16 offset. It checks all selected
+answers before timing. The edit test prepends a comment to one selected file,
+updates offsets, verifies the answer, and repeats the edit; the sustained test
+alternates 200 times. It records five warm-query rounds, update latency,
+retained Rust capacity, process RSS and `/usr/bin/time -l` peak RSS.
+
+Run `pnpm semantic:differential` first, then for each corpus/engine:
+
+```sh
+/usr/bin/time -l -o artifacts/<corpus>-<engine>.time \
+  node --expose-gc scripts/rust-semantic-benchmark.mjs <corpus> <typescript|native>
+```
+
+The pinned corpus revisions and Rust-exact subsets were:
+
+| Corpus | Apex files | Equivalent definition queries |
+|---|---:|---:|
+| NPSP | 1,070 | 8,097 |
+| NebulaLogger | 245 | 968 |
+| fflib-apex-common | 31 | 138 |
+| apex-recipes | 142 | 515 |
+
+Single-session results (times in milliseconds except per-query/per-edit
+microseconds; memory in MiB, rounded):
+
+| Corpus | Engine | Cold index | Warm query µs | Position edit µs | 200 edits ms/edit | Retained Rust capacity | Peak RSS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| NPSP | TypeScript | 176 | 46.7 | 59.3 | 0.0786 | — | 365 MiB |
+| NPSP | Rust native | 297 | 17.5 | 39.4 | 0.0406 | 110 MiB | 283 MiB |
+| NebulaLogger | TypeScript | 30.7 | 79.1 | 14.4 | 0.0208 | — | 181 MiB |
+| NebulaLogger | Rust native | 74.6 | 23.1 | 6.9 | 0.0072 | 30 MiB | 129 MiB |
+| fflib-apex-common | TypeScript | 9.6 | 61.6 | 197.8 | 0.1665 | — | 108 MiB |
+| fflib-apex-common | Rust native | 10.8 | 18.2 | 162.8 | 0.1692 | 5 MiB | 76 MiB |
+| apex-recipes | TypeScript | 10.7 | 23.1 | 27.3 | 0.0277 | — | 102 MiB |
+| apex-recipes | Rust native | 12.1 | 8.3 | 15.8 | 0.0153 | 6 MiB | 80 MiB |
+
+The benchmark JSON files are generated under ignored `artifacts/` and include
+per-round timings, corpus revisions, source bytes, file counts and RSS snapshots.
+Peak RSS comes from macOS `/usr/bin/time -l`; it includes Node, loaded source
+text, runtime and query-result allocations, and is not index-only memory.
+Retained capacity is a Rust-owned logical estimate that excludes allocator
+metadata and process/runtime memory. The TypeScript side has no comparable
+logical-capacity estimator.
+
+### Interpretation and limits
+
+- Rust warm queries were about 2.7–3.4x faster on these four selected subsets.
+  This does not predict other query kinds or full-workspace request mixes.
+- Rust cold-index timings were about 1.1–2.4x slower. In particular, the
+  TypeScript scanner/model is built before the timed region, while constructing
+  the Rust workspace and applying file updates is timed. Thus this is not a
+  phase-equivalent cold-index comparison; it is a warning, not a definitive
+  indexing ratio.
+- Position-only and repeated-edit results improved on three corpora and were
+  approximately even on fflib. They represent a comment-prefix edit to one
+  file, not realistic typing, declaration changes, dependencies, file creation
+  or removal.
+- Rust process peak RSS was lower in all four runs, but includes host/runtime
+  allocations and was collected in individual processes without repeated
+  controlled trials. Treat it as directional. The logical Rust retained
+  estimate is valuable for subsystem accounting, but not a direct TypeScript
+  comparison.
+- The query subset is a biased sample: only Rust-exact, TypeScript-unique
+  member-access definitions. It excludes unresolved and mismatched answers,
+  overload-heavy non-equivalent cases, metadata/SOQL, references, hover,
+  completion, signature help, damaged input and platform behavior. It makes no
+  statement about parity rate or overall editor performance.
+- Corpora are each represented as a single Rust project in the current
+  differential harness; the TypeScript workspace retains its scanned package
+  model. Metadata snapshots/describes are not fed to this benchmark.
+- Results are one run on one machine, not a stable benchmark distribution.
+
+The separate NPSP Rust Criterion corpus run indexed 1,070 files, 1,793 types
+and 12,869 bodies. It reported 109.98 MiB estimated owned capacity; process-wide
+before/after-index allocator and RSS deltas were 126,814,992 and 135,462,912
+bytes. Medians were 317.34 ms build, 631.28 µs repeated type queries, 10.247 µs
+position edit, 37.114 µs body edit, 11.166 µs declaration change, 219.88 µs
+dependent-file invalidation, 12.249 ms file removal and 7.425 ms for 200
+alternating edits. Compared with Criterion's prior baseline, build regressed
+significantly in that run, body edit and dependent invalidation improved, and
+repeated query, position edit, declaration change, file removal and sustained
+edits showed no statistically significant change. This is Rust-only evidence,
+not a TypeScript comparison. `rust-objcopy` emitted a missing
+`libLLVM.dylib` warning while stripping debug info; the bench completed.
+
+## Production-readiness gaps
+
+1. **Behavioral coverage:** sampled definitions are far from a full
+   differential. Add deterministic operation-level comparisons for the
+   supported subset, including malformed edits and fresh-index versus
+   incrementally edited equivalence.
+2. **Semantic parity:** complete and measure typed preferred overload selection,
+   constructor contexts, access/static rules, platform signatures and
+   metadata/SOQL precedence. Keep unsupported cases unanswered rather than
+   guessing.
+3. **Comparable performance:** align phase boundaries for scanning, model
+   construction, indexing, query preparation and result conversion. Repeat
+   runs; include declaration/body edits, dependency invalidation, removals,
+   sustained multi-file editing and representative query mixes across all four
+   corpora.
+4. **Resource evidence:** measure peak and retained memory in isolated
+   processes with comparable host inputs; account separately for source text,
+   runtime, query results and engine-owned state. Continue lifecycle stress for
+   native startup/teardown and WASM fallback.
+5. **Reliability gates:** run damaged-input, failure, platform, lifecycle,
+   resource and robustness suites from decision 9 before any routing proposal.
+   Keep coexistence with Salesforce providers and the TypeScript fallback
+   intact.
+
+## Prioritized recommendations
+
+1. Preserve the current narrow signature-help scope; record its partial
+   contract. Do not add further editor features during this assessment.
+2. Make the differential benchmark reproducible and structurally fair: exact
+   package layouts, shared query manifests, explicit setup/query/conversion
+   phases, mismatch classification and confidence intervals.
+3. Use evidence to prioritize semantic gaps from real mismatches. First target
+   high-impact source-call/access parity and metadata/SOQL behavior; leave
+   unsupported platform and malformed cases conservative until fixtures exist.
+4. Profile the cold-index and fflib edit outliers before considering structural
+   optimization. Avoid interpreting logical capacity as RSS or adding caches
+   without query/edit evidence.
+5. Reassess production adoption only after the decision 9 subsystem gates pass;
+   keep all routing changes in a separate reviewed decision.
+
+## Related material
+
+- [Parity matrix and implementation order](rust-semantic-parity.md)
+- [Roadmap and existing Rust-only measurements](rust-intelligence-engine.md)
+- [Decision 9: Rust-first engine and adoption gates](decisions/0009-rust-first-engine.md)
+- `scripts/rust-semantic-differential.mjs`
+- `scripts/rust-semantic-benchmark.mjs`

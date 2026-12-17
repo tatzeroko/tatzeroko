@@ -33,13 +33,14 @@ sequence; it is not a parity claim.
 | LWC, templates, modules, labels | `LwcIndex`, `NamedIndex`, `LinkIndex`, semantic queries | **Deferred** | Outside the current Apex-first Rust sequence; include in the parity target only after the connected Apex/SObject/SOQL pipeline is established. |
 | Node/WASM experimental workspace | shared native API | **Partial** | Both expose source index, expression inference, definition, references, metadata/SOQL resolution and initial signature help. Hover and completion candidates are absent; signature selection and query coverage remain partial. |
 | Correctness differential suite | TypeScript tests and Apex corpora | **Partial** | `scripts/rust-semantic-differential.mjs` compares sampled source member-access definitions on the pinned Apex projects and reports parity categories. The initial run is recorded in `docs/rust-intelligence-engine.md`; metadata/SOQL and damaged-edit query comparisons remain open. |
-| Comparable performance and memory | TypeScript and Rust corpus harnesses | **Partial** | Rust has indexing/update and retained-capacity evidence. Equivalent semantic-query latency, TypeScript comparisons, RSS/peak workload measurements and query-result storage accounting are open. |
+| Comparable performance and memory | TypeScript and Rust corpus harnesses | **Partial** | `scripts/rust-semantic-benchmark.mjs` checks exact TypeScript/Rust definition answers before timing a shared sampled subset on all four pinned corpora. Warm queries, position-only edits, sustained edits, retained Rust capacity and process peak RSS are measured; see the 2026-12-17 checkpoint. Indexing remains slower in this harness, workload coverage is narrow, and these are single-host measurements rather than production evidence. |
 
 ## Implementation order selected from the gaps
 
-1. Establish the largest common query subset and comparative measurement
-   harness before changing the semantic model further. Require answer
-   equivalence for each timed operation.
+1. Expand the shared differential workload beyond sampled member definitions:
+   fresh-index and edit-sequence equivalence, metadata/SOQL, references, hover
+   and signature help; model the corpora's package layouts rather than treating
+   each as one project.
 2. Complete source-call parity: typed preferred overload, constructors in every
    supported call context, access/static edge cases, and shared hover/completion
    candidates.
@@ -50,6 +51,12 @@ sequence; it is not a parity claim.
 5. Extend equivalent corpus query/edit workloads, then decide whether a
    structural change is justified by evidence. Keep non-equivalent results
    explicitly labeled.
+
+The first shared benchmark is evidence for warm definition-query performance
+only. It is not a production-readiness gate: cold indexing is not yet phase-
+equivalent (the TypeScript harness includes a prebuilt workspace model), and
+the benchmark's 40/200 edits repeatedly change one position-only file rather
+than simulating normal editor edits across a project.
 
 Production routing remains unchanged until the subsystem reliability gates in
 decision 9 are met. Apex behavior without sufficient source or metadata evidence
