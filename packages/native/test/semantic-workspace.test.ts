@@ -130,4 +130,68 @@ describe.each<BackendKind>([
 			workspace.dispose();
 		}
 	});
+
+	it("feeds Salesforce object and relationship facts into shared inference", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/SchemaUse.cls";
+		const source =
+			"class SchemaUse { String read(Account account) { return account.Owner.Name; } }";
+		const fieldUse = source.lastIndexOf("Name");
+		try {
+			workspace.updateFile(path, source);
+			workspace.updateMetadataObject({
+				name: "Account",
+				fields: [
+					{
+						name: "OwnerId",
+						metadataType: "Lookup",
+						referenceTo: ["User"],
+						relationshipName: "Owner",
+						file: "/workspace/objects/Account/fields/OwnerId.field-meta.xml",
+						offset: 23,
+					},
+				],
+			});
+			workspace.updateMetadataObject({
+				name: "User",
+				fields: [
+					{
+						name: "Name",
+						metadataType: "Text",
+						apexType: "String",
+						referenceTo: [],
+						file: "/workspace/objects/User/fields/Name.field-meta.xml",
+						offset: 18,
+					},
+				],
+			});
+
+			expect(workspace.inferExpressionType(path, fieldUse)).toBe("String");
+			expect(workspace.definitionAt(path, fieldUse)).toEqual({
+				file: "/workspace/objects/User/fields/Name.field-meta.xml",
+				offset: 18,
+			});
+			expect(
+				workspace.resolveSoqlPlace({
+					kind: "field",
+					object: "Account",
+					path: ["Owner", "Name"],
+					segment: 1,
+				}),
+			).toEqual({
+				definition: {
+					file: "/workspace/objects/User/fields/Name.field-meta.xml",
+					offset: 18,
+				},
+				hover: "`User.Name`: Text",
+			});
+
+			workspace.removeMetadataObject("User");
+			expect(workspace.inferExpressionType(path, fieldUse)).toBeUndefined();
+			expect(workspace.definitionAt(path, fieldUse)).toBeUndefined();
+		} finally {
+			workspace.dispose();
+		}
+	});
 });

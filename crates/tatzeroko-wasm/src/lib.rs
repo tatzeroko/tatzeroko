@@ -6,7 +6,9 @@
 use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
-use tatzeroko_core::semantic_db::{ProjectSpec, WorkspaceIndex, WorkspaceLayout};
+use tatzeroko_core::semantic_db::{
+    MetadataField, MetadataObject, ProjectSpec, WorkspaceIndex, WorkspaceLayout,
+};
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
@@ -259,6 +261,90 @@ struct JsDiagnostic {
 struct JsDefinitionLocation {
     file: String,
     offset: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSoqlPlaceInput {
+    kind: String,
+    object: Option<String>,
+    path: Option<Vec<String>>,
+    segment: Option<u32>,
+    parent: Option<String>,
+    relationship: Option<String>,
+}
+
+fn core_soql_place(place: JsSoqlPlaceInput) -> Option<SoqlPlace> {
+    match place.kind.as_str() {
+        "field" => Some(SoqlPlace::Field {
+            object: place.object?,
+            path: place.path?,
+            segment: place.segment?,
+            parent: place.parent,
+        }),
+        "object" => Some(SoqlPlace::Object {
+            object: place.object?,
+        }),
+        "relationship" => Some(SoqlPlace::Relationship {
+            parent: place.parent?,
+            relationship: place.relationship?,
+        }),
+        "other" => Some(SoqlPlace::Other),
+        _ => None,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSoqlResolution {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    definition: Option<JsDefinitionLocation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hover: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataField {
+    name: String,
+    metadata_type: Option<String>,
+    apex_type: Option<String>,
+    reference_to: Vec<String>,
+    relationship_name: Option<String>,
+    file: String,
+    offset: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataObject {
+    name: String,
+    file: Option<String>,
+    offset: Option<u32>,
+    fields: Vec<JsMetadataField>,
+}
+
+impl From<JsMetadataObject> for MetadataObject {
+    fn from(object: JsMetadataObject) -> Self {
+        Self {
+            name: object.name,
+            file: object.file,
+            offset: object.offset,
+            fields: object
+                .fields
+                .into_iter()
+                .map(|field| MetadataField {
+                    name: field.name,
+                    metadata_type: field.metadata_type,
+                    apex_type: field.apex_type,
+                    reference_to: field.reference_to,
+                    relationship_name: field.relationship_name,
+                    file: field.file,
+                    offset: field.offset,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -652,6 +738,25 @@ impl SemanticWorkspace {
         self.index.remove_file(path);
     }
 
+    /// Replaces one Salesforce object from host-provided metadata facts.
+    ///
+    /// # Errors
+    ///
+    /// When `object` is not valid metadata JSON.
+    #[wasm_bindgen(js_name = updateMetadataObject)]
+    pub fn update_metadata_object(&mut self, object: &str) -> Result<(), JsError> {
+        let object: JsMetadataObject =
+            serde_json::from_str(object).map_err(|error| JsError::new(&error.to_string()))?;
+        self.index.update_metadata_object(object.into());
+        Ok(())
+    }
+
+    /// Removes one host-provided Salesforce object.
+    #[wasm_bindgen(js_name = removeMetadataObject)]
+    pub fn remove_metadata_object(&mut self, name: &str) {
+        self.index.remove_metadata_object(name);
+    }
+
     /// Infers an expression type at a UTF-16 offset, when known.
     #[wasm_bindgen(js_name = inferExpressionType)]
     #[must_use]
@@ -704,6 +809,33 @@ impl SemanticWorkspace {
             })
             .collect();
         serde_json::to_string(&references)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Resolves a parsed SOQL place against the shared host-fed metadata index.
+    ///
+    /// # Errors
+    ///
+    /// When the place JSON is invalid or its resolution cannot be serialized.
+    #[wasm_bindgen(js_name = resolveSoqlPlace)]
+    pub fn resolve_soql_place(&self, place: &str) -> Result<Option<String>, JsError> {
+        let place: JsSoqlPlaceInput =
+            serde_json::from_str(place).map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(place) = core_soql_place(place) else {
+            return Ok(None);
+        };
+        let Some(answer) = self.index.resolve_soql_place(&place) else {
+            return Ok(None);
+        };
+        let value = JsSoqlResolution {
+            definition: answer.definition.map(|location| JsDefinitionLocation {
+                file: location.file,
+                offset: location.offset,
+            }),
+            hover: answer.hover,
+        };
+        serde_json::to_string(&value)
             .map(Some)
             .map_err(|error| JsError::new(&error.to_string()))
     }

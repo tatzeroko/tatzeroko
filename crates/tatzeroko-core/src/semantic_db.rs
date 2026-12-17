@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::size_of;
 use std::sync::Arc;
 
+use crate::positions::soql::SoqlPlace;
 use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
     DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
@@ -12,6 +13,10 @@ use crate::semantic::{
 use crate::syntax::kinds::SyntaxKind::IDENT;
 
 mod inference;
+mod metadata;
+
+use metadata::MetadataIndex;
+pub use metadata::{ChildRelationship, MetadataField, MetadataObject};
 
 /// Workspace-local interned name identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -146,6 +151,15 @@ pub struct DefinitionLocation {
     pub offset: u32,
 }
 
+/// Metadata-backed answer for one SOQL object, relationship or field place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoqlResolution {
+    /// Metadata definition, absent when metadata has no source location.
+    pub definition: Option<DefinitionLocation>,
+    /// Human-readable hover text when this place is supported.
+    pub hover: Option<String>,
+}
+
 /// A source reference span in UTF-16 code units.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ReferenceLocation {
@@ -253,6 +267,8 @@ pub struct WorkspaceMemoryBreakdown {
     pub index_bytes: usize,
     /// Declaration and body source-position maps and offset arrays.
     pub source_position_bytes: usize,
+    /// Host-fed Salesforce objects, fields and relationships.
+    pub metadata_bytes: usize,
     /// Retained semantic query caches (zero; none are currently stored).
     pub cached_result_bytes: usize,
     /// Sum of the owned-capacity estimates above.
@@ -275,6 +291,7 @@ pub struct WorkspaceIndex {
     body_ids: HashMap<Arc<BodyKey>, BodyId>,
     body_keys: Vec<Arc<BodyKey>>,
     body_dependents: HashMap<NameId, HashSet<BodyId>>,
+    metadata: MetadataIndex,
 }
 
 impl WorkspaceIndex {
@@ -310,6 +327,128 @@ impl WorkspaceIndex {
     /// Removes a source file and invalidates bodies that depended on its names.
     pub fn remove_file(&mut self, path: &str) -> UpdateReport {
         self.replace_file(normalize_path(path), None)
+    }
+
+    /// Replaces one host-fed Salesforce object and returns bodies mentioning
+    /// its object, field or relationship names.
+    pub fn update_metadata_object(&mut self, object: MetadataObject) -> Vec<BodyKey> {
+        let object_name = object.name.clone();
+        let previous = self.metadata.update(object);
+        let current = self.metadata.object(&object_name);
+        let mut invalidated = HashSet::new();
+        for changed in previous.iter().chain(current) {
+            for name in metadata_names(changed) {
+                if let Some(name_id) = self.names.lookup(name)
+                    && let Some(bodies) = self.body_dependents.get(&name_id)
+                {
+                    invalidated.extend(bodies.iter().filter_map(|id| self.body_keys.get(id.0)));
+                }
+            }
+        }
+        let mut keys: Vec<_> = invalidated
+            .into_iter()
+            .map(|key| key.as_ref().clone())
+            .collect();
+        sort_body_keys(&mut keys);
+        keys.dedup();
+        keys
+    }
+
+    /// Removes one host-fed Salesforce object and returns bodies mentioning
+    /// its object, field or relationship names.
+    pub fn remove_metadata_object(&mut self, name: &str) -> Vec<BodyKey> {
+        let Some(removed) = self.metadata.remove(name) else {
+            return Vec::new();
+        };
+        let mut invalidated = HashSet::new();
+        for name in metadata_names(&removed) {
+            if let Some(name_id) = self.names.lookup(name)
+                && let Some(bodies) = self.body_dependents.get(&name_id)
+            {
+                invalidated.extend(bodies.iter().filter_map(|id| self.body_keys.get(id.0)));
+            }
+        }
+        let mut keys: Vec<_> = invalidated
+            .into_iter()
+            .map(|key| key.as_ref().clone())
+            .collect();
+        sort_body_keys(&mut keys);
+        keys.dedup();
+        keys
+    }
+
+    /// Looks up an explicitly supplied Salesforce object, case-insensitively.
+    #[must_use]
+    pub fn metadata_object(&self, name: &str) -> Option<&MetadataObject> {
+        self.metadata.object(name)
+    }
+
+    /// Looks up an explicitly supplied Salesforce field, case-insensitively.
+    #[must_use]
+    pub fn metadata_field(&self, object: &str, field: &str) -> Option<&MetadataField> {
+        self.metadata.field(object, field)
+    }
+
+    /// Resolves a unique child relationship across supplied metadata objects.
+    #[must_use]
+    pub fn child_relationship(
+        &self,
+        parent: &str,
+        relationship: &str,
+    ) -> Option<ChildRelationship> {
+        self.metadata.child_relationship(parent, relationship)
+    }
+
+    /// Resolves an already parsed SOQL place against the shared metadata index.
+    #[must_use]
+    pub fn resolve_soql_place(&self, place: &SoqlPlace) -> Option<SoqlResolution> {
+        let (definition, hover) = match place {
+            SoqlPlace::Object { object } => {
+                let metadata = self.metadata.object(object)?;
+                let definition =
+                    metadata
+                        .file
+                        .as_ref()
+                        .zip(metadata.offset)
+                        .map(|(file, offset)| DefinitionLocation {
+                            file: file.clone(),
+                            offset,
+                        });
+                let hover = Some(format!("`{}`: object", metadata.name));
+                (definition, hover)
+            }
+            SoqlPlace::Relationship {
+                parent,
+                relationship,
+            } => {
+                let child = self.metadata.child_relationship(parent, relationship)?;
+                let definition = Some(DefinitionLocation {
+                    file: child.field.file.clone(),
+                    offset: child.field.offset,
+                });
+                let hover = Some(format!(
+                    "`{}`: `{}` records whose `{}` is this `{}`",
+                    relationship, child.child_object, child.field.name, parent
+                ));
+                (definition, hover)
+            }
+            SoqlPlace::Field { .. } => {
+                let (object, field) = self.metadata.soql_field(place)?;
+                let definition = Some(DefinitionLocation {
+                    file: field.file.clone(),
+                    offset: field.offset,
+                });
+                let type_text = field
+                    .metadata_type
+                    .as_deref()
+                    .or(field.apex_type.as_deref())
+                    .unwrap_or("field");
+                let hover = Some(format!("`{object}.{}`: {type_text}", field.name));
+                (definition, hover)
+            }
+            SoqlPlace::Other => return None,
+        };
+        Some(SoqlResolution { definition, hover })
     }
 
     /// Replaces project configuration; all body answers must be reconsidered.
@@ -488,6 +627,12 @@ impl WorkspaceIndex {
             let Some(question) = body_name_question_at(hir, positions, offset) else {
                 continue;
             };
+            if let Some(field) = self.metadata_field_at(body, question) {
+                return Some(DefinitionLocation {
+                    file: field.file.clone(),
+                    offset: field.offset,
+                });
+            }
             match self.resolve_body_name(body, question) {
                 BodyNameResolution::Local(local) => {
                     let local_item = hir
@@ -882,6 +1027,7 @@ impl WorkspaceIndex {
             semantic_identity_bytes: semantic_identity_capacity(self),
             index_bytes: index_capacity(self),
             source_position_bytes: source_position_capacity(self),
+            metadata_bytes: self.metadata.owned_capacity_bytes(),
             cached_result_bytes: 0,
             total_bytes: 0,
         };
@@ -891,6 +1037,7 @@ impl WorkspaceIndex {
             + memory.semantic_identity_bytes
             + memory.index_bytes
             + memory.source_position_bytes
+            + memory.metadata_bytes
             + memory.cached_result_bytes;
         memory
     }
@@ -1285,6 +1432,18 @@ impl WorkspaceIndex {
         }
         Some(visibility)
     }
+}
+
+fn metadata_names(object: &MetadataObject) -> impl Iterator<Item = &str> {
+    std::iter::once(object.name.as_str()).chain(object.fields.iter().flat_map(|field| {
+        std::iter::once(field.name.as_str()).chain(
+            field
+                .relationship_name
+                .as_deref()
+                .into_iter()
+                .chain(field.reference_to.iter().map(String::as_str)),
+        )
+    }))
 }
 
 fn unit_at(layout: &WorkspaceLayout, id: (usize, usize)) -> Option<&PackageUnit> {
@@ -1786,9 +1945,12 @@ fn is_inside(path: &str, root: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::positions::soql::SoqlPlace;
+
     use super::{
-        BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec, PackageUnit,
-        ProjectSpec, TypeRef, UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
+        BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec, MetadataField,
+        MetadataObject, PackageUnit, ProjectSpec, TypeRef, UpdateKind, Visibility, WorkspaceIndex,
+        WorkspaceLayout,
     };
 
     fn layout() -> WorkspaceLayout {
@@ -2407,6 +2569,181 @@ mod tests {
         assert!(memory.source_position_bytes > 0);
         assert_eq!(memory.retained_syntax_tree_bytes, 0);
         assert_eq!(memory.cached_result_bytes, 0);
+    }
+
+    #[test]
+    fn host_fed_metadata_updates_invalidate_bodies_mentioning_object_and_field_names() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/MetadataUse.cls";
+        index.update_file(
+            file,
+            "class MetadataUse { String read(Account account) { return account.Name; } }",
+        );
+        let field = MetadataField {
+            name: "Name".to_owned(),
+            metadata_type: Some("Text".to_owned()),
+            apex_type: Some("String".to_owned()),
+            reference_to: Vec::new(),
+            relationship_name: None,
+            file: "/consumer/objects/Account/fields/Name.field-meta.xml".to_owned(),
+            offset: 17,
+        };
+        let invalidated = index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: Some("/consumer/objects/Account/Account.object-meta.xml".to_owned()),
+            offset: Some(12),
+            fields: vec![field.clone()],
+        });
+        assert_eq!(invalidated.len(), 1);
+        assert_eq!(index.metadata_field("account", "name"), Some(&field));
+        assert!(index.estimated_owned_capacity_breakdown().metadata_bytes > 0);
+
+        let removed = index.remove_metadata_object("ACCOUNT");
+        assert_eq!(removed, invalidated);
+        assert_eq!(index.metadata_field("Account", "Name"), None);
+    }
+
+    #[test]
+    fn expression_inference_follows_metadata_fields_and_relationships() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/MetadataChain.cls";
+        let source =
+            "class MetadataChain { String read(Account account) { return account.Owner.Name; } }";
+        index.update_file(file, source);
+        index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![MetadataField {
+                name: "OwnerId".to_owned(),
+                metadata_type: Some("Lookup".to_owned()),
+                apex_type: None,
+                reference_to: vec!["User".to_owned()],
+                relationship_name: Some("Owner".to_owned()),
+                file: "/consumer/objects/Account/fields/OwnerId.field-meta.xml".to_owned(),
+                offset: 10,
+            }],
+        });
+        index.update_metadata_object(MetadataObject {
+            name: "User".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![MetadataField {
+                name: "Name".to_owned(),
+                metadata_type: Some("Text".to_owned()),
+                apex_type: Some("String".to_owned()),
+                reference_to: Vec::new(),
+                relationship_name: None,
+                file: "/schema/User/Name.xml".to_owned(),
+                offset: 4,
+            }],
+        });
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "read")
+            .unwrap();
+        let end_of_chain = source.rfind("Name").unwrap() as u32;
+
+        assert_eq!(
+            index.infer_expression_type(&body, end_of_chain),
+            Some(TypeRef {
+                written: "String".to_owned(),
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, end_of_chain),
+            Some(DefinitionLocation {
+                file: "/schema/User/Name.xml".to_owned(),
+                offset: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn soql_places_resolve_field_paths_relationships_and_subqueries_from_metadata() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: Some("/schema/Account.object-meta.xml".to_owned()),
+            offset: Some(9),
+            fields: vec![MetadataField {
+                name: "OwnerId".to_owned(),
+                metadata_type: Some("Lookup".to_owned()),
+                apex_type: None,
+                reference_to: vec!["User".to_owned()],
+                relationship_name: Some("Owner".to_owned()),
+                file: "/schema/Account/OwnerId.xml".to_owned(),
+                offset: 10,
+            }],
+        });
+        index.update_metadata_object(MetadataObject {
+            name: "User".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![MetadataField {
+                name: "Name".to_owned(),
+                metadata_type: Some("Text".to_owned()),
+                apex_type: Some("String".to_owned()),
+                reference_to: Vec::new(),
+                relationship_name: None,
+                file: "/schema/User/Name.xml".to_owned(),
+                offset: 11,
+            }],
+        });
+        index.update_metadata_object(MetadataObject {
+            name: "Contact".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![MetadataField {
+                name: "AccountId".to_owned(),
+                metadata_type: Some("Lookup".to_owned()),
+                apex_type: None,
+                reference_to: vec!["Account".to_owned()],
+                relationship_name: Some("Contacts".to_owned()),
+                file: "/schema/Contact/AccountId.xml".to_owned(),
+                offset: 12,
+            }],
+        });
+        let owner_name = index
+            .resolve_soql_place(&SoqlPlace::Field {
+                object: "Account".to_owned(),
+                path: vec!["Owner".to_owned(), "Name".to_owned()],
+                segment: 1,
+                parent: None,
+            })
+            .unwrap();
+        assert_eq!(
+            owner_name.definition,
+            Some(DefinitionLocation {
+                file: "/schema/User/Name.xml".to_owned(),
+                offset: 11,
+            })
+        );
+        assert_eq!(owner_name.hover.as_deref(), Some("`User.Name`: Text"));
+
+        let child_field = index
+            .resolve_soql_place(&SoqlPlace::Field {
+                object: "Contacts".to_owned(),
+                path: vec!["AccountId".to_owned()],
+                segment: 0,
+                parent: Some("Account".to_owned()),
+            })
+            .unwrap();
+        assert_eq!(
+            child_field.definition,
+            Some(DefinitionLocation {
+                file: "/schema/Contact/AccountId.xml".to_owned(),
+                offset: 12,
+            })
+        );
+        let relationship = index
+            .resolve_soql_place(&SoqlPlace::Relationship {
+                parent: "Account".to_owned(),
+                relationship: "Contacts".to_owned(),
+            })
+            .unwrap();
+        assert!(relationship.hover.unwrap().contains("Contact"));
     }
 
     #[test]

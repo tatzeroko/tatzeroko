@@ -178,8 +178,11 @@ production routing or workspace file access in Rust.
   chained expressions, navigation and signature candidate selection.
 - [ ] Platform collection, scope/static/access and constructor behavior have
   differential cases grounded in the TypeScript suite and Apex corpora.
-- [ ] Schema-backed SObject and SOQL queries work through explicit host-fed
-  metadata facts; uncertain query forms remain unanswered.
+- [x] Initial schema-backed SObject and SOQL field/relationship answers use
+  explicit host-fed metadata facts through both bindings; uncertain query forms
+  remain unanswered.
+- [ ] Complete standard describe relationships, metadata project visibility,
+  polymorphic relationship rules and full SOQL bind semantics.
 - [ ] Hover, definition, completion, references and signature-help use shared
   semantic results and work through native and WASM bindings.
 - [ ] Typed invalidation and fresh-build equivalence are tested; equivalent

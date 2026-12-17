@@ -9,7 +9,8 @@ use napi_derive::napi;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic_db::{
-    DefinitionLocation, ProjectSpec, ReferenceLocation, WorkspaceIndex, WorkspaceLayout,
+    DefinitionLocation, MetadataField, MetadataObject, ProjectSpec, ReferenceLocation,
+    WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 
@@ -486,6 +487,26 @@ fn js_soql_place(place: SoqlPlace) -> JsSoqlPlace {
     }
 }
 
+fn core_soql_place(place: JsSoqlPlace) -> Option<SoqlPlace> {
+    match place.kind.as_str() {
+        "field" => Some(SoqlPlace::Field {
+            object: place.object?,
+            path: place.path?,
+            segment: place.segment?,
+            parent: place.parent,
+        }),
+        "object" => Some(SoqlPlace::Object {
+            object: place.object?,
+        }),
+        "relationship" => Some(SoqlPlace::Relationship {
+            parent: place.parent?,
+            relationship: place.relationship?,
+        }),
+        "other" => Some(SoqlPlace::Other),
+        _ => None,
+    }
+}
+
 fn js_range((start, end): (u32, u32)) -> Vec<u32> {
     vec![start, end]
 }
@@ -774,6 +795,68 @@ pub struct JsReferenceLocation {
     pub length: u32,
 }
 
+/// Metadata-backed result for a SOQL field/object/relationship.
+#[napi(object)]
+pub struct JsSoqlResolution {
+    /// Resolved metadata declaration, when it has a source location.
+    pub definition: Option<JsDefinitionLocation>,
+    /// Hover text for the resolved metadata fact.
+    pub hover: Option<String>,
+}
+
+/// A host-fed Salesforce metadata field.
+#[napi(object)]
+pub struct JsMetadataField {
+    /// Salesforce API name.
+    pub name: String,
+    /// Salesforce metadata type, when available.
+    pub metadata_type: Option<String>,
+    /// Apex type, when the host has resolved it.
+    pub apex_type: Option<String>,
+    /// Referenced `SObject` API names.
+    pub reference_to: Vec<String>,
+    /// Parent relationship name for lookups.
+    pub relationship_name: Option<String>,
+    /// Host metadata file.
+    pub file: String,
+    /// UTF-16 declaration offset in `file`.
+    pub offset: u32,
+}
+
+/// A host-fed Salesforce object and its metadata fields.
+#[napi(object)]
+pub struct JsMetadataObject {
+    /// Salesforce object API name.
+    pub name: String,
+    /// Object metadata file, absent for org-only objects.
+    pub file: Option<String>,
+    /// UTF-16 declaration offset when `file` is present.
+    pub offset: Option<u32>,
+    /// Fields supplied for this object.
+    pub fields: Vec<JsMetadataField>,
+}
+
+fn metadata_object(object: JsMetadataObject) -> MetadataObject {
+    MetadataObject {
+        name: object.name,
+        file: object.file,
+        offset: object.offset,
+        fields: object
+            .fields
+            .into_iter()
+            .map(|field| MetadataField {
+                name: field.name,
+                metadata_type: field.metadata_type,
+                apex_type: field.apex_type,
+                reference_to: field.reference_to,
+                relationship_name: field.relationship_name,
+                file: field.file,
+                offset: field.offset,
+            })
+            .collect(),
+    }
+}
+
 #[napi]
 impl SemanticWorkspace {
     /// Creates an index scoped to one Salesforce project root.
@@ -811,6 +894,20 @@ impl SemanticWorkspace {
         self.index.remove_file(&path);
     }
 
+    /// Replaces one Salesforce object from host-provided metadata facts.
+    #[napi]
+    pub fn update_metadata_object(&mut self, object: JsMetadataObject) {
+        self.index.update_metadata_object(metadata_object(object));
+    }
+
+    /// Removes one host-provided Salesforce object.
+    #[napi]
+    // napi-rs converts the JavaScript string into an owned `String`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn remove_metadata_object(&mut self, name: String) {
+        self.index.remove_metadata_object(&name);
+    }
+
     /// Infers an expression type at a UTF-16 offset, when known.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
@@ -842,6 +939,17 @@ impl SemanticWorkspace {
         self.index
             .references_at(&path, offset, include_declaration)
             .map(|references| references.into_iter().map(js_reference).collect())
+    }
+
+    /// Resolves a parsed SOQL place against the shared host-fed metadata index.
+    #[napi]
+    #[must_use]
+    pub fn resolve_soql_place(&self, place: JsSoqlPlace) -> Option<JsSoqlResolution> {
+        let answer = self.index.resolve_soql_place(&core_soql_place(place)?)?;
+        Some(JsSoqlResolution {
+            definition: answer.definition.map(js_definition),
+            hover: answer.hover,
+        })
     }
 }
 

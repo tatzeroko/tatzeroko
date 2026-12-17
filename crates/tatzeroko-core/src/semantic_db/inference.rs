@@ -142,6 +142,13 @@ impl WorkspaceIndex {
             },
         )?;
         let resolved_types = self.resolve_type(&body.owner.file, Some(&body.owner), &type_name);
+        if resolved_types.is_empty() {
+            let object = self.metadata_object(&type_name)?;
+            return Some(super::DefinitionLocation {
+                file: object.file.clone()?,
+                offset: object.offset?,
+            });
+        }
         let [type_resolution] = resolved_types.as_slice() else {
             return None;
         };
@@ -589,6 +596,12 @@ impl WorkspaceIndex {
             .0;
         let name = hir.symbol_text(name_use.name)?;
         let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver.written);
+        if types.is_empty() {
+            return self
+                .metadata
+                .field_type(&receiver.written, name)
+                .map(|written| TypeRef { written });
+        }
         let [owner] = types.as_slice() else {
             return None;
         };
@@ -601,6 +614,50 @@ impl WorkspaceIndex {
             return None;
         };
         member.member.value_type.clone()
+    }
+
+    pub(super) fn metadata_field_at(
+        &self,
+        body: &BodyKey,
+        question: usize,
+    ) -> Option<&super::MetadataField> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name_offset = *positions.name_offsets.get(question)?;
+        let field = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(index, expression)| {
+                expression.kind == FIELD_EXPR
+                    && positions.expression_ranges[*index].0 <= name_offset
+                    && name_offset < positions.expression_ranges[*index].1
+            })
+            .min_by_key(|(index, _)| {
+                let (start, end) = positions.expression_ranges[*index];
+                end - start
+            })
+            .map(|(index, _)| index)?;
+        let receiver = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .find(|(_, expression)| expression.parent == Some(field as u32))
+            .map(|(index, _)| index)?;
+        let receiver_type = self.infer_expression_node(body, receiver, 0)?;
+        if !self
+            .resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written)
+            .is_empty()
+        {
+            return None;
+        }
+        let name = hir.symbol_text(hir.names.get(question)?.name)?;
+        self.metadata_field(&receiver_type.written, name)
     }
 
     fn infer_call_type(

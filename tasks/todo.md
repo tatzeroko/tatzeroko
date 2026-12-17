@@ -67,8 +67,12 @@
   rules to queries and completion candidates.
 - [ ] Add evidence-backed platform and collection signatures, including
   List/Set/Map generic return propagation; no custom generic Apex classes.
-- [ ] Accept explicit SObject/field/relationship metadata facts and resolve
-  supported SObject expressions and SOQL places.
+- [x] Accept explicit host-fed SObject/field/relationship metadata and resolve
+  supported Apex field chains and metadata field definitions through Node/WASM.
+- [x] Resolve parsed SOQL field paths, child relationships, definitions and
+  hover through the shared workspace metadata index on Node and WASM.
+- [ ] Match TypeScript metadata precedence, package/namespace visibility,
+  describes and schema-snapshot provenance; complete standard-object facts.
 - [ ] Compose hover, definition, completion, references and signature-help
   outputs over shared resolution; expose identical coarse APIs in Node/WASM.
 - [ ] Track typed dependencies and prove query equivalence after updates and

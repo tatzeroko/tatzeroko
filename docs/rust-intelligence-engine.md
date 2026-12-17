@@ -116,8 +116,9 @@ native/WASM adoption point for each subsystem.
 
 ## Workspace-index evidence and limits
 
-- `semantic_db::WorkspaceIndex` consumes an explicit project/package layout;
-  it does not read the workspace or resolve metadata/platform declarations.
+- `semantic_db::WorkspaceIndex` consumes an explicit project/package layout
+  and host-fed Salesforce metadata facts; it does not read the workspace or
+  fetch platform metadata.
 - `resolve_type` is an initial source-type query. `ancestors` and
   `resolve_members` follow uniquely resolved source ancestors and retain
   nearest declarations by signature. `resolve_body_name` prefers visible
@@ -131,7 +132,9 @@ native/WASM adoption point for each subsystem.
   element/key/value propagation, Set removal's Boolean result, and nested
   Map/List access. Iterator call chaining is not yet verified. It does not yet handle
   broad generic substitution, custom platform APIs, or metadata-backed
-  SObjects. `new` expressions infer a unique source type by its simple written
+  SObjects. (Host-fed object/field facts now support explicit field chains and
+  field definitions; package/namespace visibility for metadata is still open.)
+  `new` expressions infer a unique source type by its simple written
   name, and simple cast expressions preserve their explicitly written target
   type. Constructor overload/access validation and dotted/generic construction
   remain unsupported. Unresolved or ambiguous cases return no type; equal-best
@@ -146,8 +149,9 @@ native/WASM adoption point for each subsystem.
   code units. Simple and nested dotted source-type receivers resolve only
   static members; local shadowing takes precedence. `new Type()` navigates to
   the type declaration, matching TypeScript; constructor signature selection
-  remains a separate query gap. This is a navigation primitive, not a complete
-  LSP provider.
+  remains a separate query gap. Host-fed metadata fields resolve to their
+  supplied declaration locations. This is a navigation primitive, not a
+  complete LSP provider.
 - `references_at` groups references by the resolved local binding (including
   lexical shadowing), unique unqualified source member, or type identity. It
   includes declaration spans only when requested, and includes explicit

@@ -351,6 +351,12 @@ export type SemanticWorkspace = {
 	updateFile(path: string, text: string): void;
 	/** Removes a file and its indexed answers. */
 	removeFile(path: string): void;
+	/** Replaces one host-fed Salesforce object and its fields. */
+	updateMetadataObject(object: NativeMetadataObject): void;
+	/** Removes one host-fed Salesforce object. */
+	removeMetadataObject(name: string): void;
+	/** Resolves a previously parsed SOQL place from supplied metadata facts. */
+	resolveSoqlPlace(place: SoqlPlace): SoqlResolution | undefined;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
 	inferExpressionType(path: string, offset: number): string | undefined;
 	/** Unique source declaration for a body identifier, or undefined if uncertain. */
@@ -363,6 +369,31 @@ export type SemanticWorkspace = {
 	): ReadonlyArray<ReferenceLocation> | undefined;
 	/** Releases retained workspace state; required for WebAssembly. */
 	dispose(): void;
+};
+
+/** SOQL metadata hover and definition from the Rust workspace database. */
+export type SoqlResolution = {
+	readonly definition?: DefinitionLocation;
+	readonly hover?: string;
+};
+
+/** A Salesforce field fact supplied by the host's metadata index. */
+export type NativeMetadataField = {
+	readonly name: string;
+	readonly metadataType?: string;
+	readonly apexType?: string;
+	readonly referenceTo: ReadonlyArray<string>;
+	readonly relationshipName?: string;
+	readonly file: string;
+	readonly offset: number;
+};
+
+/** A Salesforce object fact supplied by the host's metadata index. */
+export type NativeMetadataObject = {
+	readonly name: string;
+	readonly file?: string;
+	readonly offset?: number;
+	readonly fields: ReadonlyArray<NativeMetadataField>;
 };
 
 /** Declaration name location, with offsets measured in UTF-16 code units. */
@@ -464,6 +495,9 @@ type AddonExports = {
 	) => {
 		updateFile(path: string, text: string): void;
 		removeFile(path: string): void;
+		updateMetadataObject(object: NativeMetadataObject): void;
+		removeMetadataObject(name: string): void;
+		resolveSoqlPlace(place: SoqlPlace): SoqlResolution | null;
 		inferExpressionType(path: string, offset: number): string | null;
 		definitionAt(path: string, offset: number): JsDefinitionLocation | null;
 		referencesAt(
@@ -530,6 +564,9 @@ type WasmExports = {
 	) => {
 		updateFile(path: string, text: string): void;
 		removeFile(path: string): void;
+		updateMetadataObject(object: string): void;
+		removeMetadataObject(name: string): void;
+		resolveSoqlPlace(place: string): string | undefined;
 		inferExpressionType(path: string, offset: number): string | undefined;
 		definitionAt(path: string, offset: number): string | undefined;
 		referencesAt(
@@ -600,6 +637,19 @@ export function loadBackend(
 				return {
 					updateFile: (path, text) => workspace.updateFile(path, text),
 					removeFile: (path) => workspace.removeFile(path),
+					updateMetadataObject: (object) =>
+						workspace.updateMetadataObject(object),
+					removeMetadataObject: (name) => workspace.removeMetadataObject(name),
+					resolveSoqlPlace: (place) => {
+						const answer = workspace.resolveSoqlPlace(place);
+						if (!answer) {
+							return undefined;
+						}
+						return {
+							...(answer.definition ? { definition: answer.definition } : {}),
+							...(answer.hover ? { hover: answer.hover } : {}),
+						};
+					},
 					inferExpressionType: (path, offset) =>
 						workspace.inferExpressionType(path, offset) ?? undefined,
 					definitionAt: (path, offset) =>
@@ -707,6 +757,15 @@ export function loadBackend(
 			return {
 				updateFile: (path, text) => workspace.updateFile(path, text),
 				removeFile: (path) => workspace.removeFile(path),
+				updateMetadataObject: (object) =>
+					workspace.updateMetadataObject(JSON.stringify(object)),
+				removeMetadataObject: (name) => workspace.removeMetadataObject(name),
+				resolveSoqlPlace: (place) => {
+					const answer = workspace.resolveSoqlPlace(JSON.stringify(place));
+					return answer === undefined
+						? undefined
+						: (JSON.parse(answer) as SoqlResolution);
+				},
 				inferExpressionType: (path, offset) =>
 					workspace.inferExpressionType(path, offset),
 				definitionAt: (path, offset) => {
