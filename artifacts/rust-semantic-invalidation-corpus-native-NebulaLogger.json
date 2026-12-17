@@ -1,0 +1,80 @@
+{
+	"formatVersion": 1,
+	"backend": "native",
+	"node": "v24.22.1",
+	"platform": "darwin-arm64",
+	"baseline": "Conservative rebuild-all baseline: a fresh workspace indexes every source file and metadata object for each declaration edit.",
+	"corpora": [
+		{
+			"name": "NebulaLogger",
+			"backend": "native",
+			"files": 246,
+			"sourceBytes": 2910411,
+			"indexMilliseconds": 5111.2604169999995,
+			"highFanoutDeclaration": {
+				"type": "Assert",
+				"file": "nebula-logger/extra-tests/name-shadowing/System/Assert.cls",
+				"occurrences": 9673,
+				"typed": [
+					{
+						"operation": "highFanoutDeclaration",
+						"milliseconds": 0.027457999999569438,
+						"invalidatedBodies": 1,
+						"totalBodies": 2868,
+						"scopeRatio": 0.0003486750348675035
+					},
+					{
+						"operation": "highFanoutDeclarationRestore",
+						"milliseconds": 0.04179199999998673,
+						"invalidatedBodies": 2,
+						"totalBodies": 2868,
+						"scopeRatio": 0.000697350069735007
+					}
+				],
+				"conservativeRebuildAll": [
+					{
+						"operation": "highFanoutDeclaration",
+						"milliseconds": 5323.067917,
+						"recomputedBodies": 2869,
+						"scopeRatio": 1
+					},
+					{
+						"operation": "highFanoutDeclarationRestore",
+						"milliseconds": 5314.349209000002,
+						"recomputedBodies": 2869,
+						"scopeRatio": 1
+					}
+				]
+			},
+			"unresolvedNameAddition": {
+				"addClient": 0,
+				"addMissingDeclaration": 0,
+				"removeMissingDeclaration": 0,
+				"latencyMs": {
+					"addClient": 0.08079200000065612,
+					"addMissingDeclaration": 0.02283299999908195,
+					"removeMissingDeclaration": 0.020375000000058208
+				}
+			},
+			"metadataUpdate": {
+				"invalidatedBodies": 54,
+				"latencyMs": 0.11979199999768753
+			},
+			"sustainedEditing": {
+				"edits": 20,
+				"medianMilliseconds": 0.007417000000714324,
+				"totalMilliseconds": 0.23212500000590808
+			},
+			"processRss": {
+				"beforeIndexBytes": 87556096,
+				"afterIndexBytes": 171737088,
+				"afterEditsBytes": 311377920,
+				"indexDeltaBytes": 84180992,
+				"editDeltaBytes": 139640832,
+				"note": "Current process RSS includes Node, loaded source texts and the native/WASM runtime; use /usr/bin/time -l for peak RSS."
+			},
+			"logicalRetainedCapacityBytes": 58158441,
+			"totalBodies": 2868
+		}
+	]
+}

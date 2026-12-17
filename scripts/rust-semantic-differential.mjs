@@ -133,6 +133,20 @@ function emptyCounts() {
 			"receiver-inference-scope": 0,
 			"source-member-inheritance": 0,
 		},
+		rootCausesByCategory: {
+			tsOnly: {
+				"platform-or-metadata": 0,
+				"nested-type-enum-static": 0,
+				"receiver-inference-scope": 0,
+				"source-member-inheritance": 0,
+			},
+			different: {
+				"platform-or-metadata": 0,
+				"nested-type-enum-static": 0,
+				"receiver-inference-scope": 0,
+				"source-member-inheritance": 0,
+			},
+		},
 	};
 }
 
@@ -196,6 +210,15 @@ function classify(counts, typescriptDefinitions, rustDefinition) {
 	return category;
 }
 
+function recordRootCause(counts, category, receiver, member) {
+	if (category !== "tsOnly" && category !== "different") {
+		return;
+	}
+	const cause = rootCause(receiver, member);
+	counts.rootCauses[cause] += 1;
+	counts.rootCausesByCategory[category][cause] += 1;
+}
+
 async function compareCorpus(core, backend, root) {
 	const scan = await core.scanWorkspace([root]);
 	const typescript = new core.SemanticWorkspace();
@@ -246,10 +269,7 @@ async function compareCorpus(core, backend, root) {
 			const tsDefinitions = typescript.definitions(file, text, offset);
 			const rustDefinition = rust.definitionAt(file, offset) ?? undefined;
 			const category = classify(perFile, tsDefinitions, rustDefinition);
-			if (category !== "exact" && category !== "bothUnresolved") {
-				const cause = rootCause(receiverText, memberText);
-				perFile.rootCauses[cause] += 1;
-			}
+			recordRootCause(perFile, category, receiverText, memberText);
 			if (category === "exact") {
 				exactQueries.push({
 					source: path.relative(root, file),
@@ -294,6 +314,17 @@ async function compareCorpus(core, backend, root) {
 			if (key === "rootCauses") {
 				for (const cause of Object.keys(counts.rootCauses)) {
 					counts.rootCauses[cause] += perFile.rootCauses[cause];
+				}
+				continue;
+			}
+			if (key === "rootCausesByCategory") {
+				for (const category of Object.keys(counts.rootCausesByCategory)) {
+					for (const cause of Object.keys(
+						counts.rootCausesByCategory[category],
+					)) {
+						counts.rootCausesByCategory[category][cause] +=
+							perFile.rootCausesByCategory[category][cause];
+					}
 				}
 				continue;
 			}

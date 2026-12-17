@@ -64,6 +64,39 @@ The graph remained at 4 bodies, 10 forward edges, 10 reverse memberships,
 not a controlled performance comparison; it confirms scope and retained-memory
 stability while semantic coverage expanded.
 
+## Real-corpus benchmark
+
+`scripts/rust-semantic-invalidation-corpus-benchmark.mjs` exercises the pinned
+NPSP, NebulaLogger, fflib-apex-common and Apex Recipes corpora. It measures a
+high-fan-out declaration edit, an unresolved-name addition followed by
+declaration addition/removal, a host metadata update, twenty sustained
+alternating edits, logical retained capacity and current process RSS.
+
+Its conservative comparator creates a fresh workspace and indexes every source
+file for each declaration edit. This is intentionally a rebuild-all baseline:
+it measures the full work an editor cannot avoid under conservative
+invalidation, rather than claiming that its latency is identical to a lexical
+cache implementation. Reports are written per backend/corpus under
+`artifacts/rust-semantic-invalidation-corpus-*.json`; RSS includes the host
+runtime and loaded source texts, while `/usr/bin/time -l` remains the peak-RSS
+ measurement.
+
+The recorded high-fan-out edit results were:
+
+| Corpus | Backend | Typed invalidation | Rebuild-all | Typed scope |
+|---|---|---:|---:|---:|
+| NPSP | native | 429.173 ms | 53,523.705 ms | 997 / 12,870 |
+| NPSP | WASM | 673.507 ms | 86,155.753 ms | 997 / 12,870 |
+| NebulaLogger | native | 0.027 ms | 5,323.068 ms | 1 / 2,868 |
+| NebulaLogger | WASM | 0.232 ms | 9,358.042 ms | 1 / 2,868 |
+| fflib-apex-common | native | 290.695 ms | 371.553 ms | 105 / 797 |
+| fflib-apex-common | WASM | 528.813 ms | 679.814 ms | 105 / 797 |
+| Apex Recipes | native | 16.321 ms | 119.634 ms | 100 / 736 |
+| Apex Recipes | WASM | 27.452 ms | 198.372 ms | 100 / 736 |
+
+These are single-host observations, not a controlled benchmark or a claim
+that the rebuild-all implementation represents a production lexical baseline.
+
 ## Interpretation
 
 This is evidence of correctness and measured cost for the representative

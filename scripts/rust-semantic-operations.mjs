@@ -4,6 +4,8 @@
 //
 //   node scripts/rust-semantic-operations.mjs native
 //   node scripts/rust-semantic-operations.mjs wasm
+
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -212,19 +214,21 @@ try {
 	for (const query of queries) {
 		assertEqual(query.name, query.typescript, query.rust);
 	}
-	console.log(
-		JSON.stringify(
-			{
-				formatVersion: 1,
-				backend: kind,
-				fixture: pathName,
-				operations: queries.map(({ name }) => name),
-				status: "pass",
-			},
-			null,
-			2,
-		),
+	const report = {
+		formatVersion: 1,
+		backend: kind,
+		fixture: pathName,
+		operations: queries.map(({ name }) => name),
+		status: "pass",
+	};
+	const reportPath = path.join(
+		repositoryRoot,
+		"artifacts",
+		`rust-semantic-operations-${kind}.json`,
 	);
+	writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+	console.log(JSON.stringify(report, null, 2));
+	console.log(`report: ${reportPath}`);
 } finally {
 	rust.dispose();
 }

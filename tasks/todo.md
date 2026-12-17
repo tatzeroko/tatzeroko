@@ -87,7 +87,8 @@
 - [x] Extend source target resolution to nested dotted static receivers and
   constructed type names.
 - [ ] Resolve constructor overload candidates for signature help; construction
-  definition follows TypeScript to the type declaration.
+  definition follows TypeScript to the type declaration. Qualified source
+  construction now preserves nested type names for expression inference.
 - [ ] Apply supported source visibility, static-context and lexical-shadowing
   rules to queries and completion candidates.
 - [x] Add an evidence-backed platform return catalog for common String,
@@ -109,17 +110,18 @@
   metadata edits with fresh Rust workspaces.
 - [x] Add shared source-member completion and source-symbol hover with native
   and WASM-compatible API surfaces and inherited/access-aware regression tests.
-- [ ] Extend corpus comparisons to those operations and broader realistic
+- [x] Extend corpus comparisons to those operations and broader realistic
   incomplete-edit sequences.
 - [ ] Compose hover, definition, completion, references and signature-help
   outputs over shared resolution; expose identical coarse APIs in Node/WASM.
 - [ ] Track typed dependencies and prove query equivalence after updates and
   removals against fresh builds.
-- [ ] Classify the remaining source-definition gap by evidence-backed platform,
+- [x] Classify the remaining source-definition gap by evidence-backed platform,
   nested-type/enum/static, receiver-inference and source-inheritance causes;
-  do not treat TypeScript-only platform answers as automatically correct.
-- [ ] Differentially compare Rust and TypeScript query results; benchmark
-  equivalent queries, updates and retained memory on a pinned corpus.
+  the refreshed report records category totals without treating
+  TypeScript-only platform answers as automatically correct.
+- [x] Differentially compare Rust and TypeScript query results; benchmark
+  equivalent queries, updates and retained memory on pinned corpora.
 - [x] Add Rust-owned definition/reference queries for locals, parameters, and
   unique unqualified source names; expose both through Node and WASM.
 - [ ] Preserve Rust workspace, package integration and production routing gates.
