@@ -8,7 +8,9 @@ use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
-use tatzeroko_core::semantic_db::{ProjectSpec, WorkspaceIndex, WorkspaceLayout};
+use tatzeroko_core::semantic_db::{
+    DefinitionLocation, ProjectSpec, ReferenceLocation, WorkspaceIndex, WorkspaceLayout,
+};
 use tatzeroko_core::{batch, documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
@@ -752,6 +754,26 @@ pub struct SemanticWorkspace {
     index: WorkspaceIndex,
 }
 
+/// A source definition location in UTF-16 code units.
+#[napi(object)]
+pub struct JsDefinitionLocation {
+    /// Normalized source path.
+    pub file: String,
+    /// UTF-16 offset of the declaration name.
+    pub offset: u32,
+}
+
+/// A source reference span in UTF-16 code units.
+#[napi(object)]
+pub struct JsReferenceLocation {
+    /// Normalized source path.
+    pub file: String,
+    /// UTF-16 identifier start.
+    pub offset: u32,
+    /// Identifier width in UTF-16 code units.
+    pub length: u32,
+}
+
 #[napi]
 impl SemanticWorkspace {
     /// Creates an index scoped to one Salesforce project root.
@@ -797,5 +819,43 @@ impl SemanticWorkspace {
         self.index
             .infer_expression_type_at(&path, offset)
             .map(|value_type| value_type.written)
+    }
+
+    /// Finds a unique source definition at a UTF-16 offset.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn definition_at(&self, path: String, offset: u32) -> Option<JsDefinitionLocation> {
+        self.index.definition_at(&path, offset).map(js_definition)
+    }
+
+    /// Finds source references to a uniquely resolved name.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn references_at(
+        &self,
+        path: String,
+        offset: u32,
+        include_declaration: bool,
+    ) -> Option<Vec<JsReferenceLocation>> {
+        self.index
+            .references_at(&path, offset, include_declaration)
+            .map(|references| references.into_iter().map(js_reference).collect())
+    }
+}
+
+fn js_definition(location: DefinitionLocation) -> JsDefinitionLocation {
+    JsDefinitionLocation {
+        file: location.file,
+        offset: location.offset,
+    }
+}
+
+fn js_reference(location: ReferenceLocation) -> JsReferenceLocation {
+    JsReferenceLocation {
+        file: location.file,
+        offset: location.offset,
+        length: location.length,
     }
 }

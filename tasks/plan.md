@@ -109,6 +109,18 @@ reference/default; bindings and routing do not change during this work.
   same pinned corpus and host; state non-equivalent phases explicitly.
 - [ ] Re-measure memory and latency after each retained representation change.
 
+### Phase 10: Rust-owned editor query pipeline
+- [x] Add a conservative definition query for body locals, parameters, and
+  unique unqualified source members, exposed through Node and WASM.
+- [x] Add references for those same supported names, preserving local
+  shadowing and optional declaration inclusion.
+- [ ] Resolve explicit receiver members and selected overload targets to their
+  declaration locations; keep ambiguous answers empty.
+- [ ] Compose definition, hover, references, completion and signature help
+  from shared semantic resolution and source-position indexes.
+- [ ] Differentially compare query results and malformed/incomplete edits with
+  TypeScript fixtures before any production routing change.
+
 ### Checkpoint: initial workspace index with name queries
 - [x] Rust tests and lint/format checks pass.
 - [x] Fixtures prove name lookup, ambiguity, visibility and incremental equals

@@ -254,6 +254,21 @@ struct JsDiagnostic {
     message: &'static str,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsDefinitionLocation {
+    file: String,
+    offset: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsReferenceLocation {
+    file: String,
+    offset: u32,
+    length: u32,
+}
+
 /// A declaration around an offset.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -644,5 +659,52 @@ impl SemanticWorkspace {
         self.index
             .infer_expression_type_at(path, offset)
             .map(|value_type| value_type.written)
+    }
+
+    /// Finds a unique source definition at a UTF-16 offset as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the definition location fails.
+    #[wasm_bindgen(js_name = definitionAt)]
+    pub fn definition_at(&self, path: &str, offset: u32) -> Result<Option<String>, JsError> {
+        let Some(location) = self.index.definition_at(path, offset) else {
+            return Ok(None);
+        };
+        let value = JsDefinitionLocation {
+            file: location.file,
+            offset: location.offset,
+        };
+        serde_json::to_string(&value)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds references to a uniquely resolved name as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the reference locations fails.
+    #[wasm_bindgen(js_name = referencesAt)]
+    pub fn references_at(
+        &self,
+        path: &str,
+        offset: u32,
+        include_declaration: bool,
+    ) -> Result<Option<String>, JsError> {
+        let Some(references) = self.index.references_at(path, offset, include_declaration) else {
+            return Ok(None);
+        };
+        let references: Vec<_> = references
+            .into_iter()
+            .map(|reference| JsReferenceLocation {
+                file: reference.file,
+                offset: reference.offset,
+                length: reference.length,
+            })
+            .collect();
+        serde_json::to_string(&references)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
     }
 }

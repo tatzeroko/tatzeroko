@@ -5,9 +5,9 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use crate::semantic::{
-    BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyPositions, DeclarationPositions,
-    FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind, TypeItem, TypeKey,
-    TypeKind, TypeRef, changed_bodies, lower_file,
+    BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
+    DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
+    TypeItem, TypeKey, TypeKind, TypeRef, changed_bodies, lower_file,
 };
 use crate::syntax::kinds::SyntaxKind::IDENT;
 
@@ -135,6 +135,26 @@ pub enum BodyNameResolution {
     Types(Vec<TypeResolution>),
     /// No source declaration was established.
     Unresolved,
+}
+
+/// A source definition location in UTF-16 code units.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefinitionLocation {
+    /// Normalized source path.
+    pub file: String,
+    /// UTF-16 offset of the declaration name.
+    pub offset: u32,
+}
+
+/// A source reference span in UTF-16 code units.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ReferenceLocation {
+    /// Normalized source path.
+    pub file: String,
+    /// UTF-16 start offset of the identifier.
+    pub offset: u32,
+    /// Identifier width in UTF-16 code units.
+    pub length: u32,
 }
 
 /// Breadth-first ancestor types and unresolved written supertype names.
@@ -401,6 +421,164 @@ impl WorkspaceIndex {
         } else {
             BodyNameResolution::Types(types)
         }
+    }
+
+    /// Finds a unique source definition for a body name at a UTF-16 offset.
+    ///
+    /// Local declarations and unqualified source members are supported.
+    /// Explicit receiver members, overload ambiguity, platform symbols and
+    /// names outside lowered bodies remain unresolved.
+    #[must_use]
+    pub fn definition_at(&self, file: &str, offset: u32) -> Option<DefinitionLocation> {
+        let file = normalize_path(file);
+        let state = self.files.get(&file)?;
+        for (body, hir) in &state.bodies.bodies {
+            let positions = state.bodies.positions.get(body)?;
+            let Some(question) = body_name_question_at(hir, positions, offset) else {
+                continue;
+            };
+            match self.resolve_body_name(body, question) {
+                BodyNameResolution::Local(local) => {
+                    let local_item = hir
+                        .scopes
+                        .get(local.scope as usize)?
+                        .locals
+                        .get(local.index as usize)?;
+                    let declaration_index = hir
+                        .operations
+                        .get(..local_item.order as usize)?
+                        .iter()
+                        .filter(|operation| matches!(operation, BodyOperation::DeclareLocal(_)))
+                        .count();
+                    let declaration_offset = *positions.local_offsets.get(declaration_index)?;
+                    return Some(DefinitionLocation {
+                        file,
+                        offset: declaration_offset,
+                    });
+                }
+                BodyNameResolution::Members(members) if members.len() == 1 => {
+                    let member = &members[0];
+                    let declaration_offset = self
+                        .files
+                        .get(&member.owner.file)?
+                        .declaration_positions
+                        .members
+                        .get(&member.member.key)?;
+                    return Some(DefinitionLocation {
+                        file: member.owner.file.clone(),
+                        offset: *declaration_offset,
+                    });
+                }
+                BodyNameResolution::Types(types) if types.len() == 1 => {
+                    let declaration = &types[0];
+                    let declaration_offset = self
+                        .files
+                        .get(&declaration.key.file)?
+                        .declaration_positions
+                        .types
+                        .get(&declaration.key)?;
+                    return Some(DefinitionLocation {
+                        file: declaration.key.file.clone(),
+                        offset: *declaration_offset,
+                    });
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// Finds references to a uniquely resolved local, member, or type name.
+    ///
+    /// Unsupported or ambiguous symbols return `None`; a resolved symbol with
+    /// no uses returns an empty vector when its declaration is excluded.
+    #[must_use]
+    pub fn references_at(
+        &self,
+        file: &str,
+        offset: u32,
+        include_declaration: bool,
+    ) -> Option<Vec<ReferenceLocation>> {
+        let file = normalize_path(file);
+        let state = self.files.get(&file)?;
+        let (target_body, target_question) = state.bodies.bodies.keys().find_map(|body| {
+            let hir = state.bodies.bodies.get(body)?;
+            let positions = state.bodies.positions.get(body)?;
+            body_name_question_at(hir, positions, offset).map(|question| (body.clone(), question))
+        })?;
+        let target_hir = self.body_hir(&target_body)?;
+        let target_name = target_hir.symbol_text(target_hir.names.get(target_question)?.name)?;
+        if !target_name.is_ascii() {
+            return None;
+        }
+        let name_width = u32::try_from(target_name.len()).ok()?;
+        let target_local = self.resolve_local(&target_body, target_question);
+        let target_resolution = if target_local.is_none() {
+            Some(self.resolve_body_name(&target_body, target_question))
+        } else {
+            None
+        };
+        let declaration = self.definition_at(&file, offset)?;
+        let mut references = Vec::new();
+
+        for (candidate_file, candidate_state) in &self.files {
+            for (body, hir) in &candidate_state.bodies.bodies {
+                let Some(positions) = candidate_state.bodies.positions.get(body) else {
+                    continue;
+                };
+                for (question, name_use) in hir.names.iter().enumerate() {
+                    if hir.symbol_text(name_use.name) != Some(target_name) {
+                        continue;
+                    }
+                    let resolves_to_target = if let Some(target) = &target_local {
+                        self.resolve_local(body, question).as_ref() == Some(target)
+                    } else {
+                        match (
+                            target_resolution.as_ref()?,
+                            self.resolve_body_name(body, question),
+                        ) {
+                            (
+                                BodyNameResolution::Members(targets),
+                                BodyNameResolution::Members(candidates),
+                            ) => {
+                                targets.len() == 1
+                                    && candidates.len() == 1
+                                    && targets[0].owner == candidates[0].owner
+                                    && targets[0].member.key == candidates[0].member.key
+                            }
+                            (
+                                BodyNameResolution::Types(targets),
+                                BodyNameResolution::Types(candidates),
+                            ) => {
+                                targets.len() == 1
+                                    && candidates.len() == 1
+                                    && targets[0].key == candidates[0].key
+                            }
+                            _ => false,
+                        }
+                    };
+                    if !resolves_to_target {
+                        continue;
+                    }
+                    let reference_offset = positions.name_offsets[question];
+                    references.push(ReferenceLocation {
+                        file: candidate_file.clone(),
+                        offset: reference_offset,
+                        length: name_width,
+                    });
+                }
+            }
+        }
+        if include_declaration {
+            references.push(ReferenceLocation {
+                file: declaration.file,
+                offset: declaration.offset,
+                length: name_width,
+            });
+        }
+        references.sort();
+        references.dedup();
+        Some(references)
     }
 
     /// Resolves a simple or qualified type name in a file and optional lexical type scope.
@@ -1507,6 +1685,21 @@ fn normalize_layout(mut layout: WorkspaceLayout) -> WorkspaceLayout {
     layout
 }
 
+fn body_name_question_at(hir: &BodyHir, positions: &BodyPositions, offset: u32) -> Option<usize> {
+    hir.names
+        .iter()
+        .zip(&positions.name_offsets)
+        .enumerate()
+        .find_map(|(question, (name_use, &start))| {
+            let spelling = hir.symbol_text(name_use.name)?;
+            if !spelling.is_ascii() {
+                return None;
+            }
+            let end = start.checked_add(u32::try_from(spelling.len()).ok()?)?;
+            (start <= offset && offset < end).then_some(question)
+        })
+}
+
 fn normalize_path(path: &str) -> String {
     let replaced = path.replace('\\', "/");
     let absolute = replaced.starts_with('/');
@@ -1543,8 +1736,8 @@ fn is_inside(path: &str, root: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        BodyLocalKind, BodyNameResolution, DependencySpec, PackageUnit, ProjectSpec, TypeRef,
-        UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
+        BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec, PackageUnit,
+        ProjectSpec, TypeRef, UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
     };
 
     fn layout() -> WorkspaceLayout {
@@ -2154,6 +2347,79 @@ mod tests {
         };
         assert_eq!(members.len(), 1);
         assert_eq!(members[0].member.key.name, "invoke");
+    }
+
+    #[test]
+    fn definition_query_navigates_visible_locals_parameters_and_unique_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Queries.cls";
+        let source = "class Queries { void invoke(Integer value) {} void run(Integer argument) { Integer local = argument; invoke(local); } }";
+        index.update_file(file, source);
+
+        let local_use = source.rfind("local").unwrap() as u32;
+        let argument_use = source.find("= argument").unwrap() as u32 + 2;
+        let member_use = source.find("invoke(local").unwrap() as u32;
+
+        assert_eq!(
+            index.definition_at(file, local_use + 2),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Integer local").unwrap() as u32 + "Integer ".len() as u32,
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, argument_use),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Integer argument").unwrap() as u32 + "Integer ".len() as u32,
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, member_use),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("invoke(Integer").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn references_query_keeps_shadowed_locals_separate_and_finds_member_uses() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/References.cls";
+        let source = "class References { void target() {} void consume(Integer value) {} void run(Integer item) { Integer local = item; { Integer item = 1; consume(item); } consume(item); target(); } }";
+        index.update_file(file, source);
+
+        let inner_use = source.find("consume(item").unwrap() as u32 + "consume(".len() as u32;
+        let outer_use = source.rfind("consume(item").unwrap() as u32 + "consume(".len() as u32;
+        let target_use = source.find("target(); }").unwrap() as u32;
+
+        let inner = index.references_at(file, inner_use + 2, true).unwrap();
+        assert_eq!(inner.len(), 2);
+        assert!(inner.iter().any(|reference| {
+            reference.offset
+                == source.find("Integer item = 1").unwrap() as u32 + "Integer ".len() as u32
+        }));
+        assert!(inner.iter().any(|reference| reference.offset == inner_use));
+
+        let outer = index.references_at(file, outer_use, true).unwrap();
+        assert_eq!(outer.len(), 3);
+        assert!(outer.iter().any(|reference| {
+            reference.offset
+                == source.find("Integer item) {").unwrap() as u32 + "Integer ".len() as u32
+        }));
+        assert!(outer.iter().any(|reference| reference.offset == outer_use));
+
+        let member = index.references_at(file, target_use, true).unwrap();
+        assert_eq!(member.len(), 2);
+        assert!(
+            member
+                .iter()
+                .any(|reference| reference.offset == target_use)
+        );
+        assert!(member.iter().any(|reference| {
+            reference.offset == source.find("void target").unwrap() as u32 + "void ".len() as u32
+        }));
     }
 
     #[test]

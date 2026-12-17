@@ -353,8 +353,27 @@ export type SemanticWorkspace = {
 	removeFile(path: string): void;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
 	inferExpressionType(path: string, offset: number): string | undefined;
+	/** Unique source declaration for a body identifier, or undefined if uncertain. */
+	definitionAt(path: string, offset: number): DefinitionLocation | undefined;
+	/** References to a unique local/member/type; undefined means unresolved. */
+	referencesAt(
+		path: string,
+		offset: number,
+		includeDeclaration?: boolean,
+	): ReadonlyArray<ReferenceLocation> | undefined;
 	/** Releases retained workspace state; required for WebAssembly. */
 	dispose(): void;
+};
+
+/** Declaration name location, with offsets measured in UTF-16 code units. */
+export type DefinitionLocation = {
+	file: string;
+	offset: number;
+};
+
+/** Identifier range in a source file, measured in UTF-16 code units. */
+export type ReferenceLocation = DefinitionLocation & {
+	length: number;
 };
 
 /** The operations both builds offer, with identical results. */
@@ -446,8 +465,17 @@ type AddonExports = {
 		updateFile(path: string, text: string): void;
 		removeFile(path: string): void;
 		inferExpressionType(path: string, offset: number): string | null;
+		definitionAt(path: string, offset: number): JsDefinitionLocation | null;
+		referencesAt(
+			path: string,
+			offset: number,
+			includeDeclaration: boolean,
+		): JsReferenceLocation[] | null;
 	};
 };
+
+type JsDefinitionLocation = DefinitionLocation;
+type JsReferenceLocation = ReferenceLocation;
 
 /** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
 type WasmExports = {
@@ -503,6 +531,12 @@ type WasmExports = {
 		updateFile(path: string, text: string): void;
 		removeFile(path: string): void;
 		inferExpressionType(path: string, offset: number): string | undefined;
+		definitionAt(path: string, offset: number): string | undefined;
+		referencesAt(
+			path: string,
+			offset: number,
+			includeDeclaration: boolean,
+		): string | undefined;
 		free(): void;
 	};
 };
@@ -568,6 +602,11 @@ export function loadBackend(
 					removeFile: (path) => workspace.removeFile(path),
 					inferExpressionType: (path, offset) =>
 						workspace.inferExpressionType(path, offset) ?? undefined,
+					definitionAt: (path, offset) =>
+						workspace.definitionAt(path, offset) ?? undefined,
+					referencesAt: (path, offset, includeDeclaration = true) =>
+						workspace.referencesAt(path, offset, includeDeclaration) ??
+						undefined,
 					dispose: () => {},
 				};
 			},
@@ -670,6 +709,22 @@ export function loadBackend(
 				removeFile: (path) => workspace.removeFile(path),
 				inferExpressionType: (path, offset) =>
 					workspace.inferExpressionType(path, offset),
+				definitionAt: (path, offset) => {
+					const definition = workspace.definitionAt(path, offset);
+					return definition === undefined
+						? undefined
+						: (JSON.parse(definition) as DefinitionLocation);
+				},
+				referencesAt: (path, offset, includeDeclaration = true) => {
+					const references = workspace.referencesAt(
+						path,
+						offset,
+						includeDeclaration,
+					);
+					return references === undefined
+						? undefined
+						: (JSON.parse(references) as ReadonlyArray<ReferenceLocation>);
+				},
 				dispose: () => workspace.free(),
 			};
 		},

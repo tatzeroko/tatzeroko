@@ -50,8 +50,11 @@ resource and robustness gates.
    Layout changes invalidate all body answers. Revisit custom invalidation
    versus Salsa only with repository-reproducible evidence and an explicit
    decision.
-6. **Editor queries (not yet wired):** migrate definitions, references, hover,
-   completion, signature help and scope questions as cohesive query groups.
+6. **Editor queries (initial navigation slice):** Rust answers source
+   definitions and references for visible locals/parameters and unique
+   unqualified source members/types; the experimental binding exposes these
+   operations. Explicit receivers, overloaded target selection, hover,
+   completion and signature help remain future work.
 7. **Salesforce and cross-language semantics:** add metadata-backed types,
    SObjects, LWC and SOQL relationships without crossing undeclared project
    boundaries.
@@ -126,6 +129,16 @@ native/WASM adoption point for each subsystem.
   construction, casts, broad generic substitution, custom platform
   APIs, or metadata-backed SObjects. Unresolved or ambiguous cases return no
   type; equal-best type candidates remain ambiguous.
+- `definition_at` maps a body name to a local/parameter declaration or a unique
+  unqualified source member/type declaration. It preserves UTF-16 offsets and
+  returns no location for overload ambiguity, explicit receiver members,
+  platform symbols, or unsupported cases. This is a navigation primitive, not
+  yet a complete LSP definition provider.
+- `references_at` groups references by the resolved local binding (including
+  lexical shadowing), unique unqualified source member, or type identity. It
+  includes declaration spans only when requested; explicit receiver and
+  ambiguous symbols remain unknown. Search currently walks lowered body names
+  across the indexed workspace; no result cache is retained.
 - Body dependencies are conservative lexical identifier mentions, not resolved
   references. A declaration-name change invalidates bodies mentioning that
   name, including formerly missing names; a layout change invalidates every

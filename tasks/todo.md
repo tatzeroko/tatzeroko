@@ -44,11 +44,16 @@
   compact body-local symbol IDs and separate UTF-16 positions.
 - [x] Add conservative literal, local, operator, inherited source-member,
   overload and selected collection/platform call type inference.
-- [ ] Extend inference across construction, indexing, casts, generic
+- [x] Add bounded generic List/Set and Map index-expression inference.
+- [ ] Extend inference across construction, casts, generic
   substitution, full platform/SObject metadata, and differential fixtures.
 - [ ] Extend visibility/access, hierarchy, overload and generic resolution with
   TypeScript-recorded differential cases.
 - [ ] Replace broad lexical invalidation with typed symbol dependencies and
   verify incremental results against fresh builds.
 - [ ] Compare equivalent Rust/TypeScript corpus queries and update workloads.
+- [x] Add Rust-owned definition/reference queries for locals, parameters, and
+  unique unqualified source names; expose both through Node and WASM.
+- [ ] Extend navigation to explicit receivers and selected overloads; add
+  hover, completion, and signature-help operations.
 - [ ] Preserve Rust workspace, package integration and production routing gates.
