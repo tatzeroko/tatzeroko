@@ -32,6 +32,9 @@
 
 ## Active implementation sequence
 
+- [x] Inventory TypeScript semantic capabilities against Rust, classify each
+  as implemented/partial/missing/deferred, and use the matrix to order batches
+  (`docs/rust-semantic-parity.md`).
 - [x] Add an attributable memory report for retained syntax, HIR, names,
   semantic identities, indexes, source positions and caches; identify
   non-retained syntax trees and caller-owned query results explicitly.
@@ -73,3 +76,13 @@
 - [x] Add Rust-owned definition/reference queries for locals, parameters, and
   unique unqualified source names; expose both through Node and WASM.
 - [ ] Preserve Rust workspace, package integration and production routing gates.
+
+### Next batch selected from the parity matrix
+
+- [ ] Trace and fix typed argument propagation through nested HIR calls, then
+  add conservative exact/maybe/no overload fitting for source subtypes and
+  known primitive/collection groups; preserve ambiguity for uncertain matches.
+- [ ] Differentially test against TypeScript `selectOverloads`, `fit` and
+  `callTargets`, then exercise the same cases through Node and WASM.
+- [ ] Measure semantic query/update workloads against TypeScript on pinned
+  Apex fixtures before expanding the corpus benchmark workload.

@@ -128,6 +128,9 @@ and production routing does not change.
 - [ ] Differentially compare query results and malformed/incomplete edits with
   TypeScript fixtures before any production routing change.
 
+See [`docs/rust-semantic-parity.md`](../docs/rust-semantic-parity.md) for the
+capability-by-capability matrix, evidence, and selected implementation order.
+
 ## Extended implementation round: representative semantic queries
 
 Prioritize behavior already established by `packages/core/src/semantic/`,

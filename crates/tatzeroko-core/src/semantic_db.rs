@@ -390,8 +390,10 @@ impl WorkspaceIndex {
 
     /// Resolves a body name as local, member, then source type.
     ///
-    /// This is an initial source-only query: it does not infer expression
-    /// receiver types, apply member access modifiers, or consult platform types.
+    /// This is a conservative source-only query. It applies the supported
+    /// access rules and resolves explicit receiver members where receiver
+    /// types and overloads are established; it does not consult platform or
+    /// metadata declarations.
     #[must_use]
     pub fn resolve_body_name(&self, body: &BodyKey, question: usize) -> BodyNameResolution {
         let Some(hir) = self.body_hir(body) else {
@@ -470,9 +472,10 @@ impl WorkspaceIndex {
 
     /// Finds a unique source definition for a body name at a UTF-16 offset.
     ///
-    /// Local declarations and unqualified source members are supported.
-    /// Explicit receiver members, overload ambiguity, platform symbols and
-    /// names outside lowered bodies remain unresolved.
+    /// Local declarations and uniquely resolved source names are supported,
+    /// including covered explicit instance/static receivers. Unsupported
+    /// syntax, overload ambiguity, platform symbols and metadata names remain
+    /// unresolved.
     #[must_use]
     pub fn definition_at(&self, file: &str, offset: u32) -> Option<DefinitionLocation> {
         let file = normalize_path(file);

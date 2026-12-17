@@ -41,9 +41,10 @@ resource and robustness gates.
    qualified type lookup returns only the best-ranked candidates, preserves
    equal-rank ambiguity, and applies lexical inner-type, package dependency,
    namespace and global/`@NamespaceAccessible` rules. Source ancestor lookup,
-   inherited member lookup with overload shadowing, and local/member/type body
-   name categories are implemented as initial queries; access checks, receiver
-   inference, generic substitution and platform declarations remain future work.
+  inherited member lookup with overload shadowing, conservative source member
+  access checks, and local/member/type body name categories exist. Instance
+  receiver chains and simple static type receivers are supported; overload
+  selection currently uses exact known argument types only.
 5. **Incremental engine (initial conservative slice done):** semantic changes
    invalidate changed bodies and bodies mentioning changed declaration names;
    position-only edits update source mappings without rebuilding indexes.
@@ -51,10 +52,9 @@ resource and robustness gates.
    versus Salsa only with repository-reproducible evidence and an explicit
    decision.
 6. **Editor queries (initial navigation slice):** Rust answers source
-   definitions and references for visible locals/parameters and unique
-   unqualified source members/types; the experimental binding exposes these
-   operations. Explicit receivers, overloaded target selection, hover,
-   completion and signature help remain future work.
+    definitions and references for visible locals/parameters and supported
+    source members/types; experimental Node/WASM bindings expose these
+    operations. Hover, completion and signature help remain future work.
 7. **Salesforce and cross-language semantics:** add metadata-backed types,
    SObjects, LWC and SOQL relationships without crossing undeclared project
    boundaries.
@@ -120,15 +120,14 @@ native/WASM adoption point for each subsystem.
 - `resolve_type` is an initial source-type query. `ancestors` and
   `resolve_members` follow uniquely resolved source ancestors and retain
   nearest declarations by signature. `resolve_body_name` prefers visible
-  locals, then source members, then source types. It does not infer explicit
-  access modifiers or complete Apex conversion behavior. `infer_expression_type`
+  locals, then accessible source members, then source types. `infer_expression_type`
   handles literals, declared locals/parameters, collection indexing, selected operators and
   conditionals, uniquely resolved source members (including inherited ones),
   overloads selected by arity and exact known argument types, and an explicit
   set of List, Set, Map and String method return types. This includes collection
   element/key/value propagation, Set removal's Boolean result, and nested
   Map/List access. Iterator call chaining is not yet verified. It does not yet handle
-  casts, broad generic substitution, custom platform APIs, or metadata-backed
+  broad generic substitution, custom platform APIs, or metadata-backed
   SObjects. `new` expressions infer a unique source type by its simple written
   name, and simple cast expressions preserve their explicitly written target
   type. Constructor overload/access validation and dotted/generic construction
@@ -140,11 +139,11 @@ native/WASM adoption point for each subsystem.
   unique source overload, while unresolved/ambiguous calls remain unknown.
   Source member access currently handles same top-level type, `public` within
   the declaring package, `protected` from indexed subclasses, and `global`;
-  unsupported package/access cases remain unanswered. Static receiver forms,
-  constructors and platform declarations are not yet covered. Offsets remain
-  UTF-16 code units. Simple source-type receivers resolve only static members;
-  local shadowing takes precedence. Dotted type receivers and constructors are
-  not yet covered. This is a navigation primitive, not a complete LSP provider.
+  unsupported package/access cases remain unanswered. Offsets remain UTF-16
+  code units. Simple source-type receivers resolve only static members; local
+  shadowing takes precedence. Dotted type receivers and constructor targets
+  are not yet covered. This is a navigation primitive, not a complete LSP
+  provider.
 - `references_at` groups references by the resolved local binding (including
   lexical shadowing), unique unqualified source member, or type identity. It
   includes declaration spans only when requested, and includes explicit
