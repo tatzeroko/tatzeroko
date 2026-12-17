@@ -376,11 +376,26 @@ mod tests {
             fields,
         });
 
-        assert_eq!(index.field_type("Account", "longText").as_deref(), Some("String"));
-        assert_eq!(index.field_type("Account", "encrypted").as_deref(), Some("String"));
-        assert_eq!(index.field_type("Account", "multi").as_deref(), Some("String"));
-        assert_eq!(index.field_type("Account", "whole").as_deref(), Some("Integer"));
-        assert_eq!(index.field_type("Account", "binary").as_deref(), Some("Blob"));
+        assert_eq!(
+            index.field_type("Account", "longText").as_deref(),
+            Some("String")
+        );
+        assert_eq!(
+            index.field_type("Account", "encrypted").as_deref(),
+            Some("String")
+        );
+        assert_eq!(
+            index.field_type("Account", "multi").as_deref(),
+            Some("String")
+        );
+        assert_eq!(
+            index.field_type("Account", "whole").as_deref(),
+            Some("Integer")
+        );
+        assert_eq!(
+            index.field_type("Account", "binary").as_deref(),
+            Some("Blob")
+        );
         assert_eq!(
             index.field_type("Account", "location").as_deref(),
             Some("Location")

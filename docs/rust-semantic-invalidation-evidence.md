@@ -47,6 +47,23 @@ bytes native** and **15,142 bytes WASM**.
 These are logical capacity estimates, excluding allocator metadata, hash-table
 control bytes and process RSS.
 
+## Latest semantic-milestone rerun
+
+After the nested-type, platform-return, metadata-type and qualified-cast
+changes, the same workload was rerun:
+
+| Operation | Native latency | WASM latency | Native recomputation | WASM recomputation |
+|---|---:|---:|---:|---:|
+| Shared declaration edit (median of 20) | 0.019542 ms | 0.068667 ms | 2 bodies | 2 bodies |
+| Add `NewType.cls` | 0.011167 ms | 0.022917 ms | 0 bodies | 0 bodies |
+| Remove `NewType.cls` | 0.008125 ms | 0.061708 ms | 1 body | 1 body |
+| `Account.Name` metadata edit | 0.011834 ms | 0.028375 ms | 1 body | 1 body |
+
+The graph remained at 4 bodies, 10 forward edges, 10 reverse memberships,
+3,793 native dependency bytes and 2,229 WASM dependency bytes. This rerun is
+not a controlled performance comparison; it confirms scope and retained-memory
+stability while semantic coverage expanded.
+
 ## Interpretation
 
 This is evidence of correctness and measured cost for the representative
