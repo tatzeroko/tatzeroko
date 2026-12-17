@@ -516,6 +516,29 @@ describe("overloads, overriding and polymorphism", () => {
 		).toHaveLength(2);
 	});
 
+	it("navigates a constructed type to its explicit constructor", () => {
+		const files = {
+			"/w/app/classes/Factory.cls":
+				"public class Factory { public Factory(String name) {} }",
+			"/w/app/classes/Use.cls":
+				"public class Use { Object run() { return new Factory('x'); } }",
+		};
+		const { ws, text } = workspace(files);
+		const file = "/w/app/classes/Use.cls";
+		const source = text(file);
+		const call = source.indexOf("Factory('x')");
+
+		expect(ws.definitions(file, source, call)).toEqual([
+			{
+				file: "/w/app/classes/Factory.cls",
+				offset:
+					text("/w/app/classes/Factory.cls").indexOf("class Factory") +
+					"class ".length,
+				length: "Factory".length,
+			},
+		]);
+	});
+
 	const relations = async (name: string, needle: string) => {
 		const { references, undecided, complete } = await report(at(name), needle);
 		return {

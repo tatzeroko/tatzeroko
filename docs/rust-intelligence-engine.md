@@ -43,8 +43,9 @@ resource and robustness gates.
    namespace and global/`@NamespaceAccessible` rules. Source ancestor lookup,
   inherited member lookup with overload shadowing, conservative source member
   access checks, and local/member/type body name categories exist. Instance
-  receiver chains and simple static type receivers are supported; overload
-  selection currently uses exact known argument types only.
+   receiver chains, nested dotted static type receivers and source construction
+   are supported; overload selection uses exact matches and conservative
+   source-subtype/category compatibility.
 5. **Incremental engine (initial conservative slice done):** semantic changes
    invalidate changed bodies and bodies mentioning changed declaration names;
    position-only edits update source mappings without rebuilding indexes.
@@ -142,10 +143,11 @@ native/WASM adoption point for each subsystem.
   Source member access currently handles same top-level type, `public` within
   the declaring package, `protected` from indexed subclasses, and `global`;
   unsupported package/access cases remain unanswered. Offsets remain UTF-16
-  code units. Simple source-type receivers resolve only static members; local
-  shadowing takes precedence. Dotted type receivers and constructor targets
-  are not yet covered. This is a navigation primitive, not a complete LSP
-  provider.
+  code units. Simple and nested dotted source-type receivers resolve only
+  static members; local shadowing takes precedence. `new Type()` navigates to
+  the type declaration, matching TypeScript; constructor signature selection
+  remains a separate query gap. This is a navigation primitive, not a complete
+  LSP provider.
 - `references_at` groups references by the resolved local binding (including
   lexical shadowing), unique unqualified source member, or type identity. It
   includes declaration spans only when requested, and includes explicit

@@ -482,6 +482,9 @@ impl WorkspaceIndex {
         let state = self.files.get(&file)?;
         for (body, hir) in &state.bodies.bodies {
             let positions = state.bodies.positions.get(body)?;
+            if let Some(definition) = self.constructed_definition_at(body, offset) {
+                return Some(definition);
+            }
             let Some(question) = body_name_question_at(hir, positions, offset) else {
                 continue;
             };
@@ -2534,6 +2537,34 @@ mod tests {
         );
         assert_eq!(index.definition_at(file, instance_use), None);
         assert_eq!(index.definition_at(file, shadow_use), None);
+    }
+
+    #[test]
+    fn definition_query_resolves_constructor_types_and_dotted_static_receivers() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Use.cls";
+        let source = "class Container { class Factory { public Factory() {} public static String make() { return ''; } } } class Use { Object run() { Container.Factory value = new Container.Factory(); return Container.Factory.make(); } }";
+        index.update_file(file, source);
+        let new_type = source.find("Factory();").unwrap() as u32;
+        let dotted_call = source.find("make();").unwrap() as u32;
+        let factory_type = source.find("class Factory").unwrap() as u32 + "class ".len() as u32;
+        let make_method = source.find("String make").unwrap() as u32 + "String ".len() as u32;
+
+        assert_eq!(index.resolve_type(file, None, "Container.Factory").len(), 1);
+        assert_eq!(
+            index.definition_at(file, dotted_call),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: make_method,
+            })
+        );
+        assert_eq!(
+            index.definition_at(file, new_type),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: factory_type,
+            })
+        );
     }
 
     #[test]

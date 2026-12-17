@@ -104,4 +104,30 @@ describe.each<BackendKind>([
 			workspace.dispose();
 		}
 	});
+
+	it("resolves nested static receivers and constructed source types", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Nested.cls";
+		const source =
+			"class Container { class Factory { public Factory() {} " +
+			"public static String make() { return ''; } } } " +
+			"class Use { Object run() { Container.Factory value = new Container.Factory(); " +
+			"return Container.Factory.make(); } }";
+		const constructed = source.indexOf("Factory();");
+		const call = source.indexOf("make();");
+		try {
+			workspace.updateFile(path, source);
+			expect(workspace.definitionAt(path, constructed)).toEqual({
+				file: path,
+				offset: source.indexOf("class Factory") + "class ".length,
+			});
+			expect(workspace.definitionAt(path, call)).toEqual({
+				file: path,
+				offset: source.indexOf("String make") + "String ".length,
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
 });

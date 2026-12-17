@@ -127,7 +127,10 @@ and production routing does not change.
   conservative maybe-compatible overload sets.
 - [x] Resolve simple static type receivers to static source method declarations,
   respecting local shadowing and rejecting instance methods through a type.
-- [ ] Resolve dotted static receivers and constructor targets to declarations.
+- [x] Resolve nested dotted static receivers and constructed source types to
+  declarations, matching TypeScript's type-target behavior for `new`.
+- [ ] Resolve constructor overload candidates for signature help and validate
+  access/argument compatibility from supported source rules.
 - [ ] Compose definition, hover, references, completion and signature help
   from shared semantic resolution and source-position indexes.
 - [ ] Differentially compare query results and malformed/incomplete edits with

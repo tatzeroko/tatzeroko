@@ -59,8 +59,10 @@
 - [x] Infer unique simple source types from `new Type()` expressions and expose
   that result through both native and WASM semantic workspaces.
 - [x] Preserve the explicit type of simple casts and test both native and WASM.
-- [ ] Extend source target resolution to dotted static receivers and
-  constructors.
+- [x] Extend source target resolution to nested dotted static receivers and
+  constructed type names.
+- [ ] Resolve constructor overload candidates for signature help; construction
+  definition follows TypeScript to the type declaration.
 - [ ] Apply supported source visibility, static-context and lexical-shadowing
   rules to queries and completion candidates.
 - [ ] Add evidence-backed platform and collection signatures, including

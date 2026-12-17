@@ -5,7 +5,7 @@ use super::{
     normalize_path, split_type_arguments,
 };
 use crate::syntax::kinds::SyntaxKind::{
-    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL,
+    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL,
     NAME_REF, NEW_EXPR, PAREN_EXPR, TERNARY_EXPR,
 };
 
@@ -31,18 +31,36 @@ impl WorkspaceIndex {
             .bodies
             .positions
             .get(body)?;
-        if hir.expressions.get(receiver)?.kind == NAME_REF {
-            let (receiver_start, receiver_end) = *positions.expression_ranges.get(receiver)?;
-            let receiver_question = positions
+        let (receiver_start, receiver_end) = *positions.expression_ranges.get(receiver)?;
+        let token_indices: Vec<_> = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .filter(|(_, offset)| receiver_start <= **offset && **offset < receiver_end)
+            .map(|(index, _)| index)
+            .collect();
+        let type_name = token_indices
+            .iter()
+            .enumerate()
+            .try_fold(String::new(), |mut name, (part, &token_index)| {
+                let token = hir.tokens.get(token_index)?;
+                let spelling = hir.symbol_text(token.text)?;
+                match (part % 2, token.kind) {
+                    (0, IDENT) if !spelling.is_empty() => name.push_str(spelling),
+                    (1, DOT) if spelling == "." => name.push('.'),
+                    _ => return None,
+                }
+                Some(name)
+            })
+            .filter(|_| token_indices.len() % 2 == 1);
+        if let Some(name) = type_name {
+            let first_offset = *positions.token_offsets.get(*token_indices.first()?)?;
+            let local_question = positions
                 .name_offsets
                 .iter()
-                .position(|offset| receiver_start <= *offset && *offset < receiver_end);
-            let type_name = receiver_question
-                .filter(|&question| self.resolve_local(body, question).is_none())
-                .and_then(|question| hir.names.get(question))
-                .and_then(|name| hir.symbol_text(name.name));
-            if let Some(name) = type_name {
-                let types = self.resolve_type(&body.owner.file, Some(&body.owner), name);
+                .position(|offset| *offset == first_offset);
+            if local_question.is_none_or(|question| self.resolve_local(body, question).is_none()) {
+                let types = self.resolve_type(&body.owner.file, Some(&body.owner), &name);
                 if let [owner] = types.as_slice() {
                     return Some((owner.key.clone(), true));
                 }
@@ -55,6 +73,89 @@ impl WorkspaceIndex {
             return None;
         };
         Some((owner.key.clone(), false))
+    }
+
+    pub(super) fn constructed_definition_at(
+        &self,
+        body: &BodyKey,
+        offset: u32,
+    ) -> Option<super::DefinitionLocation> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let (_, &(start, end)) = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(_, expression)| expression.kind == NEW_EXPR)
+            .filter_map(|(index, _)| {
+                let range = positions.expression_ranges.get(index)?;
+                (range.0 <= offset && offset < range.1).then_some((index, range))
+            })
+            .min_by_key(|(_, (start, end))| end - start)?;
+        let tokens: Vec<_> = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .filter(|(_, token_offset)| start <= **token_offset && **token_offset < end)
+            .map(|(index, _)| index)
+            .collect();
+        let new_index = tokens.iter().position(|&index| {
+            hir.tokens
+                .get(index)
+                .and_then(|token| hir.symbol_text(token.text))
+                .is_some_and(|text| text.eq_ignore_ascii_case("new"))
+        })?;
+        let mut type_tokens = Vec::new();
+        for &token_index in tokens.iter().skip(new_index + 1) {
+            let token = hir.tokens.get(token_index)?;
+            if !matches!(token.kind, IDENT | DOT) {
+                break;
+            }
+            type_tokens.push(token_index);
+        }
+        if type_tokens.is_empty() || type_tokens.len() % 2 == 0 {
+            return None;
+        }
+        let target_name_offset = *positions.token_offsets.get(*type_tokens.last()?)?;
+        let target_name = hir.symbol_text(hir.tokens.get(*type_tokens.last()?)?.text)?;
+        if offset < *positions.token_offsets.get(*type_tokens.first()?)?
+            || offset >= target_name_offset + u32::try_from(target_name.len()).ok()?
+        {
+            return None;
+        }
+        let type_name = type_tokens.iter().enumerate().try_fold(
+            String::new(),
+            |mut name, (part, &token_index)| {
+                let token = hir.tokens.get(token_index)?;
+                let spelling = hir.symbol_text(token.text)?;
+                match (part % 2, token.kind) {
+                    (0, IDENT) => name.push_str(spelling),
+                    (1, DOT) => name.push('.'),
+                    _ => return None,
+                }
+                Some(name)
+            },
+        )?;
+        let resolved_types = self.resolve_type(&body.owner.file, Some(&body.owner), &type_name);
+        let [type_resolution] = resolved_types.as_slice() else {
+            return None;
+        };
+        let type_key = type_resolution.key.clone();
+        let declaration_offset = self
+            .files
+            .get(&type_key.file)?
+            .declaration_positions
+            .types
+            .get(&type_key)?;
+        Some(super::DefinitionLocation {
+            file: type_key.file,
+            offset: *declaration_offset,
+        })
     }
 
     fn resolve_method_candidates(
