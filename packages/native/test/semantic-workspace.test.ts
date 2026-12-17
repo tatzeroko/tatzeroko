@@ -225,6 +225,64 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("propagates qualified construction types through native and WASM bindings", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/QualifiedConstruction.cls";
+		const source =
+			"class Outer { class Inner {} } " +
+			"class QualifiedConstruction { Outer.Inner make() { return new Outer.Inner(); } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(
+				workspace.inferExpressionType(path, source.indexOf("new Outer.Inner")),
+			).toBe("Outer.Inner");
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("resolves qualified types used in body declarations", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const outerPath = "/workspace/classes/Outer.cls";
+		const usePath = "/workspace/classes/Use.cls";
+		const outer = "public class Outer { public interface Inner {} }";
+		const source = "class Use { void run() { Outer.Inner value; } }";
+		try {
+			workspace.updateFile(outerPath, outer);
+			workspace.updateFile(usePath, source);
+			expect(workspace.definitionAt(usePath, source.indexOf("Outer"))).toEqual({
+				file: outerPath,
+				offset: "public class ".length,
+			});
+			expect(workspace.definitionAt(usePath, source.indexOf("Inner"))).toEqual({
+				file: outerPath,
+				offset: "public class Outer { public interface ".length,
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("propagates source field types into chained receiver calls", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/FieldReceiver.cls";
+		const source =
+			"class Factory { public String make() { return ''; } } " +
+			"class FieldReceiver { public static Factory value = new Factory(); " +
+			"String run() { return value.make(); } }";
+		try {
+			workspace.updateFile(path, source);
+			expect(
+				workspace.inferExpressionType(path, source.indexOf("value.make")),
+			).toBe("String");
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("selects subtype-compatible overloads and keeps uncertain calls ambiguous", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

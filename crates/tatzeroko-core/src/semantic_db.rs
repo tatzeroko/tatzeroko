@@ -10,7 +10,7 @@ use crate::semantic::{
     DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
     TypeItem, TypeKey, TypeKind, TypeRef, changed_bodies, lower_file,
 };
-use crate::syntax::kinds::SyntaxKind::IDENT;
+use crate::syntax::kinds::SyntaxKind::{self, IDENT};
 
 mod completion;
 mod inference;
@@ -735,6 +735,63 @@ impl WorkspaceIndex {
         .any(|candidate| candidate.key == member.owner && candidate.visibility == Visibility::Own)
     }
 
+    fn type_reference_definition_at(
+        &self,
+        body: &BodyKey,
+        offset: u32,
+    ) -> Option<DefinitionLocation> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let token_index =
+            positions
+                .token_offsets
+                .iter()
+                .enumerate()
+                .find_map(|(index, token_offset)| {
+                    let token = hir.tokens.get(index)?;
+                    let text = hir.symbol_text(token.text)?;
+                    let width = u32::try_from(text.encode_utf16().count()).ok()?;
+                    (token.kind == IDENT
+                        && *token_offset <= offset
+                        && offset < token_offset.saturating_add(width))
+                    .then_some(index)
+                })?;
+        let mut start = token_index;
+        while start >= 2
+            && hir.tokens.get(start - 1)?.kind == SyntaxKind::DOT
+            && hir.tokens.get(start - 2)?.kind == IDENT
+        {
+            start -= 2;
+        }
+        let mut reference = Vec::new();
+        for index in (start..=token_index).step_by(2) {
+            let token = hir.tokens.get(index)?;
+            if token.kind != IDENT {
+                return None;
+            }
+            reference.push(hir.symbol_text(token.text)?);
+        }
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &reference.join("."));
+        let [resolved] = types.as_slice() else {
+            return None;
+        };
+        let declaration_offset = self
+            .files
+            .get(&resolved.key.file)?
+            .declaration_positions
+            .types
+            .get(&resolved.key)?;
+        Some(DefinitionLocation {
+            file: resolved.key.file.clone(),
+            offset: *declaration_offset,
+        })
+    }
+
     /// Finds a unique source definition for a body name at a UTF-16 offset.
     ///
     /// Local declarations and uniquely resolved source names are supported,
@@ -751,6 +808,9 @@ impl WorkspaceIndex {
                 return Some(definition);
             }
             let Some(question) = body_name_question_at(hir, positions, offset) else {
+                if let Some(definition) = self.type_reference_definition_at(body, offset) {
+                    return Some(definition);
+                }
                 continue;
             };
             if let Some(field) = self.metadata_field_at(body, question) {
@@ -3603,6 +3663,31 @@ mod tests {
             Some(DefinitionLocation {
                 file: file.to_owned(),
                 offset: factory_type,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_qualified_types_in_body_declarations() {
+        let mut index = WorkspaceIndex::new(layout());
+        let outer = "/consumer/app/Outer.cls";
+        let use_file = "/consumer/app/Use.cls";
+        index.update_file(outer, "public class Outer { public interface Inner {} }");
+        let source = "class Use { void run() { Outer.Inner value; } }";
+        index.update_file(use_file, source);
+
+        assert_eq!(
+            index.definition_at(use_file, source.find("Outer").unwrap() as u32),
+            Some(DefinitionLocation {
+                file: outer.to_owned(),
+                offset: "public class ".len() as u32,
+            })
+        );
+        assert_eq!(
+            index.definition_at(use_file, source.find("Inner").unwrap() as u32),
+            Some(DefinitionLocation {
+                file: outer.to_owned(),
+                offset: "public class Outer { public interface ".len() as u32,
             })
         );
     }

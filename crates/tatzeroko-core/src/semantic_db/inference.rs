@@ -2,8 +2,8 @@
 
 use super::platform::call_type as platform_call_type;
 use super::{
-    BodyKey, BodyNameUseKind, MemberKind, MemberResolution, TypeRef, WorkspaceIndex,
-    normalize_path, split_type_arguments,
+    BodyKey, BodyNameResolution, BodyNameUseKind, MemberKind, MemberResolution, TypeRef,
+    WorkspaceIndex, normalize_path, split_type_arguments,
 };
 use crate::syntax::kinds::SyntaxKind::{
     self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL,
@@ -604,7 +604,7 @@ impl WorkspaceIndex {
             .bodies
             .positions
             .get(body)?;
-        let token = positions
+        let new_token = positions
             .token_offsets
             .iter()
             .enumerate()
@@ -617,17 +617,31 @@ impl WorkspaceIndex {
                     .is_some_and(|text| text.eq_ignore_ascii_case("new"))
             })?
             .checked_add(1)?;
-        let name = hir
-            .tokens
-            .get(token)
-            .and_then(|token| hir.symbol_text(token.text))?;
-        if hir.tokens.get(token)?.kind != IDENT {
+        let type_tokens: Vec<_> = (new_token..hir.tokens.len())
+            .take_while(|&index| {
+                hir.tokens
+                    .get(index)
+                    .is_some_and(|token| matches!(token.kind, IDENT | DOT))
+            })
+            .collect();
+        if type_tokens.is_empty() || type_tokens.len() % 2 == 0 {
             return None;
         }
-        let types = self.resolve_type(&body.owner.file, Some(&body.owner), name);
-        (types.len() == 1).then(|| TypeRef {
-            written: name.to_owned(),
-        })
+        let name = type_tokens.iter().enumerate().try_fold(
+            String::new(),
+            |mut name, (part, &token_index)| {
+                let token = hir.tokens.get(token_index)?;
+                let spelling = hir.symbol_text(token.text)?;
+                match (part % 2, token.kind) {
+                    (0, IDENT) if !spelling.is_empty() => name.push_str(spelling),
+                    (1, DOT) if spelling == "." => name.push('.'),
+                    _ => return None,
+                }
+                Some(name)
+            },
+        )?;
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &name);
+        (types.len() == 1).then_some(TypeRef { written: name })
     }
 
     fn infer_leaf_type(&self, body: &BodyKey, start: u32, end: u32) -> Option<TypeRef> {
@@ -647,9 +661,9 @@ impl WorkspaceIndex {
         let token = hir.tokens.get(token_index)?;
         let spelling = hir.symbol_text(token.text)?;
         let written = match token.kind {
-            SyntaxKind::NUMBER => infer_numeric_literal(spelling)?,
-            SyntaxKind::STRING => "String",
-            IDENT if spelling == "true" || spelling == "false" => "Boolean",
+            SyntaxKind::NUMBER => infer_numeric_literal(spelling)?.to_owned(),
+            SyntaxKind::STRING => "String".to_owned(),
+            IDENT if spelling == "true" || spelling == "false" => "Boolean".to_owned(),
             IDENT if spelling == "null" => return None,
             IDENT => {
                 let offset = positions.token_offsets[token_index];
@@ -657,19 +671,28 @@ impl WorkspaceIndex {
                     .name_offsets
                     .iter()
                     .position(|&name_offset| name_offset == offset)?;
-                let local = self.resolve_local(body, question)?;
-                let binding = hir
-                    .scopes
-                    .get(local.scope as usize)?
-                    .locals
-                    .get(local.index as usize)?;
-                hir.symbol_text(binding.value_type?)?
+                if let Some(local) = self.resolve_local(body, question) {
+                    let binding = hir
+                        .scopes
+                        .get(local.scope as usize)?
+                        .locals
+                        .get(local.index as usize)?;
+                    hir.symbol_text(binding.value_type?)?.to_owned()
+                } else {
+                    let BodyNameResolution::Members(members) =
+                        self.resolve_body_name(body, question)
+                    else {
+                        return None;
+                    };
+                    let [member] = members.as_slice() else {
+                        return None;
+                    };
+                    member.member.value_type.as_ref()?.written.clone()
+                }
             }
             _ => return None,
         };
-        Some(TypeRef {
-            written: written.to_owned(),
-        })
+        Some(TypeRef { written })
     }
 
     fn infer_field_type(
@@ -1225,6 +1248,32 @@ mod overload_tests {
     }
 
     #[test]
+    fn a_receiver_call_uses_the_declared_type_of_a_source_field() {
+        let file = "/workspace/Fields.cls";
+        let source = "class Factory { public String make() { return ''; } } class Use { public static Factory value = new Factory(); String run() { return value.make(); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        let call = source.find("value.make").unwrap() as u32;
+
+        assert_eq!(
+            index.infer_expression_type(&body, call),
+            Some(TypeRef {
+                written: "String".to_owned(),
+            })
+        );
+    }
+
+    #[test]
     fn platform_calls_propagate_conservative_return_types() {
         let file = "/workspace/Platform.cls";
         let source = "class Platform { Datetime now() { return System.now(); } String text() { return String.valueOf(1).trim(); } Date next() { return Date.today().addDays(1); } }";
@@ -1280,6 +1329,31 @@ mod overload_tests {
 
         assert_eq!(
             index.infer_expression_type(&body, source.find("(Outer.Inner)").unwrap() as u32),
+            Some(TypeRef {
+                written: "Outer.Inner".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn constructed_expressions_preserve_qualified_source_type_names() {
+        let file = "/workspace/Constructed.cls";
+        let source = "class Outer { class Inner {} } class Constructed { Outer.Inner make() { return new Outer.Inner(); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "make")
+            .unwrap();
+
+        assert_eq!(
+            index.infer_expression_type(&body, source.find("new Outer.Inner").unwrap() as u32),
             Some(TypeRef {
                 written: "Outer.Inner".to_owned(),
             })
