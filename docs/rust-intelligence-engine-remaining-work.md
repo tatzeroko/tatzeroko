@@ -51,15 +51,17 @@ refinement and invalidation precision remain follow-up work.
 ## 2. Apex semantic completeness
 
 **Current evidence:** Refreshed differential totals are 47,525 queries:
-12,646 exact, 6,793 TypeScript-only, 14 differing, 95 TypeScript-ambiguous,
-2 Rust-only and 27,980 both unresolved. Heuristic root causes are 3,733
+13,111 exact, 6,328 TypeScript-only, 14 differing, 95 TypeScript-ambiguous,
+2 Rust-only and 27,980 both unresolved. Declaration-signature type references
+now use the shared resolver. Heuristic root causes are 3,268
 nested-type/enum/static, 2,844 platform/metadata, 229 receiver/scope and
 1 inheritance.
 
 **Work:**
 
-- Add declaration-context positions and resolution for type/member references
-  in signatures, initializers and malformed declarations.
+- Add declaration-context positions and resolution for member references in
+  signatures, initializers and malformed declarations; type references in
+  declaration signatures are now covered.
 - Complete access/static context, constructor contexts, overload preference and
   Apex conversion rules through shared resolution infrastructure.
 - Expand source inheritance, descendants and override-family behavior only

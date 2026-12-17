@@ -9,7 +9,7 @@ use crate::facts::{self, Facts};
 use crate::syntax::kinds::SyntaxKind::{
     self, ACCESSOR, BLOCK, CATCH_CLAUSE, CLASS_DECL, CONSTRUCTOR_DECL, DECLARATOR, ENUM_DECL,
     FIELD_EXPR, FOR_EACH_STMT, FOR_STMT, IDENT, INITIALIZER, INTERFACE_DECL, METHOD_DECL, NAME_REF,
-    PARAM, PARAM_LIST, PROPERTY_DECL, R_BRACE, TRIGGER_DECL, WHEN_CLAUSE,
+    PARAM, PARAM_LIST, PROPERTY_DECL, R_BRACE, TRIGGER_DECL, TYPE_REF, WHEN_CLAUSE,
 };
 use crate::syntax::tree::{NodeId, Tree};
 use crate::syntax::{Utf16Map, parse_tree};
@@ -140,6 +140,21 @@ pub struct DeclarationPositions {
     pub types: HashMap<TypeKey, u32>,
     /// UTF-16 name offsets by member identity.
     pub members: HashMap<MemberKey, u32>,
+    /// Source ranges of type references in declaration signatures.
+    pub type_references: Vec<TypeReferencePosition>,
+}
+
+/// One declaration-signature type reference and its enclosing source type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeReferencePosition {
+    /// Inclusive UTF-16 start of the reference's syntax range.
+    pub start: u32,
+    /// Exclusive UTF-16 end of the reference's syntax range.
+    pub end: u32,
+    /// Type spelling without trivia.
+    pub written: String,
+    /// Type whose declaration contains the reference.
+    pub owner: TypeKey,
 }
 
 /// Position-free declarations and the separate source positions for one file.
@@ -462,7 +477,8 @@ pub fn lower_file_with_facts(file: &str, text: &str) -> (Facts, LoweredFile) {
     let tree = parse_tree(text);
     let utf16 = Utf16Map::new(text);
     let source = facts::extract_from(text, &tree, &utf16);
-    let declarations = lower_declarations(file, &source);
+    let mut declarations = lower_declarations(file, &source);
+    declaration_type_references(text, &tree, &utf16, &source, &mut declarations);
     let bodies = lower_bodies_from(text, &tree, &utf16, &source, &declarations);
     (
         source,
@@ -471,6 +487,64 @@ pub fn lower_file_with_facts(file: &str, text: &str) -> (Facts, LoweredFile) {
             bodies,
         },
     )
+}
+
+fn declaration_type_references(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    source: &Facts,
+    declarations: &mut LoweredDeclarations,
+) {
+    for node in 0..tree.node_count() as u32 {
+        if tree.node_kind[node as usize] != TYPE_REF || has_block_ancestor(tree, node) {
+            continue;
+        }
+        let (byte_start, byte_end) = tree.node_range(node);
+        let start = utf16.to_utf16(byte_start);
+        let end = utf16.to_utf16(byte_end);
+        let Some((type_index, _)) = source
+            .types
+            .iter()
+            .enumerate()
+            .filter(|(_, ty)| ty.offset <= start && end <= ty.end)
+            .min_by_key(|(_, ty)| ty.end.saturating_sub(ty.offset))
+        else {
+            continue;
+        };
+        let Some(owner) = declarations.items.types.get(type_index) else {
+            continue;
+        };
+        let mut written = String::new();
+        for token in tree.node_first_tok[node as usize]..tree.node_tok_end[node as usize] {
+            if !tree.tok_kind[token as usize].is_trivia() {
+                let (token_start, token_end) = tree.tok_range(token);
+                written.push_str(&text[token_start as usize..token_end as usize]);
+            }
+        }
+        if !written.is_empty() {
+            declarations
+                .positions
+                .type_references
+                .push(TypeReferencePosition {
+                    start,
+                    end,
+                    written,
+                    owner: owner.key.clone(),
+                });
+        }
+    }
+}
+
+fn has_block_ancestor(tree: &Tree, node: u32) -> bool {
+    let mut parent = tree.node_parent[node as usize];
+    while parent != crate::syntax::tree::NO_NODE {
+        if tree.node_kind[parent as usize] == BLOCK {
+            return true;
+        }
+        parent = tree.node_parent[parent as usize];
+    }
+    false
 }
 
 fn lower_bodies_from(

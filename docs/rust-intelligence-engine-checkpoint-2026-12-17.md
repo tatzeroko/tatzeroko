@@ -45,6 +45,11 @@ moving computation in bounded Rust subsystems; do not rewrite TypeScript
 integration or switch routing to make the Rust implementation appear more
 complete.
 
+The declaration-signature reference slice subsequently raised the four-corpus
+differential from 12,646 to 13,111 exact answers, reducing TypeScript-only
+answers from 6,793 to 6,328 without fallback. The new type-reference position
+storage is included in retained-capacity accounting.
+
 ## Answer-verified benchmark
 
 `scripts/rust-semantic-benchmark.mjs` times only source-definition positions

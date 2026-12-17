@@ -9,7 +9,8 @@ use crate::positions::soql::SoqlPlace;
 use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
     DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
-    TypeItem, TypeKey, TypeKind, TypeRef, changed_bodies, lower_file, lower_file_with_facts,
+    TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition, changed_bodies, lower_file,
+    lower_file_with_facts,
 };
 use crate::syntax::kinds::SyntaxKind::{self, IDENT};
 
@@ -841,6 +842,40 @@ impl WorkspaceIndex {
         })
     }
 
+    fn declaration_type_reference_definition_at(
+        &self,
+        file: &str,
+        offset: u32,
+    ) -> Option<DefinitionLocation> {
+        let positions = self
+            .files
+            .get(file)?
+            .declaration_positions
+            .type_references
+            .iter();
+        for reference in positions {
+            if !(reference.start <= offset && offset < reference.end) {
+                continue;
+            }
+            let resolved_types =
+                self.resolve_type(file, Some(&reference.owner), &reference.written);
+            let [resolved] = resolved_types.as_slice() else {
+                continue;
+            };
+            let declaration_offset = self
+                .files
+                .get(&resolved.key.file)?
+                .declaration_positions
+                .types
+                .get(&resolved.key)?;
+            return Some(DefinitionLocation {
+                file: resolved.key.file.clone(),
+                offset: *declaration_offset,
+            });
+        }
+        None
+    }
+
     /// Finds a unique source definition for a body name at a UTF-16 offset.
     ///
     /// Local declarations and uniquely resolved source names are supported,
@@ -851,6 +886,9 @@ impl WorkspaceIndex {
     pub fn definition_at(&self, file: &str, offset: u32) -> Option<DefinitionLocation> {
         let file = normalize_path(file);
         let state = self.files.get(&file)?;
+        if let Some(definition) = self.declaration_type_reference_definition_at(&file, offset) {
+            return Some(definition);
+        }
         for (body, hir) in &state.bodies.bodies {
             let positions = state.bodies.positions.get(body)?;
             if let Some(definition) = self.constructed_definition_at(body, offset) {
@@ -2237,6 +2275,18 @@ fn source_position_capacity(index: &WorkspaceIndex) -> usize {
                     .sum::<usize>()
                 + file.declaration_positions.types.capacity() * size_of::<(TypeKey, u32)>()
                 + file.declaration_positions.members.capacity() * size_of::<(MemberKey, u32)>()
+                + file.declaration_positions.type_references.capacity()
+                    * size_of::<TypeReferencePosition>()
+                + file
+                    .declaration_positions
+                    .type_references
+                    .iter()
+                    .map(|reference| {
+                        reference.written.capacity()
+                            + size_of::<TypeKey>()
+                            + type_key_capacity_bytes(&reference.owner)
+                    })
+                    .sum::<usize>()
                 + file
                     .declaration_positions
                     .types
@@ -3712,6 +3762,24 @@ mod tests {
             Some(DefinitionLocation {
                 file: file.to_owned(),
                 offset: source.find("FAST").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_resolves_nested_types_in_declaration_signatures() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/SignatureNested.cls";
+        let source = "class Outer { public interface Contract {} } class Use { void run(Outer.Contract value) {} }";
+        index.update_file(file, source);
+
+        let reference_offset = source.rfind("Contract").unwrap() as u32;
+
+        assert_eq!(
+            index.definition_at(file, reference_offset),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Contract").unwrap() as u32,
             })
         );
     }

@@ -291,6 +291,26 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("resolves qualified types used in declaration signatures", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/SignatureUse.cls";
+		const source =
+			"class Outer { public interface Inner {} } " +
+			"class Use { void run(Outer.Inner value) {} }";
+		try {
+			workspace.updateFile(path, source);
+			expect(workspace.definitionAt(path, source.lastIndexOf("Inner"))).toEqual(
+				{
+					file: path,
+					offset: source.indexOf("Inner"),
+				},
+			);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("propagates source field types into chained receiver calls", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
