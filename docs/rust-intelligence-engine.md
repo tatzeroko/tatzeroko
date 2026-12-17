@@ -122,9 +122,11 @@ native/WASM adoption point for each subsystem.
   references. A declaration-name change invalidates bodies mentioning that
   name, including formerly missing names; a layout change invalidates every
   indexed body.
-- `estimated_owned_capacity_bytes` estimates retained container and string
-  capacities owned by the index. It excludes allocator metadata, hash-table
-  control bytes and process/runtime memory; it is not RSS.
+- `estimated_owned_capacity_breakdown` estimates retained capacity for body
+  HIR, interned names, semantic identities, indexes and source positions.
+  Syntax trees are temporary during lowering, source text stays with the host,
+  and the index currently retains no query-result caches. It excludes allocator
+  metadata, hash-table control bytes and process/runtime memory; it is not RSS.
 - Reproduce synthetic workspace measurements with
   `cargo bench -p tatzeroko-core --bench workspace -- --sample-size 10 --measurement-time 1 --warm-up-time 1`.
   The 500-file synthetic workload measured build at about 2.24 ms, a
@@ -136,8 +138,26 @@ native/WASM adoption point for each subsystem.
   `TATZEROKO_CORPORA=.corpora TATZEROKO_CORPUS=NPSP cargo bench -p tatzeroko-core --bench workspace_corpus -- --sample-size 10 --measurement-time 1 --warm-up-time 1`
   (or set `TATZEROKO_CORPORA` to the parent directory of the selected corpus).
   One run on the same host indexed 1,070 Apex files, 1,793 types and 12,869
-  bodies. It reported 129,590,033 bytes of estimated owned capacity, 290.16 ms
-  workspace build, 607.69 µs for queries across indexed top-level types,
+  bodies. After compacting body spellings, the estimate is 83.93 MiB:
+  body HIR 37.26 MiB, interned names 2.56 MiB, semantic identities 19.22 MiB,
+  indexes 7.66 MiB, positions 17.21 MiB, syntax trees 0, cached results 0.
+  Before compaction the same breakdown estimated 133.30 MiB, with body HIR
+  alone at 86.62 MiB. Packing unique body spellings and replacing repeated
+  token/name strings with body-local IDs reduced the estimate by 49.37 MiB
+  (37%). On macOS, `heap` reported process-wide live malloc deltas of
+  166,527,328 bytes before compaction and 97,969,296 bytes after; `ps` RSS
+  deltas were 175,128,576 and 106,610,688 bytes. These are process-wide
+  before/after-index deltas while the harness retains the loaded corpus texts,
+  not index-only allocator totals or peak RSS. The apparent ~14–16 MiB gap
+  above the logical capacity estimate includes hash-table allocator overhead
+  and benchmark/runtime allocations; allocator and RSS deltas are not
+  attributable byte-for-byte to index subsystems.
+
+  The compact representation measured 269.58 ms to build versus 266.21 ms
+  before compaction in adjacent same-host Criterion runs (about 1.3% slower,
+  within observed run variability); an allocation-conscious lookup adjustment
+  brought the result back into the prior run's observed range.
+  The same run measured 607.69 µs for queries across indexed top-level types,
   10.23 µs for an isolated position edit, 30.40 µs for an isolated body edit,
   10.95 µs for a declaration rename, 567.81 µs for a widely referenced
   declaration change, 22.70 ms to build and remove a file, and 6.112 ms for

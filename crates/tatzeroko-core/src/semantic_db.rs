@@ -212,6 +212,31 @@ struct FileState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct BodyId(usize);
 
+/// Estimated retained container and string capacities by workspace subsystem.
+///
+/// This excludes allocator metadata, hash-table control bytes and process
+/// memory. Syntax trees are temporary during lowering, and query results are
+/// returned to callers rather than cached by the index.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorkspaceMemoryBreakdown {
+    /// Bytes retained for syntax trees (zero; trees are dropped after lowering).
+    pub retained_syntax_tree_bytes: usize,
+    /// HIR maps, operations, names, scopes, locals and token spellings.
+    pub body_hir_bytes: usize,
+    /// Interned normalized strings and their hash-map keys.
+    pub interned_name_bytes: usize,
+    /// Type/member/body identities and their owned key data.
+    pub semantic_identity_bytes: usize,
+    /// File/type/name/dependency maps and reverse-dependency sets.
+    pub index_bytes: usize,
+    /// Declaration and body source-position maps and offset arrays.
+    pub source_position_bytes: usize,
+    /// Retained semantic query caches (zero; none are currently stored).
+    pub cached_result_bytes: usize,
+    /// Sum of the owned-capacity estimates above.
+    pub total_bytes: usize,
+}
+
 /// Incrementally maintained source declarations and a conservative name index.
 ///
 /// This first workspace engine owns normalized file inputs, interned names,
@@ -314,21 +339,25 @@ impl WorkspaceIndex {
         if name_use.kind != BodyNameUseKind::Value {
             return None;
         }
+        let name = hir.symbol_text(name_use.name)?;
         let mut scope = Some(name_use.scope);
         while let Some(scope_id) = scope {
             let body_scope = hir.scopes.get(scope_id as usize)?;
-            if let Some((index, local)) = body_scope
-                .locals
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(_, local)| local.name == name_use.name && local.order < name_use.order)
+            if let Some((index, local)) =
+                body_scope
+                    .locals
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find(|(_, local)| {
+                        hir.symbol_text(local.name) == Some(name) && local.order < name_use.order
+                    })
             {
                 return Some(LocalResolution {
                     owner: body.owner.clone(),
                     scope: scope_id,
                     index: index as u32,
-                    name: local.name.clone(),
+                    name: name.to_owned(),
                     kind: local.kind,
                 });
             }
@@ -349,6 +378,9 @@ impl WorkspaceIndex {
         let Some(name_use) = hir.names.get(question) else {
             return BodyNameResolution::Unresolved;
         };
+        let Some(name) = hir.symbol_text(name_use.name) else {
+            return BodyNameResolution::Unresolved;
+        };
         if name_use.kind == BodyNameUseKind::Member {
             return BodyNameResolution::Unresolved;
         }
@@ -357,11 +389,11 @@ impl WorkspaceIndex {
         {
             return BodyNameResolution::Local(local);
         }
-        let members = self.resolve_members(&body.owner, &name_use.name);
+        let members = self.resolve_members(&body.owner, name);
         if !members.is_empty() {
             return BodyNameResolution::Members(members);
         }
-        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &name_use.name);
+        let types = self.resolve_type(&body.owner.file, Some(&body.owner), name);
         if types.is_empty() {
             BodyNameResolution::Unresolved
         } else {
@@ -606,81 +638,30 @@ impl WorkspaceIndex {
     /// intentionally excluded.
     #[must_use]
     pub fn estimated_owned_capacity_bytes(&self) -> usize {
-        let mut bytes = self.names.names.capacity() * size_of::<String>()
-            + self.names.ids.capacity() * size_of::<(String, NameId)>()
-            + self.names.names.iter().map(String::capacity).sum::<usize>()
-            + self.type_ids.capacity() * size_of::<(TypeKey, TypeId)>()
-            + self.types.capacity() * size_of::<Option<IndexedType>>()
-            + self.by_name.capacity() * size_of::<(NameId, Vec<TypeId>)>()
-            + self.files.capacity() * size_of::<(String, FileState)>()
-            + self.body_ids.capacity() * size_of::<(Arc<BodyKey>, BodyId)>()
-            + self.body_keys.capacity() * size_of::<Arc<BodyKey>>()
-            + self.body_dependents.capacity() * size_of::<(NameId, HashSet<BodyId>)>();
+        self.estimated_owned_capacity_breakdown().total_bytes
+    }
 
-        for record in self.types.iter().flatten() {
-            bytes += record.file.capacity() + type_item_capacity_bytes(&record.item);
-        }
-        for ids in self.by_name.values() {
-            bytes += ids.capacity() * size_of::<TypeId>();
-        }
-        for (path, file) in &self.files {
-            bytes += path.capacity()
-                + file.types.capacity() * size_of::<TypeId>()
-                + file.bodies.bodies.capacity() * size_of::<(BodyKey, BodyHir)>()
-                + file.bodies.positions.capacity() * size_of::<(BodyKey, BodyPositions)>();
-            for (key, hir) in &file.bodies.bodies {
-                bytes += body_key_capacity_bytes(key)
-                    + hir.tokens.capacity() * size_of::<crate::semantic::BodyToken>()
-                    + hir.scopes.capacity() * size_of::<crate::semantic::BodyScope>()
-                    + hir.names.capacity() * size_of::<crate::semantic::BodyNameUse>()
-                    + hir.operations.capacity() * size_of::<crate::semantic::BodyOperation>();
-                bytes += hir
-                    .tokens
-                    .iter()
-                    .map(|token| token.text.capacity())
-                    .sum::<usize>();
-                for scope in &hir.scopes {
-                    bytes += scope.locals.capacity() * size_of::<crate::semantic::BodyLocal>()
-                        + scope
-                            .locals
-                            .iter()
-                            .map(|local| local.name.capacity())
-                            .sum::<usize>();
-                }
-                bytes += hir
-                    .names
-                    .iter()
-                    .map(|name| name.name.capacity())
-                    .sum::<usize>();
-            }
-            for positions in file.bodies.positions.values() {
-                bytes += (positions.token_offsets.capacity()
-                    + positions.name_offsets.capacity()
-                    + positions.local_offsets.capacity())
-                    * size_of::<u32>();
-            }
-            bytes += file.declaration_positions.types.capacity() * size_of::<(TypeKey, u32)>()
-                + file.declaration_positions.members.capacity() * size_of::<(MemberKey, u32)>();
-            bytes += file
-                .declaration_positions
-                .types
-                .keys()
-                .map(type_key_capacity_bytes)
-                .sum::<usize>();
-            bytes += file
-                .declaration_positions
-                .members
-                .keys()
-                .map(member_key_capacity_bytes)
-                .sum::<usize>();
-        }
-        for dependents in self.body_dependents.values() {
-            bytes += dependents.capacity() * size_of::<BodyId>();
-        }
-        for key in &self.body_keys {
-            bytes += size_of::<BodyKey>() + body_key_capacity_bytes(key);
-        }
-        bytes
+    /// Estimates retained capacity, attributed to non-overlapping subsystems.
+    #[must_use]
+    pub fn estimated_owned_capacity_breakdown(&self) -> WorkspaceMemoryBreakdown {
+        let mut memory = WorkspaceMemoryBreakdown {
+            retained_syntax_tree_bytes: 0,
+            body_hir_bytes: body_hir_capacity(self),
+            interned_name_bytes: interned_name_capacity(self),
+            semantic_identity_bytes: semantic_identity_capacity(self),
+            index_bytes: index_capacity(self),
+            source_position_bytes: source_position_capacity(self),
+            cached_result_bytes: 0,
+            total_bytes: 0,
+        };
+        memory.total_bytes = memory.retained_syntax_tree_bytes
+            + memory.body_hir_bytes
+            + memory.interned_name_bytes
+            + memory.semantic_identity_bytes
+            + memory.index_bytes
+            + memory.source_position_bytes
+            + memory.cached_result_bytes;
+        memory
     }
 
     /// A deterministic full semantic snapshot for fresh/incremental checks.
@@ -939,7 +920,10 @@ impl WorkspaceIndex {
             let mut mentions = Vec::new();
             for token in &hir.tokens {
                 if token.kind == IDENT {
-                    let name_id = self.names.intern(&token.text);
+                    let Some(text) = hir.symbol_text(token.text) else {
+                        continue;
+                    };
+                    let name_id = self.names.intern(text);
                     if !mentions.contains(&name_id) {
                         mentions.push(name_id);
                     }
@@ -1289,6 +1273,127 @@ fn split_type_arguments(arguments: &str) -> Vec<&str> {
     parts
 }
 
+fn interned_name_capacity(index: &WorkspaceIndex) -> usize {
+    index.names.names.capacity() * size_of::<String>()
+        + index.names.ids.capacity() * size_of::<(String, NameId)>()
+        + index
+            .names
+            .names
+            .iter()
+            .map(String::capacity)
+            .sum::<usize>()
+        + index.names.ids.keys().map(String::capacity).sum::<usize>()
+}
+
+fn semantic_identity_capacity(index: &WorkspaceIndex) -> usize {
+    let mut bytes = index.type_ids.capacity() * size_of::<(TypeKey, TypeId)>()
+        + index
+            .type_ids
+            .keys()
+            .map(type_key_capacity_bytes)
+            .sum::<usize>()
+        + index.types.capacity() * size_of::<Option<IndexedType>>()
+        + index.body_ids.capacity() * size_of::<(Arc<BodyKey>, BodyId)>()
+        + index.body_keys.capacity() * size_of::<Arc<BodyKey>>()
+        + index
+            .body_keys
+            .iter()
+            .map(|key| size_of::<BodyKey>() + body_key_capacity_bytes(key))
+            .sum::<usize>();
+    for record in index.types.iter().flatten() {
+        bytes += record.file.capacity() + type_item_capacity_bytes(&record.item);
+    }
+    for file in index.files.values() {
+        bytes += file
+            .bodies
+            .bodies
+            .keys()
+            .map(body_key_capacity_bytes)
+            .sum::<usize>()
+            + file
+                .bodies
+                .positions
+                .keys()
+                .map(body_key_capacity_bytes)
+                .sum::<usize>();
+    }
+    bytes
+}
+
+fn index_capacity(index: &WorkspaceIndex) -> usize {
+    let mut bytes = index.by_name.capacity() * size_of::<(NameId, Vec<TypeId>)>()
+        + index.files.capacity() * size_of::<(String, FileState)>()
+        + index.body_dependents.capacity() * size_of::<(NameId, HashSet<BodyId>)>();
+    for ids in index.by_name.values() {
+        bytes += ids.capacity() * size_of::<TypeId>();
+    }
+    for (path, file) in &index.files {
+        bytes += path.capacity()
+            + file.types.capacity() * size_of::<TypeId>()
+            + file.body_names.capacity() * size_of::<(BodyId, Vec<NameId>)>()
+            + file
+                .body_names
+                .values()
+                .map(|names| names.capacity() * size_of::<NameId>())
+                .sum::<usize>();
+    }
+    for dependents in index.body_dependents.values() {
+        bytes += dependents.capacity() * size_of::<BodyId>();
+    }
+    bytes
+}
+
+fn body_hir_capacity(index: &WorkspaceIndex) -> usize {
+    index
+        .files
+        .values()
+        .map(|file| {
+            file.bodies.bodies.capacity() * size_of::<(BodyKey, BodyHir)>()
+                + file
+                    .bodies
+                    .bodies
+                    .values()
+                    .map(body_hir_capacity_bytes)
+                    .sum::<usize>()
+        })
+        .sum()
+}
+
+fn source_position_capacity(index: &WorkspaceIndex) -> usize {
+    index
+        .files
+        .values()
+        .map(|file| {
+            file.bodies.positions.capacity() * size_of::<(BodyKey, BodyPositions)>()
+                + file
+                    .bodies
+                    .positions
+                    .values()
+                    .map(|positions| {
+                        (positions.token_offsets.capacity()
+                            + positions.name_offsets.capacity()
+                            + positions.local_offsets.capacity())
+                            * size_of::<u32>()
+                    })
+                    .sum::<usize>()
+                + file.declaration_positions.types.capacity() * size_of::<(TypeKey, u32)>()
+                + file.declaration_positions.members.capacity() * size_of::<(MemberKey, u32)>()
+                + file
+                    .declaration_positions
+                    .types
+                    .keys()
+                    .map(type_key_capacity_bytes)
+                    .sum::<usize>()
+                + file
+                    .declaration_positions
+                    .members
+                    .keys()
+                    .map(member_key_capacity_bytes)
+                    .sum::<usize>()
+        })
+        .sum()
+}
+
 fn type_item_capacity_bytes(item: &TypeItem) -> usize {
     item.key.file.capacity()
         + item.key.qualified_name.capacity() * size_of::<String>()
@@ -1309,7 +1414,7 @@ fn type_item_capacity_bytes(item: &TypeItem) -> usize {
             .members
             .iter()
             .map(|member| {
-                member.key.name.capacity()
+                member_key_capacity_bytes(&member.key)
                     + member.params.capacity() * size_of::<(String, crate::semantic::TypeRef)>()
                     + member
                         .params
@@ -1329,6 +1434,20 @@ fn type_item_capacity_bytes(item: &TypeItem) -> usize {
                         .map(|(name, args)| name.capacity() + args.capacity())
                         .sum::<usize>()
             })
+            .sum::<usize>()
+}
+
+fn body_hir_capacity_bytes(hir: &BodyHir) -> usize {
+    hir.tokens.capacity() * size_of::<crate::semantic::BodyToken>()
+        + hir.symbols.capacity()
+        + hir.symbol_ranges.capacity() * size_of::<(u32, u32)>()
+        + hir.scopes.capacity() * size_of::<crate::semantic::BodyScope>()
+        + hir.names.capacity() * size_of::<crate::semantic::BodyNameUse>()
+        + hir.operations.capacity() * size_of::<crate::semantic::BodyOperation>()
+        + hir
+            .scopes
+            .iter()
+            .map(|scope| scope.locals.capacity() * size_of::<crate::semantic::BodyLocal>())
             .sum::<usize>()
 }
 
@@ -1789,7 +1908,7 @@ mod tests {
             hir.names
                 .iter()
                 .enumerate()
-                .filter(|(_, candidate)| candidate.name == name)
+                .filter(|(_, candidate)| hir.symbol_text(candidate.name) == Some(name))
                 .nth(occurrence)
                 .map(|(index, _)| index)
                 .unwrap()
@@ -1825,6 +1944,26 @@ mod tests {
     }
 
     #[test]
+    fn retained_capacity_breakdown_attributes_storage_without_double_counting() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_file(
+            "/consumer/app/Memory.cls",
+            "class Memory { void run(String value) { String copy = value; use(copy); } }",
+        );
+
+        let memory = index.estimated_owned_capacity_breakdown();
+
+        assert_eq!(memory.total_bytes, index.estimated_owned_capacity_bytes());
+        assert!(memory.body_hir_bytes > 0);
+        assert!(memory.interned_name_bytes > 0);
+        assert!(memory.semantic_identity_bytes > 0);
+        assert!(memory.index_bytes > 0);
+        assert!(memory.source_position_bytes > 0);
+        assert_eq!(memory.retained_syntax_tree_bytes, 0);
+        assert_eq!(memory.cached_result_bytes, 0);
+    }
+
+    #[test]
     fn body_name_query_returns_declared_members_without_guessing_receivers() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Queries.cls";
@@ -1841,7 +1980,7 @@ mod tests {
         let invoke = hir
             .names
             .iter()
-            .position(|name| name.name == "invoke")
+            .position(|name| hir.symbol_text(name.name) == Some("invoke"))
             .unwrap();
 
         let resolution = index.resolve_body_name(&body, invoke);

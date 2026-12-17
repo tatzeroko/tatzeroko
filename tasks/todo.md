@@ -1,4 +1,4 @@
-# Semantic lowering task list
+# Rust intelligence engine task list
 
 - [x] Declaration item and separate position-table model.
 - [x] Declaration lowering from facts/tree, with tests for whitespace and
@@ -23,9 +23,28 @@
 - [x] Add per-file replacement/removal, signature early cutoff and conservative
   dependent-body invalidation.
 - [x] Prove incremental index equals fresh rebuild after edits and layout changes.
-- [ ] Extend body lowering to accessors, initializers and triggers.
-- [ ] Replace lexical-token HIR with structured scope/name-question operations.
-- [ ] Add TypeScript resolution/visibility differential fixtures.
+- [x] Extend body lowering to accessors, initializers and triggers.
+- [x] Replace lexical-token HIR with structured scope/name-question operations.
+- [x] Add TypeScript-recorded resolution/visibility differential fixtures.
 - [x] Benchmark representative workspace indexing and updates.
-- [ ] Measure retained memory.
+- [x] Record a logical retained-capacity estimate and corpus workload timing.
 - [x] Keep native/WASM bindings and production routing unchanged.
+
+## Active implementation sequence
+
+- [x] Add an attributable memory report for retained syntax, HIR, names,
+  semantic identities, indexes, source positions and caches; identify
+  non-retained syntax trees and caller-owned query results explicitly.
+- [x] Measure process RSS and allocator-visible usage separately from logical
+  capacities on the NPSP steady indexed state; transient peak load measurement
+  remains a follow-up.
+- [x] Compact repeated body token/name spellings into body-local symbol IDs;
+  verify memory and indexing-time impact on NPSP.
+- [ ] Add structured expression HIR and literal/local/member/call type
+  inference with unknown-preserving behavior.
+- [ ] Extend visibility/access, hierarchy, overload and generic resolution with
+  TypeScript-recorded differential cases.
+- [ ] Replace broad lexical invalidation with typed symbol dependencies and
+  verify incremental results against fresh builds.
+- [ ] Compare equivalent Rust/TypeScript corpus queries and update workloads.
+- [ ] Preserve Rust workspace, package integration and production routing gates.

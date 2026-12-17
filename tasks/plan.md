@@ -1,12 +1,12 @@
-# Plan: Rust semantic lowering and identity behavior
+# Plan: Rust intelligence engine
 
 ## Overview
 
-Build the first reusable semantic input in `tatzeroko-core`: position-free
-declarations and body representations lowered from the tolerant syntax tree,
-with source positions stored separately. Establish fresh-versus-edited
-correctness fixtures and only then add incremental behavior. TypeScript remains
-the production reference/default; this work does not alter bindings or routing.
+Grow `tatzeroko-core` from position-free declarations and an initial workspace
+index into a semantically useful Apex engine. Add expression HIR and
+conservative type/overload queries, dependency-aware invalidation, and measured
+memory/performance improvements. TypeScript remains the production
+reference/default; bindings and routing do not change during this work.
 
 ## Architecture decisions
 
@@ -19,6 +19,12 @@ the production reference/default; this work does not alter bindings or routing.
 - Begin with fresh lowering and comparison. Implement invalidation only after
   observable keys and values are covered by edit tests.
 - Do not choose Salsa or a custom incremental framework in this phase.
+- Preserve certainty: unresolved, ambiguous, platform-dependent or unsupported
+  cases return unknown rather than guessed declarations or types.
+- Keep equivalent TypeScript measurements separate from Rust-only behavior;
+  compare only workloads with the same corpus, inputs and query semantics.
+- Report logical owned capacity by subsystem separately from allocator usage,
+  resident memory and transient parse/build peaks.
 
 ## Ordered tasks
 
@@ -55,12 +61,59 @@ the production reference/default; this work does not alter bindings or routing.
 - [x] Benchmark indexing and representative file updates, removals and
   sustained sessions; report time and estimated retained capacity.
 
-### Checkpoint: workspace index with initial resolution
+### Phase 5: Measure retained and transient memory
+- [x] Break down owned capacity into syntax trees, body HIR, interned names,
+  semantic identities, indexes, source positions and cached results.
+- [x] Measure retained allocator usage and process RSS on NPSP; report source
+  text and steady indexed state separately. Peak load-state measurement remains
+  open.
+- [x] Find duplicated storage and quantify the largest candidate before
+  changing representation: repeated token/name spellings.
+- [x] Pack body spellings and use body-local IDs; measure the capacity and
+  indexing-time change on NPSP.
+
+### Phase 6: Expression HIR and conservative typing
+- [ ] Lower expression structure (names, member access, calls, literals,
+  construction, operators and assignments) with source positions separate.
+- [ ] Infer known types from literals, locals/parameters, declarations,
+  receivers and calls; preserve unknown/ambiguous results.
+- [ ] Add TypeScript-recorded differential cases for equivalent inference and
+  reference queries.
+
+### Phase 7: Semantic resolution
+- [ ] Add visibility/access-aware member queries and complete hierarchy queries
+  (descendants, subtype certainty and override families).
+- [ ] Resolve overloads by arity and known argument types, retaining candidates
+  where conversions or platform types make the answer uncertain.
+- [ ] Resolve generic and array/list type forms conservatively, including
+  substitution only where the source establishes it.
+
+### Phase 8: Dependency-aware incremental queries
+- [ ] Track typed dependencies (type, member signature, hierarchy, local/body)
+  rather than invalidating every lexical name match.
+- [ ] Add dependency-specific update/removal/layout tests and compare each edit
+  result with a fresh index/query.
+- [ ] Cache only measured repeated results; version and invalidate caches on
+  declaration and layout changes.
+
+### Phase 9: Comparable benchmarks and review
+- [ ] Extend corpus workloads to inference/member/overload queries, updates,
+  removals and sustained edits; report distributions and invalidation counts.
+- [ ] Measure equivalent TypeScript workspace/index and query workloads on the
+  same pinned corpus and host; state non-equivalent phases explicitly.
+- [ ] Re-measure memory and latency after each retained representation change.
+
+### Checkpoint: initial workspace index with name queries
 - [x] Rust tests and lint/format checks pass.
 - [x] Fixtures prove name lookup, ambiguity, visibility and incremental equals
   fresh.
 - [x] Benchmark command and representative inputs are in-repository.
 - [x] Production routing and current integration gates are unchanged.
+
+### Checkpoint: expression typing and overload selection
+- [ ] TypeScript-recorded behavior fixtures pass; unsupported cases stay unknown.
+- [ ] Full Rust workspace tests, formatting, Clippy and corpus checks pass.
+- [ ] Production routing and binding behavior remain unchanged.
 
 ## Risks
 
@@ -73,8 +126,9 @@ the production reference/default; this work does not alter bindings or routing.
 
 ## Open questions
 
-- Whether overload identity should remain ordinal or evolve to signature-based
-  identity after measuring edits and language behavior.
-- Whether normalized file keys should be owned here or supplied by workspace
-  integration.
-- Which semantic query group follows this lowering milestone.
+- Which retained representations dominate allocator usage after a detailed
+  breakdown, and whether compact arenas/IDs repay lookup and implementation
+  costs on representative corpora.
+- Which semantic result caches are worthwhile after query latency is measured.
+- How much Apex conversion/assignability behavior can be established without
+  Salesforce platform metadata; uncertain overloads must remain candidates.

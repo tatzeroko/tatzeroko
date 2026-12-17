@@ -6,6 +6,7 @@ use std::env;
 use std::fs;
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use tatzeroko_core::semantic::lower_file;
@@ -81,21 +82,23 @@ impl Workload {
     }
 
     fn body_edit(&self) -> (&str, String, String) {
-        let (path, source, offset, name) = self
-            .files
-            .iter()
-            .find_map(|(path, source)| {
-                let lowered = lower_file(path, source);
-                lowered.bodies.bodies.iter().find_map(|(key, body)| {
-                    let positions = lowered.bodies.positions.get(key)?;
-                    body.names
-                        .iter()
-                        .zip(&positions.name_offsets)
-                        .find(|(name, _)| name.name.len() > 2)
-                        .map(|(name, &offset)| (path, source, offset, name.name.clone()))
+        let (path, source, offset, name) =
+            self.files
+                .iter()
+                .find_map(|(path, source)| {
+                    let lowered = lower_file(path, source);
+                    lowered.bodies.bodies.iter().find_map(|(key, body)| {
+                        let positions = lowered.bodies.positions.get(key)?;
+                        body.names.iter().zip(&positions.name_offsets).find_map(
+                            |(name, &offset)| {
+                                let spelling = body.symbol_text(name.name)?;
+                                (spelling.len() > 2)
+                                    .then(|| (path, source, offset, spelling.to_owned()))
+                            },
+                        )
+                    })
                 })
-            })
-            .expect("corpus must contain a body with an identifier token");
+                .expect("corpus must contain a body with an identifier token");
         let byte = byte_offset_at_utf16(source, offset)
             .expect("body token offset must be a UTF-16 character boundary");
         let end = byte + name.len();
@@ -141,7 +144,9 @@ impl Workload {
         for body in index.body_keys() {
             if let Some(hir) = index.body_hir(&body) {
                 for token in &hir.tokens {
-                    *reference_counts.entry(token.text.clone()).or_default() += 1;
+                    if let Some(text) = hir.symbol_text(token.text) {
+                        *reference_counts.entry(text.to_owned()).or_default() += 1;
+                    }
                 }
             }
         }
@@ -227,13 +232,37 @@ fn byte_offset_at_utf16(text: &str, offset: u32) -> Option<usize> {
 
 fn report_memory(c: &mut Criterion) {
     let workload = Workload::load();
+    let baseline_process_memory = process_memory_snapshot();
     let mut index = workload.index();
+    let indexed_process_memory = process_memory_snapshot();
+    let memory = index.estimated_owned_capacity_breakdown();
     eprintln!(
-        "workspace corpus: {} files, {} types, {} bodies; estimated owned capacity: {} bytes",
+        "workspace corpus: {} files, {} types, {} bodies",
         workload.files.len(),
         index.snapshot().types.len(),
-        index.body_keys().len(),
-        index.estimated_owned_capacity_bytes()
+        index.body_keys().len()
+    );
+    eprintln!(
+        "estimated owned capacity (MiB): HIR {}, interned names {}, semantic identities {}, indexes {}, positions {}, retained syntax trees {}, cached results {}; total {}",
+        format_mib(memory.body_hir_bytes),
+        format_mib(memory.interned_name_bytes),
+        format_mib(memory.semantic_identity_bytes),
+        format_mib(memory.index_bytes),
+        format_mib(memory.source_position_bytes),
+        format_mib(memory.retained_syntax_tree_bytes),
+        format_mib(memory.cached_result_bytes),
+        format_mib(memory.total_bytes)
+    );
+    eprintln!(
+        "process memory before/after index: allocator live {:?}, RSS {:?} (process-wide deltas; includes benchmark runtime and loaded corpus text)",
+        delta_bytes(
+            baseline_process_memory.allocator_live_bytes,
+            indexed_process_memory.allocator_live_bytes
+        ),
+        delta_bytes(
+            baseline_process_memory.resident_bytes,
+            indexed_process_memory.resident_bytes
+        )
     );
     let (hub_path, hub_first, _) = workload.most_referenced_declaration();
     let mut hub_index = workload.index();
@@ -251,6 +280,53 @@ fn report_memory(c: &mut Criterion) {
     c.bench_function("workspace_corpus/build", |b| {
         b.iter(|| black_box(workload.index().snapshot()));
     });
+}
+
+fn format_mib(bytes: usize) -> String {
+    const MIB: usize = 1024 * 1024;
+    format!("{}.{:02}", bytes / MIB, (bytes % MIB) * 100 / MIB)
+}
+
+#[derive(Default)]
+struct ProcessMemorySnapshot {
+    allocator_live_bytes: Option<u64>,
+    resident_bytes: Option<u64>,
+}
+
+fn process_memory_snapshot() -> ProcessMemorySnapshot {
+    let pid = std::process::id().to_string();
+    let resident_bytes = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|output| output.trim().parse::<u64>().ok())
+        .map(|kilobytes| kilobytes * 1024);
+    let allocator_live_bytes = Command::new("heap")
+        .args(["-q", &pid])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|output| {
+            output
+                .lines()
+                .filter_map(|line| {
+                    let (_, sizes) = line.rsplit_once('(')?;
+                    let (bytes, _) = sizes.split_once(" bytes)")?;
+                    bytes.replace(',', "").parse::<u64>().ok()
+                })
+                .next_back()
+        });
+    ProcessMemorySnapshot {
+        allocator_live_bytes,
+        resident_bytes,
+    }
+}
+
+fn delta_bytes(before: Option<u64>, after: Option<u64>) -> Option<i64> {
+    Some(i64::try_from(after?).ok()? - i64::try_from(before?).ok()?)
 }
 
 fn repeated_queries(c: &mut Criterion) {

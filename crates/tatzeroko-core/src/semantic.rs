@@ -182,9 +182,13 @@ pub enum BodyKind {
 pub struct BodyToken {
     /// Syntax category, preserving distinctions such as identifiers and literals.
     pub kind: SyntaxKind,
-    /// Token spelling; Apex identifiers are normalized case-insensitively.
-    pub text: String,
+    /// Index of the interned spelling in [`BodyHir::symbols`].
+    pub text: BodySymbolId,
 }
+
+/// Body-local spelling identity, shared by tokens, name uses and locals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodySymbolId(u32);
 
 /// Position-free lexical body representation.
 ///
@@ -195,12 +199,25 @@ pub struct BodyToken {
 pub struct BodyHir {
     /// Non-trivia body tokens in source order.
     pub tokens: Vec<BodyToken>,
+    /// Unique token/name spellings packed into one owned UTF-8 string.
+    pub symbols: String,
+    /// UTF-8 byte ranges into `symbols`, indexed by [`BodySymbolId`].
+    pub symbol_ranges: Vec<(u32, u32)>,
     /// Lexical scopes in preorder; scope zero is the body root.
     pub scopes: Vec<BodyScope>,
     /// Name questions in source order, addressed by [`BodyOperation::ReadName`].
     pub names: Vec<BodyNameUse>,
     /// Ordered lexical operations over the scopes and name questions.
     pub operations: Vec<BodyOperation>,
+}
+
+impl BodyHir {
+    /// Text for a body-local interned symbol.
+    #[must_use]
+    pub fn symbol_text(&self, symbol: BodySymbolId) -> Option<&str> {
+        let &(start, end) = self.symbol_ranges.get(symbol.0 as usize)?;
+        self.symbols.get(start as usize..end as usize)
+    }
 }
 
 /// One lexical scope in a body.
@@ -216,7 +233,7 @@ pub struct BodyScope {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BodyLocal {
     /// Case-normalized local name.
-    pub name: String,
+    pub name: BodySymbolId,
     /// The scope that owns the binding.
     pub scope: u32,
     /// Whether this is a parameter or a body-local declaration.
@@ -238,7 +255,7 @@ pub enum BodyLocalKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BodyNameUse {
     /// Case-normalized name.
-    pub name: String,
+    pub name: BodySymbolId,
     /// Whether this is an unqualified value or an explicit receiver member.
     pub kind: BodyNameUseKind,
     /// Lexical scope in which the name is used.
@@ -659,6 +676,7 @@ fn lower_block(
         return None;
     }
     let mut tokens = Vec::new();
+    let mut symbols = BodySymbols::default();
     let mut token_offsets = Vec::new();
     let mut token = tree.token_at(start)?;
     while (token as usize) < tree.token_count() {
@@ -671,20 +689,23 @@ fn lower_block(
             let spelling = &text[token_start as usize..token_end as usize];
             tokens.push(BodyToken {
                 kind,
-                text: if kind == IDENT {
-                    spelling.to_ascii_lowercase()
-                } else {
-                    spelling.to_owned()
-                },
+                text: symbols.intern(spelling, kind == IDENT),
             });
             token_offsets.push(utf16.to_utf16(token_start));
         }
         token += 1;
     }
-    let structure = lower_body_structure(text, tree, utf16, block);
+    let structure = lower_body_structure(text, tree, utf16, block, &mut symbols);
+    let BodySymbols {
+        text: symbol_text,
+        ranges: symbol_ranges,
+        ids: _,
+    } = symbols;
     Some((
         BodyHir {
             tokens,
+            symbols: symbol_text,
+            symbol_ranges,
             scopes: structure.scopes,
             names: structure.names,
             operations: structure.operations,
@@ -695,6 +716,40 @@ fn lower_block(
             local_offsets: structure.local_offsets,
         },
     ))
+}
+
+#[derive(Default)]
+struct BodySymbols {
+    text: String,
+    ranges: Vec<(u32, u32)>,
+    ids: HashMap<String, BodySymbolId>,
+}
+
+impl BodySymbols {
+    fn intern(&mut self, spelling: &str, case_insensitive: bool) -> BodySymbolId {
+        if !case_insensitive && let Some(&symbol) = self.ids.get(spelling) {
+            return symbol;
+        }
+        let normalized = if case_insensitive {
+            spelling.to_ascii_lowercase()
+        } else {
+            spelling.to_owned()
+        };
+        if let Some(&symbol) = self.ids.get(&normalized) {
+            return symbol;
+        }
+        self.store(normalized)
+    }
+
+    fn store(&mut self, spelling: String) -> BodySymbolId {
+        let start = self.text.len() as u32;
+        self.text.push_str(&spelling);
+        let end = self.text.len() as u32;
+        let symbol = BodySymbolId(self.ranges.len() as u32);
+        self.ranges.push((start, end));
+        self.ids.insert(spelling, symbol);
+        symbol
+    }
 }
 
 struct LoweredBodyStructure {
@@ -710,6 +765,7 @@ fn lower_body_structure(
     tree: &Tree,
     utf16: &Utf16Map,
     root: NodeId,
+    symbols: &mut BodySymbols,
 ) -> LoweredBodyStructure {
     let mut scopes = vec![BodyScope::default()];
     let mut names = Vec::new();
@@ -724,6 +780,7 @@ fn lower_body_structure(
         &mut scopes,
         &mut operations,
         &mut local_offsets,
+        symbols,
     );
     visit_body_node(
         text,
@@ -737,6 +794,7 @@ fn lower_body_structure(
         &mut operations,
         &mut name_offsets,
         &mut local_offsets,
+        symbols,
     );
     LoweredBodyStructure {
         scopes,
@@ -760,6 +818,7 @@ fn visit_body_node(
     operations: &mut Vec<BodyOperation>,
     name_offsets: &mut Vec<u32>,
     local_offsets: &mut Vec<u32>,
+    symbols: &mut BodySymbols,
 ) {
     let kind = tree.node_kind[node as usize];
     let starts_scope = !is_root
@@ -784,11 +843,12 @@ fn visit_body_node(
         .flatten();
     if kind == NAME_REF
         && let Some((name, offset)) = direct_identifier(text, tree, utf16, node)
-        && !matches!(name.as_str(), "this" | "super")
+        && !name.eq_ignore_ascii_case("this")
+        && !name.eq_ignore_ascii_case("super")
     {
         let question = names.len() as u32;
         names.push(BodyNameUse {
-            name,
+            name: symbols.intern(name, true),
             kind: BodyNameUseKind::Value,
             scope,
             order: operations.len() as u32,
@@ -798,11 +858,11 @@ fn visit_body_node(
     }
     if kind == FIELD_EXPR
         && let Some((name, offset)) = direct_identifier(text, tree, utf16, node)
-        && name != "class"
+        && !name.eq_ignore_ascii_case("class")
     {
         let question = names.len() as u32;
         names.push(BodyNameUse {
-            name,
+            name: symbols.intern(name, true),
             kind: BodyNameUseKind::Member,
             scope,
             order: operations.len() as u32,
@@ -824,13 +884,14 @@ fn visit_body_node(
             operations,
             name_offsets,
             local_offsets,
+            symbols,
         );
     }
 
     if let Some((name, offset)) = declared_local {
         let local_index = scopes[scope as usize].locals.len() as u32;
         scopes[scope as usize].locals.push(BodyLocal {
-            name,
+            name: symbols.intern(name, true),
             scope,
             kind: BodyLocalKind::Variable,
             order: operations.len() as u32,
@@ -843,6 +904,7 @@ fn visit_body_node(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // The lowering inputs and output accumulators stay explicit.
 fn add_parameters_to_root(
     text: &str,
     tree: &Tree,
@@ -851,6 +913,7 @@ fn add_parameters_to_root(
     scopes: &mut [BodyScope],
     operations: &mut Vec<BodyOperation>,
     local_offsets: &mut Vec<u32>,
+    symbols: &mut BodySymbols,
 ) {
     let parent = tree.node_parent[root as usize];
     if parent == u32::MAX
@@ -876,7 +939,7 @@ fn add_parameters_to_root(
         };
         let local_index = scopes[0].locals.len() as u32;
         scopes[0].locals.push(BodyLocal {
-            name,
+            name: symbols.intern(name, true),
             scope: 0,
             kind: BodyLocalKind::Parameter,
             order: operations.len() as u32,
@@ -886,20 +949,17 @@ fn add_parameters_to_root(
     }
 }
 
-fn direct_identifier(
-    text: &str,
+fn direct_identifier<'a>(
+    text: &'a str,
     tree: &Tree,
     utf16: &Utf16Map,
     node: NodeId,
-) -> Option<(String, u32)> {
+) -> Option<(&'a str, u32)> {
     tree.direct_tokens(node)
         .find(|&token| tree.tok_kind[token as usize] == IDENT)
         .map(|token| {
             let (start, end) = tree.tok_range(token);
-            (
-                text[start as usize..end as usize].to_ascii_lowercase(),
-                utf16.to_utf16(start),
-            )
+            (&text[start as usize..end as usize], utf16.to_utf16(start))
         })
 }
 
@@ -1135,15 +1195,25 @@ mod tests {
         let body = lowered.bodies.bodies.values().next().unwrap();
 
         assert_eq!(body.scopes.len(), 2);
-        assert_eq!(body.scopes[0].locals[0].name, "x");
+        assert_eq!(body.symbol_text(body.scopes[0].locals[0].name), Some("x"));
         assert_eq!(body.scopes[1].parent, Some(0));
-        assert_eq!(body.scopes[1].locals[0].name, "y");
+        assert_eq!(body.symbol_text(body.scopes[1].locals[0].name), Some("y"));
         assert_eq!(
             body.names
                 .iter()
-                .map(|name| name.name.as_str())
+                .map(|name| body.symbol_text(name.name).unwrap())
                 .collect::<Vec<_>>(),
             ["x", "use", "y"]
+        );
+        assert_eq!(
+            body.tokens
+                .iter()
+                .filter(|token| body.symbol_text(token.text) == Some("x"))
+                .map(|token| token.text)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            1,
+            "repeated spellings share one body-local symbol identity"
         );
         assert!(
             body.operations
