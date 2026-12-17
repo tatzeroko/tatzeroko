@@ -130,6 +130,47 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("provides source method and constructor signatures", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Signatures.cls";
+		const markedSource =
+			"public class Library { public Library() {} public Library(Integer size, String label) {} private Library(Boolean hidden) {} " +
+			"public static String find(Integer count) { return ''; } public static String find(String query, Integer limit) { return ''; } private static String find(Boolean hidden) { return ''; } } " +
+			"public class Consumer { void run() { Library item = new Library(1, |); Library.find('x', |); } }";
+		const constructorOffset = markedSource.indexOf("|");
+		const methodOffset = markedSource.lastIndexOf("|") - 1;
+		const source = markedSource.replaceAll("|", "");
+		try {
+			workspace.updateFile(path, source);
+			const constructorHelp = workspace.signatureHelp(
+				path,
+				source,
+				constructorOffset,
+			);
+			expect(constructorHelp?.signatures.map(({ label }) => label)).toEqual([
+				"Library()",
+				"Library(Integer size, String label)",
+			]);
+			expect(constructorHelp?.activeParameter).toBe(1);
+			expect(constructorHelp?.activeSignature).toBe(1);
+			expect(constructorHelp?.signatures[1]?.parameters).toEqual([
+				[8, 20],
+				[22, 34],
+			]);
+
+			const method = workspace.signatureHelp(path, source, methodOffset);
+			expect(method?.signatures.map(({ label }) => label)).toEqual([
+				"String find(Integer count)",
+				"String find(String query, Integer limit)",
+			]);
+			expect(method?.activeParameter).toBe(1);
+			expect(method?.activeSignature).toBe(1);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves nested static receivers and constructed source types", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

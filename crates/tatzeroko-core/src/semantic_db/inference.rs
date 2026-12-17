@@ -19,7 +19,7 @@ enum ArgumentFit {
 }
 
 impl WorkspaceIndex {
-    fn resolve_receiver_owner(
+    pub(super) fn resolve_receiver_owner(
         &self,
         body: &BodyKey,
         receiver: usize,

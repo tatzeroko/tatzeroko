@@ -303,6 +303,22 @@ struct JsSoqlResolution {
     hover: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSemanticSignature {
+    label: String,
+    parameters: Vec<[u32; 2]>,
+    declaration: JsDefinitionLocation,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSignatureHelp {
+    signatures: Vec<JsSemanticSignature>,
+    active_signature: u32,
+    active_parameter: u32,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct JsMetadataField {
@@ -764,6 +780,46 @@ impl SemanticWorkspace {
         self.index
             .infer_expression_type_at(path, offset)
             .map(|value_type| value_type.written)
+    }
+
+    /// Resolves source signature help as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the result fails.
+    #[wasm_bindgen(js_name = signatureHelp)]
+    pub fn signature_help(
+        &self,
+        path: &str,
+        text: &str,
+        offset: u32,
+    ) -> Result<Option<String>, JsError> {
+        let Some(help) = self.index.signature_help_at(path, text, offset) else {
+            return Ok(None);
+        };
+        let help = JsSignatureHelp {
+            signatures: help
+                .signatures
+                .into_iter()
+                .map(|signature| JsSemanticSignature {
+                    label: signature.label,
+                    parameters: signature
+                        .parameters
+                        .into_iter()
+                        .map(|(start, end)| [start, end])
+                        .collect(),
+                    declaration: JsDefinitionLocation {
+                        file: signature.declaration.file,
+                        offset: signature.declaration.offset,
+                    },
+                })
+                .collect(),
+            active_signature: help.active_signature,
+            active_parameter: help.active_parameter,
+        };
+        serde_json::to_string(&help)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Finds a unique source definition at a UTF-16 offset as serialized JSON.

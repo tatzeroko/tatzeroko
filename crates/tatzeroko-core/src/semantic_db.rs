@@ -14,9 +14,11 @@ use crate::syntax::kinds::SyntaxKind::IDENT;
 
 mod inference;
 mod metadata;
+mod signatures;
 
 use metadata::MetadataIndex;
 pub use metadata::{ChildRelationship, MetadataField, MetadataObject};
+pub use signatures::{SemanticSignature, SignatureHelp};
 
 /// Workspace-local interned name identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

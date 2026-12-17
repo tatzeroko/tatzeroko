@@ -129,8 +129,10 @@ and production routing does not change.
   respecting local shadowing and rejecting instance methods through a type.
 - [x] Resolve nested dotted static receivers and constructed source types to
   declarations, matching TypeScript's type-target behavior for `new`.
-- [ ] Resolve constructor overload candidates for signature help and validate
-  access/argument compatibility from supported source rules.
+- [x] Present accessible declared constructor and source method overloads for
+  signature help through both bindings, with active-parameter fallback.
+- [ ] Select preferred signature by argument compatibility and cover
+  field-initializer calls and malformed edits.
 - [ ] Compose definition, hover, references, completion and signature help
   from shared semantic resolution and source-position indexes.
 - [ ] Differentially compare query results and malformed/incomplete edits with

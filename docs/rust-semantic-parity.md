@@ -28,30 +28,27 @@ sequence; it is not a parity claim.
 | References | `SemanticWorkspace.references` | **Partial** | Rust source references include locals and supported member/type uses; no SObject/SOQL/LWC cross-language links, and searches are workspace walks rather than cached indexes. |
 | Hover | `apexHover`, `templateHover` | **Partial** | SOQL object/field/relationship hover is backed by shared metadata and exposed through both bindings; source-signature and metadata provenance formatting remain open. |
 | Completion | `apexCompletion`, `nameItems`, SOQL and constructor-field paths | **Missing** | Rust provides position syntax only, not completion candidates/items. |
-| Signature help | `signatureHelp`, `callTargets` | **Missing** | Call position and active parameter are parsed, but no Rust signature query or overload presentation exists. |
+| Signature help | `signatureHelp`, `callTargets` | **Partial** | Rust now presents accessible source method and declared-constructor overloads through Node/WASM, including UTF-16 parameter ranges and active-parameter fallback. It does not yet select the preferred overload from typed arguments, and field initializers, platform signatures, complete access/context parity and malformed-edit differentials remain open. |
 | Incremental declarations/documents | `ApexIndex.update*`, open-document store | **Partial** | Rust has incremental file replacement, open-document parsing, body identities and conservative name-based invalidation. Resolved typed dependencies and fresh-query equivalence are open. |
 | LWC, templates, modules, labels | `LwcIndex`, `NamedIndex`, `LinkIndex`, semantic queries | **Deferred** | Outside the current Apex-first Rust sequence; include in the parity target only after the connected Apex/SObject/SOQL pipeline is established. |
-| Node/WASM experimental workspace | shared native API | **Partial** | Both expose the same limited source index, expression inference, definition and references; hover/completion/signature and metadata inputs are absent. |
+| Node/WASM experimental workspace | shared native API | **Partial** | Both expose source index, expression inference, definition, references, metadata/SOQL resolution and initial signature help. Hover and completion candidates are absent; signature selection and query coverage remain partial. |
 | Correctness differential suite | TypeScript tests and Apex corpora | **Partial** | `scripts/rust-semantic-differential.mjs` compares sampled source member-access definitions on the pinned Apex projects and reports parity categories. The initial run is recorded in `docs/rust-intelligence-engine.md`; metadata/SOQL and damaged-edit query comparisons remain open. |
 | Comparable performance and memory | TypeScript and Rust corpus harnesses | **Partial** | Rust has indexing/update and retained-capacity evidence. Equivalent semantic-query latency, TypeScript comparisons, RSS/peak workload measurements and query-result storage accounting are open. |
 
 ## Implementation order selected from the gaps
 
-1. Complete the source pipeline first: expression-child typing, overload
-   compatibility, nested/dotted receiver resolution, constructors, and shared
-   source member candidates.
-2. Add TypeScript-recorded cross-backend differential fixtures, including
-   incomplete edits and overload/visibility ambiguities.
-3. Add explicit host-fed Salesforce metadata facts, then compose SObject
-   relationships and SOQL places over the existing Rust position syntax.
-4. Compose definition, references, hover, completion and signature help over
-   shared results and expose one matching Node/WASM contract.
-5. Replace lexical-name invalidation with resolved dependency kinds only as
-   query dependencies become available; compare every edited workspace with a
-   fresh build.
-6. Extend the corpus harness to run equivalent TypeScript/Rust query and edit
-   workloads, report latency distributions, invalidation counts, retained
-   capacity, process RSS and peak memory. Keep non-equivalent measurements
+1. Establish the largest common query subset and comparative measurement
+   harness before changing the semantic model further. Require answer
+   equivalence for each timed operation.
+2. Complete source-call parity: typed preferred overload, constructors in every
+   supported call context, access/static edge cases, and shared hover/completion
+   candidates.
+3. Expand metadata precedence and SOQL semantics from host-fed, reproducible
+   facts; maintain conservative behavior where metadata is absent.
+4. Add typed dependencies as query consumers become measurable, and compare
+   incremental answers with fresh indexes.
+5. Extend equivalent corpus query/edit workloads, then decide whether a
+   structural change is justified by evidence. Keep non-equivalent results
    explicitly labeled.
 
 Production routing remains unchanged until the subsystem reliability gates in

@@ -804,6 +804,28 @@ pub struct JsSoqlResolution {
     pub hover: Option<String>,
 }
 
+/// One formatted source overload.
+#[napi(object)]
+pub struct JsSemanticSignature {
+    /// Display label.
+    pub label: String,
+    /// Parameter ranges in UTF-16 code units within `label`.
+    pub parameters: Vec<Vec<u32>>,
+    /// Source declaration name location.
+    pub declaration: JsDefinitionLocation,
+}
+
+/// Source signatures at a call.
+#[napi(object)]
+pub struct JsSignatureHelp {
+    /// Accessible source overloads.
+    pub signatures: Vec<JsSemanticSignature>,
+    /// Best-supported overload, or the first when unresolved.
+    pub active_signature: u32,
+    /// Zero-based parameter at the query offset.
+    pub active_parameter: u32,
+}
+
 /// A host-fed Salesforce metadata field.
 #[napi(object)]
 pub struct JsMetadataField {
@@ -918,6 +940,21 @@ impl SemanticWorkspace {
             .map(|value_type| value_type.written)
     }
 
+    /// Resolves source signature help using indexed semantics and current text.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn signature_help(
+        &self,
+        path: String,
+        text: String,
+        offset: u32,
+    ) -> Option<JsSignatureHelp> {
+        self.index
+            .signature_help_at(&path, &text, offset)
+            .map(js_signature_help)
+    }
+
     /// Finds a unique source definition at a UTF-16 offset.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
@@ -957,6 +994,26 @@ fn js_definition(location: DefinitionLocation) -> JsDefinitionLocation {
     JsDefinitionLocation {
         file: location.file,
         offset: location.offset,
+    }
+}
+
+fn js_signature_help(help: tatzeroko_core::semantic_db::SignatureHelp) -> JsSignatureHelp {
+    JsSignatureHelp {
+        signatures: help
+            .signatures
+            .into_iter()
+            .map(|signature| JsSemanticSignature {
+                label: signature.label,
+                parameters: signature
+                    .parameters
+                    .into_iter()
+                    .map(|(start, end)| vec![start, end])
+                    .collect(),
+                declaration: js_definition(signature.declaration),
+            })
+            .collect(),
+        active_signature: help.active_signature,
+        active_parameter: help.active_parameter,
     }
 }
 

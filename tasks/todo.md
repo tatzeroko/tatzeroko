@@ -32,6 +32,31 @@
 
 ## Active implementation sequence
 
+- [x] **Editor call intelligence (first slice):** declared constructor and
+  source method candidates/signature help through core, Node, WASM and native
+  conformance tests. Typed preferred overload and field-initializer support
+  remain open.
+- [ ] **Editor queries:** compose
+  source hover and completion from shared accessible member resolution.
+- [ ] **Source semantics:** complete expression-child typing, Apex conversions,
+  constructor access/argument checks, hierarchy/override queries, full
+  static-context and lexical-scope edge cases, and collection type forms.
+- [ ] **Metadata fidelity:** metadata project/namespace precedence, describe
+  relationships and fields, snapshot/provenance, polymorphic paths and
+  host-fed standard describe facts; retain unknown for unsupported facts.
+- [ ] **SOQL/editor composition:** complete bind typing, field/object/relationship
+  completion, SOQL hover/definition and differential checks through both
+  bindings.
+- [ ] **Incrementality:** typed dependencies for body, member-signature,
+  type/hierarchy and metadata changes; prove update/removal/layout results
+  equal fresh workspaces, then add caches only for measured repeated queries.
+- [ ] **Evidence:** broaden differential workloads to every implemented query
+  and damaged edit sequences; compare TypeScript/Rust index, query and edit
+  latency, invalidation, retained capacity, RSS and peak memory on pinned
+  corpora and identical hosts.
+- [ ] **Adoption gates:** preserve production routing while running native/WASM
+  lifecycle, failure, platform, corpus and editor coexistence gates; propose
+  routing separately only after decision 9 is satisfied.
 - [x] Inventory TypeScript semantic capabilities against Rust, classify each
   as implemented/partial/missing/deferred, and use the matrix to order batches
   (`docs/rust-semantic-parity.md`).

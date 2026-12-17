@@ -359,6 +359,12 @@ export type SemanticWorkspace = {
 	resolveSoqlPlace(place: SoqlPlace): SoqlResolution | undefined;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
 	inferExpressionType(path: string, offset: number): string | undefined;
+	/** Accessible source signatures at a call in current source text. */
+	signatureHelp(
+		path: string,
+		text: string,
+		offset: number,
+	): SignatureHelp | undefined;
 	/** Unique source declaration for a body identifier, or undefined if uncertain. */
 	definitionAt(path: string, offset: number): DefinitionLocation | undefined;
 	/** References to a unique local/member/type; undefined means unresolved. */
@@ -369,6 +375,21 @@ export type SemanticWorkspace = {
 	): ReadonlyArray<ReferenceLocation> | undefined;
 	/** Releases retained workspace state; required for WebAssembly. */
 	dispose(): void;
+};
+
+/** One source overload formatted for an editor. */
+export type SemanticSignature = {
+	readonly label: string;
+	/** Parameter ranges in UTF-16 code units within `label`. */
+	readonly parameters: ReadonlyArray<TextRange>;
+	readonly declaration: DefinitionLocation;
+};
+
+/** Source overloads and active argument at a call. */
+export type SignatureHelp = {
+	readonly signatures: ReadonlyArray<SemanticSignature>;
+	readonly activeSignature: number;
+	readonly activeParameter: number;
 };
 
 /** SOQL metadata hover and definition from the Rust workspace database. */
@@ -499,6 +520,11 @@ type AddonExports = {
 		removeMetadataObject(name: string): void;
 		resolveSoqlPlace(place: SoqlPlace): SoqlResolution | null;
 		inferExpressionType(path: string, offset: number): string | null;
+		signatureHelp(
+			path: string,
+			text: string,
+			offset: number,
+		): SignatureHelp | null;
 		definitionAt(path: string, offset: number): JsDefinitionLocation | null;
 		referencesAt(
 			path: string,
@@ -568,6 +594,11 @@ type WasmExports = {
 		removeMetadataObject(name: string): void;
 		resolveSoqlPlace(place: string): string | undefined;
 		inferExpressionType(path: string, offset: number): string | undefined;
+		signatureHelp(
+			path: string,
+			text: string,
+			offset: number,
+		): string | undefined;
 		definitionAt(path: string, offset: number): string | undefined;
 		referencesAt(
 			path: string,
@@ -652,6 +683,8 @@ export function loadBackend(
 					},
 					inferExpressionType: (path, offset) =>
 						workspace.inferExpressionType(path, offset) ?? undefined,
+					signatureHelp: (path, text, offset) =>
+						workspace.signatureHelp(path, text, offset) ?? undefined,
 					definitionAt: (path, offset) =>
 						workspace.definitionAt(path, offset) ?? undefined,
 					referencesAt: (path, offset, includeDeclaration = true) =>
@@ -768,6 +801,12 @@ export function loadBackend(
 				},
 				inferExpressionType: (path, offset) =>
 					workspace.inferExpressionType(path, offset),
+				signatureHelp: (path, text, offset) => {
+					const help = workspace.signatureHelp(path, text, offset);
+					return help === undefined
+						? undefined
+						: (JSON.parse(help) as SignatureHelp);
+				},
 				definitionAt: (path, offset) => {
 					const definition = workspace.definitionAt(path, offset);
 					return definition === undefined

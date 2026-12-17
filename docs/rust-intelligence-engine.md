@@ -186,6 +186,12 @@ resolution behavior.
   receiver member uses when resolution is unique. Ambiguous symbols remain
   unknown. Search currently walks lowered body names across the indexed
   workspace; no result cache is retained.
+- `signature_help_at` uses the shared source index to present accessible
+  declared constructors and source method overloads at parsed calls. Node and
+  WASM expose the same result shape and UTF-16 parameter label ranges.
+  Selection currently falls back to the first overload with a parameter at the
+  active position; argument-type-based preferred selection, field initializers,
+  platform signatures and full malformed-edit coverage remain open.
 - Body dependencies are conservative lexical identifier mentions, not resolved
   references. A declaration-name change invalidates bodies mentioning that
   name, including formerly missing names; a layout change invalidates every
