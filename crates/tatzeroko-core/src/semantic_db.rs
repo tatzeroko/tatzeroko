@@ -2055,12 +2055,16 @@ mod tests {
     fn generic_collections_and_platform_string_methods_propagate_types() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Collections.cls";
-        let source = "class Collections { Account first(List<Account> records) { return records.get(0); } Integer size(String label) { return label.length(); } }";
+        let source = "class Collections { Account first(List<Account> records) { return records.get(0); } Account at(List<Account> records) { return records[0]; } Account value(Map<Id, Account> records, Id key) { return records[key]; } Integer size(String label) { return label.length(); } }";
         index.update_file(file, source);
         let bodies = index.body_keys();
         let first = bodies.iter().find(|body| body.name == "first").unwrap();
+        let at = bodies.iter().find(|body| body.name == "at").unwrap();
+        let value = bodies.iter().find(|body| body.name == "value").unwrap();
         let size = bodies.iter().find(|body| body.name == "size").unwrap();
         let get = source.find("get(0").unwrap() as u32;
+        let index_access = source.find("records[0").unwrap() as u32;
+        let map_access = source.find("records[key").unwrap() as u32;
         let length = source.find("length()").unwrap() as u32;
 
         assert_eq!(
@@ -2073,6 +2077,18 @@ mod tests {
             index.infer_expression_type(size, length),
             Some(TypeRef {
                 written: "Integer".to_owned()
+            })
+        );
+        assert_eq!(
+            index.infer_expression_type(at, index_access),
+            Some(TypeRef {
+                written: "Account".to_owned()
+            })
+        );
+        assert_eq!(
+            index.infer_expression_type(value, map_access),
+            Some(TypeRef {
+                written: "Account".to_owned()
             })
         );
     }

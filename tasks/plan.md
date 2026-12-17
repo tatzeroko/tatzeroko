@@ -79,7 +79,7 @@ reference/default; bindings and routing do not change during this work.
 - [x] Infer literal, local, arithmetic, comparison, assignment, ternary,
   inherited-source-member, exact-argument overload, selected collection and
   selected platform-string call types; return unknown for ambiguity.
-- [ ] Complete expression coverage for construction, indexing, casts,
+- [ ] Complete expression coverage for construction, casts,
   assignments and malformed/incomplete constructs; preserve separate positions.
 - [ ] Extend type propagation to full generic substitution, source/platform
   conversions, and metadata-backed Salesforce types.

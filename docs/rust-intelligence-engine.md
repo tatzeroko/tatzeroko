@@ -119,11 +119,11 @@ native/WASM adoption point for each subsystem.
   nearest declarations by signature. `resolve_body_name` prefers visible
   locals, then source members, then source types. It does not infer explicit
   access modifiers or complete Apex conversion behavior. `infer_expression_type`
-  handles literals, declared locals/parameters, selected operators and
+  handles literals, declared locals/parameters, collection indexing, selected operators and
   conditionals, uniquely resolved source members (including inherited ones),
   overloads selected by arity and exact known argument types, and a small
   explicit set of collection and String methods. It does not yet handle
-  construction, indexing, casts, broad generic substitution, custom platform
+  construction, casts, broad generic substitution, custom platform
   APIs, or metadata-backed SObjects. Unresolved or ambiguous cases return no
   type; equal-best type candidates remain ambiguous.
 - Body dependencies are conservative lexical identifier mentions, not resolved

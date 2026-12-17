@@ -5,8 +5,8 @@ use super::{
     split_type_arguments,
 };
 use crate::syntax::kinds::SyntaxKind::{
-    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, FIELD_EXPR, IDENT, LITERAL, NAME_REF, PAREN_EXPR,
-    TERNARY_EXPR,
+    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL, NAME_REF,
+    PAREN_EXPR, TERNARY_EXPR,
 };
 
 const MAX_INFERENCE_DEPTH: usize = 128;
@@ -38,7 +38,7 @@ impl WorkspaceIndex {
                 .map(|parent| parent as usize)
         })
         .find(|&index| {
-            hir.expressions[index].kind == CALL_EXPR
+            matches!(hir.expressions[index].kind, CALL_EXPR | INDEX_EXPR)
                 && positions.expression_ranges[index].0 <= offset
                 && offset < positions.expression_ranges[index].1
         })
@@ -101,6 +101,7 @@ impl WorkspaceIndex {
             PAREN_EXPR => children.into_iter().find_map(child_type),
             FIELD_EXPR => self.infer_field_type(body, &children, start, end, depth),
             CALL_EXPR => self.infer_call_type(body, &children, start, end, depth),
+            INDEX_EXPR => self.infer_index_type(body, &children, depth),
             ASSIGN_EXPR => children.last().copied().and_then(child_type),
             TERNARY_EXPR => {
                 let then_type = child_type(*children.get(1)?)?;
@@ -275,6 +276,29 @@ impl WorkspaceIndex {
             return None;
         };
         candidate.member.value_type.clone()
+    }
+
+    fn infer_index_type(
+        &self,
+        body: &BodyKey,
+        children: &[usize],
+        depth: usize,
+    ) -> Option<TypeRef> {
+        let receiver = self.infer_expression_node(body, *children.first()?, depth + 1)?;
+        let (base, arguments) = split_generic_type(&receiver.written);
+        let result = match (base.to_ascii_lowercase().as_str(), arguments.as_slice()) {
+            ("list" | "set", [element]) => *element,
+            ("map", [_, value]) => *value,
+            _ if receiver.written.ends_with("[]") => {
+                return Some(TypeRef {
+                    written: receiver.written[..receiver.written.len() - 2].to_owned(),
+                });
+            }
+            _ => return None,
+        };
+        Some(TypeRef {
+            written: result.to_owned(),
+        })
     }
 
     fn body_name_in_range(
