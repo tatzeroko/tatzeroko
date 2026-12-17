@@ -10,7 +10,11 @@ import {
 } from "../metadata/sobject-index";
 
 /** Names the shapes file declares itself, which no shape may take. */
-const RESERVED_SHAPE_NAMES = new Set(["SObjectRecord", "ApexWire"]);
+const RESERVED_SHAPE_NAMES = new Set([
+	"SObjectRecord",
+	"ApexWire",
+	"ApexWireResult",
+]);
 
 /** TypeScript for Apex's built-in types, by lower-case Apex name. */
 const PRIMITIVES = new Map([
