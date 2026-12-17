@@ -1788,6 +1788,7 @@ fn source_position_capacity(index: &WorkspaceIndex) -> usize {
 
 fn type_item_capacity_bytes(item: &TypeItem) -> usize {
     item.key.file.capacity()
+        + item.name.capacity()
         + item.key.qualified_name.capacity() * size_of::<String>()
         + item
             .key
@@ -1807,6 +1808,7 @@ fn type_item_capacity_bytes(item: &TypeItem) -> usize {
             .iter()
             .map(|member| {
                 member_key_capacity_bytes(&member.key)
+                    + member.name.capacity()
                     + member.params.capacity() * size_of::<(String, crate::semantic::TypeRef)>()
                     + member
                         .params

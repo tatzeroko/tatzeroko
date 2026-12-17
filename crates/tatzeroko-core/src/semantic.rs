@@ -82,6 +82,8 @@ pub struct TypeRef {
 pub struct MemberItem {
     /// Stable identity within the file.
     pub key: MemberKey,
+    /// Original spelling of the declaration name.
+    pub name: String,
     /// Declared result/field type, absent for constructors and enum values.
     pub value_type: Option<TypeRef>,
     /// Parameter names and types in declaration order.
@@ -97,6 +99,8 @@ pub struct MemberItem {
 pub struct TypeItem {
     /// Stable identity within the workspace.
     pub key: TypeKey,
+    /// Original spelling of the type name.
+    pub name: String,
     /// Declaration category.
     pub kind: TypeKind,
     /// Supertype names as written, without resolution.
@@ -379,9 +383,9 @@ pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
                     .positions
                     .members
                     .insert(member_key.clone(), member.offset);
-
                 MemberItem {
                     key: member_key,
+                    name: member.name.clone(),
                     value_type: (!member.type_name.is_empty()).then(|| TypeRef {
                         written: member.type_name.clone(),
                     }),
@@ -390,7 +394,7 @@ pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
                         .iter()
                         .map(|param| {
                             (
-                                param.name.to_ascii_lowercase(),
+                                param.name.clone(),
                                 TypeRef {
                                     written: param.type_name.clone(),
                                 },
@@ -413,6 +417,7 @@ pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
             .insert(key.clone(), fact_type.offset);
         lowered.items.types.push(TypeItem {
             key,
+            name: fact_type.name.clone(),
             kind: type_kind(fact_type.kind),
             super_types: fact_type
                 .super_types
@@ -1296,6 +1301,18 @@ mod tests {
 
         assert_eq!(compact.items, moved.items);
         assert_ne!(compact.positions, moved.positions);
+    }
+
+    #[test]
+    fn declarations_preserve_original_type_member_and_parameter_spellings() {
+        let lowered = lower("class OrderBook { void Save(Integer itemCount) {} }");
+        let item = &lowered.items.types[0];
+        let member = &item.members[0];
+
+        assert_eq!(item.name, "OrderBook");
+        assert_eq!(member.name, "Save");
+        assert_eq!(member.key.name, "save");
+        assert_eq!(member.params[0].0, "itemCount");
     }
 
     #[test]
