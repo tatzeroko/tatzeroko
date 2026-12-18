@@ -3911,6 +3911,34 @@ mod tests {
     }
 
     #[test]
+    fn definition_query_prefers_a_field_shadowing_a_nested_type() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/ShadowedType.cls";
+        let source = "class Outer { public Configuration Configuration { get; private set; } public class Configuration { public Boolean Flag { get; private set; } } public void run() { Boolean value = Configuration.Flag; } }";
+        index.update_file(file, source);
+
+        let reference_offset = source.rfind("Flag").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, reference_offset),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("Flag").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_leaves_a_shadowing_field_with_unknown_type_unanswered() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/ShadowUnknownType.cls";
+        let source = "class Outer { public Mystery Configuration { get; private set; } public class Configuration { public Boolean Flag { get; private set; } } public void run() { Boolean value = Configuration.Flag; } }";
+        index.update_file(file, source);
+
+        let reference_offset = source.rfind("Flag").unwrap() as u32;
+        assert_eq!(index.definition_at(file, reference_offset), None);
+    }
+
+    #[test]
     fn definition_query_resolves_nested_types_in_declaration_signatures() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/SignatureNested.cls";

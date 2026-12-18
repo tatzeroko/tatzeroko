@@ -68,6 +68,40 @@ impl WorkspaceIndex {
                 .iter()
                 .position(|offset| *offset == first_offset);
             if local_question.is_none_or(|question| self.resolve_local(body, question).is_none()) {
+                // In value position a field or property member of the
+                // enclosing owner shadows a same-named type: a bare
+                // `Configuration` receiver reads the property's declared
+                // type, not a nested `Configuration` class. Methods and
+                // constructors are not receivers. A shadowing member whose
+                // declared type does not resolve to exactly one type leaves
+                // the question unanswered rather than falling back to the
+                // type reading.
+                if !name.contains('.') {
+                    let shadowing = self
+                        .resolve_members(&body.owner, &name)
+                        .into_iter()
+                        .find(|resolution| {
+                            matches!(
+                                resolution.member.key.kind,
+                                MemberKind::Field | MemberKind::Property
+                            )
+                        });
+                    if let Some(resolution) = shadowing {
+                        let owner =
+                            resolution.member.value_type.as_ref().and_then(|value_type| {
+                                let types = self.resolve_type(
+                                    &resolution.owner.file,
+                                    Some(&resolution.owner),
+                                    &value_type.written,
+                                );
+                                let [owner] = types.as_slice() else {
+                                    return None;
+                                };
+                                Some(owner.key.clone())
+                            });
+                        return owner.map(|owner| (owner, false));
+                    }
+                }
                 let types = self.resolve_type(&body.owner.file, Some(&body.owner), &name);
                 if let [owner] = types.as_slice() {
                     return Some((owner.key.clone(), true));
