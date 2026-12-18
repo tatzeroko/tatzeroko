@@ -45,15 +45,22 @@ export const rustLayout = (model: WorkspaceModel): NativeWorkspaceLayout => ({
 
 export const snapshotObjects = (
 	snapshot: SchemaSnapshot,
-): ReadonlyArray<NativeMetadataObject> =>
-	snapshot.objects.map((object) => ({
+): ReadonlyArray<NativeMetadataObject> => {
+	const objectsByName = new Map(
+		snapshot.objects.map((object) => [object.name.toLowerCase(), object]),
+	);
+
+	return snapshot.objects.map((object) => ({
 		name: object.name,
 		file: snapshot.origin.file,
 		offset: 0,
 		...(object.childRelationships
 			? {
 					childRelationships: object.childRelationships.flatMap((child) => {
-						const field = object.fields.find(
+						const childObject = objectsByName.get(
+							child.childObject.toLowerCase(),
+						);
+						const field = childObject?.fields.find(
 							(candidate) => candidate.name === child.field,
 						);
 						return field
@@ -81,6 +88,7 @@ export const snapshotObjects = (
 			offset: field.offset,
 		})),
 	}));
+};
 
 export const updateRustFile = (
 	state: WorkspaceState,

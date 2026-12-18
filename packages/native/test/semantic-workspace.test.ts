@@ -555,7 +555,11 @@ describe.each<BackendKind>([
 	it("resolves explicit describe child relationships without child fields", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Query { void run() { [SELECT (SELECT Id FROM Co) FROM Account]; } }";
 		try {
+			workspace.updateFile(path, source);
 			workspace.updateMetadataObject({
 				name: "Account",
 				fields: [],
@@ -583,6 +587,12 @@ describe.each<BackendKind>([
 				},
 				hover:
 					"`Contacts`: `Contact` records whose `AccountId` is this `Account`",
+			});
+			const offset = source.lastIndexOf("Co") + 2;
+			expect(workspace.completionAt(path, source, offset)).toEqual({
+				context: "soql-object",
+				replace: [offset - 2, offset],
+				items: [{ label: "Contacts", kind: "relationship" }],
 			});
 		} finally {
 			workspace.dispose();
