@@ -370,7 +370,11 @@ describe.each<BackendKind>([
 		const source =
 			"class Platform { Datetime now() { return System.now(); } " +
 			"String text() { return String.valueOf(1).trim(); } " +
-			"Date next() { return Date.today().addDays(1); } }";
+			"Date next() { return Date.today().addDays(1); } " +
+			"Boolean test() { return System.isRunningTest(); } " +
+			"Integer cpu() { return System.getCpuTime(); } " +
+			"String request() { return System.getRequestId(); } " +
+			"Blob decoded() { return EncodingUtil.base64Decode('x'); } }";
 		try {
 			workspace.updateFile(path, source);
 			expect(
@@ -382,6 +386,30 @@ describe.each<BackendKind>([
 			expect(
 				workspace.inferExpressionType(path, source.indexOf("Date.today")),
 			).toBe("Date");
+			expect(
+				workspace.inferExpressionType(
+					path,
+					source.indexOf("System.isRunningTest"),
+				),
+			).toBe("Boolean");
+			expect(
+				workspace.inferExpressionType(
+					path,
+					source.indexOf("System.getCpuTime"),
+				),
+			).toBe("Integer");
+			expect(
+				workspace.inferExpressionType(
+					path,
+					source.indexOf("System.getRequestId"),
+				),
+			).toBe("String");
+			expect(
+				workspace.inferExpressionType(
+					path,
+					source.indexOf("EncodingUtil.base64Decode"),
+				),
+			).toBe("Blob");
 		} finally {
 			workspace.dispose();
 		}

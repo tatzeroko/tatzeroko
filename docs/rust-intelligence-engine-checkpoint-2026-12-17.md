@@ -76,6 +76,11 @@ All eight runs selected their requested backend and reported zero Rust
 fallbacks. Unsupported-request frequencies were reported separately rather
 than treated as parity answers.
 
+The platform catalog also gained conservative return typing for common
+execution-context, governor-limit, request/transaction identity and
+`EncodingUtil` calls. Core and native/WASM semantic-workspace tests cover the
+new forms; no platform declaration or completion location is fabricated.
+
 ## Answer-verified benchmark
 
 `scripts/rust-semantic-benchmark.mjs` times only source-definition positions

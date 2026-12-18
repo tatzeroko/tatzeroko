@@ -15,9 +15,32 @@ pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Op
         ("system", "now", 0) => "Datetime",
         ("system", "today", 0) => "Date",
         ("system", "currenttimemillis", 0) => "Long",
+        (
+            "system",
+            "isbatch" | "isfuture" | "isqueuable" | "isscheduled" | "istest" | "isrunningtest"
+            | "issandbox",
+            0,
+        ) => "Boolean",
+        (
+            "system",
+            "getcputime"
+            | "getlimitqueries"
+            | "getlimitquerylocatorrows"
+            | "getlimitdmlstatements"
+            | "getlimitdmlrows"
+            | "getlimitcallouts"
+            | "getlimitfuturecalls"
+            | "getlimitqueuablejobs"
+            | "getlimitheapheadroom"
+            | "getlimitlongrunningscript",
+            0,
+        ) => "Integer",
+        ("system", "getrequestid" | "gettransactionid", 0) => "String",
         ("math", "random", 0) => "Double",
         ("json", "serialize" | "serializepretty", 1) => "String",
         ("json", "deserializeuntyped", 1) => "Object",
+        ("encodingutil", "base64encode" | "urlencode", 1..=2) => "String",
+        ("encodingutil", "base64decode", 1) => "Blob",
         ("id", "valueof", 1) => "Id",
         ("integer", "valueof", 1) => "Integer",
         ("long", "valueof", 1) => "Long",

@@ -1311,6 +1311,39 @@ mod overload_tests {
     }
 
     #[test]
+    fn platform_context_and_encoding_calls_propagate_types() {
+        let file = "/workspace/PlatformContext.cls";
+        let source = "class PlatformContext { Boolean test() { return System.isRunningTest(); } Integer cpu() { return System.getCpuTime(); } String request() { return System.getRequestId(); } Blob decoded() { return EncodingUtil.base64Decode('x'); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+
+        for (method, spelling, expected) in [
+            ("test", "System.isRunningTest", "Boolean"),
+            ("cpu", "System.getCpuTime", "Integer"),
+            ("request", "System.getRequestId", "String"),
+            ("decoded", "EncodingUtil.base64Decode", "Blob"),
+        ] {
+            let body = index
+                .body_keys()
+                .into_iter()
+                .find(|body| body.name == method)
+                .unwrap();
+            assert_eq!(
+                index.infer_expression_type(&body, source.find(spelling).unwrap() as u32),
+                Some(TypeRef {
+                    written: expected.to_owned(),
+                }),
+                "{method} should retain its platform return type"
+            );
+        }
+    }
+
+    #[test]
     fn explicit_casts_preserve_qualified_source_type_names() {
         let file = "/workspace/Casts.cls";
         let source = "class Outer { interface Inner {} } class Casts { Outer.Inner cast(Object value) { return (Outer.Inner) value; } }";
