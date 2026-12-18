@@ -62,6 +62,20 @@ fallbacks. Native/WASM initialization measured 1,429/743 ms, semantic edits
 513.0/514.9 MB; duplicate TypeScript Apex indexing remains enabled, so these
 are migration measurements rather than a claim of final host memory.
 
+The equivalent four-corpus run also covered the smaller and multi-project
+workloads:
+
+| Corpus | Files | Init ms native/WASM | Semantic edit ms native/WASM | Sustained median ms native/WASM | Retained Rust MB native/WASM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| apex-recipes | 142 | 108/107 | 7.9/15.2 | 0.020/0.035 | 9.0/6.8 |
+| fflib-apex-common | 31 | 21/36 | 9.7/20.8 | 0.203/0.446 | 8.2/6.3 |
+| NebulaLogger | 245 | 837/837 | 388.8/713.2 | 0.010/0.015 | 53.1/40.8 |
+| NPSP | 1,070 | 676/871 | 67.7/197.8 | 0.047/0.080 | 174.7/137.0 |
+
+All eight runs selected their requested backend and reported zero Rust
+fallbacks. Unsupported-request frequencies were reported separately rather
+than treated as parity answers.
+
 ## Answer-verified benchmark
 
 `scripts/rust-semantic-benchmark.mjs` times only source-definition positions
