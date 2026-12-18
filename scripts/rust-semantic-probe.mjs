@@ -9,24 +9,33 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rustWorkspaceLayout } from "./rust-semantic-workspace.mjs";
+import {
+	rustMetadataObjects,
+	rustWorkspaceLayout,
+} from "./rust-semantic-workspace.mjs";
 
 const repositoryRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"..",
 );
 const corpusName = process.argv[2] ?? "fflib-apex-common";
-const reportPath = path.resolve(process.argv[3] ?? "artifacts/rust-semantic-differential.json");
+const reportPath = path.resolve(
+	process.argv[3] ?? "artifacts/rust-semantic-differential.json",
+);
 const category = process.argv[4] ?? "tsOnly";
 
 const require = createRequire(import.meta.url);
 const core = require(path.join(repositoryRoot, "packages/core/dist/index.js"));
-const native = require(path.join(repositoryRoot, "packages/native/dist/index.js"));
+const native = require(
+	path.join(repositoryRoot, "packages/native/dist/index.js"),
+);
 const backend = native.loadBackend("native");
 
 const report = JSON.parse(readFileSync(reportPath, "utf8"));
 // An explicit JSON list of {file, offset} pairs probes arbitrary positions.
-const corpusReport = Array.isArray(report) ? undefined : report.corpora[corpusName];
+const corpusReport = Array.isArray(report)
+	? undefined
+	: report.corpora[corpusName];
 if (!Array.isArray(report) && !corpusReport) {
 	throw new Error(`no corpus ${corpusName} in ${reportPath}`);
 }
@@ -49,15 +58,25 @@ for (const file of [...scan.apexFiles, ...scan.sobjectFiles].sort()) {
 }
 
 const projectRoot = scan.model.projects[0]?.root ?? root;
-const rust = backend.createSemanticWorkspace(projectRoot, rustWorkspaceLayout(scan.model));
+const rust = backend.createSemanticWorkspace(
+	projectRoot,
+	rustWorkspaceLayout(scan.model),
+);
 for (const [file, text] of sourceTexts) {
 	if (file.endsWith(".cls") || file.endsWith(".trigger")) {
 		rust.updateFile(file, text);
 	}
 }
+for (const object of rustMetadataObjects(
+	scan.sobjectFiles.map((file) => ({ file, text: sourceTexts.get(file) })),
+)) {
+	rust.updateMetadataObject(object);
+}
 
 const shape = (definition) =>
-	definition ? `${path.basename(definition.file)}:${definition.offset}` : "none";
+	definition
+		? `${path.basename(definition.file)}:${definition.offset}`
+		: "none";
 
 try {
 	for (const example of examples) {

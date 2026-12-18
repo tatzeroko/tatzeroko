@@ -4,8 +4,8 @@
 //
 //   node scripts/rust-semantic-differential.mjs [.corpora] [report.json]
 //
-// Both engines receive the scanned project/package layout. Metadata is still
-// omitted from this source-definition workload.
+// Both engines receive the scanned project/package layout and the source
+// metadata objects and fields the scan finds.
 import { execFileSync } from "node:child_process";
 import {
 	existsSync,
@@ -17,7 +17,10 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rustWorkspaceLayout } from "./rust-semantic-workspace.mjs";
+import {
+	rustMetadataObjects,
+	rustWorkspaceLayout,
+} from "./rust-semantic-workspace.mjs";
 
 const repositoryRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
@@ -239,6 +242,11 @@ async function compareCorpus(core, backend, root) {
 	for (const file of sourceFiles) {
 		rust.updateFile(file, sourceTexts.get(file));
 	}
+	for (const object of rustMetadataObjects(
+		scan.sobjectFiles.map((file) => ({ file, text: sourceTexts.get(file) })),
+	)) {
+		rust.updateMetadataObject(object);
+	}
 
 	const counts = emptyCounts();
 	const byCorpus = [];
@@ -417,7 +425,7 @@ const report = {
 	node: process.version,
 	platform: `${process.platform}-${process.arch}`,
 	engineScope:
-		"Source member-access definitions only; both engines receive the host-scanned project/package layout; metadata facts are not yet ingested by this harness.",
+		"Source member-access definitions only; both engines receive the host-scanned project/package layout and the source-metadata objects and fields parsed from the scanned sobject files.",
 	querySampling: `Up to ${MAX_QUERIES_PER_FILE} evenly spaced TypeScript member-access positions per Apex file.`,
 	corpora: {},
 };

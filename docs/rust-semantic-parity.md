@@ -32,7 +32,7 @@ sequence; it is not a parity claim.
 | Incremental declarations/documents | `ApexIndex.update*`, open-document store | **Partial** | Rust has incremental file replacement, open-document parsing, body identities, typed source/member/name/metadata dependencies, fresh-query equivalence tests, and native/WASM invalidation statistics. Broader malformed-edit and production adoption work remains open. |
 | LWC, templates, modules, labels | `LwcIndex`, `NamedIndex`, `LinkIndex`, semantic queries | **Deferred** | Outside the current Apex-first Rust sequence; include in the parity target only after the connected Apex/SObject/SOQL pipeline is established. |
 | Node/WASM experimental workspace | shared native API | **Partial** | Both expose source index, expression inference, definition, references, source hover, metadata/SOQL resolution, signature help and metadata/source completion. Richer metadata provenance and malformed-query coverage remain partial. |
-| Correctness differential suite | TypeScript tests and Apex corpora | **Partial** | `scripts/rust-semantic-differential.mjs` compares sampled source member-access definitions; the refreshed artifact `artifacts/rust-semantic-differential-after-receiver-fixes.json` records 15,857 exact, 3,582 TypeScript-only, 19 conflicting, 95 TypeScript-ambiguous and 2 Rust-only answers across 47,525 queries. The remaining TypeScript-only classifications are 2,794 platform/metadata, 739 nested-type/enum/static, 48 receiver-inference/scope and 1 source-member/inheritance case; the 19 conflicts are 18 nested-type/enum/static and 1 platform/metadata. Declaration-signature type references now use the shared Rust resolver. This classification is evidence-guiding and does not assert that a TypeScript-only platform answer is correct. `scripts/rust-semantic-operations.mjs` compares definitions, references, signature help, SOQL completion, SOQL hover and metadata definitions; `scripts/rust-semantic-edit-differential.mjs` compares source/metadata edits with fresh Rust workspaces and TypeScript; `scripts/rust-semantic-probe.mjs` probes a targeted list of positions against both engines for triaging individual shapes. Broader corpus query sampling and damaged-edit coverage remain open. |
+| Correctness differential suite | TypeScript tests and Apex corpora | **Partial** | `scripts/rust-semantic-differential.mjs` compares sampled source member-access definitions; both engines receive the scanned layout and the source-metadata objects and fields parsed from the corpus sobject files. The artifact `artifacts/rust-semantic-differential-with-source-metadata.json` records 18,160 exact, 1,279 TypeScript-only, 19 conflicting, 95 TypeScript-ambiguous and 2 Rust-only answers across 47,525 queries. The remaining TypeScript-only classifications are 739 nested-type/enum/static, 491 platform/metadata, 48 receiver-inference/scope and 1 source-member/inheritance case; the 19 conflicts are 18 nested-type/enum/static and 1 platform/metadata. Declaration-signature type references now use the shared Rust resolver. This classification is evidence-guiding and does not assert that a TypeScript-only platform answer is correct. `scripts/rust-semantic-operations.mjs` compares definitions, references, signature help, SOQL completion, SOQL hover and metadata definitions; `scripts/rust-semantic-edit-differential.mjs` compares source/metadata edits with fresh Rust workspaces and TypeScript; `scripts/rust-semantic-probe.mjs` probes a targeted list of positions against both engines for triaging individual shapes. Broader corpus query sampling and damaged-edit coverage remain open. |
 | Comparable performance and memory | TypeScript and Rust corpus harnesses | **Partial** | `scripts/rust-semantic-benchmark.mjs` checks exact TypeScript/Rust definition answers before timing a shared sampled subset on all four pinned corpora. Warm queries, position-only edits, sustained edits, retained Rust capacity and process peak RSS are measured; see the 2026-12-17 checkpoint. Indexing remains slower in this harness, workload coverage is narrow, and these are single-host measurements rather than production evidence. |
 
 ## Implementation order selected from the gaps
@@ -43,12 +43,12 @@ sequence; it is not a parity claim.
    comparisons remain open.
 2. Use the classified source-definition evidence before expanding platform
    support. Across 47,525 queries, the reproducible heuristic groups the
-   non-exact, non-both-unresolved observations as 3,268 nested-type/enum/static
-   syntax, 2,844 platform/metadata, 229 receiver-inference/scope and 1 source
-   member/inheritance. These are prioritisation signals, not correctness
-   proofs; the report contains 9,215 TypeScript-only answers and 26 differing
-   answers, and TypeScript is not treated as authoritative for unresolved
-   platform APIs.
+   1,279 TypeScript-only answers as 739 nested-type/enum/static syntax and 491
+   platform/metadata, with 48 receiver-inference/scope and 1 source
+   member/inheritance cases; the 19 differing answers are 18
+   nested-type/enum/static and 1 platform/metadata. These are prioritisation
+   signals, not correctness proofs, and TypeScript is not treated as
+   authoritative for unresolved platform APIs.
 2. Complete source-call parity: typed preferred overload, constructors in every
    supported call context, access/static edge cases, and shared hover/completion
    candidates.
