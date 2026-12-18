@@ -919,15 +919,26 @@ impl WorkspaceIndex {
             .enumerate()
             .find(|(_, expression)| expression.parent == Some(field as u32))
             .map(|(index, _)| index)?;
-        let receiver_type = self.infer_expression_node(body, receiver, 0)?;
+        // A metadata object names its fields through spellings inference does
+        // not answer: `Schema.LoggerPlugin__mdt.Field__c` and a bare
+        // `LoggerPlugin__mdt.Field__c` both name the object behind the
+        // qualifier, as TypeScript resolves it (`platformQualified`, then
+        // `namedType` in infer.ts). When inference fails, the literal tokens
+        // of the receiver stand in, minus the platform qualifier — but a
+        // source type of that spelling still wins, so nothing is guessed.
+        let object = if let Some(receiver_type) = self.infer_expression_node(body, receiver, 0) {
+            receiver_type.written
+        } else {
+            platform_unqualified(&self.receiver_spelling(body, receiver)?).0
+        };
         if !self
-            .resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written)
+            .resolve_type(&body.owner.file, Some(&body.owner), &object)
             .is_empty()
         {
             return None;
         }
         let name = hir.symbol_text(hir.names.get(question)?.name)?;
-        self.metadata_field(&receiver_type.written, name)
+        self.metadata_field(&object, name)
     }
 
     fn infer_call_type(

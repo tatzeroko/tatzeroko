@@ -167,8 +167,22 @@ impl MetadataIndex {
                 .as_deref()
                 .is_some_and(|name| name.eq_ignore_ascii_case(&wanted))
         });
-        let found = matches.next()?;
-        matches.next().is_none().then_some(found)
+        let found = matches.next();
+        let unique = found.is_some_and(|_| matches.next().is_none());
+        if unique {
+            return found;
+        }
+        // `Parent__r` is the relationship of the lookup `Parent__c`: when no
+        // declared field or unique relationship name answers it, the declared
+        // field one trailing `r` earlier does, as the TypeScript index
+        // resolves it (sobject-index.ts `field`).
+        if wanted.ends_with("__r") {
+            let swapped = format!("{}c", &wanted[..wanted.len() - 1]);
+            if let Some(field_index) = fields.get(&swapped) {
+                return object.fields.get(*field_index);
+            }
+        }
+        None
     }
 
     pub(super) fn target(field: &MetadataField) -> Option<&str> {
@@ -190,6 +204,16 @@ impl MetadataIndex {
         }
         if let Some(apex_type) = &field.apex_type {
             return Some(apex_type.clone());
+        }
+        // A requested `Parent__r` answers the object its lookup leads to, as
+        // the TypeScript index answers the field's `referenceTo`. Where TS
+        // guesses `SObject` for a field that names none, and a first target
+        // for a polymorphic lookup, this answers nothing rather than a guess;
+        // the target must also be an object the index knows, so the next hop
+        // of the chain resolves against it.
+        if name.len() >= 3 && name[name.len() - 3..].eq_ignore_ascii_case("__r") {
+            let target = Self::target(field)?;
+            return self.object(target).map(|object| object.name.clone());
         }
         let metadata_type = field.metadata_type.as_deref()?.to_ascii_lowercase();
         let apex_type = match metadata_type.as_str() {
@@ -417,6 +441,113 @@ mod tests {
             child_relationships: Vec::new(),
         });
         assert_eq!(index.child_relationship("Account", "Contacts"), None);
+    }
+
+    #[test]
+    fn a_relationship_suffix_resolves_through_the_declared_lookup_field() {
+        let mut index = MetadataIndex::default();
+        index.update(MetadataObject {
+            name: "Allocation__c".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![field(
+                "General_Accounting_Unit__c",
+                "/schema/Allocation__c/General_Accounting_Unit__c.field-meta.xml",
+                &["General_Accounting_Unit__c"],
+                "Allocations",
+            )],
+            child_relationships: Vec::new(),
+        });
+        index.update(MetadataObject {
+            name: "General_Accounting_Unit__c".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![MetadataField {
+                name: "Active__c".to_owned(),
+                metadata_type: Some("checkbox".to_owned()),
+                apex_type: None,
+                reference_to: Vec::new(),
+                relationship_name: None,
+                file: "/schema/General_Accounting_Unit__c/Active__c.field-meta.xml".to_owned(),
+                offset: 0,
+            }],
+            child_relationships: Vec::new(),
+        });
+
+        // `General_Accounting_Unit__r` is neither a declared field nor the
+        // field's relationship name (`Allocations`); it is the relationship
+        // of the declared `General_Accounting_Unit__c`, as in the NPSP
+        // Allocation case the differential recorded.
+        assert_eq!(
+            index
+                .field("Allocation__c", "General_Accounting_Unit__r")
+                .map(|field| field.name.as_str()),
+            Some("General_Accounting_Unit__c")
+        );
+        assert_eq!(
+            index
+                .field_type("Allocation__c", "General_Accounting_Unit__r")
+                .as_deref(),
+            Some("General_Accounting_Unit__c")
+        );
+        // The chain continues onto the target object.
+        assert_eq!(
+            index
+                .field_type("General_Accounting_Unit__c", "Active__c")
+                .as_deref(),
+            Some("Boolean")
+        );
+        // Lookup names are case-insensitive, as Apex is.
+        assert!(
+            index
+                .field("allocation__c", "general_accounting_unit__R")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn the_relationship_suffix_never_guesses_a_target() {
+        let mut index = MetadataIndex::default();
+        index.update(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![
+                // A declared field whose own name ends in `__r` outranks the
+                // swapped spelling.
+                field("Owner__r", "/schema/Account.xml", &["User"], ""),
+                field("Owner__c", "/schema/Account.xml", &["User"], ""),
+                // A polymorphic lookup names several targets; no first one is
+                // guessed.
+                field("Multi__c", "/schema/Account.xml", &["User", "Contact"], ""),
+                // A field naming no target gets no `SObject` guess.
+                field("Plain__c", "/schema/Account.xml", &[], ""),
+                // A target the index does not know answers nothing.
+                field("Ghost__c", "/schema/Account.xml", &["Missing__c"], ""),
+            ],
+            child_relationships: Vec::new(),
+        });
+        index.update(MetadataObject {
+            name: "User".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![field("Name", "/schema/User.xml", &[], "")],
+            child_relationships: Vec::new(),
+        });
+
+        assert_eq!(
+            index
+                .field("Account", "Owner__r")
+                .map(|field| field.name.as_str()),
+            Some("Owner__r")
+        );
+        assert_eq!(
+            index.field_type("Account", "Owner__r").as_deref(),
+            Some("User")
+        );
+        assert_eq!(index.field_type("Account", "Multi__r").as_deref(), None);
+        assert_eq!(index.field_type("Account", "Plain__r").as_deref(), None);
+        assert_eq!(index.field_type("Account", "Ghost__r").as_deref(), None);
     }
 
     #[test]

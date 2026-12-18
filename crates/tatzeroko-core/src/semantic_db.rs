@@ -3467,6 +3467,71 @@ mod tests {
     }
 
     #[test]
+    fn metadata_fields_resolve_through_platform_qualified_and_bare_spellings() {
+        // `Schema.LoggerPlugin__mdt.Field__c` and a bare
+        // `LoggerPlugin__mdt.Field__c` name the metadata object behind the
+        // qualifier, as TypeScript resolves it; a field the index does not
+        // know stays unanswered rather than guessed.
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/MetadataNames.cls";
+        let source = "class MetadataNames { \
+            Decimal qualified() { return Schema.LoggerPlugin__mdt.BatchPurgerExecutionOrder__c; } \
+            String bare() { return LoggerPlugin__mdt.ImplementationType__c; } \
+            String unknown() { return LoggerPlugin__mdt.Nope__c; } \
+        }";
+        index.update_file(file, source);
+        index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
+            name: "LoggerPlugin__mdt".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![
+                MetadataField {
+                    name: "BatchPurgerExecutionOrder__c".to_owned(),
+                    metadata_type: Some("Number".to_owned()),
+                    apex_type: Some("Decimal".to_owned()),
+                    reference_to: Vec::new(),
+                    relationship_name: None,
+                    file: "/consumer/objects/LoggerPlugin__mdt/fields/BatchPurgerExecutionOrder__c.field-meta.xml"
+                        .to_owned(),
+                    offset: 115,
+                },
+                MetadataField {
+                    name: "ImplementationType__c".to_owned(),
+                    metadata_type: Some("Picklist".to_owned()),
+                    apex_type: None,
+                    reference_to: Vec::new(),
+                    relationship_name: None,
+                    file: "/consumer/objects/LoggerPlugin__mdt/fields/ImplementationType__c.field-meta.xml"
+                        .to_owned(),
+                    offset: 118,
+                },
+            ],
+        });
+
+        let qualified = source.find("BatchPurgerExecutionOrder__c").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, qualified),
+            Some(DefinitionLocation {
+                file: "/consumer/objects/LoggerPlugin__mdt/fields/BatchPurgerExecutionOrder__c.field-meta.xml"
+                    .to_owned(),
+                offset: 115,
+            })
+        );
+        let bare = source.find("ImplementationType__c").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, bare),
+            Some(DefinitionLocation {
+                file: "/consumer/objects/LoggerPlugin__mdt/fields/ImplementationType__c.field-meta.xml"
+                    .to_owned(),
+                offset: 118,
+            })
+        );
+        let unknown = source.find("Nope__c").unwrap() as u32;
+        assert_eq!(index.definition_at(file, unknown), None);
+    }
+
+    #[test]
     fn this_argument_disambiguates_same_arity_overloads_through_static_property_chain() {
         // Mirrors fflib_SObjectDomain: a static property's inner class has two
         // three-parameter `error` overloads, and the call site's `this`
