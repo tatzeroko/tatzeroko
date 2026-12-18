@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use crate::facts::{self, Facts};
 use crate::syntax::kinds::SyntaxKind::{
     self, ACCESSOR, BLOCK, CATCH_CLAUSE, CLASS_DECL, CONSTRUCTOR_DECL, DECLARATOR, ENUM_DECL,
-    FIELD_EXPR, FOR_EACH_STMT, FOR_STMT, IDENT, INITIALIZER, INTERFACE_DECL, METHOD_DECL, NAME_REF,
-    PARAM, PARAM_LIST, PROPERTY_DECL, R_BRACE, TRIGGER_DECL, TYPE_REF, WHEN_CLAUSE,
+    FIELD_DECL, FIELD_EXPR, FOR_EACH_STMT, FOR_STMT, IDENT, INITIALIZER, INTERFACE_DECL,
+    METHOD_DECL, NAME_REF, PARAM, PARAM_LIST, PROPERTY_DECL, R_BRACE, TRIGGER_DECL, TYPE_REF,
+    WHEN_CLAUSE,
 };
 use crate::syntax::tree::{NodeId, Tree};
 use crate::syntax::{Utf16Map, parse_tree};
@@ -631,6 +632,34 @@ fn lower_additional_bodies(
     for node in 0..tree.node_count() as NodeId {
         let kind = tree.node_kind[node as usize];
         match kind {
+            FIELD_DECL => {
+                let Some(owner) = enclosing_type_key(tree, utf16, declarations, node) else {
+                    continue;
+                };
+                let Some(declarator) = tree
+                    .children(node)
+                    .find(|&child| tree.node_kind[child as usize] == DECLARATOR)
+                else {
+                    continue;
+                };
+                let has_initializer = tree
+                    .children(declarator)
+                    .any(|child| is_expression_kind(tree.node_kind[child as usize]));
+                if !has_initializer {
+                    continue;
+                }
+                let ordinal = initializer_ordinals.entry(owner.clone()).or_default();
+                let key = BodyKey {
+                    owner,
+                    kind: BodyKind::Initializer,
+                    name: String::new(),
+                    ordinal: *ordinal,
+                };
+                *ordinal += 1;
+                if let Some((hir, positions)) = lower_region(text, tree, utf16, declarator) {
+                    insert_body(lowered, key, hir, positions);
+                }
+            }
             ACCESSOR => {
                 let Some(parent) = tree.node_parent.get(node as usize).copied() else {
                     continue;
@@ -792,6 +821,19 @@ fn lower_block(
     {
         return None;
     }
+    lower_region(text, tree, utf16, block)
+}
+
+fn lower_region(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    root: NodeId,
+) -> Option<(BodyHir, BodyPositions)> {
+    let (start, end) = tree.node_range(root);
+    if end <= start {
+        return None;
+    }
     let mut tokens = Vec::new();
     let mut symbols = BodySymbols::default();
     let mut token_offsets = Vec::new();
@@ -812,9 +854,9 @@ fn lower_block(
         }
         token += 1;
     }
-    let structure = lower_body_structure(text, tree, utf16, block, &mut symbols);
-    let (expressions, expression_ranges) = lower_expressions(tree, utf16, block);
-    let (statements, statement_ranges) = lower_statements(tree, utf16, block);
+    let structure = lower_body_structure(text, tree, utf16, root, &mut symbols);
+    let (expressions, expression_ranges) = lower_expressions(tree, utf16, root);
+    let (statements, statement_ranges) = lower_statements(tree, utf16, root);
     let BodySymbols {
         text: symbol_text,
         ranges: symbol_ranges,
@@ -1590,6 +1632,23 @@ mod tests {
                 BodyKind::Trigger,
             ])
         );
+    }
+
+    #[test]
+    fn lowers_field_initializer_as_an_executable_body() {
+        let lowered = lower_file(
+            "classes/Initializers.cls",
+            "class C { Integer value = Factory.make(); }",
+        );
+
+        let initializer = lowered
+            .bodies
+            .bodies
+            .keys()
+            .find(|body| body.kind == BodyKind::Initializer)
+            .expect("field initializer body");
+        assert_eq!(initializer.owner.qualified_name, vec!["c"]);
+        assert_eq!(lowered.bodies.bodies.len(), 1);
     }
 
     #[test]

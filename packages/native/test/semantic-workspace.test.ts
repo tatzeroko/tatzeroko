@@ -490,6 +490,26 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("provides constructor signatures from field initializers", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/InitializerSignatures.cls";
+		const source =
+			"class Library { public Library(Integer size, String label) {} } " +
+			"class Consumer { Library item = new Library(1, ); }";
+		const offset = source.indexOf(", )") + 2;
+		try {
+			workspace.updateFile(path, source);
+			const help = workspace.signatureHelp(path, source, offset);
+			expect(help?.signatures.map(({ label }) => label)).toEqual([
+				"Library(Integer size, String label)",
+			]);
+			expect(help?.activeParameter).toBe(1);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves nested static receivers and constructed source types", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

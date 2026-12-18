@@ -134,8 +134,9 @@ and production routing does not change.
   shared Rust resolver, with UTF-16 source positions and native/WASM coverage.
 - [x] Present accessible declared constructor and source method overloads for
   signature help through both bindings, with active-parameter fallback.
-- [ ] Select preferred signature by argument compatibility and cover
-  field-initializer calls and malformed edits.
+- [x] Select preferred signature by argument compatibility and cover
+  field-initializer calls.
+- [ ] Cover malformed declaration and call edits without fabricating signatures.
 - [ ] Compose definition, hover, references, completion and signature help
   from shared semantic resolution and source-position indexes.
 - [ ] Differentially compare query results and malformed/incomplete edits with
