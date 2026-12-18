@@ -252,6 +252,18 @@ impl WorkspaceIndex {
             _ => return ArgumentFit::Maybe,
         }
 
+        // A platform type written with its namespace (`Schema.SObjectField`) is the
+        // same type as the unqualified spelling (`SObjectField`) Apex resolves it
+        // through. Only fire when one side carries the prefix and neither spelling
+        // resolved in the workspace, so workspace types never get aliased.
+        let (actual_base, actual_qualified) = platform_unqualified(&actual.written);
+        let (expected_base, expected_qualified) = platform_unqualified(&expected.written);
+        if actual_qualified != expected_qualified
+            && actual_base.eq_ignore_ascii_case(&expected_base)
+        {
+            return ArgumentFit::Exact;
+        }
+
         match (
             overload_type_group(&actual.written),
             overload_type_group(&expected.written),
@@ -1020,6 +1032,18 @@ fn infer_numeric_literal(spelling: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Splits a platform type spelling into its name without the `System.`/`Schema.`
+/// namespace prefix and whether that prefix was present.
+fn platform_unqualified(type_name: &str) -> (String, bool) {
+    let normalized = type_name.trim().to_ascii_lowercase();
+    for prefix in ["system.", "schema."] {
+        if let Some(rest) = normalized.strip_prefix(prefix) {
+            return (rest.to_owned(), true);
+        }
+    }
+    (normalized, false)
 }
 
 fn overload_type_group(type_name: &str) -> Option<(&'static str, &'static str)> {

@@ -3929,6 +3929,27 @@ mod tests {
     }
 
     #[test]
+    fn definition_query_matches_overloads_across_platform_namespace_spellings() {
+        let mut index = WorkspaceIndex::new(layout());
+        let consumer = "class QueryFactory { void run() { Schema.SObjectType lastSObjectType; Schema.SObjectField token; SecurityUtils.checkFieldIsReadable(lastSObjectType, token); } }";
+        index.update_file("/consumer/app/QueryFactory.cls", consumer);
+        let provider = "public class SecurityUtils { public static void checkFieldIsReadable(SObjectType objType, String fieldName) {} public static void checkFieldIsReadable(SObjectType objType, SObjectField fieldToken) {} public static void checkFieldIsReadable(SObjectType objType, DescribeFieldResult fieldDescribe) {} }";
+        index.update_file("/consumer/app/SecurityUtils.cls", provider);
+
+        let offset = consumer.find("checkFieldIsReadable").unwrap() as u32;
+        let location = index
+            .definition_at("/consumer/app/QueryFactory.cls", offset)
+            .expect("namespaced platform arguments must select the matching overload");
+        let provider_file = crate::semantic_db::normalize_path("/consumer/app/SecurityUtils.cls");
+        assert_eq!(location.file, provider_file);
+        // The (SObjectType, SObjectField) overload is the second declaration.
+        let first = provider.find("checkFieldIsReadable").unwrap();
+        let second = first + 1 + provider[first + 1..].find("checkFieldIsReadable").unwrap();
+        assert_eq!(location.offset, second as u32);
+        assert!(provider[second..].contains("SObjectField fieldToken"));
+    }
+
+    #[test]
     fn definition_query_resolves_this_receiver_members() {
         let mut index = WorkspaceIndex::new(layout());
         let path = "/consumer/app/ThisReceiver.cls";
