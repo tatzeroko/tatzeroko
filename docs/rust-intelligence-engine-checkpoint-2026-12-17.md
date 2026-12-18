@@ -55,6 +55,13 @@ reconstructing them only from lookup fields. Their provenance is available to
 SOQL definition/hover, and metadata updates prepare typed name/metadata
 dependencies before invalidation even when no source edit has occurred.
 
+The post-change integrated NPSP run indexed 1,070 files (14.4 MB) with no Rust
+fallbacks. Native/WASM initialization measured 1,429/743 ms, semantic edits
+59.2/188.5 ms, sustained-edit medians 0.046/0.080 ms, metadata updates
+0.445/1.138 ms, and retained Rust capacity 174.7/137.0 MB. Peak RSS was
+513.0/514.9 MB; duplicate TypeScript Apex indexing remains enabled, so these
+are migration measurements rather than a claim of final host memory.
+
 ## Answer-verified benchmark
 
 `scripts/rust-semantic-benchmark.mjs` times only source-definition positions
