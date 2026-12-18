@@ -1116,6 +1116,10 @@ impl SemanticWorkspace {
     }
 
     /// Replaces one Apex source file and returns facts from that same parse.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
     #[napi(js_name = "updateFileWithFacts")]
     #[allow(clippy::needless_pass_by_value)]
     pub fn update_file_with_facts(&mut self, path: String, text: String) -> Result<JsUpdatedFacts> {

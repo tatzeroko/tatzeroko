@@ -932,6 +932,10 @@ impl SemanticWorkspace {
     }
 
     /// Replaces one Apex source file and returns facts from that same parse.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer, or the result cannot be serialized.
     #[wasm_bindgen(js_name = updateFileWithFacts)]
     pub fn update_file_with_facts(&mut self, path: &str, text: &str) -> Result<String, JsError> {
         if u32::try_from(text.len()).is_err() {

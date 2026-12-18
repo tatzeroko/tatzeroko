@@ -661,36 +661,7 @@ fn lower_additional_bodies(
                 }
             }
             ACCESSOR => {
-                let Some(parent) = tree.node_parent.get(node as usize).copied() else {
-                    continue;
-                };
-                if tree.node_kind[parent as usize] != PROPERTY_DECL {
-                    continue;
-                }
-                let Some(member) = member_at_node(tree, utf16, declarations, parent) else {
-                    continue;
-                };
-                let Some(block) = first_block(tree, node) else {
-                    continue;
-                };
-                let accessor = tree
-                    .direct_tokens(node)
-                    .find(|&token| tree.tok_kind[token as usize] == IDENT)
-                    .map(|token| {
-                        let (start, end) = tree.tok_range(token);
-                        &text[start as usize..end as usize]
-                    });
-                let Some(accessor) = accessor else {
-                    continue;
-                };
-                let body_kind = if accessor.eq_ignore_ascii_case("set") {
-                    BodyKind::Setter
-                } else {
-                    BodyKind::Getter
-                };
-                if let Some((hir, positions)) = lower_block(text, tree, utf16, block) {
-                    insert_body(lowered, body_key(&member, body_kind), hir, positions);
-                }
+                lower_property_accessor(text, tree, utf16, declarations, lowered, node);
             }
             INITIALIZER => {
                 let Some(owner) = enclosing_type_key(tree, utf16, declarations, node) else {
@@ -737,6 +708,46 @@ fn lower_additional_bodies(
             }
             _ => {}
         }
+    }
+}
+
+fn lower_property_accessor(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    lowered: &mut LoweredBodies,
+    node: NodeId,
+) {
+    let Some(parent) = tree.node_parent.get(node as usize).copied() else {
+        return;
+    };
+    if tree.node_kind[parent as usize] != PROPERTY_DECL {
+        return;
+    }
+    let Some(member) = member_at_node(tree, utf16, declarations, parent) else {
+        return;
+    };
+    let Some(block) = first_block(tree, node) else {
+        return;
+    };
+    let accessor = tree
+        .direct_tokens(node)
+        .find(|&token| tree.tok_kind[token as usize] == IDENT)
+        .map(|token| {
+            let (start, end) = tree.tok_range(token);
+            &text[start as usize..end as usize]
+        });
+    let Some(accessor) = accessor else {
+        return;
+    };
+    let body_kind = if accessor.eq_ignore_ascii_case("set") {
+        BodyKind::Setter
+    } else {
+        BodyKind::Getter
+    };
+    if let Some((hir, positions)) = lower_block(text, tree, utf16, block) {
+        insert_body(lowered, body_key(&member, body_kind), hir, positions);
     }
 }
 

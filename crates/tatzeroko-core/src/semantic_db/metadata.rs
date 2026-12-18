@@ -236,10 +236,14 @@ impl MetadataIndex {
         relationship: &str,
     ) -> Option<ChildRelationship> {
         let explicit = self.objects.values().flat_map(|object| {
-            object.child_relationships.iter().filter_map(|child| {
-                (child.name.eq_ignore_ascii_case(relationship)
-                    && object.name.eq_ignore_ascii_case(parent))
-                .then(|| ChildRelationship {
+            object
+                .child_relationships
+                .iter()
+                .filter(|child| {
+                    child.name.eq_ignore_ascii_case(relationship)
+                        && object.name.eq_ignore_ascii_case(parent)
+                })
+                .map(|child| ChildRelationship {
                     name: child.name.clone(),
                     child_object: child.child_object.clone(),
                     field: MetadataField {
@@ -252,7 +256,6 @@ impl MetadataIndex {
                         offset: child.offset,
                     },
                 })
-            })
         });
         let mut explicit_matches: Vec<_> = explicit.collect();
         if !explicit_matches.is_empty() {
