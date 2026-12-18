@@ -77,18 +77,21 @@ impl WorkspaceIndex {
                 // the question unanswered rather than falling back to the
                 // type reading.
                 if !name.contains('.') {
-                    let shadowing = self
-                        .resolve_members(&body.owner, &name)
-                        .into_iter()
-                        .find(|resolution| {
-                            matches!(
-                                resolution.member.key.kind,
-                                MemberKind::Field | MemberKind::Property
-                            )
-                        });
+                    let shadowing =
+                        self.resolve_members(&body.owner, &name)
+                            .into_iter()
+                            .find(|resolution| {
+                                matches!(
+                                    resolution.member.key.kind,
+                                    MemberKind::Field | MemberKind::Property
+                                )
+                            });
                     if let Some(resolution) = shadowing {
-                        let owner =
-                            resolution.member.value_type.as_ref().and_then(|value_type| {
+                        let owner = resolution
+                            .member
+                            .value_type
+                            .as_ref()
+                            .and_then(|value_type| {
                                 let types = self.resolve_type(
                                     &resolution.owner.file,
                                     Some(&resolution.owner),
@@ -106,6 +109,14 @@ impl WorkspaceIndex {
                 if let [owner] = types.as_slice() {
                     return Some((owner.key.clone(), true));
                 }
+                // The full dotted path is not a type, so its parts are types
+                // and members: `Outer.Errors` reads a static property's type,
+                // not a nested class.
+                if name.contains('.')
+                    && let Some(owner) = self.resolve_member_chain(body, &name)
+                {
+                    return Some(owner);
+                }
             }
         }
 
@@ -115,6 +126,78 @@ impl WorkspaceIndex {
             return None;
         };
         Some((owner.key.clone(), false))
+    }
+
+    /// Resolves a dotted receiver chain part by part, the way TypeScript's
+    /// `evaluateName` does: a type receiver continues through an inner type
+    /// when exactly one matches, otherwise through a member whose declared
+    /// type becomes the next receiver; a value receiver continues through a
+    /// member's declared type. An enum value reads as its enum's type. A part
+    /// that does not resolve, or a declared type that is not exactly one
+    /// type, leaves the chain unanswered. Chains longer than the TypeScript
+    /// inference depth cap are not walked.
+    fn resolve_member_chain(
+        &self,
+        body: &BodyKey,
+        name: &str,
+    ) -> Option<(crate::semantic::TypeKey, bool)> {
+        let mut parts = name.split('.');
+        let first = parts.next()?;
+        let mut path = vec![first.to_ascii_lowercase()];
+        let mut current = if first.eq_ignore_ascii_case("this") {
+            (body.owner.clone(), false)
+        } else if first.eq_ignore_ascii_case("super") {
+            let parent = self.ancestors(&body.owner).types.into_iter().next()?;
+            (parent, false)
+        } else {
+            let types = self.resolve_type(&body.owner.file, Some(&body.owner), first);
+            let [owner] = types.as_slice() else {
+                return None;
+            };
+            (owner.key.clone(), true)
+        };
+        for part in parts {
+            if path.len() >= 24 {
+                return None;
+            }
+            let (owner, is_type) = current;
+            let mut resolved: Option<(crate::semantic::TypeKey, bool)> = None;
+            if is_type {
+                path.push(part.to_ascii_lowercase());
+                let reference = path.join(".");
+                let types = self.resolve_type(&body.owner.file, Some(&body.owner), &reference);
+                if let [inner] = types.as_slice() {
+                    resolved = Some((inner.key.clone(), true));
+                }
+            }
+            if resolved.is_none() {
+                let members = self.resolve_members(&owner, part);
+                if let Some(resolution) = members
+                    .iter()
+                    .find(|resolution| resolution.member.key.kind == MemberKind::EnumValue)
+                {
+                    resolved = Some((resolution.owner.clone(), false));
+                } else if let Some(resolution) = members.iter().find(|resolution| {
+                    matches!(
+                        resolution.member.key.kind,
+                        MemberKind::Field | MemberKind::Property
+                    )
+                }) {
+                    let value_type = resolution.member.value_type.as_ref()?;
+                    let types = self.resolve_type(
+                        &resolution.owner.file,
+                        Some(&resolution.owner),
+                        &value_type.written,
+                    );
+                    let [next] = types.as_slice() else {
+                        return None;
+                    };
+                    resolved = Some((next.key.clone(), false));
+                }
+            }
+            current = resolved?;
+        }
+        Some(current)
     }
 
     pub(super) fn constructed_definition_at(
@@ -395,10 +478,21 @@ impl WorkspaceIndex {
             .get(field)?
             .parent
             .map(|parent| parent as usize);
+        // A field expression that is a call argument rather than the callee
+        // still reads as a member use: `DataAccess.LEGACY` passed to a method
+        // resolves the enum value even though the call is not on it.
         let call = call.filter(|&parent| {
             hir.expressions
                 .get(parent)
                 .is_some_and(|expression| expression.kind == CALL_EXPR)
+                && hir
+                    .expressions
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, expression)| expression.parent == Some(parent as u32))
+                    .map(|(index, _)| index)
+                    .next()
+                    .is_some_and(|first| first == field)
         });
         let Some(call) = call else {
             let members = self.resolve_members(&owner, name);
@@ -429,9 +523,6 @@ impl WorkspaceIndex {
             .filter(|(_, expression)| expression.parent == Some(call as u32))
             .map(|(index, _)| index)
             .collect();
-        if children.first() != Some(&field) {
-            return None;
-        }
         let arguments = children.get(1..)?;
         let argument_types: Vec<_> = arguments
             .iter()
@@ -711,6 +802,13 @@ impl WorkspaceIndex {
             SyntaxKind::STRING => "String".to_owned(),
             IDENT if spelling == "true" || spelling == "false" => "Boolean".to_owned(),
             IDENT if spelling == "null" => return None,
+            IDENT if spelling.eq_ignore_ascii_case("this") => {
+                // `this` reads as the enclosing type so argument inference
+                // can disambiguate overloads by receiver type. The qualified
+                // name's last part matches `resolve_type`, which lowercases
+                // both sides.
+                body.owner.qualified_name.last().cloned()?
+            }
             IDENT => {
                 let offset = positions.token_offsets[token_index];
                 let question = positions

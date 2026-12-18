@@ -762,6 +762,30 @@ impl WorkspaceIndex {
         {
             return true;
         }
+        // A test class sees another type's `@TestVisible` members. The Rust
+        // engine has no package model, so this answers as TypeScript's usable
+        // result on both sides of a package boundary. Annotation names are
+        // stored as written, so the comparison is case-insensitive.
+        let test_visible = member
+            .member
+            .annotations
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("testvisible"))
+            && from
+                .qualified_name
+                .first()
+                .and_then(|outermost| {
+                    let key = TypeKey::new(from.file.clone(), vec![outermost.clone()]);
+                    self.type_id(&key).and_then(|id| self.type_item(id))
+                })
+                .is_some_and(|item| {
+                    item.annotations
+                        .iter()
+                        .any(|(name, _)| name.eq_ignore_ascii_case("istest"))
+                });
+        if test_visible {
+            return true;
+        }
         if member
             .member
             .modifiers
@@ -3438,6 +3462,30 @@ mod tests {
             Some(DefinitionLocation {
                 file: "/schema/User/Name.xml".to_owned(),
                 offset: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn this_argument_disambiguates_same_arity_overloads_through_static_property_chain() {
+        // Mirrors fflib_SObjectDomain: a static property's inner class has two
+        // three-parameter `error` overloads, and the call site's `this`
+        // argument is what tells them apart.
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Domain.cls";
+        let source = "public class Domain {\n\tpublic static Domain.ErrorFactory Errors { get; private set; }\n\n\tpublic String error(String message, SObject record) {\n\t\treturn Domain.Errors.error(this, message, record);\n\t}\n\n\tpublic class ErrorFactory {\n\t\tprivate String error(Domain domain, String message, SObject record) { return null; }\n\t\tpublic String error(String message, SObject record, Schema.SObjectField field) { return null; }\n\t}\n}";
+        index.update_file(file, source);
+        let call_error = source.find(".error(this").unwrap() as u32 + 1;
+        let private_overload =
+            source.find("private String error").unwrap() as u32 + "private String ".len() as u32;
+
+        // Arity alone leaves both overloads; the `this` argument's type is the
+        // only thing that separates them, so the private overload wins.
+        assert_eq!(
+            index.definition_at(file, call_error),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: private_overload,
             })
         );
     }
