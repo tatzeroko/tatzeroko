@@ -3637,6 +3637,67 @@ mod tests {
     }
 
     #[test]
+    fn soql_metadata_completion_lists_child_relationship_fields() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_metadata_object(MetadataObject {
+            child_relationships: vec![MetadataChildRelationship {
+                name: "Contacts".to_owned(),
+                child_object: "Contact".to_owned(),
+                field: "AccountId".to_owned(),
+                file: "/schema/Contact/AccountId.xml".to_owned(),
+                offset: 12,
+            }],
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: Vec::new(),
+        });
+        index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
+            name: "Contact".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![
+                MetadataField {
+                    name: "Name".to_owned(),
+                    metadata_type: Some("Text".to_owned()),
+                    apex_type: None,
+                    reference_to: Vec::new(),
+                    relationship_name: None,
+                    file: "/schema/Contact/Name.xml".to_owned(),
+                    offset: 20,
+                },
+                MetadataField {
+                    name: "AccountId".to_owned(),
+                    metadata_type: Some("Lookup".to_owned()),
+                    apex_type: None,
+                    reference_to: vec!["Account".to_owned()],
+                    relationship_name: None,
+                    file: "/schema/Contact/AccountId.xml".to_owned(),
+                    offset: 12,
+                },
+            ],
+        });
+
+        let source =
+            "class Query { void run() { [SELECT (SELECT Na FROM Contacts) FROM Account]; } }";
+        let offset = source.find("Na").unwrap() as u32 + 2;
+        let fields = index
+            .completion_at("/consumer/app/Query.cls", source, offset)
+            .unwrap();
+
+        assert_eq!(
+            fields
+                .items
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["AccountId", "Name"]
+        );
+        assert_eq!(fields.unresolved, None);
+    }
+
+    #[test]
     fn body_name_query_returns_declared_members_without_guessing_receivers() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Queries.cls";

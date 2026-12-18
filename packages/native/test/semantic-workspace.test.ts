@@ -622,6 +622,38 @@ describe.each<BackendKind>([
 				replace: [offset - 2, offset],
 				items: [{ label: "Contacts", kind: "relationship" }],
 			});
+
+			workspace.updateMetadataObject({
+				name: "Contact",
+				fields: [
+					{
+						name: "Name",
+						metadataType: "Text",
+						referenceTo: [],
+						file: "/schema/Contact/Name.xml",
+						offset: 20,
+					},
+					{
+						name: "AccountId",
+						metadataType: "Lookup",
+						referenceTo: ["Account"],
+						file: "/schema/Contact/AccountId.xml",
+						offset: 12,
+					},
+				],
+			});
+			const fieldSource =
+				"class Query { void run() { [SELECT (SELECT Na FROM Contacts) FROM Account]; } }";
+			const fieldOffset = fieldSource.indexOf("Na") + 2;
+			expect(workspace.completionAt(path, fieldSource, fieldOffset)).toEqual({
+				context: "soql-field",
+				replace: [fieldOffset - 2, fieldOffset],
+				items: [
+					{ label: "AccountId", kind: "field" },
+					{ label: "Name", kind: "field" },
+				],
+				unresolved: undefined,
+			});
 		} finally {
 			workspace.dispose();
 		}

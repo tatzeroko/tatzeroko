@@ -149,6 +149,8 @@ and production routing does not change.
 - [x] Compare source and metadata updates with fresh Rust workspaces.
 - [x] Carry explicit describe child relationships, provenance and invalidation
   dependencies through native and WASM metadata contracts.
+- [x] Resolve child-relationship subquery field completion through the same
+  metadata relationship and field resolver.
 - [ ] Add corpus sampling and typed dependency edges for the adopted query
   consumers.
 

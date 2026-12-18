@@ -82,12 +82,29 @@ impl WorkspaceIndex {
             }
             CompletionSyntax::SoqlField {
                 object: Some(range),
-                relationship_of: None,
+                relationship_of,
                 ..
             } => {
-                let object = text_at(&document, range)?;
-                let fields = self.metadata.field_names(object);
-                Some(field_result(replace, fields, object))
+                let relationship = text_at(&document, range)?;
+                let object = if let Some(parent_range) = relationship_of {
+                    let parent = text_at(&document, parent_range)?;
+                    let child = self.metadata.child_relationship(parent, relationship);
+                    let child_object = child
+                        .as_ref()
+                        .map(|relationship| relationship.child_object.as_str());
+                    return Some(field_result(
+                        replace,
+                        child_object.and_then(|object| self.metadata.field_names(object)),
+                        child_object.unwrap_or(relationship),
+                    ));
+                } else {
+                    relationship
+                };
+                Some(field_result(
+                    replace,
+                    self.metadata.field_names(object),
+                    object,
+                ))
             }
             _ => None,
         }
