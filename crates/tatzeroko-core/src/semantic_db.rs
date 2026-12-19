@@ -867,13 +867,32 @@ impl WorkspaceIndex {
         {
             return self.ancestors(from).types.contains(&member.owner);
         }
+        if member
+            .member
+            .modifiers
+            .iter()
+            .any(|modifier| modifier == "private")
+        {
+            return false;
+        }
         if !member
             .member
             .modifiers
             .iter()
             .any(|modifier| modifier == "public")
         {
-            return false;
+            // TypeScript does not judge a member without an explicit access
+            // modifier when its owner is an interface or the member may be
+            // overridden (`override`, `virtual`, `abstract`); that answer is
+            // usable rather than inaccessible. Members of other kinds without
+            // a modifier are private.
+            return self
+                .type_id(&member.owner)
+                .and_then(|id| self.type_item(id))
+                .is_some_and(|item| item.kind == TypeKind::Interface)
+                || member.member.modifiers.iter().any(|modifier| {
+                    matches!(modifier.as_str(), "override" | "virtual" | "abstract")
+                });
         }
         self.resolve_type(
             &from.file,
@@ -4187,6 +4206,40 @@ mod tests {
         );
         assert_eq!(index.definition_at(file, instance_use), None);
         assert_eq!(index.definition_at(file, shadow_use), None);
+    }
+
+    #[test]
+    fn definition_query_resolves_unmodified_interface_and_virtual_members() {
+        let mut index = WorkspaceIndex::new(layout());
+        // Both files share one package, mirroring the single-package corpora
+        // where these chains fail on member accessibility, not visibility.
+        let cache = "/provider/core/LoggerCache.cls";
+        let cache_source = "public class LoggerCache { public interface Cacheable { String get(String key); } public static Cacheable getOrganizationCache() { return null; } }";
+        index.update_file(cache, cache_source);
+        let client = "/provider/core/Selector.cls";
+        let client_source = "public class Selector { String read() { return LoggerCache.getOrganizationCache().get(\"key\"); } } class Helper { virtual String label() { return ''; } } class Caller { String run(Helper helper) { return helper.label(); } }";
+        index.update_file(client, client_source);
+
+        let chain = client_source.find("getOrganizationCache().get").unwrap() as u32
+            + "getOrganizationCache().".len() as u32;
+        assert_eq!(
+            index.definition_at(client, chain),
+            Some(DefinitionLocation {
+                file: cache.to_owned(),
+                offset: cache_source.find("String get").unwrap() as u32 + "String ".len() as u32,
+            })
+        );
+        // A member without an explicit access modifier is usable when it may
+        // be overridden, mirroring TypeScript's `unknown` acceptance.
+        let virtual_use =
+            client_source.find("helper.label").unwrap() as u32 + "helper.".len() as u32;
+        assert_eq!(
+            index.definition_at(client, virtual_use),
+            Some(DefinitionLocation {
+                file: client.to_owned(),
+                offset: client_source.find("String label").unwrap() as u32 + "String ".len() as u32,
+            })
+        );
     }
 
     #[test]

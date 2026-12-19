@@ -21,6 +21,20 @@ enum ArgumentFit {
     No,
 }
 
+/// An inferred type together with the type that declared the reference.
+///
+/// TypeScript resolves the next member hop from the declaring type's file
+/// and scope — `memberType` in infer.ts builds `{ type, file: owner.file }`
+/// — which reaches types findable only from their declaration, such as a
+/// nested interface behind a static factory's return type. An origin of
+/// None means the spelling was produced at the use-site and the owner is
+/// looked up from there, as before.
+#[derive(Clone, PartialEq, Eq)]
+struct InferredType {
+    reference: TypeRef,
+    origin: Option<crate::semantic::TypeKey>,
+}
+
 impl WorkspaceIndex {
     pub(super) fn resolve_receiver_owner(
         &self,
@@ -122,8 +136,17 @@ impl WorkspaceIndex {
             }
         }
 
-        let receiver_type = self.infer_expression_node(body, receiver, 0)?;
-        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver_type.written);
+        let receiver_type = self.infer_expression_with_origin(body, receiver, 0)?;
+        let types = match &receiver_type.origin {
+            Some(origin) => {
+                self.resolve_type(&origin.file, Some(origin), &receiver_type.reference.written)
+            }
+            None => self.resolve_type(
+                &body.owner.file,
+                Some(&body.owner),
+                &receiver_type.reference.written,
+            ),
+        };
         let [owner] = types.as_slice() else {
             return None;
         };
@@ -654,6 +677,16 @@ impl WorkspaceIndex {
         expression: usize,
         depth: usize,
     ) -> Option<TypeRef> {
+        self.infer_expression_with_origin(body, expression, depth)
+            .map(|inferred| inferred.reference)
+    }
+
+    fn infer_expression_with_origin(
+        &self,
+        body: &BodyKey,
+        expression: usize,
+        depth: usize,
+    ) -> Option<InferredType> {
         if depth >= MAX_INFERENCE_DEPTH {
             return None;
         }
@@ -673,23 +706,44 @@ impl WorkspaceIndex {
             .filter(|(_, child)| child.parent == Some(expression as u32))
             .map(|(index, _)| index)
             .collect();
-        let child_type = |index: usize| self.infer_expression_node(body, index, depth + 1);
+        let child_origin = |index: usize| self.infer_expression_with_origin(body, index, depth + 1);
 
         match kind {
-            LITERAL | NAME_REF => self.infer_leaf_type(body, start, end),
-            PAREN_EXPR => children.into_iter().find_map(child_type),
+            LITERAL | NAME_REF => {
+                self.infer_leaf_type(body, start, end)
+                    .map(|reference| InferredType {
+                        reference,
+                        origin: None,
+                    })
+            }
+            PAREN_EXPR => children.into_iter().find_map(child_origin),
             FIELD_EXPR => self.infer_field_type(body, &children, start, end, depth),
             CALL_EXPR => self.infer_call_type(body, &children, start, end, depth),
-            NEW_EXPR => self.infer_constructed_source_type(body, start, end),
-            CAST_EXPR => self.infer_simple_cast_type(body, start, end),
+            NEW_EXPR => self
+                .infer_constructed_source_type(body, start, end)
+                .map(|reference| InferredType {
+                    reference,
+                    origin: None,
+                }),
+            CAST_EXPR => self
+                .infer_simple_cast_type(body, start, end)
+                .map(|reference| InferredType {
+                    reference,
+                    origin: None,
+                }),
             INDEX_EXPR => self.infer_index_type(body, &children, depth),
-            ASSIGN_EXPR => children.last().copied().and_then(child_type),
+            ASSIGN_EXPR => children.last().copied().and_then(child_origin),
             TERNARY_EXPR => {
-                let then_type = child_type(*children.get(1)?)?;
-                let else_type = child_type(*children.get(2)?)?;
+                let then_type = child_origin(*children.get(1)?)?;
+                let else_type = child_origin(*children.get(2)?)?;
                 (then_type == else_type).then_some(then_type)
             }
-            BIN_EXPR => self.infer_binary_type(body, &children, start, end, depth),
+            BIN_EXPR => self
+                .infer_binary_type(body, &children, start, end, depth)
+                .map(|reference| InferredType {
+                    reference,
+                    origin: None,
+                }),
             _ => None,
         }
     }
@@ -973,8 +1027,8 @@ impl WorkspaceIndex {
         start: u32,
         end: u32,
         depth: usize,
-    ) -> Option<TypeRef> {
-        let receiver = self.infer_expression_node(body, *children.first()?, depth + 1)?;
+    ) -> Option<InferredType> {
+        let receiver = self.infer_expression_with_origin(body, *children.first()?, depth + 1)?;
         let hir = self.body_hir(body)?;
         let positions = self
             .files
@@ -992,12 +1046,24 @@ impl WorkspaceIndex {
             .max_by_key(|entry| *entry.1)?
             .0;
         let name = hir.symbol_text(name_use.name)?;
-        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &receiver.written);
+        let types = match &receiver.origin {
+            Some(origin) => {
+                self.resolve_type(&origin.file, Some(origin), &receiver.reference.written)
+            }
+            None => self.resolve_type(
+                &body.owner.file,
+                Some(&body.owner),
+                &receiver.reference.written,
+            ),
+        };
         if types.is_empty() {
             return self
                 .metadata
-                .field_type(&receiver.written, name)
-                .map(|written| TypeRef { written });
+                .field_type(&receiver.reference.written, name)
+                .map(|written| InferredType {
+                    reference: TypeRef { written },
+                    origin: None,
+                });
         }
         let [owner] = types.as_slice() else {
             return None;
@@ -1010,7 +1076,14 @@ impl WorkspaceIndex {
         let [member] = members.as_slice() else {
             return None;
         };
-        member.member.value_type.clone()
+        member
+            .member
+            .value_type
+            .clone()
+            .map(|reference| InferredType {
+                reference,
+                origin: Some(member.owner.clone()),
+            })
     }
 
     pub(super) fn metadata_field_at(
@@ -1075,7 +1148,7 @@ impl WorkspaceIndex {
         start: u32,
         end: u32,
         depth: usize,
-    ) -> Option<TypeRef> {
+    ) -> Option<InferredType> {
         let hir = self.body_hir(body)?;
         let positions = self
             .files
@@ -1104,13 +1177,19 @@ impl WorkspaceIndex {
             if let Some(value_type) = receiver_type.as_ref().and_then(|receiver_type| {
                 builtin_call_type(&receiver_type.written, member_name, children.len() - 1)
             }) {
-                return Some(value_type);
+                return Some(InferredType {
+                    reference: value_type,
+                    origin: None,
+                });
             }
             if let Some(value_type) = self
                 .receiver_spelling(body, receiver)
                 .and_then(|receiver| platform_call_type(&receiver, member_name, children.len() - 1))
             {
-                return Some(value_type);
+                return Some(InferredType {
+                    reference: value_type,
+                    origin: None,
+                });
             }
             let (owner, is_type_receiver) = self.resolve_receiver_owner(body, receiver)?;
             (owner, member_name.to_owned(), is_type_receiver)
@@ -1146,7 +1225,14 @@ impl WorkspaceIndex {
         let [candidate] = candidates.as_slice() else {
             return None;
         };
-        candidate.member.value_type.clone()
+        candidate
+            .member
+            .value_type
+            .clone()
+            .map(|reference| InferredType {
+                reference,
+                origin: Some(candidate.owner.clone()),
+            })
     }
 
     fn infer_index_type(
@@ -1154,21 +1240,30 @@ impl WorkspaceIndex {
         body: &BodyKey,
         children: &[usize],
         depth: usize,
-    ) -> Option<TypeRef> {
-        let receiver = self.infer_expression_node(body, *children.first()?, depth + 1)?;
-        let (base, arguments) = split_generic_type(&receiver.written);
+    ) -> Option<InferredType> {
+        let receiver = self.infer_expression_with_origin(body, *children.first()?, depth + 1)?;
+        let (base, arguments) = split_generic_type(&receiver.reference.written);
         let result = match (base.to_ascii_lowercase().as_str(), arguments.as_slice()) {
             ("list" | "set", [element]) => *element,
             ("map", [_, value]) => *value,
-            _ if receiver.written.ends_with("[]") => {
-                return Some(TypeRef {
-                    written: receiver.written[..receiver.written.len() - 2].to_owned(),
+            _ if receiver.reference.written.ends_with("[]") => {
+                return Some(InferredType {
+                    reference: TypeRef {
+                        written: receiver.reference.written[..receiver.reference.written.len() - 2]
+                            .to_owned(),
+                    },
+                    origin: receiver.origin.clone(),
                 });
             }
             _ => return None,
         };
-        Some(TypeRef {
-            written: result.to_owned(),
+        // The element keeps the receiver's origin: TypeScript indexes as
+        // `{ use: { type: element, file: base.use.file } }` (infer.ts).
+        Some(InferredType {
+            reference: TypeRef {
+                written: result.to_owned(),
+            },
+            origin: receiver.origin.clone(),
         })
     }
 
