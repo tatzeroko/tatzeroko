@@ -732,11 +732,84 @@ impl WorkspaceIndex {
         }
         let hir = self.body_hir(body)?;
         let name = hir.symbol_text(hir.names.get(question)?.name)?;
+        // A nested type only stands where TypeScript's `resolveAfterDot` lets
+        // it: not when the name is called, and not when a static field or
+        // property of the receiver obscures it. The question's token index
+        // comes from its offset, which both position tables share; when the
+        // offset matches no token the gates are skipped, preserving the
+        // previous answer.
+        if let Some(token) = self
+            .question_token_index(body, question)
+            .and_then(|token| isize::try_from(token).ok())
+        {
+            if position_kind(hir, token + 1) == SyntaxKind::L_PAREN {
+                return None;
+            }
+            if self.is_obscured_by_field(body, hir, &owner, name, token) {
+                return None;
+            }
+        }
         let mut qualified_name = owner.qualified_name;
         qualified_name.push(name.to_ascii_lowercase());
         let reference = qualified_name.join(".");
         let types = self.resolve_type(&body.owner.file, Some(&body.owner), &reference);
         (!types.is_empty()).then_some(types)
+    }
+
+    /// The body token index of a name question, by exact offset match.
+    fn question_token_index(&self, body: &BodyKey, question: usize) -> Option<usize> {
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name_offset = *positions.name_offsets.get(question)?;
+        positions
+            .token_offsets
+            .iter()
+            .position(|&offset| offset == name_offset)
+    }
+
+    /// Whether a static field or property of `owner` obscures the nested type
+    /// at `token`, mirroring TypeScript's `isObscuredByField`: where only a
+    /// type can stand the inner type stays; otherwise the nearest
+    /// non-method member decides, and only a static one obscures.
+    fn is_obscured_by_field(
+        &self,
+        body: &BodyKey,
+        hir: &BodyHir,
+        owner: &TypeKey,
+        name: &str,
+        token: isize,
+    ) -> bool {
+        if is_qualified_type_position(hir, token) {
+            return false;
+        }
+        // The receiver is one resolved workspace type here, so TypeScript's
+        // single-target member lookup applies directly: the nearest field or
+        // property decides. The owner is never a collection on this path, so
+        // TypeScript's element-type check has nothing to skip.
+        let candidates: Vec<_> = self
+            .resolve_members(owner, name)
+            .into_iter()
+            .filter(|member| {
+                !matches!(
+                    member.member.key.kind,
+                    MemberKind::Method | MemberKind::Constructor
+                ) && self.member_accessible_from(&body.owner, member)
+            })
+            .collect();
+        candidates.first().is_some_and(|member| {
+            matches!(
+                member.member.key.kind,
+                MemberKind::Field | MemberKind::Property
+            ) && member
+                .member
+                .modifiers
+                .iter()
+                .any(|modifier| modifier == "static")
+        })
     }
 
     pub(super) fn member_accessible_from(&self, from: &TypeKey, member: &MemberResolution) -> bool {
@@ -1946,6 +2019,140 @@ impl WorkspaceIndex {
         }
         Some(visibility)
     }
+}
+
+/// Words that end in an expression, so they cannot be a declaration's type.
+/// Mirrors TypeScript's `NOT_A_TYPE`.
+const NOT_A_TYPE: [&str; 16] = [
+    "new",
+    "return",
+    "throw",
+    "instanceof",
+    "else",
+    "insert",
+    "update",
+    "upsert",
+    "delete",
+    "undelete",
+    "merge",
+    "when",
+    "in",
+    "and",
+    "or",
+    "not",
+];
+
+/// The kind of the body token at `at`, or `EOF` past either end. TypeScript's
+/// `kind()` answers `Eof` out of range, so look-around before a body's first
+/// token and after its last behaves the same on both sides.
+///
+/// The Rust lexer emits `SHL` for `<<`, where TypeScript emits two `LT`
+/// tokens; the two cannot appear in type or cast positions, and every walk
+/// over kinds stops at the first token outside the accepted set, so the
+/// divergence converges before it can change an answer.
+fn position_kind(hir: &BodyHir, at: isize) -> SyntaxKind {
+    usize::try_from(at)
+        .ok()
+        .and_then(|index| hir.tokens.get(index))
+        .map_or(SyntaxKind::EOF, |token| token.kind)
+}
+
+/// The lowercased text of an identifier token at `at`, empty otherwise —
+/// TypeScript's `word()`. Every word compared against it is ASCII, so an
+/// ASCII lowercase is faithful.
+fn position_word(hir: &BodyHir, at: isize) -> String {
+    usize::try_from(at)
+        .ok()
+        .and_then(|index| hir.tokens.get(index).filter(|token| token.kind == IDENT))
+        .and_then(|token| hir.symbol_text(token.text))
+        .map_or_else(String::new, str::to_ascii_lowercase)
+}
+
+/// Whether the dotted name ending at a token stands where only a type can —
+/// TypeScript's `isQualifiedTypePosition`: a declaration's type, a `.class`,
+/// an array type, after `instanceof`, a cast, or a type argument.
+fn is_qualified_type_position(hir: &BodyHir, token: isize) -> bool {
+    let mut first = token;
+    while position_kind(hir, first - 1) == SyntaxKind::DOT && position_kind(hir, first - 2) == IDENT
+    {
+        first -= 2;
+    }
+    let next = position_kind(hir, token + 1);
+    let is_cast = position_kind(hir, first - 1) == SyntaxKind::L_PAREN
+        && next == SyntaxKind::R_PAREN
+        && position_kind(hir, first - 2) != IDENT
+        && (position_kind(hir, token + 2) == IDENT
+            || position_kind(hir, token + 2) == SyntaxKind::L_PAREN);
+    (next == IDENT && !NOT_A_TYPE.contains(&position_word(hir, token + 1).as_str()))
+        || (next == SyntaxKind::DOT && position_word(hir, token + 2) == "class")
+        || (next == SyntaxKind::L_BRACK && position_kind(hir, token + 2) == SyntaxKind::R_BRACK)
+        || position_word(hir, first - 1) == "instanceof"
+        || is_cast
+        || is_type_argument(hir, token)
+}
+
+/// Whether a name is an argument of a generic type, as in `List<Name>`.
+/// TypeScript's `isTypeArgument`: looks back at most 40 tokens, over names,
+/// dots, commas, angle and square brackets only, for a `Type<` whose type
+/// reaches past the name.
+fn is_type_argument(hir: &BodyHir, token: isize) -> bool {
+    let mut i = token - 1;
+    while i >= 0 && i > token - 40 {
+        let k = position_kind(hir, i);
+        if k == SyntaxKind::LT && position_kind(hir, i - 1) == IDENT {
+            if type_end(hir, i - 1, 0) > token {
+                return true;
+            }
+        } else if k != IDENT
+            && k != SyntaxKind::DOT
+            && k != SyntaxKind::COMMA
+            && k != SyntaxKind::LT
+            && k != SyntaxKind::GT
+            && k != SyntaxKind::L_BRACK
+            && k != SyntaxKind::R_BRACK
+        {
+            return false;
+        }
+        i -= 1;
+    }
+    false
+}
+
+/// Index after a type reference starting at a token, or -1: a dotted name,
+/// optional type arguments (each read recursively, at most 16 deep), then
+/// any number of `[]`. TypeScript's `typeEnd`; `>>` is two tokens on both
+/// sides, so nested arguments close.
+fn type_end(hir: &BodyHir, at: isize, depth: u32) -> isize {
+    if depth > 16 || position_kind(hir, at) != IDENT {
+        return -1;
+    }
+    let mut i = at + 1;
+    while position_kind(hir, i) == SyntaxKind::DOT && position_kind(hir, i + 1) == IDENT {
+        i += 2;
+    }
+    if position_kind(hir, i) == SyntaxKind::LT {
+        i += 1;
+        loop {
+            i = type_end(hir, i, depth + 1);
+            if i < 0 {
+                return -1;
+            }
+            if position_kind(hir, i) != SyntaxKind::COMMA {
+                break;
+            }
+            i += 1;
+        }
+        if position_kind(hir, i) != SyntaxKind::GT {
+            return -1;
+        }
+        i += 1;
+    }
+    while position_kind(hir, i) == SyntaxKind::L_BRACK
+        && position_kind(hir, i + 1) == SyntaxKind::R_BRACK
+    {
+        i += 2;
+    }
+    i
 }
 
 fn metadata_names(object: &MetadataObject) -> impl Iterator<Item = &str> {
@@ -4049,6 +4256,41 @@ mod tests {
 
         let reference_offset = source.rfind("Flag").unwrap() as u32;
         assert_eq!(index.definition_at(file, reference_offset), None);
+    }
+
+    #[test]
+    fn definition_query_lets_a_static_field_obscure_a_same_named_nested_type() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/StaticObscuresNested.cls";
+        let source = "class Outer { public static String lastCallData; public class LastCallData {} } class Use { void run() { String value = Outer.LastCallData; } }";
+        index.update_file(file, source);
+
+        let reference_offset = source.rfind("LastCallData").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, reference_offset),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("lastCallData").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn definition_query_keeps_nested_types_in_type_positions_beside_a_static_field() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/StaticKeepsNested.cls";
+        let source = "class Outer { public static String lastCallData; public class LastCallData {} } class Use { void run() { Outer.LastCallData value; } }";
+        index.update_file(file, source);
+
+        let reference_offset = source.rfind("LastCallData").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, reference_offset),
+            Some(DefinitionLocation {
+                file: file.to_owned(),
+                // The nested class declaration, not the field.
+                offset: source.find("LastCallData").unwrap() as u32,
+            })
+        );
     }
 
     #[test]
