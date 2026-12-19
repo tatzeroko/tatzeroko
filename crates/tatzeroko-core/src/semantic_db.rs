@@ -400,7 +400,7 @@ struct BodyId(usize);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum DependencyKey {
     Name(NameId),
-    Type(TypeKey),
+    Type(TypeId),
     Member(MemberKey),
     Metadata(NameId),
 }
@@ -552,7 +552,7 @@ impl WorkspaceIndex {
             if let Some(old) = self.files.remove(&path) {
                 self.remove_file_state(&old);
             }
-            self.store_file(path, lowered);
+            self.store_file(&path, lowered);
         }
         indexed_facts
     }
@@ -595,7 +595,7 @@ impl WorkspaceIndex {
         let current = self.metadata.object(&object_name);
         let mut invalidated = HashSet::new();
         for changed in previous.iter().chain(current) {
-            self.invalidate_metadata_names(changed, &mut invalidated);
+            self.invalidate_metadata_names(changed, &mut invalidated, None);
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
@@ -616,7 +616,7 @@ impl WorkspaceIndex {
         let mut invalidated = HashSet::new();
         for index in previous.iter().chain(self.metadata_snapshots.get(&root)) {
             for object in index.index.objects() {
-                self.invalidate_metadata_names(object, &mut invalidated);
+                self.invalidate_metadata_names(object, &mut invalidated, Some(&root));
             }
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
@@ -628,15 +628,13 @@ impl WorkspaceIndex {
     /// Removes the metadata view for one project root.
     pub fn remove_metadata_snapshot(&mut self, project_root: &str) -> Vec<BodyKey> {
         self.prepare_name_dependencies();
-        let Some(previous) = self
-            .metadata_snapshots
-            .remove(&normalize_path(project_root))
-        else {
+        let root = normalize_path(project_root);
+        let Some(previous) = self.metadata_snapshots.remove(&root) else {
             return Vec::new();
         };
         let mut invalidated = HashSet::new();
         for object in previous.index.objects() {
-            self.invalidate_metadata_names(object, &mut invalidated);
+            self.invalidate_metadata_names(object, &mut invalidated, Some(&root));
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
@@ -665,7 +663,7 @@ impl WorkspaceIndex {
             return Vec::new();
         };
         let mut invalidated = HashSet::new();
-        self.invalidate_metadata_names(&removed, &mut invalidated);
+        self.invalidate_metadata_names(&removed, &mut invalidated, None);
         let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
         keys.dedup();
@@ -1879,8 +1877,12 @@ impl WorkspaceIndex {
             )
         });
         let changed_body_set: HashSet<_> = body_changes.iter().cloned().collect();
-        let preserved_dependencies =
-            self.preserved_dependencies(old.as_ref(), lowered.as_ref(), &changed_body_set);
+        let preserved_dependencies = self.preserved_dependencies(
+            old.as_ref(),
+            lowered.as_ref(),
+            &changed_body_set,
+            &changed_types,
+        );
         let has_body_changes = !body_changes.is_empty();
         let had_new_file = lowered.is_some();
         let file_was_removed = lowered.is_none();
@@ -1897,7 +1899,7 @@ impl WorkspaceIndex {
         }
 
         if let Some(lowered) = lowered {
-            self.store_file(path.to_owned(), lowered);
+            self.store_file(path, lowered);
             if !preserved_dependencies.is_empty() {
                 self.restore_dependencies(preserved_dependencies, path);
             } else if let Some(state) = self.files.get(path) {
@@ -1942,6 +1944,7 @@ impl WorkspaceIndex {
         old: Option<&FileState>,
         lowered: Option<&LoweredFile>,
         changed_bodies: &HashSet<BodyKey>,
+        changed_types: &[TypeKey],
     ) -> Vec<(BodyKey, Vec<DependencyKey>)> {
         let Some((old, lowered)) = old.zip(lowered) else {
             return Vec::new();
@@ -1951,6 +1954,7 @@ impl WorkspaceIndex {
             .filter_map(|(body_id, dependencies)| {
                 let body = self.body_keys.get(body_id.0)?;
                 (!changed_bodies.contains(body.as_ref())
+                    && !changed_types.iter().any(|key| key == &body.owner)
                     && lowered.bodies.bodies.contains_key(body.as_ref()))
                 .then(|| (body.as_ref().clone(), dependencies.clone()))
             })
@@ -2059,7 +2063,9 @@ impl WorkspaceIndex {
         invalidated: &mut HashSet<BodyKey>,
     ) {
         for key in changed_types {
-            self.invalidate_dependency(&DependencyKey::Type(key.clone()), invalidated);
+            if let Some(&type_id) = self.type_ids.get(key) {
+                self.invalidate_dependency(&DependencyKey::Type(type_id), invalidated);
+            }
         }
     }
 
@@ -2085,12 +2091,28 @@ impl WorkspaceIndex {
         &self,
         object: &MetadataObject,
         invalidated: &mut HashSet<BodyKey>,
+        project_root: Option<&str>,
     ) {
         for name in metadata_names(object) {
             let Some(name_id) = self.names.lookup(name) else {
                 continue;
             };
-            self.invalidate_dependency(&DependencyKey::Metadata(name_id), invalidated);
+            let Some(dependents) = self.dependencies.get(&DependencyKey::Metadata(name_id)) else {
+                continue;
+            };
+            invalidated.extend(
+                dependents
+                    .iter()
+                    .filter_map(|body_id| self.body_keys.get(body_id.0))
+                    .filter(|body| {
+                        project_root.is_none_or(|root| {
+                            self.ownership(&body.owner.file)
+                                .0
+                                .is_some_and(|project| project.root == root)
+                        })
+                    })
+                    .map(|body| body.as_ref().clone()),
+            );
         }
     }
 
@@ -2113,7 +2135,7 @@ impl WorkspaceIndex {
         }
     }
 
-    fn store_file(&mut self, path: String, lowered: LoweredFile) {
+    fn store_file(&mut self, path: &str, lowered: LoweredFile) {
         let mut type_ids = Vec::with_capacity(lowered.declarations.items.types.len());
         for item in lowered.declarations.items.types {
             let name = item.key.qualified_name.last().cloned().unwrap_or_default();
@@ -2138,7 +2160,7 @@ impl WorkspaceIndex {
                 id
             };
             self.types[id.0] = Some(IndexedType {
-                file: path.clone(),
+                file: path.to_owned(),
                 name: name_id,
                 item,
             });
@@ -2151,7 +2173,7 @@ impl WorkspaceIndex {
 
         let body_names = self.register_body_names(&lowered.bodies);
         self.files.insert(
-            path,
+            path.to_owned(),
             FileState {
                 types: type_ids,
                 declaration_positions: lowered.declarations.positions,
@@ -2281,11 +2303,15 @@ impl WorkspaceIndex {
                 dependencies.push(DependencyKey::Metadata(name_id));
                 match self.resolve_body_name(body, question) {
                     BodyNameResolution::Members(members) if members.len() == 1 => {
-                        dependencies.push(DependencyKey::Type(members[0].owner.clone()));
+                        if let Some(&type_id) = self.type_ids.get(&members[0].owner) {
+                            dependencies.push(DependencyKey::Type(type_id));
+                        }
                         dependencies.push(DependencyKey::Member(members[0].member.key.clone()));
                     }
                     BodyNameResolution::Types(types) if types.len() == 1 => {
-                        dependencies.push(DependencyKey::Type(types[0].key.clone()));
+                        if let Some(&type_id) = self.type_ids.get(&types[0].key) {
+                            dependencies.push(DependencyKey::Type(type_id));
+                        }
                     }
                     BodyNameResolution::Local(_) => {}
                     BodyNameResolution::Members(_)
@@ -2295,7 +2321,9 @@ impl WorkspaceIndex {
                             if let Some((owner, _)) =
                                 self.receiver_owner_for_question(body, question)
                             {
-                                dependencies.push(DependencyKey::Type(owner));
+                                if let Some(&type_id) = self.type_ids.get(&owner) {
+                                    dependencies.push(DependencyKey::Type(type_id));
+                                }
                             } else {
                                 dependencies.push(DependencyKey::Name(name_id));
                             }
@@ -2924,7 +2952,7 @@ fn dependency_capacity(index: &WorkspaceIndex) -> usize {
 fn dependency_capacity_bytes(dependency: &DependencyKey) -> usize {
     match dependency {
         DependencyKey::Name(_) | DependencyKey::Metadata(_) => size_of::<NameId>(),
-        DependencyKey::Type(key) => size_of::<TypeKey>() + type_key_capacity_bytes(key),
+        DependencyKey::Type(_) => size_of::<TypeId>(),
         DependencyKey::Member(key) => size_of::<MemberKey>() + member_key_capacity_bytes(key),
     }
 }
@@ -3515,6 +3543,59 @@ mod tests {
             incremental.dependency_stats(),
             fresh_without_shared.dependency_stats()
         );
+    }
+
+    #[test]
+    fn declaration_changes_do_not_preserve_stale_inherited_dependencies() {
+        let mut index = WorkspaceIndex::new(layout());
+        let base = "/consumer/app/Base.cls";
+        let other = "/consumer/app/Other.cls";
+        let child = "/consumer/app/Child.cls";
+        index.update_file(base, "public class Base { public void invoke() {} }");
+        index.update_file(other, "public class Other { public void invoke() {} }");
+        index.update_file(
+            child,
+            "public class Child extends Base { void run() { invoke(); } }",
+        );
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.owner.file == child && body.name == "run")
+            .unwrap();
+        let question = index
+            .body_hir(&body)
+            .unwrap()
+            .names
+            .iter()
+            .position(|name| {
+                index.body_hir(&body).unwrap().symbol_text(name.name) == Some("invoke")
+            })
+            .unwrap();
+        let BodyNameResolution::Members(before) = index.resolve_body_name(&body, question) else {
+            panic!("the inherited call should resolve before the edit");
+        };
+        assert_eq!(before[0].owner.qualified_name.last().unwrap(), "base");
+
+        index.update_file(
+            child,
+            "public class Child extends Other { void run() { invoke(); } }",
+        );
+
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|candidate| candidate.owner.file == child && candidate.name == "run")
+            .unwrap();
+        let hir = index.body_hir(&body).unwrap();
+        let question = hir
+            .names
+            .iter()
+            .position(|name| hir.symbol_text(name.name) == Some("invoke"))
+            .unwrap();
+        let BodyNameResolution::Members(after) = index.resolve_body_name(&body, question) else {
+            panic!("the inherited call should resolve after the edit");
+        };
+        assert_eq!(after[0].owner.qualified_name.last().unwrap(), "other");
     }
 
     #[test]
@@ -4189,6 +4270,47 @@ mod tests {
                 .map(|location| location.file),
             Some("/consumer/replacement.json".to_owned())
         );
+    }
+
+    #[test]
+    fn metadata_snapshot_replacement_only_invalidates_its_project_bodies() {
+        let mut index = WorkspaceIndex::new(layout());
+        let consumer = "/consumer/app/Query.cls";
+        let provider = "/provider/core/Query.cls";
+        index.update_file(consumer, "class Query { void run() { Account.Name; } }");
+        index.update_file(provider, "class Query { void run() { Account.Name; } }");
+        let snapshot = |field: &str, file: &str| MetadataSnapshot {
+            origin: MetadataSnapshotOrigin {
+                file: file.to_owned(),
+                org_id: "org".to_owned(),
+                user_id: "user".to_owned(),
+                generation: 1,
+                captured_at: "now".to_owned(),
+            },
+            objects: vec![MetadataObject {
+                name: "Account".to_owned(),
+                file: None,
+                offset: None,
+                fields: vec![MetadataField {
+                    name: field.to_owned(),
+                    metadata_type: Some("Text".to_owned()),
+                    apex_type: Some("String".to_owned()),
+                    reference_to: Vec::new(),
+                    relationship_name: None,
+                    file: file.to_owned(),
+                    offset: 0,
+                }],
+                child_relationships: Vec::new(),
+            }],
+        };
+        index.replace_metadata_snapshot("/consumer", snapshot("Name", "/consumer/schema.json"));
+        index.replace_metadata_snapshot("/provider", snapshot("Name", "/provider/schema.json"));
+
+        let invalidated =
+            index.replace_metadata_snapshot("/consumer", snapshot("Other", "/consumer/new.json"));
+
+        assert!(invalidated.iter().any(|body| body.owner.file == consumer));
+        assert!(invalidated.iter().all(|body| body.owner.file != provider));
     }
 
     #[test]

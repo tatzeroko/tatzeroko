@@ -135,6 +135,47 @@ Instrument the high-fanout path next. Do not start Rayon, SIMD or an arena
 rewrite until repeated profiles show that algorithmic work is no longer the
 dominant cost.
 
+## Rejected experiment: eagerly install conservative edges during indexing
+
+**Hypothesis:** building conservative name and metadata reverse edges while
+initial files are stored would avoid the first-edit preparation pass.
+
+**Result:** rejected. The existing contract intentionally defers dependency
+construction for split initial batches and position-only edits. The experiment
+caused `position_only_edit_does_not_construct_deferred_dependencies` and
+`split_initial_batches_defer_dependencies_until_a_semantic_edit` to fail.
+Keeping the lazy lifecycle is more important than moving approximately 45 ms
+from the first edit into indexing. No code from this experiment was retained.
+
+## Completed experiment: compact resolved type dependency keys
+
+**Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus
+qualified-name vectors) in every body dependency. The workspace already has a
+stable `TypeId` for each indexed declaration, so internal graph edges can use
+that compact identity without changing public resolution results.
+
+**Implementation:** changed internal `DependencyKey::Type(TypeKey)` edges to
+`DependencyKey::Type(TypeId)`. Type-key lookup remains authoritative for
+public APIs and declaration comparison; changed declarations resolve their
+stable IDs before invalidation. The same batch prevents unchanged bodies from
+preserving dependencies when their owning type declaration changes, and limits
+project-snapshot metadata invalidation to bodies in that project.
+
+**After five sequential fresh-process trials:**
+
+| Corpus | Backend | Semantic edit before | Semantic edit after | Decision |
+|---|---|---:|---:|---|
+| NPSP | native | 38.11 ms | 35.76 ms | Keep |
+| NPSP | WASM | 89.75 ms | 86.57 ms | Keep |
+| NebulaLogger | native | 35.89 ms | 36.17 ms | Neutral; keep for NPSP |
+| NebulaLogger | WASM | 57.98 ms | 56.75 ms | Neutral; keep for NPSP |
+
+The NPSP native improvement is approximately **6.2%** and the WASM improvement
+**3.5%**. Retained-capacity medians were effectively unchanged, so this is a
+latency/layout win rather than a material memory reduction. Fresh/incremental
+inheritance coverage and project-scoped metadata invalidation regressions were
+added; all Rust, native/WASM and differential checks passed.
+
 ## Acceptance rule
 
 An experiment is kept only when it improves the target metric beyond
