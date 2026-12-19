@@ -147,7 +147,7 @@ caused `position_only_edit_does_not_construct_deferred_dependencies` and
 Keeping the lazy lifecycle is more important than moving approximately 45 ms
 from the first edit into indexing. No code from this experiment was retained.
 
-## In progress: incrementally maintained conservative postings
+## Rejected experiment: incrementally maintained conservative postings
 
 The corrected syntax-delta benchmark measured NPSP's deferred preparation at
 about 18 ms while constructing roughly 14,760 body postings and 451,022
@@ -156,11 +156,9 @@ conservative `NameId -> BodyId` posting map during file storage and removal.
 The first mutation after deferred indexing or a layout change consults those
 postings; exact typed/member dependencies resume after that update.
 
-The prototype does not parallelize or compact the map. It removes the global
-first-edit construction pass without changing the exact refresh boundary. It
-also keeps conservative postings out of later invalidation so typed-member
-precision is not regressed. The retained edge count is reported as name
-postings rather than duplicated name/metadata edges.
+The prototype did not parallelize or compact the map. It removed the global
+first-edit construction pass without changing the exact refresh boundary, but
+was not retained because its conservative invalidation set was too broad.
 
 ### Rejected result
 
