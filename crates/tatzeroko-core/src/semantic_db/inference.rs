@@ -369,6 +369,12 @@ impl WorkspaceIndex {
         if actual.written.eq_ignore_ascii_case(&expected.written) {
             return ArgumentFit::Exact;
         }
+        if self
+            .canonical_overload_type(from, &actual.written)
+            .eq_ignore_ascii_case(&self.canonical_overload_type(from, &expected.written))
+        {
+            return ArgumentFit::Exact;
+        }
 
         let actual_types = self.resolve_type(&from.file, Some(from), &actual.written);
         let expected_types = self.resolve_type(&from.file, Some(from), &expected.written);
@@ -468,6 +474,31 @@ impl WorkspaceIndex {
             return None;
         }
         Some(TypeCategory::Platform)
+    }
+
+    fn canonical_overload_type(&self, from: &crate::semantic::TypeKey, written: &str) -> String {
+        let (base, arguments) = split_generic_type(written);
+        let canonical = |name: &str| {
+            let normalized = name.trim().to_ascii_lowercase();
+            let resolved = self.resolve_type(&from.file, Some(from), name);
+            if resolved.is_empty() {
+                platform_unqualified(&normalized).0
+            } else {
+                normalized
+            }
+        };
+        if arguments.is_empty() {
+            return canonical(base);
+        }
+        format!(
+            "{}<{}>",
+            canonical(base),
+            arguments
+                .into_iter()
+                .map(canonical)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
     }
 
     pub(super) fn preferred_candidate_index(
