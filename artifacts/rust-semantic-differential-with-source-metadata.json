@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "engineRevision": "b033ef870cfffb749eef4e2aec662430cbb7595e",
+  "engineRevision": "d93d839bde8270fed7db17568983db21aebd789a",
   "engineWorkingTreeDirty": true,
   "node": "v24.22.1",
   "platform": "darwin-arm64",
@@ -14,23 +14,23 @@
       "counts": {
         "queries": 36676,
         "tsUnique": 16083,
-        "exact": 15701,
-        "tsOnly": 382,
+        "exact": 15760,
+        "tsOnly": 323,
         "rustOnly": 2,
         "different": 0,
         "tsAmbiguous": 65,
         "bothUnresolved": 20526,
         "rootCauses": {
           "platform-or-metadata": 128,
-          "nested-type-enum-static": 246,
-          "receiver-inference-scope": 8,
+          "nested-type-enum-static": 189,
+          "receiver-inference-scope": 6,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
             "platform-or-metadata": 128,
-            "nested-type-enum-static": 246,
-            "receiver-inference-scope": 8,
+            "nested-type-enum-static": 189,
+            "receiver-inference-scope": 6,
             "source-member-inheritance": 0
           },
           "different": {
@@ -548,6 +548,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectSelector.cls",
+          "offset": 18264,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 23993
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectSelector.cls",
           "offset": 18401,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 9659
@@ -806,6 +812,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 2231,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
+          "targetOffset": 3554
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
           "offset": 2374,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
           "targetOffset": 4338
@@ -818,6 +830,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 2480,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
+          "targetOffset": 3554
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
           "offset": 2579,
           "target": "force-app/infrastructure/apex-common/test/classes/mocks/fflib_SObjectMocks.cls",
           "targetOffset": 2929
@@ -827,6 +845,12 @@
           "offset": 2979,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
           "targetOffset": 3002
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 3016,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
+          "targetOffset": 1905
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
@@ -860,6 +884,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 3696,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
+          "targetOffset": 1905
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
           "offset": 3726,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
           "targetOffset": 10760
@@ -875,6 +905,12 @@
           "offset": 4274,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
           "targetOffset": 4098
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 4369,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
+          "targetOffset": 1905
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
@@ -905,6 +941,12 @@
           "offset": 5032,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
           "targetOffset": 4098
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 5120,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
+          "targetOffset": 1905
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
@@ -1040,6 +1082,18 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 3272,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2649
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 3479,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2510
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
           "offset": 3734,
           "target": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
           "targetOffset": 4893
@@ -1070,6 +1124,18 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 4197,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2096
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 4411,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2236
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
           "offset": 5210,
           "target": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
           "targetOffset": 5127
@@ -1079,6 +1145,12 @@
           "offset": 3100,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 10067
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 4103,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 11677
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
@@ -1640,6 +1712,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 2684,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 9644
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "offset": 2925,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
           "targetOffset": 4562
@@ -1670,6 +1748,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 8509,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 9962
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "offset": 9412,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
           "targetOffset": 23204
@@ -1682,9 +1766,27 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 15431,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 14677
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "offset": 15613,
           "target": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "targetOffset": 29342
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 19535,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 17588
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 20171,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 15032
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
@@ -1775,6 +1877,18 @@
           "offset": 6160,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
           "targetOffset": 2278
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 6387,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 11962
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 7017,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 11962
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
@@ -1916,6 +2030,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
+          "offset": 3699,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_StringBuilder.cls",
+          "targetOffset": 2271
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
           "offset": 3760,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_StringBuilder.cls",
           "targetOffset": 2612
@@ -1931,6 +2051,12 @@
           "offset": 4049,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_StringBuilder.cls",
           "targetOffset": 3133
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
+          "offset": 4088,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_StringBuilder.cls",
+          "targetOffset": 2271
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
@@ -3854,9 +3980,45 @@
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 5133,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 13328
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 6249,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 8152,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "offset": 8895,
           "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
           "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 9692,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 10015,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 18286
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 11473,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 22243
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
@@ -3887,6 +4049,12 @@
           "offset": 16312,
           "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
           "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 17530,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 10324
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
@@ -4013,6 +4181,12 @@
           "offset": 13737,
           "target": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
           "targetOffset": 17736
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
+          "offset": 13966,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2236
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
@@ -10358,6 +10532,12 @@
         },
         {
           "source": "force-app/main/default/classes/ADDR_Validation_Gateway_TEST.cls",
+          "offset": 3304,
+          "target": "force-app/main/default/classes/ADDR_SmartyStreets_Gateway.cls",
+          "targetOffset": 4129
+        },
+        {
+          "source": "force-app/main/default/classes/ADDR_Validation_Gateway_TEST.cls",
           "offset": 3592,
           "target": "force-app/main/default/classes/ADDR_SmartyStreets_Gateway.cls",
           "targetOffset": 16185
@@ -15229,6 +15409,18 @@
           "targetOffset": 6335
         },
         {
+          "source": "force-app/main/default/classes/AN_AutoNumberService.cls",
+          "offset": 16737,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 4515
+        },
+        {
+          "source": "force-app/main/default/classes/AN_AutoNumberService.cls",
+          "offset": 16902,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
+        },
+        {
           "source": "force-app/main/default/classes/AN_AutoNumberService_TEST.cls",
           "offset": 2458,
           "target": "force-app/main/default/classes/AN_AutoNumberService.cls",
@@ -18458,6 +18650,12 @@
         },
         {
           "source": "force-app/main/default/classes/BDI_DataImportFLSService.cls",
+          "offset": 7849,
+          "target": "force-app/main/default/classes/UTIL_Permissions.cls",
+          "targetOffset": 20382
+        },
+        {
+          "source": "force-app/main/default/classes/BDI_DataImportFLSService.cls",
           "offset": 8158,
           "target": "force-app/main/default/classes/BDI_DataImportFLSService.cls",
           "targetOffset": 8035
@@ -19493,6 +19691,12 @@
           "offset": 9173,
           "target": "force-app/main/default/objects/DataImport__c/fields/DonationImported__c.field-meta.xml",
           "targetOffset": 115
+        },
+        {
+          "source": "force-app/main/default/classes/BDI_Donations.cls",
+          "offset": 11163,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 4307
         },
         {
           "source": "force-app/main/default/classes/BDI_Donations.cls",
@@ -23246,9 +23450,21 @@
         },
         {
           "source": "force-app/main/default/classes/BDI_RecurringDonations.cls",
+          "offset": 5527,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 4307
+        },
+        {
+          "source": "force-app/main/default/classes/BDI_RecurringDonations.cls",
           "offset": 5730,
           "target": "force-app/main/default/classes/BDI_DataImportService.cls",
           "targetOffset": 46224
+        },
+        {
+          "source": "force-app/main/default/classes/BDI_RecurringDonations.cls",
+          "offset": 6120,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 8599
         },
         {
           "source": "force-app/main/default/classes/BDI_RecurringDonations.cls",
@@ -27572,6 +27788,12 @@
         },
         {
           "source": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
+          "offset": 14960,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 9126
+        },
+        {
+          "source": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
           "offset": 15059,
           "target": "force-app/main/default/classes/AFFL_Affiliations_TDTM.cls",
           "targetOffset": 31351
@@ -30386,15 +30608,33 @@
         },
         {
           "source": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
+          "offset": 4666,
+          "target": "force-app/main/default/classes/CRLP_ConfigBuilder_SVC.cls",
+          "targetOffset": 4155
+        },
+        {
+          "source": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
           "offset": 4717,
           "target": "force-app/main/default/classes/CRLP_RollupCMT.cls",
           "targetOffset": 15955
         },
         {
           "source": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
+          "offset": 4768,
+          "target": "force-app/main/default/classes/CRLP_ConfigBuilder_SVC.cls",
+          "targetOffset": 3662
+        },
+        {
+          "source": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
           "offset": 4819,
           "target": "force-app/main/default/classes/CRLP_RollupCMT.cls",
           "targetOffset": 7687
+        },
+        {
+          "source": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
+          "offset": 4878,
+          "target": "force-app/main/default/classes/CRLP_ConfigBuilder_SVC.cls",
+          "targetOffset": 2749
         },
         {
           "source": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
@@ -42074,6 +42314,12 @@
         },
         {
           "source": "force-app/main/default/classes/ERR_Handler_TEST.cls",
+          "offset": 13503,
+          "target": "force-app/main/default/classes/ERR_Handler.cls",
+          "targetOffset": 21969
+        },
+        {
+          "source": "force-app/main/default/classes/ERR_Handler_TEST.cls",
           "offset": 13712,
           "target": "force-app/main/default/classes/ERR_Handler.cls",
           "targetOffset": 19380
@@ -44666,6 +44912,12 @@
         },
         {
           "source": "force-app/main/default/classes/GE_GiftEntryController.cls",
+          "offset": 57766,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 4116
+        },
+        {
+          "source": "force-app/main/default/classes/GE_GiftEntryController.cls",
           "offset": 59531,
           "target": "force-app/main/default/classes/GE_GiftEntryController.cls",
           "targetOffset": 60035
@@ -46391,6 +46643,12 @@
           "offset": 3980,
           "target": "force-app/main/default/classes/UnitOfWork.cls",
           "targetOffset": 2329
+        },
+        {
+          "source": "force-app/main/default/classes/Gift.cls",
+          "offset": 4277,
+          "target": "force-app/main/default/classes/BDI_DataImport_API.cls",
+          "targetOffset": 6980
         },
         {
           "source": "force-app/main/default/classes/Gift.cls",
@@ -50219,6 +50477,12 @@
           "offset": 3648,
           "target": "force-app/main/default/classes/BDI_DataImport_API.cls",
           "targetOffset": 3400
+        },
+        {
+          "source": "force-app/main/default/classes/GiftsSelectorForProcessing.cls",
+          "offset": 3812,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 4515
         },
         {
           "source": "force-app/main/default/classes/GiftsSelectorForProcessing_TEST.cls",
@@ -54437,6 +54701,12 @@
           "offset": 3350,
           "target": "force-app/main/default/classes/OPP_OpportunityNaming.cls",
           "targetOffset": 3726
+        },
+        {
+          "source": "force-app/main/default/classes/OPP_OpportunityNaming_BATCH.cls",
+          "offset": 3753,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 8599
         },
         {
           "source": "force-app/main/default/classes/OPP_OpportunityNaming_BATCH_TEST.cls",
@@ -73873,6 +74143,12 @@
           "targetOffset": 30433
         },
         {
+          "source": "force-app/main/default/classes/RLLP_OppAccRollup_BATCH.cls",
+          "offset": 4204,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 14371
+        },
+        {
           "source": "force-app/main/default/classes/RLLP_OppContactRollup_BATCH.cls",
           "offset": 2388,
           "target": "force-app/main/default/classes/RLLP_OppRollup_UTIL.cls",
@@ -73931,6 +74207,12 @@
           "offset": 3288,
           "target": "force-app/main/default/classes/RLLP_OppRollup_UTIL.cls",
           "targetOffset": 31942
+        },
+        {
+          "source": "force-app/main/default/classes/RLLP_OppContactRollup_BATCH.cls",
+          "offset": 4163,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 22922
         },
         {
           "source": "force-app/main/default/classes/RLLP_OppHouseholdRollup_BATCH.cls",
@@ -74474,6 +74756,12 @@
         },
         {
           "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
+          "offset": 16757,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 22922
+        },
+        {
+          "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
           "offset": 18618,
           "target": "force-app/main/default/classes/CAO_Constants.cls",
           "targetOffset": 3260
@@ -74522,9 +74810,21 @@
         },
         {
           "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
+          "offset": 45250,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 22922
+        },
+        {
+          "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
           "offset": 45990,
           "target": "force-app/main/default/classes/CAO_Constants.cls",
           "targetOffset": 3260
+        },
+        {
+          "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
+          "offset": 46799,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 22922
         },
         {
           "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
@@ -74537,6 +74837,12 @@
           "offset": 52906,
           "target": "force-app/main/default/classes/CAO_Constants.cls",
           "targetOffset": 2029
+        },
+        {
+          "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
+          "offset": 53721,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 22922
         },
         {
           "source": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
@@ -74819,6 +75125,12 @@
           "offset": 2153,
           "target": "force-app/main/default/classes/RecordCurrencyCode.cls",
           "targetOffset": 1759
+        },
+        {
+          "source": "force-app/main/default/classes/RelationshipSelector.cls",
+          "offset": 1864,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 4116
         },
         {
           "source": "force-app/main/default/classes/RelationshipSelector.cls",
@@ -82628,6 +82940,12 @@
         },
         {
           "source": "force-app/main/default/classes/UTIL_DMLService_TEST.cls",
+          "offset": 5015,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 4307
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_DMLService_TEST.cls",
           "offset": 9162,
           "target": "force-app/main/default/classes/UTIL_DMLService.cls",
           "targetOffset": 2772
@@ -82637,6 +82955,12 @@
           "offset": 9459,
           "target": "force-app/main/default/classes/UTIL_DMLService.cls",
           "targetOffset": 7058
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_DMLService_TEST.cls",
+          "offset": 12558,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 3531
         },
         {
           "source": "force-app/main/default/classes/UTIL_DMLService_TEST.cls",
@@ -83477,6 +83801,12 @@
           "offset": 29984,
           "target": "force-app/main/default/classes/UTIL_Finder.cls",
           "targetOffset": 3181
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_Finder_TEST.cls",
+          "offset": 30756,
+          "target": "force-app/main/default/classes/UTIL_Finder.cls",
+          "targetOffset": 8310
         },
         {
           "source": "force-app/main/default/classes/UTIL_FiscalYearInfo.cls",
@@ -86660,6 +86990,12 @@
         },
         {
           "source": "force-app/main/default/classes/UTIL_Permissions_TEST.cls",
+          "offset": 13844,
+          "target": "force-app/main/default/classes/UTIL_Permissions.cls",
+          "targetOffset": 19278
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_Permissions_TEST.cls",
           "offset": 14222,
           "target": "force-app/main/default/classes/UTIL_Permissions.cls",
           "targetOffset": 15727
@@ -87129,6 +87465,12 @@
         {
           "source": "force-app/main/default/classes/UTIL_SObject_TEST.cls",
           "offset": 2024,
+          "target": "force-app/main/default/classes/UTIL_SObject.cls",
+          "targetOffset": 1914
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_SObject_TEST.cls",
+          "offset": 3218,
           "target": "force-app/main/default/classes/UTIL_SObject.cls",
           "targetOffset": 1914
         },
@@ -88712,6 +89054,12 @@
         },
         {
           "source": "force-app/main/domain/Households.cls",
+          "offset": 9091,
+          "target": "force-app/main/default/classes/RLLP_OppRollup.cls",
+          "targetOffset": 8459
+        },
+        {
+          "source": "force-app/main/domain/Households.cls",
           "offset": 13050,
           "target": "force-app/main/adapter/in/sobjects/contact/ContactAddress.cls",
           "targetOffset": 5044
@@ -90269,6 +90617,12 @@
           "offset": 18757,
           "target": "force-app/tdtm/classes/TDTM_ProcessControl.cls",
           "targetOffset": 3213
+        },
+        {
+          "source": "force-app/main/service/HouseholdService.cls",
+          "offset": 19088,
+          "target": "force-app/main/default/classes/UTIL_DMLService.cls",
+          "targetOffset": 4307
         },
         {
           "source": "force-app/main/service/HouseholdService.cls",
@@ -95250,162 +95604,6 @@
         "tsOnly": [
           {
             "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectSelector.cls",
-            "offset": 18264,
-            "receiver": "queryFactory",
-            "member": "addOrdering",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 23993
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 2231,
-            "receiver": "UnitOfWork",
-            "member": "newInstance",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
-                "offset": 3554
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 2480,
-            "receiver": "UnitOfWork",
-            "member": "newInstance",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Application.cls",
-                "offset": 3554
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 3016,
-            "receiver": "unitOfWork",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
-                "offset": 1905
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 3696,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
-                "offset": 1905
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 4369,
-            "receiver": "unitOfWork",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
-                "offset": 1905
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 5120,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
-                "offset": 1905
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 3272,
-            "receiver": "dtoDomain",
-            "member": "containsNot",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2649
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 3479,
-            "receiver": "dtoDomain",
-            "member": "containsNot",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2510
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 4197,
-            "receiver": "dtoDomain",
-            "member": "containsAll",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2096
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 4411,
-            "receiver": "dtoDomain",
-            "member": "containsAll",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2236
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 4103,
-            "receiver": "qf1.selectField('name').selectFields( new Set<String>{ 'NAME', 'name' })",
-            "member": "selectFields",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 11677
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
             "offset": 20724,
             "receiver": "qf.assertIsAccessible()\n\t\t  .setEnforceFLS(true)\n\t\t  .selectField('createdby.name')\n\t\t  .selectField(Contact.LastModifiedById)\n\t\t  .selectFields(new List<SObjectField>{Contact.LastModifiedDate})\n\t\t  .setEnforceFLS(false)\n\t\t  .selectField(Contact.LastName)\n\t\t  .selectFields(new List<SObjectField>{Contact.Id})",
@@ -95433,32 +95631,6 @@
           {
             "category": "tsOnly",
             "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 2684,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 9644
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 8509,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 9962
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
             "offset": 12492,
             "receiver": "uow",
             "member": "registerWork",
@@ -95466,71 +95638,6 @@
               {
                 "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
                 "offset": 8456
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 15431,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 14677
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 19535,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 17588
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 20171,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 15032
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 6387,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkFieldIsUpdateable",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 11962
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 7017,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkFieldIsUpdateable",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 11962
               }
             ]
           },
@@ -95601,32 +95708,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
-            "offset": 3699,
-            "receiver": "sb",
-            "member": "add",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_StringBuilder.cls",
-                "offset": 2271
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
-            "offset": 4088,
-            "receiver": "sb",
-            "member": "add",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_StringBuilder.cls",
-                "offset": 2271
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/infrastructure/apex-extensions/main/application/dynamic/classes/fflib_DynamicSelectorFactory.cls",
             "offset": 3279,
             "receiver": "newInstance(sObjectType)",
@@ -95654,32 +95735,6 @@
           {
             "category": "tsOnly",
             "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 5133,
-            "receiver": "new fflib_Criteria()",
-            "member": "greaterOrEqualTo",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 13328
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 6249,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.greaterThan('AnnualRevenue', A_NUMBER)",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
             "offset": 6987,
             "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.lessOrEqualTo(Account.AnnualRevenue, A_NUMBER)",
             "member": "evaluate",
@@ -95693,45 +95748,6 @@
           {
             "category": "tsOnly",
             "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 8152,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.lessThan('AnnualRevenue', A_NUMBER)",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 9692,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.inSet('Id', new Set<Id> {idOne, idTwo})",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 10015,
-            "receiver": "new fflib_Criteria()",
-            "member": "inSet",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 18286
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
             "offset": 10703,
             "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.inSet(Account.Type, new Set<String> {A_STRING, HELLO_WORLD})",
             "member": "evaluate",
@@ -95739,19 +95755,6 @@
               {
                 "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
                 "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 11473,
-            "receiver": "new fflib_Criteria()",
-            "member": "notInSet",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 22243
               }
             ]
           },
@@ -95784,19 +95787,6 @@
           {
             "category": "tsOnly",
             "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 17530,
-            "receiver": "new fflib_Criteria()",
-            "member": "equalTo",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 10324
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
             "offset": 19244,
             "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.FormulaCriteria('(1 AND 2) OR (1 AND 3)')\n\t\t\t\t\t\t.equalTo(Contact.LastName, 'Ford')\n\t\t\t\t\t\t.equalTo(Contact.FirstName, 'John')\n\t\t\t\t\t\t.equalTo(Contact.Department, 'MIB')",
             "member": "evaluate",
@@ -95817,19 +95807,6 @@
               {
                 "file": "force-app/infrastructure/apex-extensions/main/default/classes/domains/fflib_SObjects2.cls",
                 "offset": 4048
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
-            "offset": 13966,
-            "receiver": "domain.getStringFieldValues(Schema.Account.ShippingCountry)",
-            "member": "containsAll",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2236
               }
             ]
           },
@@ -95869,19 +95846,6 @@
               {
                 "file": "force-app/main/default/classes/ERR_Handler.cls",
                 "offset": 14996
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/ADDR_Validation_Gateway_TEST.cls",
-            "offset": 3304,
-            "receiver": "gateway",
-            "member": "verifyAddresses",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/ADDR_SmartyStreets_Gateway.cls",
-                "offset": 4129
               }
             ]
           },
@@ -96038,32 +96002,6 @@
               {
                 "file": "force-app/main/default/classes/ERR_Handler.cls",
                 "offset": 14996
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AN_AutoNumberService.cls",
-            "offset": 16737,
-            "receiver": "new UTIL_Query()",
-            "member": "withSelectFields",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 4515
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AN_AutoNumberService.cls",
-            "offset": 16902,
-            "receiver": "new UTIL_Query()\n                    .withSelectFields(new List<String>{\n                            sObjFieldName\n                    })\n                    .withFrom(sObjTypeName)",
-            "member": "withWhere",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7872
               }
             ]
           },
@@ -96264,19 +96202,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "force-app/main/default/classes/BDI_DataImportFLSService.cls",
-            "offset": 7849,
-            "receiver": "permissionsService",
-            "member": "canUpdate",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Permissions.cls",
-                "offset": 20382
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/main/default/classes/BDI_DataImportService.cls",
             "offset": 5198,
             "receiver": "new UTIL_Query()\n            .withSelectFields(selectClause)\n            .withFrom(DataImport__c.SObjectType)\n            .withWhere(whereClauses)",
@@ -96285,6 +96210,435 @@
               {
                 "file": "force-app/main/default/classes/UTIL_Query.cls",
                 "offset": 5418
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_Donations_TEST2.cls",
+            "offset": 5575,
+            "receiver": "BDI_DataImport_API",
+            "member": "processDataImportRecords",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/BDI_DataImport_API.cls",
+                "offset": 6980
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_MappingServiceAdvanced.cls",
+            "offset": 13753,
+            "receiver": "Target_Object_Mapping__r",
+            "member": "Legacy_Data_Import_Object_Name__c",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Data_Import_Object_Mapping__mdt/fields/Legacy_Data_Import_Object_Name__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_MappingServiceAdvanced.cls",
+            "offset": 15284,
+            "receiver": "diom",
+            "member": "Data_Import_Field_Mappings__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Data_Import_Field_Mapping__mdt/fields/Target_Object_Mapping__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_MappingServiceAdvanced.cls",
+            "offset": 16724,
+            "receiver": "diom",
+            "member": "Data_Import_Field_Mappings__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Data_Import_Field_Mapping__mdt/fields/Target_Object_Mapping__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_MappingServiceHelpText.cls",
+            "offset": 6696,
+            "receiver": "defaultTargetFieldForDonationRecordType",
+            "member": "addTargetField",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/BDI_TargetFields.cls",
+                "offset": 2267
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_MappingServiceHelpText_TEST.cls",
+            "offset": 2963,
+            "receiver": "BGE_BatchGiftEntry_UTIL.targetFieldsBySourceField.get(\n                DataImport__c.Donation_Record_Type_Name__c\n        )",
+            "member": "getTargetFieldsByTargetObject",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/BDI_TargetFields.cls",
+                "offset": 2008
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_MigrationMappingHelper.cls",
+            "offset": 10547,
+            "receiver": "Target_Object_Mapping__r",
+            "member": "Object_API_Name__c",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Data_Import_Object_Mapping__mdt/fields/Object_API_Name__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BDI_RecurringDonations_TEST.cls",
+            "offset": 31682,
+            "receiver": "BDI_DataImport_API",
+            "member": "processDataImportRecords",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/BDI_DataImport_API.cls",
+                "offset": 6980
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/BGE_BatchGiftEntry_UTIL.cls",
+            "offset": 5535,
+            "receiver": "deserializeTemplate(batch)",
+            "member": "layout",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/GE_Template.cls",
+                "offset": 12856
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CAO_Constants.cls",
+            "offset": 8875,
+            "receiver": "new UTIL_Finder(Account.SObjectType)",
+            "member": "withWhere",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Finder.cls",
+                "offset": 5807
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CAO_Constants.cls",
+            "offset": 8990,
+            "receiver": "new UTIL_Finder(Account.SObjectType)\n                .withWhere(new UTIL_Where.FieldExpression(Account.Name).equals(CAO_Constants.BUCKET_ACCOUNT_NAME))",
+            "member": "withLimit",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Finder.cls",
+                "offset": 7895
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CON_ContactMerge_CTRL.cls",
+            "offset": 56895,
+            "receiver": "new UTIL_Query()\n            .withFrom(DuplicateRecordSet.sObjectType)\n            .withSelectFields(new List<String>{'Id'})",
+            "member": "withWhere",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 7872
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CON_ContactMerge_CTRL.cls",
+            "offset": 59499,
+            "receiver": "new UTIL_Query()",
+            "member": "withFrom",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 7070
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
+            "offset": 6422,
+            "receiver": "mergeProcessor",
+            "member": "fixup",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
+                "offset": 7562
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
+            "offset": 14176,
+            "receiver": "contactService",
+            "member": "moveOppsToNewContactAccount",
+            "ts": [
+              {
+                "file": "force-app/main/service/ContactService.cls",
+                "offset": 2283
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CRLP_Batch_Base.cls",
+            "offset": 11514,
+            "receiver": "opp",
+            "member": "Partial_Soft_Credits__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Partial_Soft_Credit__c/fields/Opportunity__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CRLP_Operation_SVC.cls",
+            "offset": 10524,
+            "receiver": "UTIL_Describe",
+            "member": "getObjectDescribe",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Describe.cls",
+                "offset": 10645
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/CRLP_RollupProcessor_SVC.cls",
+            "offset": 3702,
+            "receiver": "UTIL_Describe",
+            "member": "getObjectDescribe",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Describe.cls",
+                "offset": 10645
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 2427,
+            "receiver": "new UTIL_Query()",
+            "member": "withFrom",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 7070
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 2474,
+            "receiver": "new UTIL_Query()\n            .withFrom(Opportunity.SObjectType)",
+            "member": "withSelectFields",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 4515
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 2566,
+            "receiver": "new UTIL_Query()\n            .withFrom(Opportunity.SObjectType)\n            .withSelectFields(selectFields)\n            .withWhere('Id IN :opportunityIds')",
+            "member": "withSecurityEnforced",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 8791
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 3233,
+            "receiver": "new UTIL_Query()",
+            "member": "withFrom",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 7070
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 3280,
+            "receiver": "new UTIL_Query()\n            .withFrom(Opportunity.SObjectType)",
+            "member": "withSelectFields",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 4515
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 3365,
+            "receiver": "new UTIL_Query()\n            .withFrom(Opportunity.SObjectType)\n            .withSelectFields(opportunityFields)\n            .withWhere(whereClause)",
+            "member": "withOrderBy",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 5418
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/DonationSelector.cls",
+            "offset": 3474,
+            "receiver": "new UTIL_Query()\n            .withFrom(Opportunity.SObjectType)\n            .withSelectFields(opportunityFields)\n            .withWhere(whereClause)\n            .withOrderBy(String.valueOf(Opportunity.CloseDate) + ' ASC')\n            .withSecurityEnforced()",
+            "member": "build",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 9206
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_EngagementPlanTaskValidation_TDTM.cls",
+            "offset": 6096,
+            "receiver": "Parent_Task__r",
+            "member": "Engagement_Plan_Template__c",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Engagement_Plan_Template__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_EngagementPlanTaskValidation_TDTM.cls",
+            "offset": 6679,
+            "receiver": "mapIdToTemplateWithTasks.get(newEPTask.Engagement_Plan_Template__c)",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Engagement_Plan_Template__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_EngagementPlanTaskValidation_TDTM.cls",
+            "offset": 9415,
+            "receiver": "mapIdToTaskWithChildren.get(newEPTask.Id)",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Parent_Task__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_EngagementPlanTaskValidation_TDTM.cls",
+            "offset": 9553,
+            "receiver": "mapIdToTaskWithChildren.get(newEPTask.Id)",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Parent_Task__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_EngagementPlanTaskValidation_TEST.cls",
+            "offset": 3942,
+            "receiver": "[SELECT Id, (SELECT Id FROM Engagement_Plan_Tasks__r)\n            FROM Engagement_Plan_Template__c LIMIT 1]",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Engagement_Plan_Template__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_EngagementPlans_TDTM.cls",
+            "offset": 5329,
+            "receiver": "template",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Engagement_Plan_Template__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_ManageEPTemplate_CTRL.cls",
+            "offset": 7191,
+            "receiver": "task",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Parent_Task__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/EP_ManageEPTemplate_CTRL.cls",
+            "offset": 7923,
+            "receiver": "wrapper.detail",
+            "member": "Engagement_Plan_Tasks__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Engagement_Plan_Task__c/fields/Parent_Task__c.field-meta.xml",
+                "offset": 115
               }
             ]
           }
@@ -98370,22 +98724,22 @@
           "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectSelector.cls",
           "queries": 37,
           "tsUnique": 20,
-          "exact": 19,
-          "tsOnly": 1,
+          "exact": 20,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 15,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -98525,22 +98879,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_ApplicationTest.cls",
           "queries": 53,
           "tsUnique": 38,
-          "exact": 32,
-          "tsOnly": 6,
+          "exact": 38,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 15,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 6,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 6,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -98556,22 +98910,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_ObjectsTest.cls",
           "queries": 33,
           "tsUnique": 22,
-          "exact": 18,
-          "tsOnly": 4,
+          "exact": 22,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 11,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -98587,22 +98941,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
           "queries": 60,
           "tsUnique": 37,
-          "exact": 35,
-          "tsOnly": 2,
+          "exact": 36,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 23,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -98711,22 +99065,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "queries": 59,
           "tsUnique": 17,
-          "exact": 11,
-          "tsOnly": 6,
+          "exact": 16,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 42,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 6,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 6,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -98773,22 +99127,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
           "queries": 52,
           "tsUnique": 22,
-          "exact": 15,
-          "tsOnly": 7,
+          "exact": 17,
+          "tsOnly": 5,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 30,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 7,
+            "nested-type-enum-static": 5,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 7,
+              "nested-type-enum-static": 5,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -98804,8 +99158,8 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
           "queries": 42,
           "tsUnique": 20,
-          "exact": 18,
-          "tsOnly": 2,
+          "exact": 20,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
@@ -98813,14 +99167,14 @@
           "rootCauses": {
             "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
-            "receiver-inference-scope": 2,
+            "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
-              "receiver-inference-scope": 2,
+              "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
             "different": {
@@ -99920,22 +100274,22 @@
           "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "queries": 59,
           "tsUnique": 21,
-          "exact": 9,
-          "tsOnly": 12,
+          "exact": 16,
+          "tsOnly": 5,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 16,
           "bothUnresolved": 22,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 12,
+            "nested-type-enum-static": 5,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 12,
+              "nested-type-enum-static": 5,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -99982,22 +100336,22 @@
           "file": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
           "queries": 55,
           "tsUnique": 15,
-          "exact": 13,
-          "tsOnly": 2,
+          "exact": 14,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 38,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -101811,22 +102165,22 @@
           "file": "force-app/main/default/classes/ADDR_Validation_Gateway_TEST.cls",
           "queries": 42,
           "tsUnique": 16,
-          "exact": 15,
-          "tsOnly": 1,
+          "exact": 16,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 26,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -103082,22 +103436,22 @@
           "file": "force-app/main/default/classes/AN_AutoNumberService.cls",
           "queries": 59,
           "tsUnique": 27,
-          "exact": 25,
-          "tsOnly": 2,
+          "exact": 27,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 32,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -104229,22 +104583,22 @@
           "file": "force-app/main/default/classes/BDI_DataImportFLSService.cls",
           "queries": 51,
           "tsUnique": 23,
-          "exact": 22,
-          "tsOnly": 1,
+          "exact": 23,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 28,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -104508,22 +104862,22 @@
           "file": "force-app/main/default/classes/BDI_Donations.cls",
           "queries": 59,
           "tsUnique": 31,
-          "exact": 30,
-          "tsOnly": 1,
+          "exact": 31,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 28,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -105438,22 +105792,22 @@
           "file": "force-app/main/default/classes/BDI_RecurringDonations.cls",
           "queries": 46,
           "tsUnique": 21,
-          "exact": 19,
-          "tsOnly": 2,
+          "exact": 21,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 25,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -106740,22 +107094,22 @@
           "file": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
           "queries": 57,
           "tsUnique": 18,
-          "exact": 15,
-          "tsOnly": 3,
+          "exact": 16,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 39,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 1,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 1,
               "source-member-inheritance": 0
             },
@@ -107484,22 +107838,22 @@
           "file": "force-app/main/default/classes/CRLP_ConfigBuilder_TEST.cls",
           "queries": 62,
           "tsUnique": 44,
-          "exact": 41,
-          "tsOnly": 3,
+          "exact": 44,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 18,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -110863,22 +111217,22 @@
           "file": "force-app/main/default/classes/ERR_Handler_TEST.cls",
           "queries": 51,
           "tsUnique": 20,
-          "exact": 19,
-          "tsOnly": 1,
+          "exact": 20,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 31,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -111669,22 +112023,22 @@
           "file": "force-app/main/default/classes/GE_GiftEntryController.cls",
           "queries": 62,
           "tsUnique": 35,
-          "exact": 31,
-          "tsOnly": 4,
+          "exact": 32,
+          "tsOnly": 3,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 3,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 3,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -112134,22 +112488,22 @@
           "file": "force-app/main/default/classes/Gift.cls",
           "queries": 57,
           "tsUnique": 37,
-          "exact": 35,
-          "tsOnly": 2,
+          "exact": 36,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 20,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -113250,22 +113604,22 @@
           "file": "force-app/main/default/classes/GiftsSelectorForProcessing.cls",
           "queries": 39,
           "tsUnique": 21,
-          "exact": 10,
-          "tsOnly": 11,
+          "exact": 11,
+          "tsOnly": 10,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 18,
           "rootCauses": {
             "platform-or-metadata": 8,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 8,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -115110,22 +115464,22 @@
           "file": "force-app/main/default/classes/OPP_OpportunityNaming_BATCH.cls",
           "queries": 14,
           "tsUnique": 3,
-          "exact": 2,
-          "tsOnly": 1,
+          "exact": 3,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 11,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -120163,22 +120517,22 @@
           "file": "force-app/main/default/classes/RLLP_OppAccRollup_BATCH.cls",
           "queries": 19,
           "tsUnique": 12,
-          "exact": 10,
-          "tsOnly": 2,
+          "exact": 11,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 7,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -120194,22 +120548,22 @@
           "file": "force-app/main/default/classes/RLLP_OppContactRollup_BATCH.cls",
           "queries": 19,
           "tsUnique": 12,
-          "exact": 10,
-          "tsOnly": 2,
+          "exact": 11,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 7,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -120411,22 +120765,22 @@
           "file": "force-app/main/default/classes/RLLP_OppRollup_TEST.cls",
           "queries": 61,
           "tsUnique": 23,
-          "exact": 19,
-          "tsOnly": 4,
+          "exact": 23,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 38,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -120721,22 +121075,22 @@
           "file": "force-app/main/default/classes/RelationshipSelector.cls",
           "queries": 9,
           "tsUnique": 6,
-          "exact": 1,
-          "tsOnly": 5,
+          "exact": 2,
+          "tsOnly": 4,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 3,
           "rootCauses": {
             "platform-or-metadata": 4,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 4,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -124007,22 +124361,22 @@
           "file": "force-app/main/default/classes/UTIL_DMLService_TEST.cls",
           "queries": 55,
           "tsUnique": 13,
-          "exact": 11,
-          "tsOnly": 2,
+          "exact": 13,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 42,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -124348,22 +124702,22 @@
           "file": "force-app/main/default/classes/UTIL_Finder_TEST.cls",
           "queries": 64,
           "tsUnique": 37,
-          "exact": 34,
-          "tsOnly": 3,
+          "exact": 35,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -125402,22 +125756,22 @@
           "file": "force-app/main/default/classes/UTIL_Permissions_TEST.cls",
           "queries": 53,
           "tsUnique": 20,
-          "exact": 19,
-          "tsOnly": 1,
+          "exact": 20,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 32,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -125774,22 +126128,22 @@
           "file": "force-app/main/default/classes/UTIL_SObject_TEST.cls",
           "queries": 41,
           "tsUnique": 9,
-          "exact": 8,
-          "tsOnly": 1,
+          "exact": 9,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 32,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -126549,22 +126903,22 @@
           "file": "force-app/main/domain/Households.cls",
           "queries": 44,
           "tsUnique": 19,
-          "exact": 17,
-          "tsOnly": 2,
+          "exact": 18,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 24,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -127076,22 +127430,22 @@
           "file": "force-app/main/service/HouseholdService.cls",
           "queries": 51,
           "tsUnique": 22,
-          "exact": 21,
-          "tsOnly": 1,
+          "exact": 22,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 29,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -150084,23 +150438,23 @@
       "counts": {
         "queries": 1021,
         "tsUnique": 342,
-        "exact": 313,
-        "tsOnly": 29,
+        "exact": 335,
+        "tsOnly": 7,
         "rustOnly": 0,
         "different": 0,
         "tsAmbiguous": 1,
         "bothUnresolved": 678,
         "rootCauses": {
           "platform-or-metadata": 1,
-          "nested-type-enum-static": 26,
-          "receiver-inference-scope": 2,
+          "nested-type-enum-static": 6,
+          "receiver-inference-scope": 0,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
             "platform-or-metadata": 1,
-            "nested-type-enum-static": 26,
-            "receiver-inference-scope": 2,
+            "nested-type-enum-static": 6,
+            "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "different": {
@@ -150936,6 +151290,24 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 3142,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
+          "targetOffset": 15069
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 7269,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
+          "targetOffset": 15069
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 8893,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
+          "targetOffset": 3955
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
           "offset": 10031,
           "target": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
           "targetOffset": 8593
@@ -150969,6 +151341,12 @@
           "offset": 14228,
           "target": "sfdx-source/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
           "targetOffset": 12064
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
+          "offset": 14827,
+          "target": "sfdx-source/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
+          "targetOffset": 2015
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
@@ -151062,6 +151440,18 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 3420,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2969
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 3627,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2808
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
           "offset": 3882,
           "target": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
           "targetOffset": 5347
@@ -151095,6 +151485,18 @@
           "offset": 4364,
           "target": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
           "targetOffset": 5347
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 4433,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2328
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
+          "offset": 4647,
+          "target": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
+          "targetOffset": 2490
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
@@ -151137,6 +151539,12 @@
           "offset": 7189,
           "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 12364
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 7926,
+          "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 31509
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
@@ -151206,6 +151614,12 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 17071,
+          "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 27984
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
           "offset": 17906,
           "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 18969
@@ -151227,6 +151641,12 @@
           "offset": 20685,
           "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 38731
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 22175,
+          "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 29764
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
@@ -151680,9 +152100,21 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 10840,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 13458
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "offset": 12283,
           "target": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "targetOffset": 41432
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 14443,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 13458
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
@@ -151692,15 +152124,39 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 16563,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 18298
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 17568,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 18298
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "offset": 17829,
           "target": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "targetOffset": 45238
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 18883,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 21309
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "offset": 19719,
           "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
           "targetOffset": 31111
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 22553,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 18678
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
@@ -151713,6 +152169,12 @@
           "offset": 25790,
           "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
           "targetOffset": 31111
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
+          "offset": 28762,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
+          "targetOffset": 22136
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
@@ -151803,6 +152265,18 @@
           "offset": 6184,
           "target": "sfdx-source/apex-common/main/classes/fflib_SecurityUtils.cls",
           "targetOffset": 2592
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 6411,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 12765
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 7041,
+          "target": "sfdx-source/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 12765
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
@@ -151944,6 +152418,12 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
+          "offset": 3814,
+          "target": "sfdx-source/apex-common/main/classes/fflib_StringBuilder.cls",
+          "targetOffset": 2571
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
           "offset": 3875,
           "target": "sfdx-source/apex-common/main/classes/fflib_StringBuilder.cls",
           "targetOffset": 2978
@@ -151959,6 +152439,12 @@
           "offset": 4164,
           "target": "sfdx-source/apex-common/main/classes/fflib_StringBuilder.cls",
           "targetOffset": 3613
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
+          "offset": 4203,
+          "target": "sfdx-source/apex-common/main/classes/fflib_StringBuilder.cls",
+          "targetOffset": 2571
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
@@ -152883,19 +153369,6 @@
           {
             "category": "tsOnly",
             "file": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 3142,
-            "receiver": "Domain",
-            "member": "newInstance",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
-                "offset": 15069
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
             "offset": 4456,
             "receiver": "Domain",
             "member": "newInstance",
@@ -152903,123 +153376,6 @@
               {
                 "file": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
                 "offset": 17218
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 7269,
-            "receiver": "Domain",
-            "member": "newInstance",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
-                "offset": 15069
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 8893,
-            "receiver": "UnitOfWork",
-            "member": "newInstance",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Application.cls",
-                "offset": 3955
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
-            "offset": 14827,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_ISObjectUnitOfWork.cls",
-                "offset": 2015
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 3420,
-            "receiver": "dtoDomain",
-            "member": "containsNot",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2969
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 3627,
-            "receiver": "dtoDomain",
-            "member": "containsNot",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2808
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 4433,
-            "receiver": "dtoDomain",
-            "member": "containsAll",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2328
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
-            "offset": 4647,
-            "receiver": "dtoDomain",
-            "member": "containsAll",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_Objects.cls",
-                "offset": 2490
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 7926,
-            "receiver": "qf",
-            "member": "setOrdering",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 31509
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 17071,
-            "receiver": "qf.selectField('name').selectField('Id').setCondition( 'name like \\'%test%\\'' )",
-            "member": "addOrdering",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 27984
               }
             ]
           },
@@ -153051,19 +153407,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 22175,
-            "receiver": "qf.assertIsAccessible().setEnforceFLS(true).setCondition( 'name like \\'%test%\\'' )",
-            "member": "addOrdering",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 29764
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "sfdx-source/apex-common/test/classes/fflib_SObjectDescribeTest.cls",
             "offset": 10017,
             "receiver": "fflib_SObjectDescribe",
@@ -153072,123 +153415,6 @@
               {
                 "file": "sfdx-source/apex-common/main/classes/fflib_SObjectDescribe.cls",
                 "offset": 9827
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 10840,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 13458
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 14443,
-            "receiver": "uow",
-            "member": "registerNew",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 13458
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 16563,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 18298
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 17568,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 18298
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 18883,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 21309
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 22553,
-            "receiver": "uow",
-            "member": "registerDirty",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 18678
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
-            "offset": 28762,
-            "receiver": "uow",
-            "member": "registerUpsert",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SObjectUnitOfWork.cls",
-                "offset": 22136
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 6411,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkFieldIsUpdateable",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 12765
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 7041,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkFieldIsUpdateable",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 12765
               }
             ]
           },
@@ -153215,32 +153441,6 @@
               {
                 "file": "sfdx-source/apex-common/main/classes/fflib_SecurityUtils.cls",
                 "offset": 7276
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
-            "offset": 3814,
-            "receiver": "sb",
-            "member": "add",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_StringBuilder.cls",
-                "offset": 2571
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
-            "offset": 4203,
-            "receiver": "sb",
-            "member": "add",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_StringBuilder.cls",
-                "offset": 2571
               }
             ]
           }
@@ -154348,22 +154548,22 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_ApplicationTest.cls",
           "queries": 61,
           "tsUnique": 15,
-          "exact": 10,
-          "tsOnly": 5,
+          "exact": 14,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 46,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 5,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 5,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -154379,22 +154579,22 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_ObjectsTest.cls",
           "queries": 38,
           "tsUnique": 24,
-          "exact": 20,
-          "tsOnly": 4,
+          "exact": 24,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 14,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -154410,22 +154610,22 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
           "queries": 64,
           "tsUnique": 35,
-          "exact": 30,
-          "tsOnly": 5,
+          "exact": 33,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 28,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 5,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 5,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -154534,22 +154734,22 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
           "queries": 63,
           "tsUnique": 20,
-          "exact": 13,
-          "tsOnly": 7,
+          "exact": 20,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 43,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 7,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 7,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -154596,22 +154796,22 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
           "queries": 52,
           "tsUnique": 19,
-          "exact": 15,
-          "tsOnly": 4,
+          "exact": 17,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 33,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -154627,8 +154827,8 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_StringBuilderTest.cls",
           "queries": 42,
           "tsUnique": 20,
-          "exact": 18,
-          "tsOnly": 2,
+          "exact": 20,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
@@ -154636,14 +154836,14 @@
           "rootCauses": {
             "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
-            "receiver-inference-scope": 2,
+            "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
-              "receiver-inference-scope": 2,
+              "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
             "different": {
@@ -154663,23 +154863,23 @@
       "counts": {
         "queries": 3368,
         "tsUnique": 846,
-        "exact": 824,
-        "tsOnly": 22,
+        "exact": 837,
+        "tsOnly": 9,
         "rustOnly": 0,
         "different": 0,
         "tsAmbiguous": 0,
         "bothUnresolved": 2522,
         "rootCauses": {
           "platform-or-metadata": 0,
-          "nested-type-enum-static": 18,
-          "receiver-inference-scope": 4,
+          "nested-type-enum-static": 8,
+          "receiver-inference-scope": 1,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 18,
-            "receiver-inference-scope": 4,
+            "nested-type-enum-static": 8,
+            "receiver-inference-scope": 1,
             "source-member-inheritance": 0
           },
           "different": {
@@ -154980,6 +155180,12 @@
           "targetOffset": 4452
         },
         {
+          "source": "force-app/main/default/classes/Email Recipes/InboundEmailHandlerRecipes.cls",
+          "offset": 5967,
+          "target": "force-app/main/default/classes/Security Recipes/Safely.cls",
+          "targetOffset": 1513
+        },
+        {
           "source": "force-app/main/default/classes/Encryption Recipes/EncryptionRecipes.cls",
           "offset": 5615,
           "target": "force-app/main/default/classes/Encryption Recipes/EncryptionRecipes.cls",
@@ -155161,9 +155367,21 @@
         },
         {
           "source": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
+          "offset": 10433,
+          "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "targetOffset": 5245
+        },
+        {
+          "source": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
           "offset": 13582,
           "target": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
           "targetOffset": 2170
+        },
+        {
+          "source": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
+          "offset": 14033,
+          "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "targetOffset": 5245
         },
         {
           "source": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
@@ -155359,6 +155577,18 @@
         },
         {
           "source": "force-app/main/default/classes/Platform Event Recipes/PlatformEventRecipes.cls",
+          "offset": 1087,
+          "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "targetOffset": 5245
+        },
+        {
+          "source": "force-app/main/default/classes/Platform Event Recipes/PlatformEventRecipes.cls",
+          "offset": 2538,
+          "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "targetOffset": 5245
+        },
+        {
+          "source": "force-app/main/default/classes/Platform Event Recipes/PlatformEventRecipes.cls",
           "offset": 2596,
           "target": "force-app/main/default/classes/Platform Event Recipes/PlatformEventPublishCallback.cls",
           "targetOffset": 3341
@@ -155419,6 +155649,12 @@
         },
         {
           "source": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "offset": 6715,
+          "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "targetOffset": 3923
+        },
+        {
+          "source": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
           "offset": 7627,
           "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
           "targetOffset": 983
@@ -155446,6 +155682,12 @@
           "offset": 9893,
           "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
           "targetOffset": 1024
+        },
+        {
+          "source": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "offset": 10798,
+          "target": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
+          "targetOffset": 3923
         },
         {
           "source": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
@@ -155605,9 +155847,21 @@
         },
         {
           "source": "force-app/main/default/classes/Shared Code/Log.cls",
+          "offset": 1282,
+          "target": "force-app/main/default/classes/Shared Code/Log.cls",
+          "targetOffset": 1529
+        },
+        {
+          "source": "force-app/main/default/classes/Shared Code/Log.cls",
           "offset": 1681,
           "target": "force-app/main/default/classes/Shared Code/LogMessage.cls",
           "targetOffset": 1113
+        },
+        {
+          "source": "force-app/main/default/classes/Shared Code/Log.cls",
+          "offset": 2000,
+          "target": "force-app/main/default/classes/Shared Code/Log.cls",
+          "targetOffset": 2267
         },
         {
           "source": "force-app/main/default/classes/Shared Code/Log.cls",
@@ -158461,6 +158715,24 @@
         },
         {
           "source": "force-app/tests/Security Recipes/Safely_Tests.cls",
+          "offset": 5140,
+          "target": "force-app/main/default/classes/Security Recipes/Safely.cls",
+          "targetOffset": 3214
+        },
+        {
+          "source": "force-app/tests/Security Recipes/Safely_Tests.cls",
+          "offset": 6789,
+          "target": "force-app/main/default/classes/Security Recipes/Safely.cls",
+          "targetOffset": 2728
+        },
+        {
+          "source": "force-app/tests/Security Recipes/Safely_Tests.cls",
+          "offset": 8812,
+          "target": "force-app/main/default/classes/Security Recipes/Safely.cls",
+          "targetOffset": 1513
+        },
+        {
+          "source": "force-app/tests/Security Recipes/Safely_Tests.cls",
           "offset": 9661,
           "target": "force-app/tests/Shared Code/TestFactory.cls",
           "targetOffset": 11709
@@ -158776,6 +159048,12 @@
           "offset": 1610,
           "target": "force-app/main/default/objects/LogEvent__c/fields/Quiddity__c.field-meta.xml",
           "targetOffset": 116
+        },
+        {
+          "source": "force-app/tests/Shared Code/Log_Tests.cls",
+          "offset": 1836,
+          "target": "force-app/main/default/classes/Shared Code/Log.cls",
+          "targetOffset": 1529
         },
         {
           "source": "force-app/tests/Shared Code/Log_Tests.cls",
@@ -160637,123 +160915,6 @@
         "tsOnly": [
           {
             "category": "tsOnly",
-            "file": "force-app/main/default/classes/Email Recipes/InboundEmailHandlerRecipes.cls",
-            "offset": 5967,
-            "receiver": "new Safely()",
-            "member": "doInsert",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/Safely.cls",
-                "offset": 1513
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
-            "offset": 10433,
-            "receiver": "CanTheUser",
-            "member": "create",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-                "offset": 5245
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
-            "offset": 14033,
-            "receiver": "CanTheUser",
-            "member": "create",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-                "offset": 5245
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Platform Event Recipes/PlatformEventRecipes.cls",
-            "offset": 1087,
-            "receiver": "CanTheUser",
-            "member": "create",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-                "offset": 5245
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Platform Event Recipes/PlatformEventRecipes.cls",
-            "offset": 2538,
-            "receiver": "CanTheUser",
-            "member": "create",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-                "offset": 5245
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-            "offset": 6715,
-            "receiver": "CanTheUser",
-            "member": "crud",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-                "offset": 3923
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-            "offset": 10798,
-            "receiver": "CanTheUser",
-            "member": "crud",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
-                "offset": 3923
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Shared Code/Log.cls",
-            "offset": 1282,
-            "receiver": "this",
-            "member": "add",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Shared Code/Log.cls",
-                "offset": 1529
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/Shared Code/Log.cls",
-            "offset": 2000,
-            "receiver": "this",
-            "member": "add",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Shared Code/Log.cls",
-                "offset": 2267
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/main/default/classes/Shared Code/TriggerHandler.cls",
             "offset": 2961,
             "receiver": "TriggerHandler.loopCountMap.get(handlerName)",
@@ -160832,45 +160993,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "force-app/tests/Security Recipes/Safely_Tests.cls",
-            "offset": 5140,
-            "receiver": "new Safely()",
-            "member": "doDelete",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/Safely.cls",
-                "offset": 3214
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/tests/Security Recipes/Safely_Tests.cls",
-            "offset": 6789,
-            "receiver": "new Safely()",
-            "member": "doUpsert",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/Safely.cls",
-                "offset": 2728
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/tests/Security Recipes/Safely_Tests.cls",
-            "offset": 8812,
-            "receiver": "new Safely()",
-            "member": "doInsert",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Security Recipes/Safely.cls",
-                "offset": 1513
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/tests/Shared Code/Log_Tests.cls",
             "offset": 188,
             "receiver": "Log.get()",
@@ -160879,19 +161001,6 @@
               {
                 "file": "force-app/main/default/classes/Shared Code/Log.cls",
                 "offset": 3178
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/tests/Shared Code/Log_Tests.cls",
-            "offset": 1836,
-            "receiver": "logger",
-            "member": "add",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/Shared Code/Log.cls",
-                "offset": 1529
               }
             ]
           },
@@ -162379,22 +162488,22 @@
           "file": "force-app/main/default/classes/Email Recipes/InboundEmailHandlerRecipes.cls",
           "queries": 55,
           "tsUnique": 9,
-          "exact": 8,
-          "tsOnly": 1,
+          "exact": 9,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 46,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -162596,22 +162705,22 @@
           "file": "force-app/main/default/classes/Integration Recipes/CustomRestEndpointRecipes.cls",
           "queries": 58,
           "tsUnique": 8,
-          "exact": 6,
-          "tsOnly": 2,
+          "exact": 8,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 50,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -162813,22 +162922,22 @@
           "file": "force-app/main/default/classes/Platform Event Recipes/PlatformEventRecipes.cls",
           "queries": 12,
           "tsUnique": 6,
-          "exact": 4,
-          "tsOnly": 2,
+          "exact": 6,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 6,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -162937,22 +163046,22 @@
           "file": "force-app/main/default/classes/Security Recipes/CanTheUser.cls",
           "queries": 47,
           "tsUnique": 16,
-          "exact": 14,
-          "tsOnly": 2,
+          "exact": 16,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 31,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -163185,8 +163294,8 @@
           "file": "force-app/main/default/classes/Shared Code/Log.cls",
           "queries": 18,
           "tsUnique": 11,
-          "exact": 9,
-          "tsOnly": 2,
+          "exact": 11,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
@@ -163194,14 +163303,14 @@
           "rootCauses": {
             "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
-            "receiver-inference-scope": 2,
+            "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
-              "receiver-inference-scope": 2,
+              "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
             "different": {
@@ -165107,22 +165216,22 @@
           "file": "force-app/tests/Security Recipes/Safely_Tests.cls",
           "queries": 60,
           "tsUnique": 12,
-          "exact": 9,
-          "tsOnly": 3,
+          "exact": 12,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 48,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -165386,8 +165495,8 @@
           "file": "force-app/tests/Shared Code/Log_Tests.cls",
           "queries": 38,
           "tsUnique": 10,
-          "exact": 7,
-          "tsOnly": 3,
+          "exact": 8,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
@@ -165395,14 +165504,14 @@
           "rootCauses": {
             "platform-or-metadata": 0,
             "nested-type-enum-static": 1,
-            "receiver-inference-scope": 2,
+            "receiver-inference-scope": 1,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
               "nested-type-enum-static": 1,
-              "receiver-inference-scope": 2,
+              "receiver-inference-scope": 1,
               "source-member-inheritance": 0
             },
             "different": {
