@@ -487,6 +487,58 @@ describe("overloads, overriding and polymorphism", () => {
 		expect(offsets("over(unk")).toHaveLength(2);
 	});
 
+	it("uses a source subtype to exclude an incompatible primitive overload", () => {
+		const files = {
+			"/w/app/classes/Base.cls": "public virtual class Base {}",
+			"/w/app/classes/Child.cls": "public class Child extends Base {}",
+			"/w/app/classes/Chooser.cls":
+				"public class Chooser { public static String choose(Base value) { return ''; } public static Integer choose(String value) { return 1; } public static String numeric(Long value) { return ''; } public static Integer numeric(Decimal value) { return 1; } }",
+			"/w/app/classes/Use.cls":
+				"public class Use { String run(Child child) { return Chooser.choose(child); } Object uncertain() { return Chooser.choose(missing); } Object numeric() { return Chooser.numeric(1); } }",
+		};
+		const { ws, text } = workspace(files);
+		const file = "/w/app/classes/Use.cls";
+		const source = text(file);
+		const call = source.indexOf("choose(child");
+
+		expect(
+			ws
+				.definitions(file, source, call)
+				.map(({ file: target, offset }) =>
+					text(target).slice(offset, offset + "choose".length),
+				),
+		).toEqual(["choose"]);
+		expect(
+			ws.definitions(file, source, source.indexOf("choose(missing")),
+		).toHaveLength(2);
+		expect(
+			ws.definitions(file, source, source.indexOf("numeric(1")),
+		).toHaveLength(2);
+	});
+
+	it("navigates a constructed type to its explicit constructor", () => {
+		const files = {
+			"/w/app/classes/Factory.cls":
+				"public class Factory { public Factory(String name) {} }",
+			"/w/app/classes/Use.cls":
+				"public class Use { Object run() { return new Factory('x'); } }",
+		};
+		const { ws, text } = workspace(files);
+		const file = "/w/app/classes/Use.cls";
+		const source = text(file);
+		const call = source.indexOf("Factory('x')");
+
+		expect(ws.definitions(file, source, call)).toEqual([
+			{
+				file: "/w/app/classes/Factory.cls",
+				offset:
+					text("/w/app/classes/Factory.cls").indexOf("class Factory") +
+					"class ".length,
+				length: "Factory".length,
+			},
+		]);
+	});
+
 	const relations = async (name: string, needle: string) => {
 		const { references, undecided, complete } = await report(at(name), needle);
 		return {

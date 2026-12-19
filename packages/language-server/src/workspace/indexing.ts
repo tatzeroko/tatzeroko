@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import {
+	isApexFile,
 	isInside,
 	isNamedByPath,
 	namedKindOf,
@@ -7,7 +8,13 @@ import {
 	scanWorkspace,
 	type WorkspaceScan,
 } from "@tatzeroko/core";
-import { schedulePublish } from "./schedule";
+import {
+	removeRustFile,
+	rustLayout,
+	updateRustFiles,
+	updateRustMetadata,
+} from "./rust-semantic";
+import { enqueue, schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
 import type { WorkspaceContext, WorkspaceState } from "./types";
 import { publishTypings } from "./typings";
@@ -90,6 +97,13 @@ export const forgetReadFailures = (
  */
 export const rescan = async (context: WorkspaceContext): Promise<void> => {
 	const startedAt = performance.now();
+	context.state.indexingMetrics = {
+		scanMs: 0,
+		sourceReadMs: 0,
+		typeScriptIndexMs: 0,
+		rustIndexMs: 0,
+		rustMetadataMs: 0,
+	};
 	context.state.unreadableFiles.clear();
 	setIndexing(context, true);
 
@@ -112,12 +126,36 @@ const indexWorkspace = async (
 ): Promise<void> => {
 	const { state } = context;
 
+	const scanStarted = performance.now();
 	const scan = await scanWorkspace(state.roots);
+	state.indexingMetrics.scanMs = performance.now() - scanStarted;
+
+	const typeScriptConstructionStarted = performance.now();
 	const workspace = new SemanticWorkspace();
 	workspace.setModel(scan.model);
+	state.indexingMetrics.typeScriptIndexMs +=
+		performance.now() - typeScriptConstructionStarted;
+	const previousRustWorkspace = state.rustSemantic?.workspace;
+	if (state.rustSemantic && !state.rustSemantic.backend.failure) {
+		const rustConstructionStarted = performance.now();
+		try {
+			state.rustSemantic.workspace = state.rustSemantic.backend.createWorkspace(
+				scan.model.projects[0]?.root ?? state.roots[0] ?? "",
+				rustLayout(scan.model),
+			);
+		} catch (error) {
+			state.rustSemantic.failure =
+				error instanceof Error ? error.message : String(error);
+			state.rustSemantic.workspace = undefined;
+		}
+		state.indexingMetrics.rustIndexMs +=
+			performance.now() - rustConstructionStarted;
+	}
+	previousRustWorkspace?.dispose();
 	// Org snapshots belong to the service, not to one workspace instance.
 	for (const [root, snapshot] of state.schemaSnapshots) {
 		workspace.setSchemaSnapshot(root, snapshot);
+		updateRustMetadata(state, root, snapshot);
 	}
 
 	let declarationsMs = 0;
@@ -137,6 +175,11 @@ const indexWorkspace = async (
 		files,
 		declarationsMs,
 		totalMs: Math.round(performance.now() - startedAt),
+		scanMs: state.indexingMetrics.scanMs,
+		sourceReadMs: state.indexingMetrics.sourceReadMs,
+		typeScriptIndexMs: state.indexingMetrics.typeScriptIndexMs,
+		rustIndexMs: state.indexingMetrics.rustIndexMs,
+		rustMetadataMs: state.indexingMetrics.rustMetadataMs,
 	};
 };
 
@@ -196,9 +239,12 @@ const loadFiles = async (
 	const { openDocuments } = context.state;
 	for (let start = 0; start < files.length; start += READ_CONCURRENCY) {
 		const batch = files.slice(start, start + READ_CONCURRENCY);
+		const sourceReadStarted = performance.now();
 		const texts = await Promise.all(
 			batch.map((file) => (isNamedByPath(file) ? "" : read(file))),
 		);
+		context.state.indexingMetrics.sourceReadMs +=
+			performance.now() - sourceReadStarted;
 
 		const loaded: [string, string][] = [];
 		for (const [index, textRead] of texts.entries()) {
@@ -213,16 +259,36 @@ const loadFiles = async (
 };
 
 /**
- * Gives loaded texts to the workspace, through the configured Apex facts
- * backend while it works. Its first failure is logged and kept for the
- * status, and TypeScript reads this batch and every later one: the two give
- * the same facts, so answers stay consistent.
+ * Gives loaded texts to the workspace. A Rust semantic workspace supplies
+ * declaration facts directly to the host index; otherwise the configured Apex
+ * facts backend is used, with TypeScript's per-file path as the final fallback.
+ * Backend failures are logged and kept for status.
  */
 export const updateFiles = (
 	context: WorkspaceContext,
 	workspace: SemanticWorkspace,
 	files: ReadonlyArray<readonly [string, string]>,
 ): void => {
+	const hadRustWorkspace = Boolean(context.state.rustSemantic?.workspace);
+	const rustFacts = updateRustFiles(context.state, files);
+	const apexFileCount = files.filter(([file]) => isApexFile(file)).length;
+	if (rustFacts && rustFacts.length === apexFileCount) {
+		const hostStarted = performance.now();
+		workspace.updateAllNonApex(files);
+		context.state.indexingMetrics.typeScriptIndexMs +=
+			performance.now() - hostStarted;
+		return;
+	}
+	if (
+		hadRustWorkspace &&
+		apexFileCount > 0 &&
+		!context.state.rustSemantic?.workspace &&
+		!context.state.isIndexing &&
+		!context.state.isDisposed
+	) {
+		void enqueue(context, () => rescan(context));
+	}
+
 	const backend = context.options.apexFacts;
 	// A disposed service's backend has stopped; a rescan can still finish.
 	if (
@@ -231,16 +297,22 @@ export const updateFiles = (
 		context.state.apexFactsFailure === undefined
 	) {
 		try {
+			const typeScriptStarted = performance.now();
 			workspace.updateAll(files, backend.extract);
+			context.state.indexingMetrics.typeScriptIndexMs +=
+				performance.now() - typeScriptStarted;
 			return;
 		} catch (error) {
 			recordBackendFailure(context, error);
 		}
 	}
 
+	const typeScriptStarted = performance.now();
 	for (const [file, text] of files) {
 		workspace.update(file, text);
 	}
+	context.state.indexingMetrics.typeScriptIndexMs +=
+		performance.now() - typeScriptStarted;
 };
 
 /**
@@ -322,6 +394,7 @@ export const refreshFile = async (
 	const text = state.openDocuments.get(file) ?? textRead;
 	if (text === undefined) {
 		state.workspace.remove(file);
+		removeRustFile(state, file);
 	} else {
 		updateFiles(context, state.workspace, [[file, text]]);
 	}

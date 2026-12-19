@@ -77,6 +77,17 @@ const children = {
 };
 
 describe("roll-up summary types", () => {
+	it("accepts an authoritative type resolver", () => {
+		const ws = new SemanticWorkspace();
+		ws.setModel(model());
+		ws.update("/b/src/classes/Shared.cls", "public class Shared {}");
+		ws.update("/a/app/classes/X.cls", "public class X {}");
+
+		const mapper = new ApexTypeMapper(ws.apex, ws.sobjects, () => []);
+
+		expect(mapper.map("Shared", FROM_A)).toBe("any");
+	});
+
 	it("types COUNT and SUM as numbers, and MIN and MAX as what they summarise", () => {
 		expect(
 			typesOf({

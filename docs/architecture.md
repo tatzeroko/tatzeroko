@@ -92,6 +92,16 @@ reference), the native addon or WebAssembly.
   stay the same, because the two builds give the same facts there; only an
   open editor's unfinished code is read differently.
 
+`tatzeroko.experimental.rustSemanticBackend` is a separate, opt-in
+language-server experiment. It selects the native or WebAssembly Rust semantic
+workspace for supported Apex definitions, references, source hover, completion,
+signature help and SOQL resolution. The TypeScript workspace remains indexed
+for generated declarations, LWC and host integration during this milestone, so
+status reports the intentional duplicate Apex indexing and binding/update
+measurements. A selected Rust backend never falls back to TypeScript answers:
+unsupported or unresolved requests are empty and counted in status. The
+`typescript` setting is the production default.
+
 **Local builds.** Use the toolchain and WebAssembly target in
 [`rust-toolchain.toml`](../rust-toolchain.toml). Install `wasm-bindgen-cli`
 at the version of `wasm-bindgen` in [`Cargo.lock`](../Cargo.lock) and put

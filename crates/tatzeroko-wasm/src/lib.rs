@@ -6,6 +6,14 @@
 use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
+use tatzeroko_core::semantic::{MemberKind, TypeKind};
+use tatzeroko_core::semantic_db::{
+    DependencySpec, ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject,
+    MetadataSnapshot, MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ResolvedDeclarationType,
+    UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
+};
+use tatzeroko_core::syntax::incremental::SyntaxDelta;
+use tatzeroko_core::syntax::{Utf16Map, parse_tree};
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
@@ -119,6 +127,13 @@ struct JsType<'a> {
 struct JsFacts<'a> {
     types: Vec<JsType<'a>>,
     identifiers: &'a [String],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsIndexedFactsOwned {
+    path: String,
+    facts: serde_json::Value,
 }
 
 fn annotations(list: &[facts::Annotation]) -> Vec<JsAnnotation<'_>> {
@@ -244,6 +259,8 @@ struct JsChanged {
     interface: bool,
     declarations: bool,
     mismatches: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    syntax_delta: Option<JsSyntaxDelta>,
 }
 
 /// A syntax error at a UTF-16 offset.
@@ -251,6 +268,255 @@ struct JsChanged {
 struct JsDiagnostic {
     offset: u32,
     message: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsDefinitionLocation {
+    file: String,
+    offset: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSourceHover {
+    definition: JsDefinitionLocation,
+    contents: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsUpdateReport {
+    kind: String,
+    changed_types: u32,
+    invalidated_bodies: u32,
+    lowering_micros: u64,
+    dependency_prepare_micros: u64,
+    invalidation_micros: u64,
+    dependency_refresh_micros: u64,
+    refreshed_bodies: u32,
+    unchanged_bodies: usize,
+    unchanged_declarations: usize,
+    total_bodies: usize,
+    total_declarations: usize,
+    reused_bodies: usize,
+    lowered_bodies: usize,
+    delta_micros: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSyntaxDelta {
+    old_range: [u32; 2],
+    new_range: [u32; 2],
+    old_utf16_range: [u32; 2],
+    new_utf16_range: [u32; 2],
+    full_reparse: bool,
+    reparsed_tokens: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsUpdatedFacts {
+    facts: Option<serde_json::Value>,
+    report: JsUpdateReport,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSourceFile {
+    path: String,
+    text: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsDependencyStats {
+    bodies: u32,
+    edges: u32,
+    reverse_entries: u32,
+    memory_bytes: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSoqlPlaceInput {
+    kind: String,
+    object: Option<String>,
+    path: Option<Vec<String>>,
+    segment: Option<u32>,
+    parent: Option<String>,
+    relationship: Option<String>,
+}
+
+fn core_soql_place(place: JsSoqlPlaceInput) -> Option<SoqlPlace> {
+    match place.kind.as_str() {
+        "field" => Some(SoqlPlace::Field {
+            object: place.object?,
+            path: place.path?,
+            segment: place.segment?,
+            parent: place.parent,
+        }),
+        "object" => Some(SoqlPlace::Object {
+            object: place.object?,
+        }),
+        "relationship" => Some(SoqlPlace::Relationship {
+            parent: place.parent?,
+            relationship: place.relationship?,
+        }),
+        "other" => Some(SoqlPlace::Other),
+        _ => None,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSoqlResolution {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    definition: Option<JsDefinitionLocation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hover: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSemanticSignature {
+    label: String,
+    parameters: Vec<[u32; 2]>,
+    declaration: JsDefinitionLocation,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSignatureHelp {
+    signatures: Vec<JsSemanticSignature>,
+    active_signature: u32,
+    active_parameter: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCompletionItem {
+    label: String,
+    kind: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCompletionResult {
+    context: String,
+    replace_offset: u32,
+    replace_length: u32,
+    items: Vec<JsCompletionItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unresolved: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataField {
+    name: String,
+    metadata_type: Option<String>,
+    apex_type: Option<String>,
+    reference_to: Vec<String>,
+    relationship_name: Option<String>,
+    file: String,
+    offset: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataChildRelationship {
+    name: String,
+    child_object: String,
+    field: String,
+    file: String,
+    offset: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataObject {
+    name: String,
+    file: Option<String>,
+    offset: Option<u32>,
+    fields: Vec<JsMetadataField>,
+    child_relationships: Option<Vec<JsMetadataChildRelationship>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataSnapshot {
+    origin: JsMetadataSnapshotOrigin,
+    objects: Vec<JsMetadataObject>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataSnapshotOrigin {
+    file: String,
+    org_id: String,
+    user_id: String,
+    generation: u64,
+    captured_at: String,
+}
+
+impl From<JsMetadataSnapshot> for MetadataSnapshot {
+    fn from(snapshot: JsMetadataSnapshot) -> Self {
+        Self {
+            origin: MetadataSnapshotOrigin {
+                file: snapshot.origin.file,
+                org_id: snapshot.origin.org_id,
+                user_id: snapshot.origin.user_id,
+                generation: snapshot.origin.generation,
+                captured_at: snapshot.origin.captured_at,
+            },
+            objects: snapshot.objects.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<JsMetadataObject> for MetadataObject {
+    fn from(object: JsMetadataObject) -> Self {
+        Self {
+            name: object.name,
+            file: object.file,
+            offset: object.offset,
+            fields: object
+                .fields
+                .into_iter()
+                .map(|field| MetadataField {
+                    name: field.name,
+                    metadata_type: field.metadata_type,
+                    apex_type: field.apex_type,
+                    reference_to: field.reference_to,
+                    relationship_name: field.relationship_name,
+                    file: field.file,
+                    offset: field.offset,
+                })
+                .collect(),
+            child_relationships: object
+                .child_relationships
+                .unwrap_or_default()
+                .into_iter()
+                .map(|relationship| MetadataChildRelationship {
+                    name: relationship.name,
+                    child_object: relationship.child_object,
+                    field: relationship.field,
+                    file: relationship.file,
+                    offset: relationship.offset,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsReferenceLocation {
+    file: String,
+    offset: u32,
+    length: u32,
 }
 
 /// A declaration around an offset.
@@ -478,6 +744,14 @@ impl ApexDocuments {
             interface: outcome.interface,
             declarations: outcome.declarations,
             mismatches: outcome.mismatches,
+            syntax_delta: outcome.syntax_delta.map(|delta| JsSyntaxDelta {
+                old_range: delta.old_range.into(),
+                new_range: delta.new_range.into(),
+                old_utf16_range: delta.old_utf16_range.into(),
+                new_utf16_range: delta.new_utf16_range.into(),
+                full_reparse: delta.full_reparse,
+                reparsed_tokens: delta.reparsed_tokens,
+            }),
         })
         .expect("changes serialize"))
     }
@@ -591,5 +865,758 @@ impl ApexDocuments {
     #[allow(clippy::cast_precision_loss)]
     pub fn heap_bytes(&self) -> f64 {
         self.documents.heap_bytes() as f64
+    }
+}
+
+/// Experimental Rust semantic workspace exposed as coarse operations.
+#[wasm_bindgen]
+pub struct SemanticWorkspace {
+    index: WorkspaceIndex,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceLayoutInput {
+    projects: Vec<ProjectInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectInput {
+    root: String,
+    #[serde(default)]
+    namespace: String,
+    #[serde(default)]
+    units: Vec<PackageUnitInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackageUnitInput {
+    root: String,
+    package_name: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<DependencyInput>,
+    #[serde(default)]
+    transitive_dependencies: bool,
+    #[serde(default)]
+    package_ids: Vec<String>,
+    #[serde(default)]
+    version_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DependencyInput {
+    #[serde(default)]
+    name: String,
+    package_id: Option<String>,
+    version_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationParam {
+    name: String,
+    #[serde(rename = "type")]
+    type_name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationMember {
+    kind: String,
+    name: String,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    type_name: Option<String>,
+    params: Vec<DeclarationParam>,
+    modifiers: Vec<String>,
+    annotations: Vec<DeclarationAnnotation>,
+    offset: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exposed: Option<DeclarationExposure>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationExposure {
+    line: u32,
+    column: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doc_text: Option<String>,
+}
+
+#[derive(Serialize)]
+struct DeclarationAnnotation {
+    name: String,
+    args: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationType {
+    file: String,
+    qualified_name: Vec<String>,
+    name: String,
+    kind: String,
+    modifiers: Vec<String>,
+    super_types: Vec<String>,
+    members: Vec<DeclarationMember>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectedImportableMethod {
+    module: String,
+    owner: DeclarationType,
+    method: DeclarationMember,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectedResolvedDeclarationType {
+    declaration: DeclarationType,
+    visibility: String,
+}
+
+impl From<WorkspaceLayoutInput> for WorkspaceLayout {
+    fn from(input: WorkspaceLayoutInput) -> Self {
+        Self {
+            projects: input
+                .projects
+                .into_iter()
+                .map(|project| ProjectSpec {
+                    root: project.root,
+                    namespace: project.namespace,
+                    units: project
+                        .units
+                        .into_iter()
+                        .map(|unit| PackageUnit {
+                            root: unit.root,
+                            package_name: unit.package_name,
+                            dependencies: unit
+                                .dependencies
+                                .into_iter()
+                                .map(|dependency| DependencySpec {
+                                    name: dependency.name,
+                                    package_id: dependency.package_id,
+                                    version_id: dependency.version_id,
+                                })
+                                .collect(),
+                            transitive_dependencies: unit.transitive_dependencies,
+                            package_ids: unit.package_ids,
+                            version_ids: unit.version_ids,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+fn projected_member(member: tatzeroko_core::semantic_db::DeclarationMember) -> DeclarationMember {
+    DeclarationMember {
+        kind: match member.key.kind {
+            MemberKind::Method => "method",
+            MemberKind::Constructor => "constructor",
+            MemberKind::Field => "field",
+            MemberKind::Property => "property",
+            MemberKind::EnumValue => "enumValue",
+        }
+        .to_owned(),
+        name: member.name,
+        type_name: member.value_type.map(|value| value.written),
+        params: member
+            .params
+            .into_iter()
+            .map(|(name, value)| DeclarationParam {
+                name,
+                type_name: value.written,
+            })
+            .collect(),
+        modifiers: member.modifiers,
+        annotations: member
+            .annotations
+            .into_iter()
+            .map(|(name, args)| DeclarationAnnotation { name, args })
+            .collect(),
+        offset: member.offset,
+        exposed: member.exposed.map(|exposed| DeclarationExposure {
+            line: exposed.line,
+            column: exposed.column,
+            doc_text: exposed.doc_text,
+        }),
+    }
+}
+
+fn projected_type(item: tatzeroko_core::semantic_db::DeclarationType) -> DeclarationType {
+    DeclarationType {
+        file: item.key.file,
+        qualified_name: item.key.qualified_name,
+        name: item.name,
+        kind: match item.kind {
+            TypeKind::Class => "class",
+            TypeKind::Interface => "interface",
+            TypeKind::Enum => "enum",
+            TypeKind::Trigger => "trigger",
+        }
+        .to_owned(),
+        modifiers: item.modifiers,
+        super_types: item
+            .super_types
+            .into_iter()
+            .map(|value| value.written)
+            .collect(),
+        members: item.members.into_iter().map(projected_member).collect(),
+    }
+}
+
+fn projected_importable(method: ImportableMethod) -> ProjectedImportableMethod {
+    ProjectedImportableMethod {
+        module: method.module,
+        owner: projected_type(method.owner),
+        method: projected_member(method.method),
+    }
+}
+
+fn projected_resolved(resolved: ResolvedDeclarationType) -> ProjectedResolvedDeclarationType {
+    ProjectedResolvedDeclarationType {
+        declaration: projected_type(resolved.declaration),
+        visibility: match resolved.visibility {
+            Visibility::Own => "own",
+            Visibility::Declared => "declared",
+            Visibility::Undeclared => "undeclared",
+        }
+        .to_owned(),
+    }
+}
+
+#[wasm_bindgen]
+impl SemanticWorkspace {
+    /// Creates an index scoped to one Salesforce project root.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(root: &str) -> SemanticWorkspace {
+        SemanticWorkspace {
+            index: WorkspaceIndex::new(WorkspaceLayout {
+                projects: vec![ProjectSpec {
+                    root: root.to_owned(),
+                    ..ProjectSpec::default()
+                }],
+            }),
+        }
+    }
+
+    /// Replaces the initially empty project layout with host-scanned data.
+    ///
+    /// The JSON fields use camelCase and match the native workspace layout
+    /// contract. Files should be indexed after setting the layout.
+    ///
+    /// # Errors
+    ///
+    /// When the layout JSON is invalid.
+    #[wasm_bindgen(js_name = setLayout)]
+    pub fn set_layout(&mut self, layout_json: &str) -> Result<(), JsError> {
+        let input: WorkspaceLayoutInput = serde_json::from_str(layout_json)
+            .map_err(|error| JsError::new(&format!("invalid workspace layout: {error}")))?;
+        self.index.set_layout(input.into());
+        Ok(())
+    }
+
+    /// Returns an ephemeral projection of Apex methods importable by a project.
+    ///
+    /// # Errors
+    ///
+    /// When the projection cannot be serialized.
+    #[wasm_bindgen(js_name = importableMethods)]
+    pub fn importable_methods(&self, project_root: &str) -> Result<String, JsError> {
+        serde_json::to_string(
+            &self
+                .index
+                .importable_methods(project_root)
+                .into_iter()
+                .map(projected_importable)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Resolves declaration types as an ephemeral host-facing projection.
+    ///
+    /// # Errors
+    ///
+    /// When the projection cannot be serialized.
+    #[wasm_bindgen(js_name = resolveDeclarationTypes)]
+    pub fn resolve_declaration_types(
+        &self,
+        path: &str,
+        reference: &str,
+    ) -> Result<String, JsError> {
+        serde_json::to_string(
+            &self
+                .index
+                .resolve_declaration_types(path, reference)
+                .into_iter()
+                .map(projected_resolved)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Replaces or adds one Apex source file.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
+    #[wasm_bindgen(js_name = updateFile)]
+    pub fn update_file(&mut self, path: &str, text: &str) -> Result<String, JsError> {
+        if u32::try_from(text.len()).is_err() {
+            return Err(JsError::new("text too long"));
+        }
+        let report = self.index.update_file(path, text);
+        serde_json::to_string(&JsUpdateReport {
+            kind: format!("{:?}", report.kind),
+            changed_types: report.changed_types.len() as u32,
+            invalidated_bodies: report.invalidated_bodies.len() as u32,
+            lowering_micros: report.metrics.lowering_micros,
+            dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+            invalidation_micros: report.metrics.invalidation_micros,
+            dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+            refreshed_bodies: report.metrics.refreshed_bodies as u32,
+            unchanged_bodies: report.metrics.unchanged_bodies,
+            unchanged_declarations: report.metrics.unchanged_declarations,
+            total_bodies: report.metrics.total_bodies,
+            total_declarations: report.metrics.total_declarations,
+            reused_bodies: report.metrics.reused_bodies,
+            lowered_bodies: report.metrics.lowered_bodies,
+            delta_micros: report.metrics.delta_micros,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Applies an experimental parser-provenanced body update.
+    ///
+    /// # Errors
+    ///
+    /// When the text or syntax-delta JSON is invalid, or the result cannot be
+    /// serialized.
+    #[wasm_bindgen(js_name = updateFileWithSyntaxDelta)]
+    pub fn update_file_with_syntax_delta(
+        &mut self,
+        path: &str,
+        text: &str,
+        delta_json: &str,
+    ) -> Result<String, JsError> {
+        if u32::try_from(text.len()).is_err() {
+            return Err(JsError::new("text too long"));
+        }
+        let input: JsSyntaxDelta = serde_json::from_str(delta_json)
+            .map_err(|error| JsError::new(&format!("invalid syntax delta: {error}")))?;
+        let delta = SyntaxDelta {
+            old_range: input.old_range.into(),
+            new_range: input.new_range.into(),
+            old_utf16_range: input.old_utf16_range.into(),
+            new_utf16_range: input.new_utf16_range.into(),
+            reparsed_tokens: input.reparsed_tokens,
+            full_reparse: input.full_reparse,
+        };
+        let tree = parse_tree(text);
+        let utf16 = Utf16Map::new(text);
+        let report = self
+            .index
+            .update_file_with_syntax_delta(path, text, &tree, &utf16, delta);
+        serde_json::to_string(&JsUpdateReport {
+            kind: format!("{:?}", report.kind),
+            changed_types: report.changed_types.len() as u32,
+            invalidated_bodies: report.invalidated_bodies.len() as u32,
+            lowering_micros: report.metrics.lowering_micros,
+            dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+            invalidation_micros: report.metrics.invalidation_micros,
+            dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+            refreshed_bodies: report.metrics.refreshed_bodies as u32,
+            unchanged_bodies: report.metrics.unchanged_bodies,
+            unchanged_declarations: report.metrics.unchanged_declarations,
+            total_bodies: report.metrics.total_bodies,
+            total_declarations: report.metrics.total_declarations,
+            reused_bodies: report.metrics.reused_bodies,
+            lowered_bodies: report.metrics.lowered_bodies,
+            delta_micros: report.metrics.delta_micros,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Replaces one Apex source file and returns facts from that same parse.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer, or the result cannot be serialized.
+    #[wasm_bindgen(js_name = updateFileWithFacts)]
+    pub fn update_file_with_facts(&mut self, path: &str, text: &str) -> Result<String, JsError> {
+        if u32::try_from(text.len()).is_err() {
+            return Err(JsError::new("text too long"));
+        }
+        let (facts, report) = self.index.update_file_with_facts(path, text);
+        let has_changed_declarations = report.kind == UpdateKind::SemanticChange;
+        serde_json::to_string(&JsUpdatedFacts {
+            facts: has_changed_declarations
+                .then(|| serde_json::to_value(to_js(&facts)))
+                .transpose()
+                .map_err(|error| JsError::new(&error.to_string()))?,
+            report: JsUpdateReport {
+                kind: format!("{:?}", report.kind),
+                changed_types: report.changed_types.len() as u32,
+                invalidated_bodies: report.invalidated_bodies.len() as u32,
+                lowering_micros: report.metrics.lowering_micros,
+                dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+                invalidation_micros: report.metrics.invalidation_micros,
+                dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+                refreshed_bodies: report.metrics.refreshed_bodies as u32,
+                unchanged_bodies: report.metrics.unchanged_bodies,
+                unchanged_declarations: report.metrics.unchanged_declarations,
+                total_bodies: report.metrics.total_bodies,
+                total_declarations: report.metrics.total_declarations,
+                reused_bodies: report.metrics.reused_bodies,
+                lowered_bodies: report.metrics.lowered_bodies,
+                delta_micros: report.metrics.delta_micros,
+            },
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Removes a file from the semantic workspace.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the update report fails.
+    #[wasm_bindgen(js_name = removeFile)]
+    pub fn remove_file(&mut self, path: &str) -> Result<String, JsError> {
+        let report = self.index.remove_file(path);
+        serde_json::to_string(&JsUpdateReport {
+            kind: format!("{:?}", report.kind),
+            changed_types: report.changed_types.len() as u32,
+            invalidated_bodies: report.invalidated_bodies.len() as u32,
+            lowering_micros: report.metrics.lowering_micros,
+            dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+            invalidation_micros: report.metrics.invalidation_micros,
+            dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+            refreshed_bodies: report.metrics.refreshed_bodies as u32,
+            unchanged_bodies: report.metrics.unchanged_bodies,
+            unchanged_declarations: report.metrics.unchanged_declarations,
+            total_bodies: report.metrics.total_bodies,
+            total_declarations: report.metrics.total_declarations,
+            reused_bodies: report.metrics.reused_bodies,
+            lowered_bodies: report.metrics.lowered_bodies,
+            delta_micros: report.metrics.delta_micros,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Returns retained typed dependency graph sizes as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the statistics fails.
+    #[wasm_bindgen(js_name = dependencyStats)]
+    pub fn dependency_stats(&self) -> Result<String, JsError> {
+        let stats = self.index.dependency_stats();
+        serde_json::to_string(&JsDependencyStats {
+            bodies: stats.bodies as u32,
+            edges: stats.edges as u32,
+            reverse_entries: stats.reverse_entries as u32,
+            memory_bytes: stats.memory_bytes,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Replaces one Salesforce object from host-provided metadata facts.
+    ///
+    /// # Errors
+    ///
+    /// When `object` is not valid metadata JSON.
+    #[wasm_bindgen(js_name = updateMetadataObject)]
+    pub fn update_metadata_object(&mut self, object: &str) -> Result<u32, JsError> {
+        let object: JsMetadataObject =
+            serde_json::from_str(object).map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(self.index.update_metadata_object(object.into()).len() as u32)
+    }
+
+    /// Removes one host-provided Salesforce object.
+    #[wasm_bindgen(js_name = removeMetadataObject)]
+    pub fn remove_metadata_object(&mut self, name: &str) -> u32 {
+        self.index.remove_metadata_object(name).len() as u32
+    }
+
+    /// Atomically replaces one project's metadata snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the snapshot JSON is invalid.
+    #[wasm_bindgen(js_name = replaceMetadataSnapshot)]
+    pub fn replace_metadata_snapshot(
+        &mut self,
+        project_root: &str,
+        snapshot: &str,
+    ) -> Result<u32, JsError> {
+        let snapshot: JsMetadataSnapshot =
+            serde_json::from_str(snapshot).map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(self
+            .index
+            .replace_metadata_snapshot(project_root, snapshot.into())
+            .len() as u32)
+    }
+
+    /// Removes one project's metadata snapshot.
+    #[wasm_bindgen(js_name = removeMetadataSnapshot)]
+    pub fn remove_metadata_snapshot(&mut self, project_root: &str) -> u32 {
+        self.index.remove_metadata_snapshot(project_root).len() as u32
+    }
+
+    /// Infers an expression type at a UTF-16 offset, when known.
+    #[wasm_bindgen(js_name = inferExpressionType)]
+    #[must_use]
+    pub fn infer_expression_type(&self, path: &str, offset: u32) -> Option<String> {
+        self.index
+            .infer_expression_type_at(path, offset)
+            .map(|value_type| value_type.written)
+    }
+
+    /// Approximate bytes retained by indexed Rust-owned collections.
+    #[wasm_bindgen(js_name = estimatedOwnedCapacityBytes)]
+    #[must_use]
+    // Exact below 2^53 bytes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn estimated_owned_capacity_bytes(&self) -> f64 {
+        self.index.estimated_owned_capacity_bytes() as f64
+    }
+
+    /// Resolves source signature help as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the result fails.
+    #[wasm_bindgen(js_name = signatureHelp)]
+    pub fn signature_help(
+        &self,
+        path: &str,
+        text: &str,
+        offset: u32,
+    ) -> Result<Option<String>, JsError> {
+        let Some(help) = self.index.signature_help_at(path, text, offset) else {
+            return Ok(None);
+        };
+        let help = JsSignatureHelp {
+            signatures: help
+                .signatures
+                .into_iter()
+                .map(|signature| JsSemanticSignature {
+                    label: signature.label,
+                    parameters: signature
+                        .parameters
+                        .into_iter()
+                        .map(|(start, end)| [start, end])
+                        .collect(),
+                    declaration: JsDefinitionLocation {
+                        file: signature.declaration.file,
+                        offset: signature.declaration.offset,
+                    },
+                })
+                .collect(),
+            active_signature: help.active_signature,
+            active_parameter: help.active_parameter,
+        };
+        serde_json::to_string(&help)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Indexes the initial source set without per-file invalidation work.
+    ///
+    /// # Errors
+    ///
+    /// When the JSON is invalid or a source text is 4 GiB or longer.
+    #[wasm_bindgen(js_name = indexFiles)]
+    pub fn index_files(&mut self, files_json: &str) -> Result<String, JsError> {
+        let files: Vec<JsSourceFile> = serde_json::from_str(files_json)
+            .map_err(|error| JsError::new(&format!("invalid source files: {error}")))?;
+        if files
+            .iter()
+            .any(|file| u32::try_from(file.text.len()).is_err())
+        {
+            return Err(JsError::new("text too long"));
+        }
+        let indexed = self.index.index_files(
+            files
+                .iter()
+                .map(|file| (file.path.as_str(), file.text.as_str())),
+        );
+        let indexed: Result<Vec<JsIndexedFactsOwned>, serde_json::Error> = indexed
+            .into_iter()
+            .map(|(path, facts)| {
+                Ok(JsIndexedFactsOwned {
+                    path,
+                    facts: serde_json::to_value(to_js(&facts))?,
+                })
+            })
+            .collect();
+        serde_json::to_string(&indexed?).map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds completion items at an inline SOQL or source-member position.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the result fails.
+    #[wasm_bindgen(js_name = completionAt)]
+    pub fn completion_at(
+        &self,
+        path: &str,
+        text: &str,
+        offset: u32,
+    ) -> Result<Option<String>, JsError> {
+        let Some(result) = self.index.completion_at(path, text, offset) else {
+            return Ok(None);
+        };
+        let result = JsCompletionResult {
+            context: result.context.to_owned(),
+            replace_offset: result.replace_offset,
+            replace_length: result.replace_length,
+            items: result
+                .items
+                .into_iter()
+                .map(|item| JsCompletionItem {
+                    label: item.label,
+                    kind: item.kind.to_owned(),
+                })
+                .collect(),
+            unresolved: result.unresolved,
+        };
+        serde_json::to_string(&result)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds source-symbol hover at a uniquely resolved name as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the hover fails.
+    #[wasm_bindgen(js_name = sourceHoverAt)]
+    pub fn source_hover_at(&self, path: &str, offset: u32) -> Result<Option<String>, JsError> {
+        let Some(hover) = self.index.source_hover_at(path, offset) else {
+            return Ok(None);
+        };
+        serde_json::to_string(&JsSourceHover {
+            definition: JsDefinitionLocation {
+                file: hover.definition.file,
+                offset: hover.definition.offset,
+            },
+            contents: hover.contents,
+        })
+        .map(Some)
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds a unique source definition at a UTF-16 offset as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the definition location fails.
+    #[wasm_bindgen(js_name = definitionAt)]
+    pub fn definition_at(&self, path: &str, offset: u32) -> Result<Option<String>, JsError> {
+        let Some(location) = self.index.definition_at(path, offset) else {
+            return Ok(None);
+        };
+        let value = JsDefinitionLocation {
+            file: location.file,
+            offset: location.offset,
+        };
+        serde_json::to_string(&value)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Finds references to a uniquely resolved name as serialized JSON.
+    ///
+    /// # Errors
+    ///
+    /// If serializing the reference locations fails.
+    #[wasm_bindgen(js_name = referencesAt)]
+    pub fn references_at(
+        &self,
+        path: &str,
+        offset: u32,
+        include_declaration: bool,
+    ) -> Result<Option<String>, JsError> {
+        let Some(references) = self.index.references_at(path, offset, include_declaration) else {
+            return Ok(None);
+        };
+        let references: Vec<_> = references
+            .into_iter()
+            .map(|reference| JsReferenceLocation {
+                file: reference.file,
+                offset: reference.offset,
+                length: reference.length,
+            })
+            .collect();
+        serde_json::to_string(&references)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Resolves a parsed SOQL place against the shared host-fed metadata index.
+    ///
+    /// # Errors
+    ///
+    /// When the place JSON is invalid or its resolution cannot be serialized.
+    #[wasm_bindgen(js_name = resolveSoqlPlace)]
+    pub fn resolve_soql_place(&self, place: &str) -> Result<Option<String>, JsError> {
+        let place: JsSoqlPlaceInput =
+            serde_json::from_str(place).map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(place) = core_soql_place(place) else {
+            return Ok(None);
+        };
+        let Some(answer) = self.index.resolve_soql_place(&place) else {
+            return Ok(None);
+        };
+        let value = JsSoqlResolution {
+            definition: answer.definition.map(|location| JsDefinitionLocation {
+                file: location.file,
+                offset: location.offset,
+            }),
+            hover: answer.hover,
+        };
+        serde_json::to_string(&value)
+            .map(Some)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Resolves a parsed SOQL place using the requesting source file's project.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the SOQL place JSON or response JSON is invalid.
+    #[wasm_bindgen(js_name = resolveSoqlPlaceAt)]
+    pub fn resolve_soql_place_at(
+        &self,
+        file: &str,
+        place: &str,
+    ) -> Result<Option<String>, JsError> {
+        let place: JsSoqlPlaceInput =
+            serde_json::from_str(place).map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(place) = core_soql_place(place) else {
+            return Ok(None);
+        };
+        let Some(answer) = self.index.resolve_soql_place_at(file, &place) else {
+            return Ok(None);
+        };
+        serde_json::to_string(&JsSoqlResolution {
+            definition: answer.definition.map(|location| JsDefinitionLocation {
+                file: location.file,
+                offset: location.offset,
+            }),
+            hover: answer.hover,
+        })
+        .map(Some)
+        .map_err(|error| JsError::new(&error.to_string()))
     }
 }

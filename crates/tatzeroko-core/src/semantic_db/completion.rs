@@ -1,0 +1,244 @@
+//! Conservative metadata-backed completion over inline SOQL.
+
+use crate::positions::{CompletionSyntax, position_syntax};
+use crate::semantic_db::WorkspaceIndex;
+use crate::syntax::Document;
+
+/// One metadata completion candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// API name to insert.
+    pub label: String,
+    /// `object`, `field` or `relationship`.
+    pub kind: &'static str,
+}
+
+/// Completion candidates and the word range they replace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionResult {
+    /// `soql-object` or `soql-field`.
+    pub context: &'static str,
+    /// UTF-16 start of the word being replaced.
+    pub replace_offset: u32,
+    /// UTF-16 width of the word being replaced.
+    pub replace_length: u32,
+    /// Deterministically ordered candidates.
+    pub items: Vec<CompletionItem>,
+    /// Metadata name whose facts were unavailable.
+    pub unresolved: Option<String>,
+}
+
+impl WorkspaceIndex {
+    pub(super) fn metadata_completion_at(
+        &self,
+        file: &str,
+        text: &str,
+        offset: u32,
+    ) -> Option<CompletionResult> {
+        let document = Document::open(text.to_owned());
+        if offset > document.utf16.len_utf16() {
+            return None;
+        }
+        let syntax = position_syntax(&document, document.utf16.to_byte(offset));
+        let replace = word_range(&document, offset);
+        match syntax.completion {
+            CompletionSyntax::SoqlObject {
+                is_relationship: false,
+                ..
+            } => Some(CompletionResult {
+                context: "soql-object",
+                replace_offset: replace.0,
+                replace_length: replace.1.saturating_sub(replace.0),
+                items: self
+                    .metadata_for_file(file)
+                    .object_names()
+                    .into_iter()
+                    .map(|label| CompletionItem {
+                        label,
+                        kind: "object",
+                    })
+                    .collect(),
+                unresolved: None,
+            }),
+            CompletionSyntax::SoqlObject {
+                is_relationship: true,
+                outer_object: Some(range),
+            } => {
+                let parent = text_at(&document, range)?;
+                let names = self
+                    .metadata_for_file(file)
+                    .child_relationship_names(parent);
+                Some(CompletionResult {
+                    context: "soql-object",
+                    replace_offset: replace.0,
+                    replace_length: replace.1.saturating_sub(replace.0),
+                    items: names
+                        .into_iter()
+                        .map(|label| CompletionItem {
+                            label,
+                            kind: "relationship",
+                        })
+                        .collect(),
+                    unresolved: None,
+                })
+            }
+            CompletionSyntax::SoqlField {
+                object: Some(range),
+                relationship_of,
+                ..
+            } => {
+                let relationship = text_at(&document, range)?;
+                let object = if let Some(parent_range) = relationship_of {
+                    let parent = text_at(&document, parent_range)?;
+                    let child = self
+                        .metadata_for_file(file)
+                        .child_relationship(parent, relationship);
+                    let child_object = child
+                        .as_ref()
+                        .map(|relationship| relationship.child_object.as_str());
+                    return Some(field_result(
+                        replace,
+                        child_object
+                            .and_then(|object| self.metadata_for_file(file).field_names(object)),
+                        child_object.unwrap_or(relationship),
+                    ));
+                } else {
+                    relationship
+                };
+                Some(field_result(
+                    replace,
+                    self.metadata_for_file(file).field_names(object),
+                    object,
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn source_completion_at(
+        &self,
+        file: &str,
+        text: &str,
+        offset: u32,
+    ) -> Option<CompletionResult> {
+        let file = super::normalize_path(file);
+        let state = self.files.get(&file)?;
+        let document = Document::open(text.to_owned());
+        if offset > document.utf16.len_utf16() {
+            return None;
+        }
+        let replace = word_range(&document, offset);
+        for (body, hir) in &state.bodies.bodies {
+            let positions = state.bodies.positions.get(body)?;
+            let Some(question) = super::body_name_question_at(hir, positions, offset) else {
+                continue;
+            };
+            let name = hir.symbol_text(hir.names.get(question)?.name)?;
+            if hir.names.get(question)?.kind != super::BodyNameUseKind::Member {
+                continue;
+            }
+            let Some((owner, type_receiver)) = self.receiver_owner_for_question(body, question)
+            else {
+                continue;
+            };
+            let mut seen = std::collections::HashSet::new();
+            let mut items = Vec::new();
+            for current in std::iter::once(owner.clone()).chain(self.ancestors(&owner).types) {
+                let Some(id) = self.type_id(&current) else {
+                    continue;
+                };
+                let Some(item) = self.type_item(id) else {
+                    continue;
+                };
+                for member_item in &item.members {
+                    if !member_item
+                        .name
+                        .to_ascii_lowercase()
+                        .starts_with(&name.to_ascii_lowercase())
+                    {
+                        continue;
+                    }
+                    let member = super::MemberResolution {
+                        owner: current.clone(),
+                        member: member_item.clone(),
+                    };
+                    let is_static = member
+                        .member
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier == "static")
+                        || member.member.key.kind == super::MemberKind::EnumValue;
+                    if is_static != type_receiver
+                        || !self.member_accessible_from(&body.owner, &member)
+                        || !seen.insert(member.member.name.to_ascii_lowercase())
+                    {
+                        continue;
+                    }
+                    let kind = match member.member.key.kind {
+                        super::MemberKind::Field => "field",
+                        super::MemberKind::Property => "property",
+                        super::MemberKind::EnumValue => "enum",
+                        super::MemberKind::Constructor => "constructor",
+                        super::MemberKind::Method => "method",
+                    };
+                    items.push(CompletionItem {
+                        label: member.member.name,
+                        kind,
+                    });
+                }
+            }
+            items.sort_by(|left, right| left.label.cmp(&right.label));
+            return (!items.is_empty()).then_some(CompletionResult {
+                context: "source-member",
+                replace_offset: replace.0,
+                replace_length: replace.1.saturating_sub(replace.0),
+                items,
+                unresolved: None,
+            });
+        }
+        None
+    }
+}
+
+fn field_result(
+    replace: (u32, u32),
+    fields: Option<Vec<String>>,
+    object: &str,
+) -> CompletionResult {
+    let unresolved = fields.is_none().then(|| object.to_owned());
+    CompletionResult {
+        context: "soql-field",
+        replace_offset: replace.0,
+        replace_length: replace.1.saturating_sub(replace.0),
+        items: fields
+            .unwrap_or_default()
+            .into_iter()
+            .map(|label| CompletionItem {
+                label,
+                kind: "field",
+            })
+            .collect(),
+        unresolved,
+    }
+}
+
+fn word_range(document: &Document, offset: u32) -> (u32, u32) {
+    let end = document.utf16.to_byte(offset);
+    let bytes = document.text.as_bytes();
+    let mut start = end as usize;
+    while start > 0 && is_word(bytes[start - 1]) {
+        start -= 1;
+    }
+    (
+        document.utf16.to_utf16(start as u32),
+        document.utf16.to_utf16(end),
+    )
+}
+
+fn text_at(document: &Document, range: (u32, u32)) -> Option<&str> {
+    document.text.get(range.0 as usize..range.1 as usize)
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}

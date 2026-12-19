@@ -1,0 +1,52 @@
+# Rust declaration ownership checkpoint: 2026-12-19
+
+## Accepted milestone
+
+Rust now owns the Apex declaration inputs used by Rust-backed declaration
+generation:
+
+- importable Apex methods are projected directly from Rust;
+- resolved Apex types, members, modifiers, parameters and supertypes are
+  projected directly from Rust;
+- member UTF-16 offsets are retained in the projection;
+- `@AuraEnabled` line, column and JSDoc text are retained for source maps and
+  declaration rendering.
+
+The TypeScript host still owns declaration rendering, source-map encoding,
+LWC, metadata and TypeScript 7 integration. Rust projections are ephemeral;
+they do not create a second persistent host-side Apex facts index.
+
+## Ownership gate
+
+When the Rust semantic workspace is active:
+
+- Apex files update Rust only;
+- the TypeScript workspace still updates non-Apex indexes;
+- declaration generation does not receive the TypeScript Apex index;
+- `duplicateApexIndexing` is false.
+
+If Rust initialization or updates fail, the existing TypeScript Apex fallback
+remains available and the status records the failure.
+
+## Evidence
+
+- Rust workspace tests and clippy pass.
+- Native/WASM conformance passes: 163 tests.
+- Language-server tests pass: 202 tests.
+- Native/WASM declaration parity covers documentation, source maps, LWC module
+  preservation, body edits and signature edits.
+- Rust-native isolated VS Code suite passes: 4 tests.
+- Lifecycle stress passes for addon and worker disposal.
+
+## Remaining gates
+
+The duplicate-index gate is now green for Rust-backed mode, but production
+routing remains unchanged. Before any default-backend or release decision:
+
+- rerun four-corpus declaration/source-map differentials and equivalent
+  TypeScript/native/WASM benchmarks;
+- record retained Rust capacity and process RSS after Apex host-index removal;
+- exercise TypeScript 7 snapshot recovery, malformed edits and file
+  add/remove sequences against the authoritative Rust declaration path;
+- keep unsupported Rust semantic requests observable and do not add speculative
+  receiver/scope behavior without a concrete corpus reproduction.

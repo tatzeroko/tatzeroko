@@ -6,6 +6,12 @@ import { decorateLanguageHandlers } from "./handlers";
 import { decorateLifecycle } from "./lifecycle";
 import { decorateRequests } from "./requests";
 
+export { loadRustSemanticBackend } from "./rust-semantic-backend";
+export {
+	createWorkspaceService,
+	type WorkspaceService,
+} from "./workspace";
+
 /**
  * Starts the Tatzeroko language server on the process's standard streams or
  * the transport named on its command line.

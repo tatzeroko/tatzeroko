@@ -6,8 +6,18 @@
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
+use serde::Deserialize;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
+use tatzeroko_core::semantic::{MemberKind, TypeKind};
+use tatzeroko_core::semantic_db::{
+    DeclarationExposure, DeclarationMember, DeclarationType, DefinitionLocation, DependencySpec,
+    ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject, MetadataSnapshot,
+    MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ReferenceLocation, ResolvedDeclarationType,
+    SourceHover, UpdateKind, UpdateReport, WorkspaceIndex, WorkspaceLayout,
+};
+use tatzeroko_core::syntax::incremental::SyntaxDelta;
+use tatzeroko_core::syntax::{Utf16Map, parse_tree};
 use tatzeroko_core::{batch, documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
@@ -343,6 +353,8 @@ pub struct JsChanged {
     pub declarations: bool,
     /// Edits whose tree differed from a fresh parse, when verifying.
     pub mismatches: u32,
+    /// Exact provenance for one valid range edit, when available.
+    pub syntax_delta: Option<JsSyntaxDelta>,
 }
 
 /// A syntax error.
@@ -483,6 +495,26 @@ fn js_soql_place(place: SoqlPlace) -> JsSoqlPlace {
     }
 }
 
+fn core_soql_place(place: JsSoqlPlace) -> Option<SoqlPlace> {
+    match place.kind.as_str() {
+        "field" => Some(SoqlPlace::Field {
+            object: place.object?,
+            path: place.path?,
+            segment: place.segment?,
+            parent: place.parent,
+        }),
+        "object" => Some(SoqlPlace::Object {
+            object: place.object?,
+        }),
+        "relationship" => Some(SoqlPlace::Relationship {
+            parent: place.parent?,
+            relationship: place.relationship?,
+        }),
+        "other" => Some(SoqlPlace::Other),
+        _ => None,
+    }
+}
+
 fn js_range((start, end): (u32, u32)) -> Vec<u32> {
     vec![start, end]
 }
@@ -618,6 +650,7 @@ impl ApexDocuments {
             interface: outcome.interface,
             declarations: outcome.declarations,
             mismatches: outcome.mismatches,
+            syntax_delta: outcome.syntax_delta.map(js_syntax_delta),
         })
     }
 
@@ -742,5 +775,968 @@ impl ApexDocuments {
     #[allow(clippy::cast_precision_loss)]
     pub fn heap_bytes(&self) -> f64 {
         self.documents.heap_bytes() as f64
+    }
+}
+
+/// Experimental Rust semantic workspace, kept behind one coarse native object.
+#[napi]
+pub struct SemanticWorkspace {
+    index: WorkspaceIndex,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceLayoutInput {
+    projects: Vec<ProjectInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectInput {
+    root: String,
+    #[serde(default)]
+    namespace: String,
+    #[serde(default)]
+    units: Vec<PackageUnitInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackageUnitInput {
+    root: String,
+    package_name: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<DependencyInput>,
+    #[serde(default)]
+    transitive_dependencies: bool,
+    #[serde(default)]
+    package_ids: Vec<String>,
+    #[serde(default)]
+    version_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DependencyInput {
+    #[serde(default)]
+    name: String,
+    package_id: Option<String>,
+    version_id: Option<String>,
+}
+
+impl From<WorkspaceLayoutInput> for WorkspaceLayout {
+    fn from(input: WorkspaceLayoutInput) -> Self {
+        Self {
+            projects: input
+                .projects
+                .into_iter()
+                .map(|project| ProjectSpec {
+                    root: project.root,
+                    namespace: project.namespace,
+                    units: project
+                        .units
+                        .into_iter()
+                        .map(|unit| PackageUnit {
+                            root: unit.root,
+                            package_name: unit.package_name,
+                            dependencies: unit
+                                .dependencies
+                                .into_iter()
+                                .map(|dependency| DependencySpec {
+                                    name: dependency.name,
+                                    package_id: dependency.package_id,
+                                    version_id: dependency.version_id,
+                                })
+                                .collect(),
+                            transitive_dependencies: unit.transitive_dependencies,
+                            package_ids: unit.package_ids,
+                            version_ids: unit.version_ids,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A source definition location in UTF-16 code units.
+#[napi(object)]
+pub struct JsDefinitionLocation {
+    /// Normalized source path.
+    pub file: String,
+    /// UTF-16 offset of the declaration name.
+    pub offset: u32,
+}
+
+/// A source reference span in UTF-16 code units.
+#[napi(object)]
+pub struct JsReferenceLocation {
+    /// Normalized source path.
+    pub file: String,
+    /// UTF-16 identifier start.
+    pub offset: u32,
+    /// Identifier width in UTF-16 code units.
+    pub length: u32,
+}
+
+/// Metadata-backed result for a SOQL field/object/relationship.
+#[napi(object)]
+pub struct JsSoqlResolution {
+    /// Resolved metadata declaration, when it has a source location.
+    pub definition: Option<JsDefinitionLocation>,
+    /// Hover text for the resolved metadata fact.
+    pub hover: Option<String>,
+}
+
+#[napi(object)]
+/// A projected Apex parameter.
+pub struct JsDeclarationParam {
+    /// Parameter name.
+    pub name: String,
+    /// Apex type spelling.
+    #[napi(js_name = "type")]
+    pub type_name: String,
+}
+
+#[napi(object)]
+/// A projected Apex member.
+pub struct JsDeclarationMember {
+    /// Member category.
+    pub kind: String,
+    /// Member name.
+    pub name: String,
+    /// Declared result or field type.
+    #[napi(js_name = "type")]
+    pub type_name: Option<String>,
+    /// Parameters in declaration order.
+    pub params: Vec<JsDeclarationParam>,
+    /// Declaration modifiers.
+    pub modifiers: Vec<String>,
+    /// Declaration annotations.
+    pub annotations: Vec<JsAnnotation>,
+    /// UTF-16 offset of the declaration name.
+    pub offset: u32,
+    /// Source metadata for an `@AuraEnabled` member.
+    pub exposed: Option<JsDeclarationExposure>,
+}
+
+#[napi(object)]
+/// Source metadata for an exposed declaration member.
+pub struct JsDeclarationExposure {
+    /// Zero-based source line.
+    pub line: u32,
+    /// Zero-based UTF-16 column.
+    pub column: u32,
+    /// The preceding JSDoc-style block comment.
+    #[napi(js_name = "docText")]
+    pub doc_text: Option<String>,
+}
+
+#[napi(object)]
+/// A projected Apex type.
+pub struct JsDeclarationType {
+    /// Source file.
+    pub file: String,
+    /// Qualified type name.
+    #[napi(js_name = "qualifiedName")]
+    pub qualified_name: Vec<String>,
+    /// Type name.
+    pub name: String,
+    /// Type category.
+    pub kind: String,
+    /// Declaration modifiers.
+    pub modifiers: Vec<String>,
+    /// Supertypes as written.
+    pub super_types: Vec<String>,
+    /// Members in source order.
+    pub members: Vec<JsDeclarationMember>,
+}
+
+#[napi(object)]
+/// One importable Apex method projection.
+pub struct JsImportableMethod {
+    /// Generated module name.
+    pub module: String,
+    /// Declaring type.
+    pub owner: JsDeclarationType,
+    /// Exposed method.
+    pub method: JsDeclarationMember,
+}
+
+#[napi(object)]
+/// A projected declaration and its visibility to the caller.
+pub struct JsResolvedDeclarationType {
+    /// Projected declaration.
+    pub declaration: JsDeclarationType,
+    /// Visibility rank.
+    pub visibility: String,
+}
+
+/// One formatted source overload.
+#[napi(object)]
+pub struct JsSemanticSignature {
+    /// Display label.
+    pub label: String,
+    /// Parameter ranges in UTF-16 code units within `label`.
+    pub parameters: Vec<Vec<u32>>,
+    /// Source declaration name location.
+    pub declaration: JsDefinitionLocation,
+}
+
+/// Source signatures at a call.
+#[napi(object)]
+pub struct JsSignatureHelp {
+    /// Accessible source overloads.
+    pub signatures: Vec<JsSemanticSignature>,
+    /// Best-supported overload, or the first when unresolved.
+    pub active_signature: u32,
+    /// Zero-based parameter at the query offset.
+    pub active_parameter: u32,
+}
+
+/// One source or metadata completion item.
+#[napi(object)]
+pub struct JsCompletionItem {
+    /// API name to insert.
+    pub label: String,
+    /// Completion category.
+    pub kind: String,
+}
+
+/// Completion at an inline SOQL or source-member position.
+#[napi(object)]
+pub struct JsCompletionResult {
+    /// `soql-object` or `soql-field`.
+    pub context: String,
+    /// UTF-16 replacement start.
+    pub replace_offset: u32,
+    /// UTF-16 replacement width.
+    pub replace_length: u32,
+    /// Deterministically ordered candidates.
+    pub items: Vec<JsCompletionItem>,
+    /// Missing metadata object, when the syntax was understood.
+    pub unresolved: Option<String>,
+}
+
+/// Source-symbol hover from the shared resolver.
+#[napi(object)]
+pub struct JsSourceHover {
+    /// Declaration selected by the resolver.
+    pub definition: JsDefinitionLocation,
+    /// Conservative display text.
+    pub contents: String,
+}
+
+/// Incremental update scope and invalidation counts.
+#[napi(object)]
+pub struct JsUpdateReport {
+    /// `unchanged`, `positionsOnly`, `semanticChange` or `removed`.
+    pub kind: String,
+    /// Changed source type identities.
+    pub changed_types: u32,
+    /// Bodies whose semantic answers require recomputation.
+    pub invalidated_bodies: u32,
+    /// Parse and lowering duration in microseconds.
+    pub lowering_micros: u32,
+    /// Dependency preparation duration in microseconds.
+    pub dependency_prepare_micros: u32,
+    /// Invalidation traversal duration in microseconds.
+    pub invalidation_micros: u32,
+    /// Dependency refresh duration in microseconds.
+    pub dependency_refresh_micros: u32,
+    /// Bodies in the dependency refresh set.
+    pub refreshed_bodies: u32,
+    /// Position-independent bodies equal to their prior version.
+    pub unchanged_bodies: u32,
+    /// Position-independent declarations equal to their prior version.
+    pub unchanged_declarations: u32,
+    /// Total executable bodies in the replacement.
+    pub total_bodies: u32,
+    /// Total declarations in the replacement.
+    pub total_declarations: u32,
+    /// Bodies reused by a syntax-delta update.
+    pub reused_bodies: u32,
+    /// Bodies lowered by a syntax-delta update.
+    pub lowered_bodies: u32,
+    /// Syntax-delta selection and application duration.
+    pub delta_micros: u32,
+}
+
+/// Parser provenance for an experimental syntax-delta semantic update.
+#[napi(object)]
+pub struct JsSyntaxDelta {
+    /// Old UTF-8 byte range of the reparsed region.
+    pub old_range: Vec<u32>,
+    /// New UTF-8 byte range of the reparsed region.
+    pub new_range: Vec<u32>,
+    /// Old UTF-16 range of the reparsed region.
+    pub old_utf16_range: Vec<u32>,
+    /// New UTF-16 range of the reparsed region.
+    pub new_utf16_range: Vec<u32>,
+    /// Whether the parser reparsed the whole file.
+    pub full_reparse: bool,
+    /// Number of tokens in the reparsed region.
+    pub reparsed_tokens: u32,
+}
+
+fn js_syntax_delta(delta: SyntaxDelta) -> JsSyntaxDelta {
+    JsSyntaxDelta {
+        old_range: vec![delta.old_range.0, delta.old_range.1],
+        new_range: vec![delta.new_range.0, delta.new_range.1],
+        old_utf16_range: vec![delta.old_utf16_range.0, delta.old_utf16_range.1],
+        new_utf16_range: vec![delta.new_utf16_range.0, delta.new_utf16_range.1],
+        full_reparse: delta.full_reparse,
+        reparsed_tokens: delta.reparsed_tokens as u32,
+    }
+}
+
+/// One host-owned Apex source file for initial batch indexing.
+#[napi(object)]
+pub struct JsSourceFile {
+    /// Normalized or absolute source path.
+    pub path: String,
+    /// Apex source text.
+    pub text: String,
+}
+
+/// Facts returned alongside a batch indexed by the semantic workspace.
+#[napi(object)]
+pub struct JsIndexedFacts {
+    /// The normalized source path.
+    pub path: String,
+    /// Parser facts reusable by the host declaration index.
+    pub facts: JsFacts,
+}
+
+/// Facts and invalidation returned by one source-file update.
+#[napi(object)]
+pub struct JsUpdatedFacts {
+    /// Facts extracted from the updated source.
+    pub facts: Option<JsFacts>,
+    /// Semantic invalidation caused by the update.
+    pub report: JsUpdateReport,
+}
+
+/// Retained dependency graph sizes.
+#[napi(object)]
+pub struct JsDependencyStats {
+    /// Indexed executable bodies.
+    pub bodies: u32,
+    /// Forward dependency edges.
+    pub edges: u32,
+    /// Reverse dependency memberships.
+    pub reverse_entries: u32,
+    /// Estimated retained graph capacity.
+    pub memory_bytes: f64,
+}
+
+/// A host-fed Salesforce metadata field.
+#[napi(object)]
+pub struct JsMetadataField {
+    /// Salesforce API name.
+    pub name: String,
+    /// Salesforce metadata type, when available.
+    pub metadata_type: Option<String>,
+    /// Apex type, when the host has resolved it.
+    pub apex_type: Option<String>,
+    /// Referenced `SObject` API names.
+    pub reference_to: Vec<String>,
+    /// Parent relationship name for lookups.
+    pub relationship_name: Option<String>,
+    /// Host metadata file.
+    pub file: String,
+    /// UTF-16 declaration offset in `file`.
+    pub offset: u32,
+}
+
+/// A host-fed Salesforce object and its metadata fields.
+#[napi(object)]
+pub struct JsMetadataChildRelationship {
+    /// Name used in SOQL subqueries.
+    pub name: String,
+    /// Child object returned by the relationship.
+    pub child_object: String,
+    /// Lookup field named by the describe result.
+    pub field: String,
+    /// Host metadata file.
+    pub file: String,
+    /// UTF-16 source offset in `file`.
+    pub offset: u32,
+}
+
+/// A host-fed Salesforce object and its metadata fields.
+#[napi(object)]
+pub struct JsMetadataObject {
+    /// Salesforce object API name.
+    pub name: String,
+    /// Object metadata file, absent for org-only objects.
+    pub file: Option<String>,
+    /// UTF-16 declaration offset when `file` is present.
+    pub offset: Option<u32>,
+    /// Fields supplied for this object.
+    pub fields: Vec<JsMetadataField>,
+    /// Explicit child relationships supplied by describe metadata.
+    pub child_relationships: Option<Vec<JsMetadataChildRelationship>>,
+}
+
+#[napi(object)]
+/// Provenance for one host-published metadata snapshot.
+pub struct JsMetadataSnapshotOrigin {
+    /// Snapshot cache file.
+    pub file: String,
+    /// Connected Salesforce organization identifier.
+    pub org_id: String,
+    /// Connected Salesforce user identifier.
+    pub user_id: String,
+    /// Monotonic cache generation.
+    pub generation: i64,
+    /// Capture timestamp supplied by the host.
+    pub captured_at: String,
+}
+
+#[napi(object)]
+/// Complete metadata snapshot for one project.
+pub struct JsMetadataSnapshot {
+    /// Snapshot provenance.
+    pub origin: JsMetadataSnapshotOrigin,
+    /// Objects visible in the snapshot.
+    pub objects: Vec<JsMetadataObject>,
+}
+
+fn metadata_object(object: JsMetadataObject) -> MetadataObject {
+    MetadataObject {
+        name: object.name,
+        file: object.file,
+        offset: object.offset,
+        fields: object
+            .fields
+            .into_iter()
+            .map(|field| MetadataField {
+                name: field.name,
+                metadata_type: field.metadata_type,
+                apex_type: field.apex_type,
+                reference_to: field.reference_to,
+                relationship_name: field.relationship_name,
+                file: field.file,
+                offset: field.offset,
+            })
+            .collect(),
+        child_relationships: object
+            .child_relationships
+            .unwrap_or_default()
+            .into_iter()
+            .map(|relationship| MetadataChildRelationship {
+                name: relationship.name,
+                child_object: relationship.child_object,
+                field: relationship.field,
+                file: relationship.file,
+                offset: relationship.offset,
+            })
+            .collect(),
+    }
+}
+
+fn metadata_snapshot(snapshot: JsMetadataSnapshot) -> MetadataSnapshot {
+    MetadataSnapshot {
+        origin: MetadataSnapshotOrigin {
+            file: snapshot.origin.file,
+            org_id: snapshot.origin.org_id,
+            user_id: snapshot.origin.user_id,
+            generation: snapshot.origin.generation.cast_unsigned(),
+            captured_at: snapshot.origin.captured_at,
+        },
+        objects: snapshot.objects.into_iter().map(metadata_object).collect(),
+    }
+}
+
+#[napi]
+impl SemanticWorkspace {
+    /// Creates an index scoped to one Salesforce project root.
+    #[napi(constructor)]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn new(root: String) -> Self {
+        SemanticWorkspace {
+            index: WorkspaceIndex::new(WorkspaceLayout {
+                projects: vec![ProjectSpec {
+                    root,
+                    ..ProjectSpec::default()
+                }],
+            }),
+        }
+    }
+
+    /// Replaces the initially empty project layout with host-scanned data.
+    ///
+    /// The JSON fields use camelCase and match the native workspace layout
+    /// contract. Files should be indexed after setting the layout.
+    ///
+    /// # Errors
+    ///
+    /// When the layout JSON is invalid.
+    #[napi(js_name = "setLayout")]
+    #[allow(clippy::needless_pass_by_value)] // napi-rs requires owned JS strings at this boundary.
+    pub fn set_layout(&mut self, layout_json: String) -> Result<()> {
+        let input: WorkspaceLayoutInput = serde_json::from_str(&layout_json)
+            .map_err(|error| Error::from_reason(format!("invalid workspace layout: {error}")))?;
+        self.index.set_layout(input.into());
+        Ok(())
+    }
+
+    /// Replaces or adds one Apex source file.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn update_file(&mut self, path: String, text: String) -> Result<JsUpdateReport> {
+        check_length(&text)?;
+        Ok(js_update_report(self.index.update_file(&path, &text)))
+    }
+
+    /// Replaces one Apex source file and returns facts from that same parse.
+    ///
+    /// # Errors
+    ///
+    /// When the text is 4 GiB or longer.
+    #[napi(js_name = "updateFileWithFacts")]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn update_file_with_facts(&mut self, path: String, text: String) -> Result<JsUpdatedFacts> {
+        check_length(&text)?;
+        let (facts, report) = self.index.update_file_with_facts(&path, &text);
+        let has_changed_declarations = report.kind == UpdateKind::SemanticChange;
+        Ok(JsUpdatedFacts {
+            facts: has_changed_declarations.then(|| to_js(facts)),
+            report: js_update_report(report),
+        })
+    }
+
+    /// Applies an experimental parser-provenanced body update.
+    ///
+    /// The caller must obtain the ranges from the same document revision.
+    /// Invalid or uncertain provenance is handled by core's full-lowering
+    /// fallback.
+    ///
+    /// # Errors
+    ///
+    /// When the text is too long or a range does not contain two offsets.
+    #[napi(js_name = "updateFileWithSyntaxDelta")]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn update_file_with_syntax_delta(
+        &mut self,
+        path: String,
+        text: String,
+        delta: JsSyntaxDelta,
+    ) -> Result<JsUpdateReport> {
+        check_length(&text)?;
+        let pair = |name: &str, values: Vec<u32>| -> Result<(u32, u32)> {
+            let [start, end] = values
+                .try_into()
+                .map_err(|_| Error::from_reason(format!("{name} must contain two offsets")))?;
+            Ok((start, end))
+        };
+        let delta = SyntaxDelta {
+            old_range: pair("oldRange", delta.old_range)?,
+            new_range: pair("newRange", delta.new_range)?,
+            old_utf16_range: pair("oldUtf16Range", delta.old_utf16_range)?,
+            new_utf16_range: pair("newUtf16Range", delta.new_utf16_range)?,
+            reparsed_tokens: delta.reparsed_tokens as usize,
+            full_reparse: delta.full_reparse,
+        };
+        let tree = parse_tree(&text);
+        let utf16 = Utf16Map::new(&text);
+        Ok(js_update_report(self.index.update_file_with_syntax_delta(
+            &path, &text, &tree, &utf16, delta,
+        )))
+    }
+
+    /// Indexes the initial source set without per-file invalidation work.
+    ///
+    /// # Errors
+    ///
+    /// When a source text is 4 GiB or longer.
+    #[napi(js_name = "indexFiles")]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn index_files(&mut self, files: Vec<JsSourceFile>) -> Result<Vec<JsIndexedFacts>> {
+        for file in &files {
+            check_length(&file.text)?;
+        }
+        Ok(self
+            .index
+            .index_files(
+                files
+                    .iter()
+                    .map(|file| (file.path.as_str(), file.text.as_str())),
+            )
+            .into_iter()
+            .map(|(path, facts)| JsIndexedFacts {
+                path,
+                facts: to_js(facts),
+            })
+            .collect())
+    }
+
+    /// Removes a file from the semantic workspace.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn remove_file(&mut self, path: String) -> JsUpdateReport {
+        js_update_report(self.index.remove_file(&path))
+    }
+
+    /// Returns retained typed dependency graph sizes.
+    /// Resolves a SOQL place using the requesting file's project snapshot.
+    /// Resolves a SOQL place using the requesting source file's project snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn dependency_stats(&self) -> JsDependencyStats {
+        let stats = self.index.dependency_stats();
+        JsDependencyStats {
+            bodies: stats.bodies as u32,
+            edges: stats.edges as u32,
+            reverse_entries: stats.reverse_entries as u32,
+            memory_bytes: stats.memory_bytes as f64,
+        }
+    }
+
+    /// Replaces one Salesforce object from host-provided metadata facts.
+    #[napi]
+    pub fn update_metadata_object(&mut self, object: JsMetadataObject) -> u32 {
+        self.index
+            .update_metadata_object(metadata_object(object))
+            .len() as u32
+    }
+
+    /// Removes one host-provided Salesforce object.
+    #[napi]
+    // napi-rs converts the JavaScript string into an owned `String`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn remove_metadata_object(&mut self, name: String) -> u32 {
+        self.index.remove_metadata_object(&name).len() as u32
+    }
+
+    /// Atomically replaces one project's metadata snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn replace_metadata_snapshot(
+        &mut self,
+        project_root: String,
+        snapshot: JsMetadataSnapshot,
+    ) -> u32 {
+        self.index
+            .replace_metadata_snapshot(&project_root, metadata_snapshot(snapshot))
+            .len() as u32
+    }
+
+    /// Removes one project's metadata snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn remove_metadata_snapshot(&mut self, project_root: String) -> u32 {
+        self.index.remove_metadata_snapshot(&project_root).len() as u32
+    }
+
+    /// Infers an expression type at a UTF-16 offset, when known.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn infer_expression_type(&self, path: String, offset: u32) -> Option<String> {
+        self.index
+            .infer_expression_type_at(&path, offset)
+            .map(|value_type| value_type.written)
+    }
+
+    /// Returns an ephemeral projection of Apex methods importable by a project.
+    #[napi(js_name = "importableMethods")]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn importable_methods(&self, project_root: String) -> Vec<JsImportableMethod> {
+        self.index
+            .importable_methods(&project_root)
+            .into_iter()
+            .map(js_importable_method)
+            .collect()
+    }
+
+    /// Resolves declaration types as an ephemeral host-facing projection.
+    #[napi(js_name = "resolveDeclarationTypes")]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn resolve_declaration_types(
+        &self,
+        path: String,
+        reference: String,
+    ) -> Vec<JsResolvedDeclarationType> {
+        self.index
+            .resolve_declaration_types(&path, &reference)
+            .into_iter()
+            .map(js_resolved_declaration_type)
+            .collect()
+    }
+
+    /// Approximate bytes retained by indexed Rust-owned collections.
+    #[napi]
+    #[must_use]
+    // Exact below 2^53 bytes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn estimated_owned_capacity_bytes(&self) -> f64 {
+        self.index.estimated_owned_capacity_bytes() as f64
+    }
+
+    /// Resolves source signature help using indexed semantics and current text.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn signature_help(
+        &self,
+        path: String,
+        text: String,
+        offset: u32,
+    ) -> Option<JsSignatureHelp> {
+        self.index
+            .signature_help_at(&path, &text, offset)
+            .map(js_signature_help)
+    }
+
+    /// Finds metadata-backed completion items at an inline SOQL position.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn completion_at(
+        &self,
+        path: String,
+        text: String,
+        offset: u32,
+    ) -> Option<JsCompletionResult> {
+        self.index
+            .completion_at(&path, &text, offset)
+            .map(js_completion)
+    }
+
+    /// Finds source-symbol hover at a uniquely resolved name.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn source_hover_at(&self, path: String, offset: u32) -> Option<JsSourceHover> {
+        self.index
+            .source_hover_at(&path, offset)
+            .map(js_source_hover)
+    }
+
+    /// Finds a unique source definition at a UTF-16 offset.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn definition_at(&self, path: String, offset: u32) -> Option<JsDefinitionLocation> {
+        self.index.definition_at(&path, offset).map(js_definition)
+    }
+
+    /// Finds source references to a uniquely resolved name.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn references_at(
+        &self,
+        path: String,
+        offset: u32,
+        include_declaration: bool,
+    ) -> Option<Vec<JsReferenceLocation>> {
+        self.index
+            .references_at(&path, offset, include_declaration)
+            .map(|references| references.into_iter().map(js_reference).collect())
+    }
+
+    /// Resolves a parsed SOQL place against the shared host-fed metadata index.
+    #[napi]
+    #[must_use]
+    pub fn resolve_soql_place(&self, place: JsSoqlPlace) -> Option<JsSoqlResolution> {
+        let answer = self.index.resolve_soql_place(&core_soql_place(place)?)?;
+        Some(JsSoqlResolution {
+            definition: answer.definition.map(js_definition),
+            hover: answer.hover,
+        })
+    }
+
+    /// Resolves a SOQL place using the requesting source file's project snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn resolve_soql_place_at(
+        &self,
+        file: String,
+        place: JsSoqlPlace,
+    ) -> Option<JsSoqlResolution> {
+        let answer = self
+            .index
+            .resolve_soql_place_at(&file, &core_soql_place(place)?)?;
+        Some(JsSoqlResolution {
+            definition: answer.definition.map(js_definition),
+            hover: answer.hover,
+        })
+    }
+}
+
+fn js_definition(location: DefinitionLocation) -> JsDefinitionLocation {
+    JsDefinitionLocation {
+        file: location.file,
+        offset: location.offset,
+    }
+}
+
+fn js_importable_method(method: ImportableMethod) -> JsImportableMethod {
+    JsImportableMethod {
+        module: method.module,
+        owner: js_declaration_type(method.owner),
+        method: js_declaration_member(method.method),
+    }
+}
+
+fn js_resolved_declaration_type(resolved: ResolvedDeclarationType) -> JsResolvedDeclarationType {
+    JsResolvedDeclarationType {
+        declaration: js_declaration_type(resolved.declaration),
+        visibility: match resolved.visibility {
+            tatzeroko_core::semantic_db::Visibility::Own => "own",
+            tatzeroko_core::semantic_db::Visibility::Declared => "declared",
+            tatzeroko_core::semantic_db::Visibility::Undeclared => "undeclared",
+        }
+        .to_owned(),
+    }
+}
+
+fn js_declaration_type(item: DeclarationType) -> JsDeclarationType {
+    JsDeclarationType {
+        file: item.key.file,
+        qualified_name: item.key.qualified_name,
+        name: item.name,
+        kind: match item.kind {
+            TypeKind::Class => "class",
+            TypeKind::Interface => "interface",
+            TypeKind::Enum => "enum",
+            TypeKind::Trigger => "trigger",
+        }
+        .to_owned(),
+        modifiers: item.modifiers,
+        super_types: item
+            .super_types
+            .into_iter()
+            .map(|value| value.written)
+            .collect(),
+        members: item
+            .members
+            .into_iter()
+            .map(js_declaration_member)
+            .collect(),
+    }
+}
+
+fn js_declaration_member(item: DeclarationMember) -> JsDeclarationMember {
+    JsDeclarationMember {
+        kind: match item.key.kind {
+            MemberKind::Method => "method",
+            MemberKind::Constructor => "constructor",
+            MemberKind::Field => "field",
+            MemberKind::Property => "property",
+            MemberKind::EnumValue => "enumValue",
+        }
+        .to_owned(),
+        name: item.name,
+        type_name: item.value_type.map(|value| value.written),
+        params: item
+            .params
+            .into_iter()
+            .map(|(name, value)| JsDeclarationParam {
+                name,
+                type_name: value.written,
+            })
+            .collect(),
+        modifiers: item.modifiers,
+        annotations: item
+            .annotations
+            .into_iter()
+            .map(|(name, args)| JsAnnotation { name, args })
+            .collect(),
+        offset: item.offset,
+        exposed: item.exposed.map(js_declaration_exposure),
+    }
+}
+
+fn js_declaration_exposure(item: DeclarationExposure) -> JsDeclarationExposure {
+    JsDeclarationExposure {
+        line: item.line,
+        column: item.column,
+        doc_text: item.doc_text,
+    }
+}
+
+fn js_signature_help(help: tatzeroko_core::semantic_db::SignatureHelp) -> JsSignatureHelp {
+    JsSignatureHelp {
+        signatures: help
+            .signatures
+            .into_iter()
+            .map(|signature| JsSemanticSignature {
+                label: signature.label,
+                parameters: signature
+                    .parameters
+                    .into_iter()
+                    .map(|(start, end)| vec![start, end])
+                    .collect(),
+                declaration: js_definition(signature.declaration),
+            })
+            .collect(),
+        active_signature: help.active_signature,
+        active_parameter: help.active_parameter,
+    }
+}
+
+fn js_completion(result: tatzeroko_core::semantic_db::CompletionResult) -> JsCompletionResult {
+    JsCompletionResult {
+        context: result.context.to_owned(),
+        replace_offset: result.replace_offset,
+        replace_length: result.replace_length,
+        items: result
+            .items
+            .into_iter()
+            .map(|item| JsCompletionItem {
+                label: item.label,
+                kind: item.kind.to_owned(),
+            })
+            .collect(),
+        unresolved: result.unresolved,
+    }
+}
+
+fn js_source_hover(hover: SourceHover) -> JsSourceHover {
+    JsSourceHover {
+        definition: js_definition(hover.definition),
+        contents: hover.contents,
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn js_update_report(report: UpdateReport) -> JsUpdateReport {
+    JsUpdateReport {
+        kind: format!("{:?}", report.kind),
+        changed_types: report.changed_types.len() as u32,
+        invalidated_bodies: report.invalidated_bodies.len() as u32,
+        lowering_micros: report.metrics.lowering_micros as u32,
+        dependency_prepare_micros: report.metrics.dependency_prepare_micros as u32,
+        invalidation_micros: report.metrics.invalidation_micros as u32,
+        dependency_refresh_micros: report.metrics.dependency_refresh_micros as u32,
+        refreshed_bodies: report.metrics.refreshed_bodies as u32,
+        unchanged_bodies: report.metrics.unchanged_bodies as u32,
+        unchanged_declarations: report.metrics.unchanged_declarations as u32,
+        total_bodies: report.metrics.total_bodies as u32,
+        total_declarations: report.metrics.total_declarations as u32,
+        reused_bodies: report.metrics.reused_bodies as u32,
+        lowered_bodies: report.metrics.lowered_bodies as u32,
+        delta_micros: report.metrics.delta_micros as u32,
+    }
+}
+
+fn js_reference(location: ReferenceLocation) -> JsReferenceLocation {
+    JsReferenceLocation {
+        file: location.file,
+        offset: location.offset,
+        length: location.length,
     }
 }

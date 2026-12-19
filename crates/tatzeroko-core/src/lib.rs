@@ -9,4 +9,6 @@ pub mod documents;
 pub mod facts;
 pub mod lexer;
 pub mod positions;
+pub mod semantic;
+pub mod semantic_db;
 pub mod syntax;

@@ -27,3 +27,15 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 [[bench]]
 name = "syntax"
 harness = false
+
+[[bench]]
+name = "semantic"
+harness = false
+
+[[bench]]
+name = "workspace"
+harness = false
+
+[[bench]]
+name = "workspace_corpus"
+harness = false

@@ -4,14 +4,18 @@ import { changeWorkspaceFolders } from "./folders";
 import { readText, rescan } from "./indexing";
 import { storedPositionSyntax, storedSoqlPlace } from "./open-documents";
 import {
+	apexCompletion,
+	apexHover,
 	declaresDependency,
 	definitions,
 	describeScriptImport,
 	references,
 	sameProject,
+	signatureHelp,
 	templateCompletion,
 	templateHover,
 } from "./queries";
+import { removeRustMetadata, updateRustMetadata } from "./rust-semantic";
 import { enqueue, schedulePublish } from "./schedule";
 import { createStatus } from "./status";
 import type {
@@ -40,6 +44,7 @@ export const createWorkspaceService = (
 			roots: options.roots.map(normalizePath),
 			workspace: new SemanticWorkspace(),
 			openDocuments: new Map(),
+			openDocumentVersions: new Map(),
 			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),
 			publishedJson: "",
@@ -47,6 +52,31 @@ export const createWorkspaceService = (
 			queue: Promise.resolve(),
 			isDisposed: false,
 			isIndexing: false,
+			indexingMetrics: {
+				scanMs: 0,
+				sourceReadMs: 0,
+				typeScriptIndexMs: 0,
+				rustIndexMs: 0,
+				rustMetadataMs: 0,
+			},
+			...(options.rustSemantic
+				? {
+						rustSemantic: {
+							backend: options.rustSemantic,
+							unsupportedRequests: 0,
+							bindingCalls: 0,
+							bindingMilliseconds: 0,
+							updateMilliseconds: 0,
+							typingMilliseconds: 0,
+							typingCalls: 0,
+							loweringMilliseconds: 0,
+							dependencyPrepareMilliseconds: 0,
+							invalidationMilliseconds: 0,
+							dependencyRefreshMilliseconds: 0,
+							refreshedBodies: 0,
+						},
+					}
+				: {}),
 		},
 	};
 	const { state } = context;
@@ -59,6 +89,7 @@ export const createWorkspaceService = (
 			clearTimeout(state.publishTimer);
 			options.apexFacts?.documents?.dispose();
 			options.apexFacts?.dispose();
+			state.rustSemantic?.workspace?.dispose();
 		},
 
 		idle: async () => {
@@ -100,21 +131,24 @@ export const createWorkspaceService = (
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
 		apexCompletion: (file, text, offset, version) =>
-			state.workspace.apexCompletion(
+			apexCompletion(
+				state,
 				file,
 				text,
 				offset,
 				storedPositionSyntax(context, file, version, offset),
 			),
 		signatureHelp: (file, text, offset, version) =>
-			state.workspace.signatureHelp(
+			signatureHelp(
+				state,
 				file,
 				text,
 				offset,
 				storedPositionSyntax(context, file, version, offset),
 			),
 		apexHover: (file, text, offset, version) =>
-			state.workspace.apexHover(
+			apexHover(
+				state,
 				file,
 				text,
 				offset,
@@ -132,14 +166,32 @@ export const createWorkspaceService = (
 			declaresDependency(state, sourceFile, targetFile),
 
 		setSchemaSnapshots: (snapshots) => {
+			const hadRustWorkspace = Boolean(state.rustSemantic?.workspace);
 			for (const [root, snapshot] of snapshots) {
 				const key = normalizePath(root);
 				if (snapshot) {
+					const previous = state.schemaSnapshots.get(key);
+					if (previous) {
+						removeRustMetadata(state, key);
+					}
 					state.schemaSnapshots.set(key, snapshot);
+					updateRustMetadata(state, key, snapshot);
 				} else {
+					const previous = state.schemaSnapshots.get(key);
 					state.schemaSnapshots.delete(key);
+					if (previous) {
+						removeRustMetadata(state, key);
+					}
 				}
 				state.workspace.setSchemaSnapshot(key, snapshot);
+			}
+			if (
+				hadRustWorkspace &&
+				!state.rustSemantic?.workspace &&
+				!state.isIndexing &&
+				!state.isDisposed
+			) {
+				void enqueue(context, () => rescan(context));
 			}
 			if (snapshots.size > 0) {
 				schedulePublish(context);

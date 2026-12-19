@@ -268,6 +268,9 @@ describe("WorkspaceService", () => {
 		});
 		expect(status.modules).toBeGreaterThanOrEqual(3);
 		expect(status.lastScan?.files).toBe(3);
+		expect(status.lastScan?.scanMs).toBeGreaterThan(0);
+		expect(status.lastScan?.sourceReadMs).toBeGreaterThan(0);
+		expect(status.lastScan?.typeScriptIndexMs).toBeGreaterThan(0);
 		expect(
 			status.manifests.find((m) => m.root.endsWith("/other"))?.problems,
 		).toEqual([

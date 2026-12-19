@@ -1,0 +1,95 @@
+{
+  "outputPath": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/artifacts/performance/language-server-NPSP-wasm-1797706977817.json",
+  "summary": {
+    "initializeMs": {
+      "min": 786.977083,
+      "median": 794.567458,
+      "max": 807.455166,
+      "values": [
+        807.455166,
+        786.977083,
+        794.567458
+      ]
+    },
+    "indexMs": {
+      "min": 787,
+      "median": 794,
+      "max": 807,
+      "values": [
+        807,
+        787,
+        794
+      ]
+    },
+    "warmRequestMs": {
+      "min": 13.649082999999791,
+      "median": 13.829333000000133,
+      "max": 14.135041999999885,
+      "values": [
+        14.135041999999885,
+        13.649082999999791,
+        13.829333000000133
+      ]
+    },
+    "semanticEditMs": {
+      "min": 143.6656250000001,
+      "median": 146.00854200000003,
+      "max": 146.036834,
+      "values": [
+        146.00854200000003,
+        143.6656250000001,
+        146.036834
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 25.35900000000038,
+      "median": 25.581916999999976,
+      "max": 25.60587499999974,
+      "values": [
+        25.581916999999976,
+        25.60587499999974,
+        25.35900000000038
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.08379199999990306,
+      "median": 0.08387500000026193,
+      "max": 0.10445800000024974,
+      "values": [
+        0.10445800000024974,
+        0.08379199999990306,
+        0.08387500000026193
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 392626176,
+      "median": 393461760,
+      "max": 408698880,
+      "values": [
+        408698880,
+        392626176,
+        393461760
+      ]
+    },
+    "peakRssBytes": {
+      "min": 460734464,
+      "median": 474398720,
+      "max": 480198656,
+      "values": [
+        480198656,
+        460734464,
+        474398720
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 141179453,
+      "median": 141179453,
+      "max": 141179453,
+      "values": [
+        141179453,
+        141179453,
+        141179453
+      ]
+    }
+  }
+}

@@ -94,6 +94,10 @@ that has not reached the Marketplace.
   cannot load either, TypeScript; a build that fails after it loaded hands over to TypeScript.
   **Tatzeroko: Show Status** shows the build in use, the one asked for, and why any was passed over. Reload the window
   after changing it.
+- `tatzeroko.experimental.rustSemanticBackend`: `typescript` (default), `native` or `wasm`, the explicitly selected
+  Rust language-server semantic backend for supported Apex editor requests. Unsupported or unresolved Rust requests
+  stay unanswered rather than silently using TypeScript; **Tatzeroko: Show Status** reports the selected backend,
+  binding/update measurements and unsupported-request count.
 - Org schemas (experimental): `tatzeroko.experimental.orgBindings` binds a project folder to a Salesforce CLI alias, for
   example `{ ".": "dev" }`.
   - **Tatzeroko: Sync Org Schemas** asks the Salesforce CLI (`sf`) for each bound alias's session and describes the

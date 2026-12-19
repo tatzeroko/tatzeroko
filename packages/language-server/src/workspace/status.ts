@@ -3,6 +3,7 @@ import {
 	type SalesforceProject,
 	type WorkspaceModel,
 } from "@tatzeroko/core";
+import { RUST_SUPPORTED_OPERATIONS } from "./rust-semantic";
 import type {
 	DependencyStatus,
 	ServiceStatus,
@@ -87,6 +88,45 @@ const apexFactsStatus = ({
 		: chosen;
 };
 
+const rustSemanticStatus = ({
+	options,
+	state,
+}: WorkspaceContext): ServiceStatus["rustSemantic"] => {
+	const selected = options.rustSemantic;
+	const runtime = state.rustSemantic;
+	const backend = selected?.name ?? "typescript";
+	const requested = selected?.requested ?? "typescript";
+	return {
+		backend,
+		requested,
+		...(selected?.fallbacks ? { fallbacks: selected.fallbacks } : {}),
+		...(selected?.failure || runtime?.failure
+			? { failure: runtime?.failure ?? selected?.failure }
+			: {}),
+		supported: [...RUST_SUPPORTED_OPERATIONS],
+		unsupportedRequests: runtime?.unsupportedRequests ?? 0,
+		bindingCalls: runtime?.bindingCalls ?? 0,
+		bindingMilliseconds: runtime?.bindingMilliseconds ?? 0,
+		updateMilliseconds: runtime?.updateMilliseconds ?? 0,
+		typingMilliseconds: runtime?.typingMilliseconds ?? 0,
+		typingCalls: runtime?.typingCalls ?? 0,
+		loweringMilliseconds: runtime?.loweringMilliseconds ?? 0,
+		dependencyPrepareMilliseconds: runtime?.dependencyPrepareMilliseconds ?? 0,
+		invalidationMilliseconds: runtime?.invalidationMilliseconds ?? 0,
+		dependencyRefreshMilliseconds: runtime?.dependencyRefreshMilliseconds ?? 0,
+		refreshedBodies: runtime?.refreshedBodies ?? 0,
+		...(runtime?.workspace
+			? {
+					retainedCapacityBytes:
+						runtime.workspace.estimatedOwnedCapacityBytes(),
+				}
+			: {}),
+		duplicateApexIndexing:
+			Boolean(runtime?.workspace) &&
+			[...state.workspace.apex.paths()].some(isApexFile),
+	};
+};
+
 export const createStatus = ({
 	options,
 	state,
@@ -114,6 +154,7 @@ export const createStatus = ({
 		modules: moduleCount,
 		...(state.lastScan ? { lastScan: state.lastScan } : {}),
 		apexFacts: apexFactsStatus({ options, state }),
+		rustSemantic: rustSemanticStatus({ options, state }),
 		memoryMB: {
 			heap: toMegabytes(memory.heapUsed),
 			rss: toMegabytes(memory.rss),

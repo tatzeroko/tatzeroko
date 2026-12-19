@@ -8,7 +8,11 @@ import { moduleOf, type NamedKind } from "../metadata/named";
 import type { NamedIndex } from "../metadata/named-index";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
-import { ApexTypeMapper, auraMethods } from "./apex-types";
+import {
+	ApexTypeMapper,
+	type ApexTypeResolver,
+	auraMethods,
+} from "./apex-types";
 import { type Mapping, sourceMap } from "./source-map";
 
 /** What a generated module declares, for readers that answer about its import. */
@@ -36,11 +40,17 @@ export type ProjectTypings = {
 /** The indexes declarations are generated from. */
 export type TypingInput = {
 	readonly model: WorkspaceModel;
-	readonly index: ApexIndex;
+	readonly index?: ApexIndex;
 	readonly sobjects: SObjectIndex;
 	readonly lwc: LwcIndex;
 	/** Labels, custom permissions, static resources and message channels. */
 	readonly named?: NamedIndex;
+	/** Optional authoritative Apex method projection. */
+	readonly apexMethods?: (
+		project: SalesforceProject,
+	) => ReadonlyArray<TypingMethod>;
+	/** Optional authoritative Apex type resolver. */
+	readonly apexTypeResolver?: ApexTypeResolver;
 };
 
 /** Marks virtual paths. Must match the TypeScript plugin. */
@@ -53,6 +63,12 @@ export const APEX_MODULE = "@salesforce/apex/";
 type Method = {
 	readonly module: string;
 	readonly indexed: IndexedType;
+	readonly method: ApexMember;
+};
+
+export type TypingMethod = {
+	readonly module: string;
+	readonly file: string;
 	readonly method: ApexMember;
 };
 
@@ -139,11 +155,25 @@ export function generateTypings(
 	project: SalesforceProject,
 ): ProjectTypings {
 	const virtualFolder = `${project.root}${VIRTUAL_FOLDER}`;
-	const mapper = new ApexTypeMapper(input.index, input.sobjects);
+	const mapper = new ApexTypeMapper(
+		input.index,
+		input.sobjects,
+		input.apexTypeResolver,
+	);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
 	const declarations: Record<string, ScriptDeclaration> = {};
-	for (const method of importableMethods(input.model, input.index, project)) {
+	const methods =
+		input.apexMethods?.(project) ??
+		(input.index
+			? importableMethods(input.model, input.index, project)
+			: []
+		).map(({ module, indexed, method }) => ({
+			module,
+			file: indexed.file,
+			method,
+		}));
+	for (const method of methods) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
 		declarations[method.module] = {
@@ -322,7 +352,7 @@ class Writer {
  */
 function renderMethod(
 	declarationFile: string,
-	{ indexed: { file }, method }: Method,
+	{ file, method }: TypingMethod,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
 ): string {

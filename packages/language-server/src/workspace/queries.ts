@@ -1,12 +1,17 @@
 import {
+	type ApexCompletion,
 	completeInTemplate,
+	isApexFile,
 	lwcImports,
 	normalizePath,
+	type SemanticWorkspace,
+	type SignatureHelp,
 	type SoqlAnswer,
 	type Span,
 	type TemplateCompletion,
 } from "@tatzeroko/core";
 import { readText } from "./indexing";
+import { callRust } from "./rust-semantic";
 import type {
 	ScriptSignature,
 	WorkspaceContext,
@@ -22,7 +27,24 @@ export const definitions = (
 	text: string,
 	offset: number,
 	soql?: SoqlAnswer,
-): Span[] => state.workspace.definitions(file, text, offset, soql);
+): Span[] => {
+	if (state.rustSemantic?.workspace && isApexFile(file)) {
+		const place = soql?.place;
+		if (place) {
+			const resolution = callRust(state, (workspace) =>
+				workspace.resolveSoqlPlaceAt(file, place),
+			);
+			return resolution?.definition
+				? [{ ...resolution.definition, length: 0 }]
+				: [];
+		}
+		const definition = callRust(state, (workspace) =>
+			workspace.definitionAt(file, offset),
+		);
+		return definition ? [{ ...definition, length: 0 }] : [];
+	}
+	return state.workspace.definitions(file, text, offset, soql);
+};
 
 export const references = async (
 	context: WorkspaceContext,
@@ -33,6 +55,17 @@ export const references = async (
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
+	if (context.state.rustSemantic?.workspace && isApexFile(file)) {
+		const references = callRust(context.state, (workspace) =>
+			workspace.referencesAt(file, offset, true),
+		);
+		return (
+			references?.map(({ length, ...location }) => ({
+				...location,
+				length,
+			})) ?? []
+		);
+	}
 	const report = await context.state.workspace.references(
 		file,
 		text,
@@ -41,6 +74,95 @@ export const references = async (
 		soql,
 	);
 	return report.references;
+};
+
+export const signatureHelp = (
+	state: WorkspaceState,
+	file: string,
+	text: string,
+	offset: number,
+	syntax?: Parameters<SemanticWorkspace["signatureHelp"]>[3],
+): SignatureHelp | undefined => {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
+		return state.workspace.signatureHelp(file, text, offset, syntax);
+	}
+	const help = callRust(state, (workspace) =>
+		workspace.signatureHelp(file, text, offset),
+	);
+	return help
+		? {
+				signatures: help.signatures.map((signature) => ({
+					label: signature.label,
+					parameters: signature.parameters,
+					file: signature.declaration.file,
+					offset: signature.declaration.offset,
+				})),
+				activeSignature: help.activeSignature,
+				activeParameter: help.activeParameter,
+			}
+		: undefined;
+};
+
+export const apexCompletion = (
+	state: WorkspaceState,
+	file: string,
+	text: string,
+	offset: number,
+	syntax?: Parameters<SemanticWorkspace["apexCompletion"]>[3],
+): ApexCompletion | undefined => {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
+		return state.workspace.apexCompletion(file, text, offset, syntax);
+	}
+	const completion = callRust(state, (workspace) =>
+		workspace.completionAt(file, text, offset),
+	);
+	if (!completion) {
+		return undefined;
+	}
+	const context =
+		completion.context === "source-member" ? "apex-member" : completion.context;
+	return {
+		context,
+		replace: {
+			offset: completion.replace[0],
+			length: completion.replace[1] - completion.replace[0],
+		},
+		items: completion.items.map((item) => ({
+			label: item.label,
+			kind:
+				item.kind === "property"
+					? "field"
+					: item.kind === "constructor"
+						? "method"
+						: item.kind === "enum"
+							? "enumValue"
+							: item.kind,
+		})),
+		...(completion.unresolved ? { unresolved: completion.unresolved } : {}),
+	};
+};
+
+export const apexHover = (
+	state: WorkspaceState,
+	file: string,
+	text: string,
+	offset: number,
+	soql?: SoqlAnswer,
+): string | undefined => {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
+		return state.workspace.apexHover(file, text, offset, soql);
+	}
+	const place = soql?.place;
+	if (place) {
+		return callRust(
+			state,
+			(workspace) => workspace.resolveSoqlPlaceAt(file, place)?.hover,
+		);
+	}
+	return callRust(
+		state,
+		(workspace) => workspace.sourceHoverAt(file, offset)?.contents,
+	);
 };
 
 export const templateCompletion = (

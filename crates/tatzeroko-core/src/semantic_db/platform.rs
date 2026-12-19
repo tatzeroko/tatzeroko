@@ -1,0 +1,142 @@
+use super::TypeRef;
+
+/// Conservative return types for platform calls whose public Apex signatures
+/// are stable enough to use without a workspace declaration.
+#[allow(clippy::match_same_arms, clippy::too_many_lines)] // Keep the evidence-backed signature catalog readable by receiver.
+pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Option<TypeRef> {
+    let normalized_receiver = receiver.trim().to_ascii_lowercase();
+    let receiver = normalized_receiver
+        .strip_prefix("system.")
+        .or_else(|| normalized_receiver.strip_prefix("schema."))
+        .unwrap_or(&normalized_receiver)
+        .to_owned();
+    let name = name.to_ascii_lowercase();
+    let written = match (receiver.as_str(), name.as_str(), argument_count) {
+        ("system", "now", 0) => "Datetime",
+        ("system", "today", 0) => "Date",
+        ("system", "currenttimemillis", 0) => "Long",
+        (
+            "system",
+            "isbatch" | "isfuture" | "isqueuable" | "isscheduled" | "istest" | "isrunningtest"
+            | "issandbox",
+            0,
+        ) => "Boolean",
+        (
+            "system",
+            "getcputime"
+            | "getlimitqueries"
+            | "getlimitquerylocatorrows"
+            | "getlimitdmlstatements"
+            | "getlimitdmlrows"
+            | "getlimitcallouts"
+            | "getlimitfuturecalls"
+            | "getlimitqueuablejobs"
+            | "getlimitheapheadroom"
+            | "getlimitlongrunningscript",
+            0,
+        ) => "Integer",
+        ("system", "getrequestid" | "gettransactionid", 0) => "String",
+        ("math", "random", 0) => "Double",
+        ("json", "serialize" | "serializepretty", 1) => "String",
+        ("json", "deserializeuntyped", 1) => "Object",
+        ("encodingutil", "base64encode" | "urlencode", 1..=2) => "String",
+        ("encodingutil", "base64decode", 1) => "Blob",
+        ("id", "valueof", 1) => "Id",
+        ("integer", "valueof", 1) => "Integer",
+        ("long", "valueof", 1) => "Long",
+        ("double", "valueof", 1) => "Double",
+        ("decimal", "valueof", 1) => "Decimal",
+        ("date", "today", 0) => "Date",
+        ("date", "newinstance" | "valueof" | "parse", 1..=3) => "Date",
+        ("datetime", "now", 0) => "Datetime",
+        (
+            "datetime",
+            "newinstance" | "newinstancegmt" | "valueof" | "valueofgmt" | "parse",
+            1..=7,
+        ) => "Datetime",
+        ("time", "newinstance", 1..=4) => "Time",
+        ("blob", "valueof", 1) => "Blob",
+        ("string", "valueof" | "valueofgmt", 1..=2) => "String",
+        ("string", "length", 0) => "Integer",
+        (
+            "string",
+            "contains"
+            | "containsany"
+            | "containsignorecase"
+            | "containsnone"
+            | "containsonly"
+            | "endswith"
+            | "endswithignorecase"
+            | "equals"
+            | "equalsignorecase"
+            | "isalllowercase"
+            | "isalluppercase"
+            | "isalpha"
+            | "isalphanumeric"
+            | "isblank"
+            | "isempty"
+            | "isnotblank"
+            | "isnotempty"
+            | "isnumeric"
+            | "iswhitespace"
+            | "starts with"
+            | "startswith"
+            | "startswithignorecase",
+            0..=2,
+        ) => "Boolean",
+        (
+            "string",
+            "tolowercase"
+            | "touppercase"
+            | "trim"
+            | "replace"
+            | "replaceall"
+            | "replacefirst"
+            | "substring"
+            | "substringafter"
+            | "substringafterlast"
+            | "substringbefore"
+            | "substringbeforelast"
+            | "substringbetween"
+            | "left"
+            | "right"
+            | "format"
+            | "capitalize"
+            | "uncapitalize",
+            0..=3,
+        ) => "String",
+        ("string", "split" | "splitbycharactertype", 0..=2) => "List<String>",
+        ("date", "adddays" | "addmonths" | "addyears" | "tostartofmonth" | "tostartofweek", 1) => {
+            "Date"
+        }
+        (
+            "date",
+            "day" | "month" | "year" | "dayofyear" | "daysinmonth" | "daysbetween"
+            | "monthsbetween",
+            0..=1,
+        ) => "Integer",
+        ("date", "isleapyear" | "issameday", 0..=1) => "Boolean",
+        ("date", "format", 0..=1) => "String",
+        (
+            "datetime",
+            "adddays" | "addhours" | "addminutes" | "addmonths" | "addseconds" | "addyears",
+            1,
+        ) => "Datetime",
+        ("datetime", "date" | "dategmt", 0) => "Date",
+        ("datetime", "time" | "timegmt", 0) => "Time",
+        ("datetime", "gettime", 0) => "Long",
+        ("datetime", "format" | "formatgmt" | "formatlong", 0..=1) => "String",
+        ("datetime", "issameday", 1) => "Boolean",
+        ("decimal", "intvalue", 0) => "Integer",
+        ("decimal", "doublevalue", 0) => "Double",
+        ("decimal", "longvalue", 0) => "Long",
+        ("decimal", "format" | "toplainstring", 0) => "String",
+        ("decimal", "setscale" | "striptrailingzeros" | "divide", 1..=2) => "Decimal",
+        ("blob", "size", 0) => "Integer",
+        ("blob", "tostring" | "topdf", 0) => "String",
+        _ => return None,
+    };
+    Some(TypeRef {
+        written: written.to_owned(),
+    })
+}

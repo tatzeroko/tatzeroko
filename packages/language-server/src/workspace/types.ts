@@ -8,7 +8,12 @@ import type {
 	Span,
 	TemplateCompletion,
 } from "@tatzeroko/core";
-import type { ApexDocuments, OffsetChange } from "@tatzeroko/native";
+import type {
+	ApexDocuments,
+	OffsetChange,
+	SemanticWorkspace as RustSemanticWorkspace,
+} from "@tatzeroko/native";
+import type { RustSemanticBackend } from "../rust-semantic-backend";
 
 /** Stable dependencies of a workspace service, fixed at creation. */
 export type WorkspaceServiceOptions = {
@@ -27,6 +32,12 @@ export type WorkspaceServiceOptions = {
 	 * parsed when it has a store for them.
 	 */
 	readonly apexFacts?: ApexFactsBackend;
+	/**
+	 * Explicitly selects the experimental Rust semantic query workspace. It
+	 * never falls back to TypeScript answers; unsupported Rust requests remain
+	 * unanswered and appear in status counters.
+	 */
+	readonly rustSemantic?: RustSemanticBackend;
 };
 
 /** A build passed over while loading the requested one, and why. */
@@ -75,6 +86,16 @@ type ScanTimings = {
 	readonly declarationsMs: number;
 	/** Until metadata references are complete too. */
 	readonly totalMs: number;
+	/** Host project scan and layout discovery. */
+	readonly scanMs: number;
+	/** Source reads performed by the host. */
+	readonly sourceReadMs: number;
+	/** TypeScript workspace construction and indexing. */
+	readonly typeScriptIndexMs: number;
+	/** Rust workspace construction and source indexing, when selected. */
+	readonly rustIndexMs: number;
+	/** Rust metadata update work, when selected. */
+	readonly rustMetadataMs: number;
 };
 
 /**
@@ -120,6 +141,34 @@ export type ServiceStatus = IndexState & {
 		readonly failure?: string;
 		/** Open Apex documents the build keeps parsed, while it works. */
 		readonly openDocuments?: number;
+	};
+	readonly rustSemantic: {
+		/** The build answering supported Apex semantic requests. */
+		readonly backend: string;
+		/** The explicitly requested build. */
+		readonly requested: string;
+		readonly fallbacks?: ReadonlyArray<ApexFactsFallback>;
+		readonly failure?: string;
+		/** Rust-owned operations that the experimental adapter can answer. */
+		readonly supported: ReadonlyArray<string>;
+		/** Requests with no Rust answer; TypeScript was not queried. */
+		readonly unsupportedRequests: number;
+		/** Calls crossing the TypeScript/native or TypeScript/WASM seam. */
+		readonly bindingCalls: number;
+		readonly bindingMilliseconds: number;
+		/** Rust workspace update cost and retained capacity. */
+		readonly updateMilliseconds: number;
+		/** Host declaration generation and publication cost. */
+		readonly typingMilliseconds: number;
+		readonly typingCalls: number;
+		readonly loweringMilliseconds: number;
+		readonly dependencyPrepareMilliseconds: number;
+		readonly invalidationMilliseconds: number;
+		readonly dependencyRefreshMilliseconds: number;
+		readonly refreshedBodies: number;
+		readonly retainedCapacityBytes?: number;
+		/** The TypeScript workspace remains indexed for declarations/LWC today. */
+		readonly duplicateApexIndexing: boolean;
 	};
 	readonly memoryMB: { readonly heap: number; readonly rss: number };
 };
@@ -268,6 +317,8 @@ export type WorkspaceState = {
 	workspace: SemanticWorkspace;
 	/** Unsaved editor text, which outranks the file on disk. */
 	readonly openDocuments: Map<string, string>;
+	/** Latest accepted editor version for each unsaved document. */
+	readonly openDocumentVersions: Map<string, number>;
 	/** Org schema snapshots by project root, applied to every workspace built. */
 	readonly schemaSnapshots: Map<string, SchemaSnapshot>;
 	/**
@@ -286,11 +337,34 @@ export type WorkspaceState = {
 	isDisposed: boolean;
 	isIndexing: boolean;
 	lastScan?: ScanTimings;
+	indexingMetrics: {
+		scanMs: number;
+		sourceReadMs: number;
+		typeScriptIndexMs: number;
+		rustIndexMs: number;
+		rustMetadataMs: number;
+	};
 	/**
 	 * Set when the configured Apex facts backend failed: TypeScript extracts
 	 * from then on, so that every file is read the same way.
 	 */
 	apexFactsFailure?: string;
+	rustSemantic?: {
+		readonly backend: RustSemanticBackend;
+		workspace?: RustSemanticWorkspace;
+		failure?: string;
+		unsupportedRequests: number;
+		bindingCalls: number;
+		bindingMilliseconds: number;
+		updateMilliseconds: number;
+		typingMilliseconds: number;
+		typingCalls: number;
+		loweringMilliseconds: number;
+		dependencyPrepareMilliseconds: number;
+		invalidationMilliseconds: number;
+		dependencyRefreshMilliseconds: number;
+		refreshedBodies: number;
+	};
 };
 
 export type WorkspaceContext = {

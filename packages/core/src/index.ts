@@ -11,6 +11,13 @@ export {
 	type EncodedApexFacts,
 	encodeApexFacts,
 } from "./apex/encoded-facts";
+export type {
+	ApexAnnotation,
+	ApexMember,
+	ApexMemberKind,
+	ApexParam,
+	ApexType,
+} from "./apex/facts";
 export { extractApexFacts } from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
 export { FileResolver } from "./index/infer";
@@ -59,6 +66,10 @@ export {
 	type SignatureHelp,
 	type Span,
 } from "./semantic";
+export type {
+	ApexTypeResolution,
+	ApexTypeResolver,
+} from "./typings/apex-types";
 export {
 	expandTypings,
 	generateTypings,
@@ -66,6 +77,7 @@ export {
 	namedExport,
 	type ProjectTypings,
 	type ScriptDeclaration,
+	type TypingMethod,
 	VIRTUAL_FOLDER,
 } from "./typings/generate";
 export { originalPosition } from "./typings/source-map";
