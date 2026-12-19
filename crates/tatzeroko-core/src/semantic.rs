@@ -709,6 +709,16 @@ pub fn lower_bodies_with_syntax_delta(
     if delta.full_reparse || declarations.items != *previous_items {
         return None;
     }
+    // Reused declaration and body positions are still absolute offsets. Until
+    // position shifting is implemented, only same-width replacements may use
+    // this path; insertions, deletions, and newline changes take the exact
+    // full-lowering fallback.
+    if delta.old_range.1 - delta.old_range.0 != delta.new_range.1 - delta.new_range.0
+        || delta.old_utf16_range.1 - delta.old_utf16_range.0
+            != delta.new_utf16_range.1 - delta.new_utf16_range.0
+    {
+        return None;
+    }
     let old_start = delta.old_utf16_range.0;
     let old_end = delta.old_utf16_range.1;
     let key = previous.body_starts.range(..=old_start).next_back()?.1;

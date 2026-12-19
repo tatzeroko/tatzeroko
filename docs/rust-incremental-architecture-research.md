@@ -236,3 +236,24 @@ deferred dependency preparation (**3.64 ms native**). These are direct
 semantic-workspace probes, not the complete language-server workload, so they
 establish the eliminated declaration work and sustained-edit direction but not
 final production latency.
+
+## Experimental language-server integration
+
+The experimental Rust semantic backend now receives parser provenance from the
+same `ApexDocuments` store that applies editor edits. A single ranged edit that
+successfully block-reparses can select delta lowering; full replacements,
+multi-change notifications, stale/refused changes, malformed reparses and
+uncertain edits use the ordinary full Rust update. TypeScript remains the
+production default and the TypeScript 7 overlay is unchanged.
+
+The integration deliberately rejects width-changing delta ranges for now.
+Reused HIR position tables are absolute UTF-16 offsets, so insertion,
+deletion, newline and other width-changing edits must not reuse stale later
+positions. Same-width body replacements are eligible; position shifting is a
+separate experiment.
+
+Selection and work are observable through `DocumentChange.syntaxDelta` and the
+semantic report's `reusedBodies`, `loweredBodies`, `deltaMicros`, and existing
+phase timings. Native and WASM expose the same shape. This batch does not yet
+claim a complete end-to-end latency win; isolated-process corpus benchmarks
+remain the acceptance gate.

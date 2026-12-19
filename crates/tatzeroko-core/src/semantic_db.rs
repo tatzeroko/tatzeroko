@@ -3493,6 +3493,35 @@ mod tests {
     }
 
     #[test]
+    fn syntax_delta_falls_back_for_width_changing_body_edits() {
+        let file = "/consumer/app/Width.cls";
+        let source = "class Width { void a() { Integer x = 1; x++; } void b() {} }";
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        let mut document = Document::open(source.to_string());
+        let at = document.text.find("x++;").unwrap() as u32;
+        let (how, delta) = edit_with_delta(&mut document, at, at + 1, "/* changed */");
+        assert!(matches!(
+            how,
+            crate::syntax::incremental::Reparse::Block { .. }
+        ));
+
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.reused_bodies, 0);
+        assert_eq!(report.metrics.lowered_bodies, 0);
+
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+    }
+
+    #[test]
     fn projects_importable_aura_methods_without_retaining_a_second_index() {
         let mut index = WorkspaceIndex::new(layout());
         index.update_file(

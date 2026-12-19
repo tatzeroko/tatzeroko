@@ -114,6 +114,8 @@ export type DocumentChange = {
 	readonly declarations: boolean;
 	/** Edits whose tree differed from a fresh parse, when verifying. */
 	readonly mismatches: number;
+	/** Exact parser provenance for one valid range edit, when available. */
+	readonly syntaxDelta?: SyntaxDelta;
 };
 
 /** A syntax error at a UTF-16 offset. */
@@ -425,6 +427,7 @@ export type SyntaxDelta = {
 	readonly oldUtf16Range: readonly [number, number];
 	readonly newUtf16Range: readonly [number, number];
 	readonly fullReparse: boolean;
+	readonly reparsedTokens: number;
 };
 
 export type DeclarationMember = {

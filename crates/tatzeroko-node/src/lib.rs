@@ -353,6 +353,8 @@ pub struct JsChanged {
     pub declarations: bool,
     /// Edits whose tree differed from a fresh parse, when verifying.
     pub mismatches: u32,
+    /// Exact provenance for one valid range edit, when available.
+    pub syntax_delta: Option<JsSyntaxDelta>,
 }
 
 /// A syntax error.
@@ -648,6 +650,7 @@ impl ApexDocuments {
             interface: outcome.interface,
             declarations: outcome.declarations,
             mismatches: outcome.mismatches,
+            syntax_delta: outcome.syntax_delta.map(js_syntax_delta),
         })
     }
 
@@ -1072,6 +1075,19 @@ pub struct JsSyntaxDelta {
     pub new_utf16_range: Vec<u32>,
     /// Whether the parser reparsed the whole file.
     pub full_reparse: bool,
+    /// Number of tokens in the reparsed region.
+    pub reparsed_tokens: u32,
+}
+
+fn js_syntax_delta(delta: SyntaxDelta) -> JsSyntaxDelta {
+    JsSyntaxDelta {
+        old_range: vec![delta.old_range.0, delta.old_range.1],
+        new_range: vec![delta.new_range.0, delta.new_range.1],
+        old_utf16_range: vec![delta.old_utf16_range.0, delta.old_utf16_range.1],
+        new_utf16_range: vec![delta.new_utf16_range.0, delta.new_utf16_range.1],
+        full_reparse: delta.full_reparse,
+        reparsed_tokens: delta.reparsed_tokens as u32,
+    }
 }
 
 /// One host-owned Apex source file for initial batch indexing.
@@ -1325,7 +1341,7 @@ impl SemanticWorkspace {
             new_range: pair("newRange", delta.new_range)?,
             old_utf16_range: pair("oldUtf16Range", delta.old_utf16_range)?,
             new_utf16_range: pair("newUtf16Range", delta.new_utf16_range)?,
-            reparsed_tokens: 0,
+            reparsed_tokens: delta.reparsed_tokens as usize,
             full_reparse: delta.full_reparse,
         };
         let tree = parse_tree(&text);

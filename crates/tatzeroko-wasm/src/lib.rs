@@ -259,6 +259,8 @@ struct JsChanged {
     interface: bool,
     declarations: bool,
     mismatches: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    syntax_delta: Option<JsSyntaxDelta>,
 }
 
 /// A syntax error at a UTF-16 offset.
@@ -302,7 +304,7 @@ struct JsUpdateReport {
     delta_micros: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct JsSyntaxDelta {
     old_range: [u32; 2],
@@ -310,6 +312,7 @@ struct JsSyntaxDelta {
     old_utf16_range: [u32; 2],
     new_utf16_range: [u32; 2],
     full_reparse: bool,
+    reparsed_tokens: usize,
 }
 
 #[derive(Serialize)]
@@ -741,6 +744,14 @@ impl ApexDocuments {
             interface: outcome.interface,
             declarations: outcome.declarations,
             mismatches: outcome.mismatches,
+            syntax_delta: outcome.syntax_delta.map(|delta| JsSyntaxDelta {
+                old_range: delta.old_range.into(),
+                new_range: delta.new_range.into(),
+                old_utf16_range: delta.old_utf16_range.into(),
+                new_utf16_range: delta.new_utf16_range.into(),
+                full_reparse: delta.full_reparse,
+                reparsed_tokens: delta.reparsed_tokens,
+            }),
         })
         .expect("changes serialize"))
     }
@@ -1206,7 +1217,7 @@ impl SemanticWorkspace {
             new_range: input.new_range.into(),
             old_utf16_range: input.old_utf16_range.into(),
             new_utf16_range: input.new_utf16_range.into(),
-            reparsed_tokens: 0,
+            reparsed_tokens: input.reparsed_tokens,
             full_reparse: input.full_reparse,
         };
         let tree = parse_tree(text);

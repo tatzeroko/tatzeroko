@@ -26,7 +26,7 @@ use rustc_hash::FxBuildHasher;
 use crate::facts::{self, Facts, Member, Type};
 use crate::positions::{self, CompletionSyntax, PositionSyntax};
 use crate::syntax::Document;
-use crate::syntax::incremental::{self, Reparse};
+use crate::syntax::incremental::{self, Reparse, SyntaxDelta};
 use crate::syntax::kinds::SyntaxKind::{
     self, CLASS_DECL, CONSTRUCTOR_DECL, DECLARATOR, ENUM_DECL, FIELD_DECL, IDENT, INTERFACE_DECL,
     METHOD_DECL, PROPERTY_DECL, TRIGGER_DECL,
@@ -92,6 +92,8 @@ pub struct Changed {
     /// Edits whose tree differed from a fresh parse, when verifying; the fresh
     /// tree replaced it.
     pub mismatches: u32,
+    /// Exact provenance when this notification contained one valid range edit.
+    pub syntax_delta: Option<SyntaxDelta>,
 }
 
 /// A declaration around an offset, as [`Documents::enclosing`] lists them.
@@ -357,7 +359,11 @@ fn apply(
         }
         let start = byte_offset(&open.doc, from)?;
         let end = byte_offset(&open.doc, to)?;
-        match incremental::edit(&mut open.doc, start, end, change.text) {
+        let (how, delta) = incremental::edit_with_delta(&mut open.doc, start, end, change.text);
+        if changes.len() == 1 && !delta.full_reparse {
+            outcome.syntax_delta = Some(delta);
+        }
+        match how {
             Reparse::Block { .. } => outcome.block_reparses += 1,
             Reparse::Full => outcome.full_reparses += 1,
         }
@@ -366,6 +372,7 @@ fn apply(
             let fresh = parse_tree(&open.doc.text);
             if !same_tree(&open.doc.tree, &fresh) {
                 outcome.mismatches += 1;
+                outcome.syntax_delta = None;
                 open.doc.tree = fresh;
             }
         }

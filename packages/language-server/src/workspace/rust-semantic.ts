@@ -10,7 +10,9 @@ import type {
 	NativeMetadataSnapshot,
 	NativeUpdatedFacts,
 	NativeWorkspaceLayout,
+	SemanticUpdateReport,
 	SemanticWorkspace,
+	SyntaxDelta,
 } from "@tatzeroko/native";
 import type { WorkspaceState } from "./types";
 
@@ -108,7 +110,8 @@ export const updateRustFile = (
 	state: WorkspaceState,
 	file: string,
 	text: string,
-): NativeUpdatedFacts | undefined => {
+	syntaxDelta?: SyntaxDelta,
+): (NativeUpdatedFacts | { report: SemanticUpdateReport }) | undefined => {
 	const semantic = state.rustSemantic;
 	const workspace = semantic?.workspace;
 	if (!workspace || !isApexFile(file)) {
@@ -116,7 +119,15 @@ export const updateRustFile = (
 	}
 	const started = performance.now();
 	try {
-		const result = workspace.updateFileWithFacts(normalizePath(file), text);
+		const result = syntaxDelta
+			? {
+					report: workspace.updateFileWithSyntaxDelta(
+						normalizePath(file),
+						text,
+						syntaxDelta,
+					),
+				}
+			: workspace.updateFileWithFacts(normalizePath(file), text);
 		semantic.loweringMilliseconds += result.report.loweringMicros / 1000;
 		semantic.dependencyPrepareMilliseconds +=
 			result.report.dependencyPrepareMicros / 1000;

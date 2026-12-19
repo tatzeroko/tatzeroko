@@ -1,5 +1,9 @@
 import { isApexFile, normalizePath, type SoqlAnswer } from "@tatzeroko/core";
-import type { ApexDocuments, PositionSyntax } from "@tatzeroko/native";
+import type {
+	ApexDocuments,
+	PositionSyntax,
+	SyntaxDelta,
+} from "@tatzeroko/native";
 import { recordBackendFailure, rescan } from "./indexing";
 import { updateRustFile } from "./rust-semantic";
 import { enqueue } from "./schedule";
@@ -35,7 +39,7 @@ export const updateOpenDocument = (
 	) {
 		const hadRustWorkspace = Boolean(state.rustSemantic?.workspace);
 		const rustUpdate = updateRustFile(state, file, text);
-		if (rustUpdate?.facts) {
+		if (rustUpdate && "facts" in rustUpdate && rustUpdate.facts) {
 			state.workspace.updateNonApex(file, text);
 			return rustMayChangeDeclarations(rustUpdate);
 		}
@@ -49,17 +53,18 @@ export const updateOpenDocument = (
 	}
 
 	try {
-		const mayChangeDeclarations = applyToStore(
-			context,
-			documents,
-			file,
-			text,
-			version,
-		);
+		const storeChange = applyToStore(context, documents, file, text, version);
 		if (state.rustSemantic?.workspace) {
-			const rustUpdate = updateRustFile(state, file, text);
+			const rustUpdate = updateRustFile(
+				state,
+				file,
+				text,
+				storeChange.syntaxDelta,
+			);
 			if (rustUpdate) {
-				return rustMayChangeDeclarations(rustUpdate);
+				return (
+					storeChange.declarations || rustMayChangeDeclarations(rustUpdate)
+				);
 			}
 			state.workspace.updateOpen(file, text, () => {
 				const facts = documents.facts(file);
@@ -69,7 +74,7 @@ export const updateOpenDocument = (
 				return facts;
 			});
 			void enqueue(context, () => rescan(context));
-			return mayChangeDeclarations;
+			return storeChange.declarations;
 		}
 		state.workspace.updateOpen(file, text, () => {
 			const facts = documents.facts(file);
@@ -79,7 +84,7 @@ export const updateOpenDocument = (
 			return facts;
 		});
 		updateRustFile(state, file, text);
-		return mayChangeDeclarations;
+		return storeChange.declarations;
 	} catch (error) {
 		recordBackendFailure(context, error);
 		updateRustFile(state, file, text);
@@ -106,16 +111,25 @@ export const forgetOpenDocument = (
  * version before them, or else the whole text. True when generated
  * declarations may have changed.
  */
+type AppliedStoreChange = {
+	readonly declarations: boolean;
+	readonly syntaxDelta?: SyntaxDelta;
+};
+
 const applyToStore = (
 	{ options }: WorkspaceContext,
 	documents: ApexDocuments,
 	file: string,
 	text: string,
 	{ version, changes }: DocumentVersion,
-): boolean => {
+): AppliedStoreChange => {
 	if (changes && documents.version(file) !== undefined) {
 		try {
-			return documents.change(file, version, changes).declarations;
+			const change = documents.change(file, version, changes);
+			return {
+				declarations: change.declarations,
+				syntaxDelta: change.syntaxDelta,
+			};
 		} catch (error) {
 			// A refused change closes the document in the store.
 			options.log?.(
@@ -125,7 +139,7 @@ const applyToStore = (
 	}
 
 	documents.open(file, version, text);
-	return true;
+	return { declarations: true };
 };
 
 /**
