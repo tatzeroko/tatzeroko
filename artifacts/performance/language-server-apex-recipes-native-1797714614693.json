@@ -1,0 +1,1027 @@
+{
+  "formatVersion": 1,
+  "corpus": "apex-recipes",
+  "backend": "native",
+  "rounds": 5,
+  "node": "v24.22.1",
+  "platform": "darwin-arm64",
+  "reports": [
+    {
+      "formatVersion": 1,
+      "corpus": "apex-recipes",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 142,
+      "sourceBytes": 625451,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes"
+      ],
+      "setup": {
+        "moduleReadyMs": 60.203416,
+        "hostScanMs": 13.647542000000001,
+        "sourceReadMs": 30.755499999999927,
+        "serviceConstructionMs": 0.21220799999998974,
+        "initializeMs": 73.227916,
+        "phases": {
+          "files": 251,
+          "declarationsMs": 65,
+          "totalMs": 73,
+          "scanMs": 12.871124999999992,
+          "sourceReadMs": 30.755499999999927,
+          "typeScriptIndexMs": 7.942207999999965,
+          "rustIndexMs": 16.51112500000005,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 2.53754399999994,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.31771100000003116,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 0.9399579999999617,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 9.53599699999998,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.515331999999944,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 2.8161249999999995,
+        "rustBindingMs": 15.34878099999986,
+        "rustBindingCalls": 447,
+        "rustTypingMs": 8.904165999999975,
+        "rustTypingCalls": 4,
+        "rustLoweringMs": 3.2089999999999983,
+        "rustDependencyPrepareMs": 0.911,
+        "rustInvalidationMs": 0.048,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 0,
+        "unsupportedRequests": 173,
+        "unsupportedFrequency": 0.3870246085011186,
+        "rustAdapterAndSerializationMs": 0.20634300000037342
+      },
+      "editing": {
+        "largestFile": "force-app/tests/Data Recipes/DMLRecipes_Tests.cls",
+        "largestFileBytes": 26932,
+        "largeEditMs": 0.8671249999999873,
+        "restoredLargeEditMs": 0.610541999999981,
+        "semanticEditMs": 2.0352080000000115,
+        "restoredSemanticEditMs": 1.2745409999999993,
+        "semanticRustPhases": {
+          "loweringMs": 0.518,
+          "dependencyPrepareMs": 0.911,
+          "invalidationMs": 0.025,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0.6629999999999998,
+          "dependencyPrepareMs": 0,
+          "invalidationMs": 0.023,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.027375000000006366,
+        "sustainedTotalMs": 1.445126999999843,
+        "crossPackageFiles": [
+          "force-app/main/default/classes/Async Apex Recipes/AtFutureRecipes.cls"
+        ],
+        "crossPackageMs": 0.09687500000001137,
+        "metadataMs": 0.4172079999999596,
+        "lifecycleMs": 2.037040999999988
+      },
+      "memory": {
+        "beforeIndexBytes": 81526784,
+        "afterIndexBytes": 99762176,
+        "finalRssBytes": 106004480,
+        "peakRssBytes": 106004480,
+        "retainedRustCapacityBytes": 7695859,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 173,
+          "bindingCalls": 447,
+          "bindingMilliseconds": 15.34878099999986,
+          "updateMilliseconds": 21.943205999999947,
+          "typingMilliseconds": 8.904165999999975,
+          "typingCalls": 4,
+          "loweringMilliseconds": 3.2089999999999983,
+          "dependencyPrepareMilliseconds": 0.911,
+          "invalidationMilliseconds": 0.048,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 0,
+          "retainedCapacityBytes": 7695859,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "apex-recipes",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 142,
+      "sourceBytes": 625451,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes"
+      ],
+      "setup": {
+        "moduleReadyMs": 82.878125,
+        "hostScanMs": 18.133916999999997,
+        "sourceReadMs": 38.92587400000008,
+        "serviceConstructionMs": 0.3162499999999966,
+        "initializeMs": 79.344,
+        "phases": {
+          "files": 251,
+          "declarationsMs": 70,
+          "totalMs": 79,
+          "scanMs": 13.43837499999998,
+          "sourceReadMs": 38.92587400000008,
+          "typeScriptIndexMs": 7.112956000000025,
+          "rustIndexMs": 15.777500000000032,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 2.5710789999997985,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.3632500000000505,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.0806279999999902,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 9.311749000000134,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.40416900000008127,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 3.0523749999999836,
+        "rustBindingMs": 15.320251999999954,
+        "rustBindingCalls": 447,
+        "rustTypingMs": 8.162624999999991,
+        "rustTypingCalls": 4,
+        "rustLoweringMs": 3.745999999999999,
+        "rustDependencyPrepareMs": 1.205,
+        "rustInvalidationMs": 0.07100000000000001,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 0,
+        "unsupportedRequests": 173,
+        "unsupportedFrequency": 0.3870246085011186,
+        "rustAdapterAndSerializationMs": 0.25382999999999356
+      },
+      "editing": {
+        "largestFile": "force-app/tests/Data Recipes/DMLRecipes_Tests.cls",
+        "largestFileBytes": 26932,
+        "largeEditMs": 1.3028749999999718,
+        "restoredLargeEditMs": 0.8197079999999914,
+        "semanticEditMs": 2.4174170000000004,
+        "restoredSemanticEditMs": 1.5365409999999997,
+        "semanticRustPhases": {
+          "loweringMs": 0.601,
+          "dependencyPrepareMs": 1.205,
+          "invalidationMs": 0.029,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0.754,
+          "dependencyPrepareMs": 0,
+          "invalidationMs": 0.04200000000000001,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.03224999999997635,
+        "sustainedTotalMs": 1.499080999999876,
+        "crossPackageFiles": [
+          "force-app/main/default/classes/Async Apex Recipes/AtFutureRecipes.cls"
+        ],
+        "crossPackageMs": 0.058875000000000455,
+        "metadataMs": 0.6463339999999675,
+        "lifecycleMs": 2.2180000000000177
+      },
+      "memory": {
+        "beforeIndexBytes": 81264640,
+        "afterIndexBytes": 98746368,
+        "finalRssBytes": 104366080,
+        "peakRssBytes": 104366080,
+        "retainedRustCapacityBytes": 7695827,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 173,
+          "bindingCalls": 447,
+          "bindingMilliseconds": 15.320251999999954,
+          "updateMilliseconds": 22.486373999999756,
+          "typingMilliseconds": 8.162624999999991,
+          "typingCalls": 4,
+          "loweringMilliseconds": 3.745999999999999,
+          "dependencyPrepareMilliseconds": 1.205,
+          "invalidationMilliseconds": 0.07100000000000001,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 0,
+          "retainedCapacityBytes": 7695827,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "apex-recipes",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 142,
+      "sourceBytes": 625451,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes"
+      ],
+      "setup": {
+        "moduleReadyMs": 62.53225,
+        "hostScanMs": 10.420250000000003,
+        "sourceReadMs": 22.738039000000043,
+        "serviceConstructionMs": 0.23554099999999778,
+        "initializeMs": 58.278707999999995,
+        "phases": {
+          "files": 251,
+          "declarationsMs": 53,
+          "totalMs": 58,
+          "scanMs": 9.051834,
+          "sourceReadMs": 22.738039000000043,
+          "typeScriptIndexMs": 7.768084000000002,
+          "rustIndexMs": 14.181125000000023,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 2.33624199999997,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.33120800000006057,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.0222940000000165,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 7.781960999999939,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.34337799999994445,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 2.7840000000000202,
+        "rustBindingMs": 13.381624999999786,
+        "rustBindingCalls": 447,
+        "rustTypingMs": 8.26295799999997,
+        "rustTypingCalls": 4,
+        "rustLoweringMs": 3.0970000000000026,
+        "rustDependencyPrepareMs": 0.922,
+        "rustInvalidationMs": 0.05,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 0,
+        "unsupportedRequests": 173,
+        "unsupportedFrequency": 0.3870246085011186,
+        "rustAdapterAndSerializationMs": 0.25771200000011163
+      },
+      "editing": {
+        "largestFile": "force-app/tests/Data Recipes/DMLRecipes_Tests.cls",
+        "largestFileBytes": 26932,
+        "largeEditMs": 0.9446669999999813,
+        "restoredLargeEditMs": 0.679000000000002,
+        "semanticEditMs": 2.0033750000000055,
+        "restoredSemanticEditMs": 1.2298330000000135,
+        "semanticRustPhases": {
+          "loweringMs": 0.5530000000000002,
+          "dependencyPrepareMs": 0.922,
+          "invalidationMs": 0.026,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0.5909999999999997,
+          "dependencyPrepareMs": 0,
+          "invalidationMs": 0.024000000000000004,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.024124999999997954,
+        "sustainedTotalMs": 1.1374179999999399,
+        "crossPackageFiles": [
+          "force-app/main/default/classes/Async Apex Recipes/AtFutureRecipes.cls"
+        ],
+        "crossPackageMs": 0.07483400000000984,
+        "metadataMs": 0.513417000000004,
+        "lifecycleMs": 1.7549579999999878
+      },
+      "memory": {
+        "beforeIndexBytes": 81526784,
+        "afterIndexBytes": 99434496,
+        "finalRssBytes": 105791488,
+        "peakRssBytes": 105791488,
+        "retainedRustCapacityBytes": 7695827,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 173,
+          "bindingCalls": 447,
+          "bindingMilliseconds": 13.381624999999786,
+          "updateMilliseconds": 19.52670600000002,
+          "typingMilliseconds": 8.26295799999997,
+          "typingCalls": 4,
+          "loweringMilliseconds": 3.0970000000000026,
+          "dependencyPrepareMilliseconds": 0.922,
+          "invalidationMilliseconds": 0.05,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 0,
+          "retainedCapacityBytes": 7695827,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "apex-recipes",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 142,
+      "sourceBytes": 625451,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes"
+      ],
+      "setup": {
+        "moduleReadyMs": 88.107208,
+        "hostScanMs": 10.00183299999999,
+        "sourceReadMs": 45.673292000000004,
+        "serviceConstructionMs": 0.25104100000001495,
+        "initializeMs": 82.55854099999999,
+        "phases": {
+          "files": 251,
+          "declarationsMs": 75,
+          "totalMs": 82,
+          "scanMs": 10.30645899999999,
+          "sourceReadMs": 45.673292000000004,
+          "typeScriptIndexMs": 8.198916999999966,
+          "rustIndexMs": 14.436542999999972,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 2.3120820000001743,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.3392899999999486,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 0.85671099999999,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 8.289164,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.45470900000003667,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 3.224124999999958,
+        "rustBindingMs": 14.315840999999978,
+        "rustBindingCalls": 447,
+        "rustTypingMs": 7.9261249999998995,
+        "rustTypingCalls": 4,
+        "rustLoweringMs": 3.743,
+        "rustDependencyPrepareMs": 0.948,
+        "rustInvalidationMs": 0.055,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 0,
+        "unsupportedRequests": 173,
+        "unsupportedFrequency": 0.3870246085011186,
+        "rustAdapterAndSerializationMs": 0.22853699999996024
+      },
+      "editing": {
+        "largestFile": "force-app/tests/Data Recipes/DMLRecipes_Tests.cls",
+        "largestFileBytes": 26932,
+        "largeEditMs": 1.2768750000000182,
+        "restoredLargeEditMs": 0.8451249999999959,
+        "semanticEditMs": 2.0582089999999766,
+        "restoredSemanticEditMs": 1.241457999999966,
+        "semanticRustPhases": {
+          "loweringMs": 0.653,
+          "dependencyPrepareMs": 0.948,
+          "invalidationMs": 0.026,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0.6659999999999999,
+          "dependencyPrepareMs": 0,
+          "invalidationMs": 0.029,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.03125,
+        "sustainedTotalMs": 1.5185850000001437,
+        "crossPackageFiles": [
+          "force-app/main/default/classes/Async Apex Recipes/AtFutureRecipes.cls"
+        ],
+        "crossPackageMs": 0.04975000000001728,
+        "metadataMs": 0.4016660000000343,
+        "lifecycleMs": 2.150792000000024
+      },
+      "memory": {
+        "beforeIndexBytes": 81723392,
+        "afterIndexBytes": 98664448,
+        "finalRssBytes": 104169472,
+        "peakRssBytes": 104169472,
+        "retainedRustCapacityBytes": 7695811,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 173,
+          "bindingCalls": 447,
+          "bindingMilliseconds": 14.315840999999978,
+          "updateMilliseconds": 20.639580000000137,
+          "typingMilliseconds": 7.9261249999998995,
+          "typingCalls": 4,
+          "loweringMilliseconds": 3.743,
+          "dependencyPrepareMilliseconds": 0.948,
+          "invalidationMilliseconds": 0.055,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 0,
+          "retainedCapacityBytes": 7695811,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "apex-recipes",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 142,
+      "sourceBytes": 625451,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/apex-recipes"
+      ],
+      "setup": {
+        "moduleReadyMs": 82.049125,
+        "hostScanMs": 12.886541000000008,
+        "sourceReadMs": 28.819166000000052,
+        "serviceConstructionMs": 0.22683299999999917,
+        "initializeMs": 76.57970800000001,
+        "phases": {
+          "files": 251,
+          "declarationsMs": 71,
+          "totalMs": 77,
+          "scanMs": 19.150916999999993,
+          "sourceReadMs": 28.819166000000052,
+          "typeScriptIndexMs": 8.121126000000004,
+          "rustIndexMs": 15.516083000000009,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 2.455453999999918,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.2709190000000774,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 0.7014590000000283,
+          "sources": {
+            "unsupported": 30,
+            "rust": 2
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 5.808083000000067,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.4939160000001266,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 2.9758749999999736,
+        "rustBindingMs": 11.67150300000037,
+        "rustBindingCalls": 447,
+        "rustTypingMs": 8.543500000000051,
+        "rustTypingCalls": 4,
+        "rustLoweringMs": 2.7960000000000025,
+        "rustDependencyPrepareMs": 0.933,
+        "rustInvalidationMs": 0.092,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 0,
+        "unsupportedRequests": 173,
+        "unsupportedFrequency": 0.3870246085011186,
+        "rustAdapterAndSerializationMs": 0.2138809999993896
+      },
+      "editing": {
+        "largestFile": "force-app/tests/Data Recipes/DMLRecipes_Tests.cls",
+        "largestFileBytes": 26932,
+        "largeEditMs": 0.8963340000000244,
+        "restoredLargeEditMs": 0.5554579999999874,
+        "semanticEditMs": 1.8617499999999723,
+        "restoredSemanticEditMs": 1.0801250000000095,
+        "semanticRustPhases": {
+          "loweringMs": 0.474,
+          "dependencyPrepareMs": 0.933,
+          "invalidationMs": 0.03,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0.5029999999999999,
+          "dependencyPrepareMs": 0,
+          "invalidationMs": 0.062,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 0
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.023417000000051758,
+        "sustainedTotalMs": 1.0790040000001113,
+        "crossPackageFiles": [
+          "force-app/main/default/classes/Async Apex Recipes/AtFutureRecipes.cls"
+        ],
+        "crossPackageMs": 0.07404199999996308,
+        "metadataMs": 0.5447089999999548,
+        "lifecycleMs": 2.0071669999999813
+      },
+      "memory": {
+        "beforeIndexBytes": 81838080,
+        "afterIndexBytes": 99696640,
+        "finalRssBytes": 105840640,
+        "peakRssBytes": 105840640,
+        "retainedRustCapacityBytes": 7695827,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 173,
+          "bindingCalls": 447,
+          "bindingMilliseconds": 11.67150300000037,
+          "updateMilliseconds": 20.473794000000026,
+          "typingMilliseconds": 8.543500000000051,
+          "typingCalls": 4,
+          "loweringMilliseconds": 2.7960000000000025,
+          "dependencyPrepareMilliseconds": 0.933,
+          "invalidationMilliseconds": 0.092,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 0,
+          "retainedCapacityBytes": 7695827,
+          "duplicateApexIndexing": false
+        }
+      }
+    }
+  ],
+  "summary": {
+    "initializeMs": {
+      "min": 58.278707999999995,
+      "median": 76.57970800000001,
+      "max": 82.55854099999999,
+      "values": [
+        73.227916,
+        79.344,
+        58.278707999999995,
+        82.55854099999999,
+        76.57970800000001
+      ]
+    },
+    "indexMs": {
+      "min": 58,
+      "median": 77,
+      "max": 82,
+      "values": [
+        73,
+        79,
+        58,
+        82,
+        77
+      ]
+    },
+    "warmRequestMs": {
+      "min": 2.7840000000000202,
+      "median": 2.9758749999999736,
+      "max": 3.224124999999958,
+      "values": [
+        2.8161249999999995,
+        3.0523749999999836,
+        2.7840000000000202,
+        3.224124999999958,
+        2.9758749999999736
+      ]
+    },
+    "semanticEditMs": {
+      "min": 1.8617499999999723,
+      "median": 2.0352080000000115,
+      "max": 2.4174170000000004,
+      "values": [
+        2.0352080000000115,
+        2.4174170000000004,
+        2.0033750000000055,
+        2.0582089999999766,
+        1.8617499999999723
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 1.0801250000000095,
+      "median": 1.241457999999966,
+      "max": 1.5365409999999997,
+      "values": [
+        1.2745409999999993,
+        1.5365409999999997,
+        1.2298330000000135,
+        1.241457999999966,
+        1.0801250000000095
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.023417000000051758,
+      "median": 0.027375000000006366,
+      "max": 0.03224999999997635,
+      "values": [
+        0.027375000000006366,
+        0.03224999999997635,
+        0.024124999999997954,
+        0.03125,
+        0.023417000000051758
+      ]
+    },
+    "rustTypingMs": {
+      "min": 7.9261249999998995,
+      "median": 8.26295799999997,
+      "max": 8.904165999999975,
+      "values": [
+        8.904165999999975,
+        8.162624999999991,
+        8.26295799999997,
+        7.9261249999998995,
+        8.543500000000051
+      ]
+    },
+    "rustBindingMs": {
+      "min": 11.67150300000037,
+      "median": 14.315840999999978,
+      "max": 15.34878099999986,
+      "values": [
+        15.34878099999986,
+        15.320251999999954,
+        13.381624999999786,
+        14.315840999999978,
+        11.67150300000037
+      ]
+    },
+    "rustLoweringMs": {
+      "min": 2.7960000000000025,
+      "median": 3.2089999999999983,
+      "max": 3.745999999999999,
+      "values": [
+        3.2089999999999983,
+        3.745999999999999,
+        3.0970000000000026,
+        3.743,
+        2.7960000000000025
+      ]
+    },
+    "rustDependencyPrepareMs": {
+      "min": 0.911,
+      "median": 0.933,
+      "max": 1.205,
+      "values": [
+        0.911,
+        1.205,
+        0.922,
+        0.948,
+        0.933
+      ]
+    },
+    "rustInvalidationMs": {
+      "min": 0.048,
+      "median": 0.055,
+      "max": 0.092,
+      "values": [
+        0.048,
+        0.07100000000000001,
+        0.05,
+        0.055,
+        0.092
+      ]
+    },
+    "rustDependencyRefreshMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticLoweringMs": {
+      "min": 0.474,
+      "median": 0.5530000000000002,
+      "max": 0.653,
+      "values": [
+        0.518,
+        0.601,
+        0.5530000000000002,
+        0.653,
+        0.474
+      ]
+    },
+    "semanticDependencyPrepareMs": {
+      "min": 0.911,
+      "median": 0.933,
+      "max": 1.205,
+      "values": [
+        0.911,
+        1.205,
+        0.922,
+        0.948,
+        0.933
+      ]
+    },
+    "semanticInvalidationMs": {
+      "min": 0.025,
+      "median": 0.026,
+      "max": 0.03,
+      "values": [
+        0.025,
+        0.029,
+        0.026,
+        0.026,
+        0.03
+      ]
+    },
+    "semanticDependencyRefreshMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticTypingMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 98664448,
+      "median": 99434496,
+      "max": 99762176,
+      "values": [
+        99762176,
+        98746368,
+        99434496,
+        98664448,
+        99696640
+      ]
+    },
+    "peakRssBytes": {
+      "min": 104169472,
+      "median": 105791488,
+      "max": 106004480,
+      "values": [
+        106004480,
+        104366080,
+        105791488,
+        104169472,
+        105840640
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 7695811,
+      "median": 7695827,
+      "max": 7695859,
+      "values": [
+        7695859,
+        7695827,
+        7695827,
+        7695811,
+        7695827
+      ]
+    }
+  }
+}
