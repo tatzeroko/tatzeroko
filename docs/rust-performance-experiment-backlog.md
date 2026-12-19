@@ -258,6 +258,15 @@ semantic edit includes approximately **21 ms** of lowering for its largest
 681 KB file. The synthetic core semantic benchmark is approximately **3.88
 µs**, so it is not representative evidence for the production-sized edit.
 
+## Lifecycle measurement: stable identity retention
+
+Twenty repeated declaration edits to NPSP's largest file increased estimated
+owned capacity by only **1,980 bytes native** and **1,880 bytes WASM**. This is
+the expected cost of retaining stable IDs and newly introduced declaration
+names; no unbounded dependency-edge growth was observed in this short series.
+Longer churn series remain useful, but ID compaction is not currently a
+priority over large-file lowering.
+
 ## Rejected experiment: sort-and-dedup body names
 
 **Hypothesis:** replacing per-token `Vec::contains` with sort-and-dedup would
