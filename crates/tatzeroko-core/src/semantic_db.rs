@@ -40,6 +40,9 @@ pub struct NameId(usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(usize);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct MemberId(usize);
+
 /// How an indexed source unit sees a candidate declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Visibility {
@@ -403,7 +406,7 @@ struct BodyId(usize);
 enum DependencyKey {
     Name(NameId),
     Type(TypeId),
-    Member(MemberKey),
+    Member(MemberId),
     Metadata(NameId),
 }
 
@@ -449,6 +452,7 @@ pub struct WorkspaceIndex {
     layout: WorkspaceLayout,
     names: NameInterner,
     type_ids: HashMap<TypeKey, TypeId>,
+    member_ids: HashMap<MemberKey, MemberId>,
     types: Vec<Option<IndexedType>>,
     by_name: HashMap<NameId, Vec<TypeId>>,
     files: HashMap<String, FileState>,
@@ -2147,6 +2151,10 @@ impl WorkspaceIndex {
             let name_id = self.names.intern(&name);
             for member in &item.members {
                 self.names.intern(&member.key.name);
+                if !self.member_ids.contains_key(&member.key) {
+                    let id = MemberId(self.member_ids.len());
+                    self.member_ids.insert(member.key.clone(), id);
+                }
                 for (parameter, _) in &member.params {
                     self.names.intern(parameter);
                 }
@@ -2311,7 +2319,9 @@ impl WorkspaceIndex {
                         if let Some(&type_id) = self.type_ids.get(&members[0].owner) {
                             dependencies.push(DependencyKey::Type(type_id));
                         }
-                        dependencies.push(DependencyKey::Member(members[0].member.key.clone()));
+                        if let Some(&member_id) = self.member_ids.get(&members[0].member.key) {
+                            dependencies.push(DependencyKey::Member(member_id));
+                        }
                     }
                     BodyNameResolution::Types(types) if types.len() == 1 => {
                         if let Some(&type_id) = self.type_ids.get(&types[0].key) {
@@ -2874,6 +2884,12 @@ fn split_type_arguments(arguments: &str) -> Vec<&str> {
 fn interned_name_capacity(index: &WorkspaceIndex) -> usize {
     index.names.names.capacity() * size_of::<String>()
         + index.names.ids.capacity() * size_of::<(String, NameId)>()
+        + index.member_ids.capacity() * size_of::<(MemberKey, MemberId)>()
+        + index
+            .member_ids
+            .keys()
+            .map(member_key_capacity_bytes)
+            .sum::<usize>()
         + index
             .names
             .names
@@ -2958,7 +2974,7 @@ fn dependency_capacity_bytes(dependency: &DependencyKey) -> usize {
     match dependency {
         DependencyKey::Name(_) | DependencyKey::Metadata(_) => size_of::<NameId>(),
         DependencyKey::Type(_) => size_of::<TypeId>(),
-        DependencyKey::Member(key) => size_of::<MemberKey>() + member_key_capacity_bytes(key),
+        DependencyKey::Member(_) => size_of::<MemberId>(),
     }
 }
 

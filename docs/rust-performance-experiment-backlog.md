@@ -214,6 +214,33 @@ This is approximately **28% faster native / 38% faster WASM** for NPSP and
 in first-edit dependency preparation; no semantic computation was removed and
 the existing reverse-edge representation remains easy to inspect.
 
+## Completed experiment: intern member dependency keys
+
+**Hypothesis:** `DependencyKey::Member(MemberKey)` duplicated a full owner
+type key and member name in every forward edge and reverse-map key. A stable
+workspace-local `MemberId` can preserve the declaration identity while making
+dependency edges compact.
+
+**Implementation:** added an internal `MemberKey → MemberId` interner and
+changed member dependency edges to `MemberId`. Capacity accounting includes the
+interner so the memory trade-off is measured rather than hidden.
+
+**After five sequential fresh-process trials:**
+
+| Corpus | Backend | Semantic edit before | Semantic edit after | Retained capacity before | Retained capacity after | Decision |
+|---|---|---:|---:|---:|---:|---|
+| NPSP | native | 25.78 ms | 17.25 ms | 170.2 MiB | 145.8 MiB | Keep |
+| NPSP | WASM | 53.60 ms | 30.28 ms | 132.9 MiB | 120.7 MiB | Keep |
+| NebulaLogger | native | 32.36 ms | 30.11 ms | 44.5 MiB | 37.5 MiB | Keep |
+| NebulaLogger | WASM | 45.78 ms | 41.75 ms | 35.6 MiB | 32.0 MiB | Keep |
+
+This reduces NPSP semantic-edit latency by approximately **33% native / 43%
+WASM**, and retained capacity by approximately **14% native / 9% WASM**.
+NebulaLogger retained capacity falls approximately **16% native / 10% WASM**
+with no latency regression. The smaller fflib-apex-common and apex-recipes
+corpora also completed successfully without regressions; their native edits
+were 1.93 ms and 1.64 ms respectively.
+
 ## Acceptance rule
 
 An experiment is kept only when it improves the target metric beyond
