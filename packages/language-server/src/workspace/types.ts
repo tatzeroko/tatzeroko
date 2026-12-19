@@ -161,6 +161,8 @@ export type ServiceStatus = IndexState & {
 		/** Host declaration generation and publication cost. */
 		readonly typingMilliseconds: number;
 		readonly typingCalls: number;
+		/** Apex document-store parse/change application cost. */
+		readonly documentStoreMilliseconds: number;
 		readonly loweringMilliseconds: number;
 		readonly dependencyPrepareMilliseconds: number;
 		readonly dependencyPreparedBodies: number;
@@ -366,6 +368,7 @@ export type WorkspaceState = {
 		updateMilliseconds: number;
 		typingMilliseconds: number;
 		typingCalls: number;
+		documentStoreMilliseconds: number;
 		loweringMilliseconds: number;
 		dependencyPrepareMilliseconds: number;
 		dependencyPreparedBodies: number;

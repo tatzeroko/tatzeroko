@@ -65,6 +65,13 @@ measured full updates. That result is retained only as a startup/index/query
 baseline, not as delta evidence. The corrected harness is now the canonical
 workload.
 
+The language-server benchmark now separately accumulates Apex document-store
+change application time. A fresh five-trial NebulaLogger native smoke run
+reported a median of approximately `3.91 ms` for that phase, alongside
+approximately `19.86 ms` semantic lowering and `3.66 ms` dependency
+preparation. This attribution is diagnostic only; the benchmark still reports
+the end-to-end edit wall time as the acceptance metric.
+
 ## Width-changing reuse decision
 
 `BodyHir` is position-independent. The missing piece was the separate

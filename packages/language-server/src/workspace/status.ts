@@ -110,6 +110,7 @@ const rustSemanticStatus = ({
 		updateMilliseconds: runtime?.updateMilliseconds ?? 0,
 		typingMilliseconds: runtime?.typingMilliseconds ?? 0,
 		typingCalls: runtime?.typingCalls ?? 0,
+		documentStoreMilliseconds: runtime?.documentStoreMilliseconds ?? 0,
 		loweringMilliseconds: runtime?.loweringMilliseconds ?? 0,
 		dependencyPrepareMilliseconds: runtime?.dependencyPrepareMilliseconds ?? 0,
 		dependencyPreparedBodies: runtime?.dependencyPreparedBodies ?? 0,

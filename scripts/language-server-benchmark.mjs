@@ -499,6 +499,7 @@ const report = {
 		rustBindingCalls: rustMetrics.bindingCalls,
 		rustTypingMs: rustMetrics.typingMilliseconds,
 		rustTypingCalls: rustMetrics.typingCalls,
+		rustDocumentStoreMs: rustMetrics.documentStoreMilliseconds,
 		rustLoweringMs: rustMetrics.loweringMilliseconds,
 		rustDependencyPrepareMs: rustMetrics.dependencyPrepareMilliseconds,
 		rustInvalidationMs: rustMetrics.invalidationMilliseconds,
@@ -590,6 +591,8 @@ function rustPhaseDelta(before, after) {
 			before.dependencyRefreshMilliseconds,
 		refreshedBodies: after.refreshedBodies - before.refreshedBodies,
 		typingMs: after.typingMilliseconds - before.typingMilliseconds,
+		documentStoreMs:
+			after.documentStoreMilliseconds - before.documentStoreMilliseconds,
 	};
 }
 

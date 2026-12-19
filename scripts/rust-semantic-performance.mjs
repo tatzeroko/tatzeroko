@@ -48,6 +48,7 @@ const fields = [
 	["restoredSemanticEditMs", (report) => report.editing.restoredSemanticEditMs],
 	["sustainedMedianMs", (report) => report.editing.sustainedMedianMs],
 	["rustTypingMs", (report) => report.requests.rustTypingMs],
+	["rustDocumentStoreMs", (report) => report.requests.rustDocumentStoreMs],
 	["rustBindingMs", (report) => report.requests.rustBindingMs],
 	["rustLoweringMs", (report) => report.requests.rustLoweringMs],
 	[
@@ -76,6 +77,10 @@ const fields = [
 		(report) => report.editing.semanticRustPhases?.dependencyRefreshMs,
 	],
 	["semanticTypingMs", (report) => report.editing.semanticRustPhases?.typingMs],
+	[
+		"semanticDocumentStoreMs",
+		(report) => report.editing.semanticRustPhases?.documentStoreMs,
+	],
 	["indexedRssBytes", (report) => report.memory.afterIndexBytes],
 	["peakRssBytes", (report) => report.memory.peakRssBytes],
 	[

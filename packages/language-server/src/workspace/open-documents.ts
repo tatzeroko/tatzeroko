@@ -53,7 +53,12 @@ export const updateOpenDocument = (
 	}
 
 	try {
+		const storeStarted = performance.now();
 		const storeChange = applyToStore(context, documents, file, text, version);
+		if (state.rustSemantic) {
+			state.rustSemantic.documentStoreMilliseconds +=
+				performance.now() - storeStarted;
+		}
 		if (state.rustSemantic?.workspace) {
 			const rustUpdate = updateRustFile(
 				state,
