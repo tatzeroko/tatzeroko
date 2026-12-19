@@ -140,7 +140,7 @@ export const updateRustFile = (
 		semantic.refreshedBodies += result.report.refreshedBodies;
 		if (syntaxDelta) {
 			semantic.deltaUpdates += 1;
-			if (result.report.reusedBodies > 0 && result.report.loweredBodies > 0) {
+			if (result.report.reusedBodies > 0) {
 				semantic.deltaAccepted += 1;
 				semantic.deltaReusedBodies += result.report.reusedBodies;
 				semantic.deltaLoweredBodies += result.report.loweredBodies;

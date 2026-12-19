@@ -15,7 +15,7 @@ use crate::semantic::{
     DeclarationPositions, FileItems, LoweredBodies, LoweredDeclarations, LoweredFile, MemberItem,
     MemberKey, MemberKind, TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition,
     changed_bodies, lower_bodies_with_syntax_delta, lower_declarations_from_tree, lower_file,
-    lower_file_with_facts,
+    lower_file_with_facts, reuse_bodies_for_declaration_delta,
 };
 use crate::syntax::Utf16Map;
 use crate::syntax::incremental::SyntaxDelta;
@@ -639,14 +639,16 @@ impl WorkspaceIndex {
         else {
             return self.update_file(&path, text);
         };
+        let body_edit = !delta.full_reparse
+            && previous_bodies.positions.values().any(|positions| {
+                delta.old_utf16_range.0 <= positions.range.1
+                    && positions.range.0 <= delta.old_utf16_range.1
+            });
         let width_changed = delta.old_utf16_range.1 - delta.old_utf16_range.0
             != delta.new_utf16_range.1 - delta.new_utf16_range.0
             || delta.old_range.1 - delta.old_range.0 != delta.new_range.1 - delta.new_range.0;
-        let declarations = if width_changed {
+        let declarations = if width_changed || !body_edit {
             let (_facts, declarations) = lower_declarations_from_tree(&path, text, tree, utf16);
-            if declarations.items != previous_items {
-                return self.update_file(&path, text);
-            }
             declarations
         } else {
             LoweredDeclarations {
@@ -654,7 +656,7 @@ impl WorkspaceIndex {
                 positions: previous_positions,
             }
         };
-        let Some(bodies) = lower_bodies_with_syntax_delta(
+        let Some((bodies, reused_without_lowering)) = lower_bodies_with_syntax_delta(
             text,
             tree,
             utf16,
@@ -662,10 +664,27 @@ impl WorkspaceIndex {
             &previous_items,
             &previous_bodies,
             delta,
-        ) else {
+        )
+        .map(|bodies| (bodies, false))
+        .or_else(|| {
+            reuse_bodies_for_declaration_delta(
+                tree,
+                utf16,
+                &declarations,
+                &previous_items,
+                &previous_bodies,
+                delta,
+            )
+            .map(|bodies| (bodies, true))
+        }) else {
             return self.update_file(&path, text);
         };
-        let reused_bodies = bodies.bodies.len().saturating_sub(1);
+        let reused_bodies = if reused_without_lowering {
+            bodies.bodies.len()
+        } else {
+            bodies.bodies.len().saturating_sub(1)
+        };
+        let lowered_bodies = usize::from(!reused_without_lowering);
         let mut report = self.replace_file(
             &path,
             Some(LoweredFile {
@@ -675,7 +694,7 @@ impl WorkspaceIndex {
         );
         report.metrics.delta_micros = delta_started.micros();
         report.metrics.reused_bodies = reused_bodies;
-        report.metrics.lowered_bodies = 1;
+        report.metrics.lowered_bodies = lowered_bodies;
         report.metrics.lowering_micros = report.metrics.delta_micros;
         report
     }
@@ -3523,6 +3542,93 @@ mod tests {
             fresh.update_file(file, &document.text);
             assert_eq!(incremental.snapshot(), fresh.snapshot());
         }
+    }
+
+    #[test]
+    fn syntax_delta_reuses_bodies_for_return_type_declaration_edits() {
+        let file = "/consumer/app/DeclarationReuse.cls";
+        let source = "class DeclarationReuse { Integer first() { return 1; } String second() { return 'x'; } }";
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        let mut document = Document::open(source.to_string());
+        let at = document.text.find("Integer").unwrap() as u32;
+        let (how, delta) = edit_with_delta(&mut document, at, at + 7, "Long");
+        assert!(matches!(
+            how,
+            crate::syntax::incremental::Reparse::Full
+                | crate::syntax::incremental::Reparse::Block { .. }
+        ));
+
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.reused_bodies, 2);
+        assert_eq!(report.metrics.lowered_bodies, 0);
+
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+    }
+
+    #[test]
+    fn declaration_body_reuse_does_not_skip_signature_invalidation() {
+        let provider = "/provider/core/Provider.cls";
+        let client = "/consumer/app/Client.cls";
+        let source = "class Provider { Integer make() { return 1; } }";
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(provider, source);
+        incremental.update_file(client, "class Client { void run() { Provider.make(); } }");
+
+        let mut document = Document::open(source.to_string());
+        let at = document.text.find("Integer").unwrap() as u32;
+        let (_how, delta) = edit_with_delta(&mut document, at, at + 7, "Long");
+        let report = incremental.update_file_with_syntax_delta(
+            provider,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.reused_bodies, 1);
+        assert_eq!(report.metrics.lowered_bodies, 0);
+        assert!(
+            report
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(provider, &document.text);
+        fresh.update_file(client, "class Client { void run() { Provider.make(); } }");
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+    }
+
+    #[test]
+    fn declaration_body_reuse_rejects_parameter_changes() {
+        let file = "/consumer/app/ParameterChange.cls";
+        let source = "class ParameterChange { Integer make(Integer value) { return value; } }";
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        let mut document = Document::open(source.to_string());
+        let at = document.text.find("value").unwrap() as u32;
+        let (_how, delta) = edit_with_delta(&mut document, at, at + 5, "input");
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.reused_bodies, 0);
+        assert_eq!(report.metrics.lowered_bodies, 0);
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
     }
 
     #[test]

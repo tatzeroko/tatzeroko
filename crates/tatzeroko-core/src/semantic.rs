@@ -3,7 +3,7 @@
 //! Positions belong in a separate source map: inserting text before a
 //! declaration must not change the identity used by semantic dependencies.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::facts::{self, Facts};
@@ -637,6 +637,7 @@ fn lower_bodies_from(
     declarations: &LoweredDeclarations,
 ) -> LoweredBodies {
     let mut lowered = LoweredBodies::default();
+    let body_nodes = declaration_bodies_by_offset(tree, utf16);
 
     for (type_index, ty) in source.types.iter().enumerate() {
         let Some(declaration) = declarations.items.types.get(type_index) else {
@@ -661,7 +662,7 @@ fn lower_bodies_from(
             let Some(member_key) = member_key else {
                 continue;
             };
-            let Some(body_node) = declaration_body(tree, utf16, member.offset) else {
+            let Some(&body_node) = body_nodes.get(&member.offset) else {
                 continue;
             };
             let Some((hir, positions)) = lower_block(text, tree, utf16, body_node) else {
@@ -688,6 +689,32 @@ fn lower_bodies_from(
 
     lower_additional_bodies(text, tree, utf16, declarations, &mut lowered);
     lowered
+}
+
+fn declaration_bodies_by_offset(tree: &Tree, utf16: &Utf16Map) -> HashMap<u32, NodeId> {
+    let mut bodies = HashMap::new();
+    for node in 0..tree.node_count() as NodeId {
+        if !matches!(
+            tree.node_kind[node as usize],
+            METHOD_DECL | CONSTRUCTOR_DECL
+        ) {
+            continue;
+        }
+        let (start, end) = tree.node_range(node);
+        let Some(body) = first_block(tree, node) else {
+            continue;
+        };
+        for token in tree.direct_tokens(node) {
+            if tree.tok_kind[token as usize] != IDENT {
+                continue;
+            }
+            let (token_start, token_end) = tree.tok_range(token);
+            if token_end <= end && token_start >= start {
+                bodies.insert(utf16.to_utf16(token_start), body);
+            }
+        }
+    }
+    bodies
 }
 
 /// Re-lowers one body selected by parser provenance and reuses every other
@@ -743,6 +770,114 @@ pub fn lower_bodies_with_syntax_delta(
             .insert(body_positions.range.0, body_key.clone());
     }
     Some(lowered)
+}
+
+/// Reuses executable bodies when a declaration-only edit leaves every body
+/// identity and source range provably unchanged apart from one suffix shift.
+///
+/// This is intentionally narrower than general structural reuse: additions,
+/// removals, overload changes and edits intersecting a body return `None`.
+#[must_use]
+pub fn reuse_bodies_for_declaration_delta(
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    previous_items: &FileItems,
+    previous: &LoweredBodies,
+    _delta: SyntaxDelta,
+) -> Option<LoweredBodies> {
+    let previous_keys: HashSet<_> = previous
+        .positions
+        .keys()
+        .filter(|key| matches!(key.kind, BodyKind::Method | BodyKind::Constructor))
+        .cloned()
+        .collect();
+    if previous_keys.len() != previous.positions.len() {
+        return None;
+    }
+
+    for key in &previous_keys {
+        let member_key = MemberKey {
+            owner: key.owner.clone(),
+            kind: match key.kind {
+                BodyKind::Method => MemberKind::Method,
+                BodyKind::Constructor => MemberKind::Constructor,
+                _ => return None,
+            },
+            name: key.name.clone(),
+            ordinal: key.ordinal,
+        };
+        let old_member = find_member(previous_items, &member_key)?;
+        let new_member = find_member(&declarations.items, &member_key)?;
+        if old_member.params != new_member.params {
+            return None;
+        }
+    }
+
+    let mut current_keys = HashSet::new();
+    for declaration in &declarations.items.types {
+        for member in &declaration.members {
+            if !matches!(
+                member.key.kind,
+                MemberKind::Method | MemberKind::Constructor
+            ) {
+                continue;
+            }
+            let &offset = declarations.positions.members.get(&member.key)?;
+            if declaration_body(tree, utf16, offset).is_some() {
+                current_keys.insert(BodyKey {
+                    owner: member.key.owner.clone(),
+                    kind: match member.key.kind {
+                        MemberKind::Method => BodyKind::Method,
+                        MemberKind::Constructor => BodyKind::Constructor,
+                        _ => return None,
+                    },
+                    name: member.key.name.clone(),
+                    ordinal: member.key.ordinal,
+                });
+            }
+        }
+    }
+    if current_keys != previous_keys {
+        return None;
+    }
+
+    let mut lowered = previous.clone();
+    for key in &previous_keys {
+        let member_key = MemberKey {
+            owner: key.owner.clone(),
+            kind: match key.kind {
+                BodyKind::Method => MemberKind::Method,
+                BodyKind::Constructor => MemberKind::Constructor,
+                _ => return None,
+            },
+            name: key.name.clone(),
+            ordinal: key.ordinal,
+        };
+        let &offset = declarations.positions.members.get(&member_key)?;
+        let node = declaration_body(tree, utf16, offset)?;
+        let (start, end) = tree.node_range(node);
+        let next_range = (utf16.to_utf16(start), utf16.to_utf16(end));
+        let positions = lowered.positions.get_mut(key)?;
+        let shift_start = i64::from(next_range.0) - i64::from(positions.range.0);
+        let shift_end = i64::from(next_range.1) - i64::from(positions.range.1);
+        if shift_start != shift_end {
+            return None;
+        }
+        shift_body_positions(positions, shift_start)?;
+    }
+    lowered.body_starts.clear();
+    for (key, positions) in &lowered.positions {
+        lowered.body_starts.insert(positions.range.0, key.clone());
+    }
+    Some(lowered)
+}
+
+fn find_member<'a>(items: &'a FileItems, key: &MemberKey) -> Option<&'a MemberItem> {
+    items
+        .types
+        .iter()
+        .find_map(|item| item.members.iter().find(|member| member.key == *key))
 }
 
 fn shift_body_positions(positions: &mut BodyPositions, shift: i64) -> Option<()> {
