@@ -7,9 +7,9 @@ use super::{
 };
 use crate::semantic::BodyHir;
 use crate::syntax::kinds::SyntaxKind::{
-    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, IDENT, INDEX_EXPR, L_BRACE,
-    L_BRACK, L_PAREN, LITERAL, NAME_REF, NEW_EXPR, PAREN_EXPR, PLUS, QUESTION, R_BRACE, R_BRACK,
-    R_PAREN, TERNARY_EXPR,
+    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, GT, IDENT, INDEX_EXPR,
+    L_BRACE, L_BRACK, L_PAREN, LITERAL, LT, NAME_REF, NEW_EXPR, PAREN_EXPR, PLUS, QUESTION,
+    R_BRACE, R_BRACK, R_PAREN, TERNARY_EXPR,
 };
 
 const MAX_INFERENCE_DEPTH: usize = 128;
@@ -407,23 +407,67 @@ impl WorkspaceIndex {
         }
 
         match (
-            overload_type_group(&actual.written),
-            overload_type_group(&expected.written),
+            self.classify_overload_type(from, &actual.written),
+            self.classify_overload_type(from, &expected.written),
         ) {
-            (Some((actual_kind, actual_group)), Some((expected_kind, expected_group))) => {
-                if actual_kind != expected_kind || actual_group != expected_group {
-                    ArgumentFit::No
-                } else {
+            (
+                Some(TypeCategory::Primitive(actual_group)),
+                Some(TypeCategory::Primitive(expected_group)),
+            )
+            | (
+                Some(TypeCategory::Collection(actual_group)),
+                Some(TypeCategory::Collection(expected_group)),
+            ) => {
+                if actual_group == expected_group {
                     ArgumentFit::Maybe
+                } else {
+                    ArgumentFit::No
                 }
             }
-            _ if actual.written.eq_ignore_ascii_case("Object")
-                || expected.written.eq_ignore_ascii_case("Object") =>
-            {
-                ArgumentFit::Maybe
-            }
+            (Some(actual), Some(expected)) if actual.kind() != expected.kind() => ArgumentFit::No,
             _ => ArgumentFit::Maybe,
         }
+    }
+
+    fn classify_overload_type(
+        &self,
+        from: &crate::semantic::TypeKey,
+        written: &str,
+    ) -> Option<TypeCategory> {
+        let name = written.trim().to_ascii_lowercase();
+        let unqualified = name.strip_prefix("system.").unwrap_or(&name);
+        let collection = ["list", "set", "map"]
+            .iter()
+            .find(|kind| unqualified.starts_with(&format!("{kind}<")))
+            .copied()
+            .or_else(|| unqualified.ends_with("[]").then_some("list"));
+        if let Some(collection) = collection {
+            return Some(TypeCategory::Collection(collection));
+        }
+
+        let primitive = match unqualified {
+            "string" | "id" => Some("text"),
+            "integer" | "long" | "double" | "decimal" => Some("number"),
+            "boolean" => Some("boolean"),
+            "date" | "datetime" => Some("time"),
+            "time" => Some("clock"),
+            "blob" => Some("blob"),
+            _ => None,
+        };
+        let resolved = self.resolve_type(&from.file, Some(from), written);
+        if resolved.len() == 1 {
+            return Some(TypeCategory::Workspace);
+        }
+        if resolved.len() > 1 {
+            return None;
+        }
+        if let Some(primitive) = primitive {
+            return Some(TypeCategory::Primitive(primitive));
+        }
+        if unqualified == "object" || unqualified.contains('<') {
+            return None;
+        }
+        Some(TypeCategory::Platform)
     }
 
     pub(super) fn preferred_candidate_index(
@@ -784,6 +828,7 @@ impl WorkspaceIndex {
         (!name.is_empty()).then_some(TypeRef { written: name })
     }
 
+    #[allow(clippy::too_many_lines)]
     fn infer_constructed_source_type(
         &self,
         body: &BodyKey,
@@ -810,31 +855,87 @@ impl WorkspaceIndex {
                     .is_some_and(|text| text.eq_ignore_ascii_case("new"))
             })?
             .checked_add(1)?;
-        let type_tokens: Vec<_> = (new_token..hir.tokens.len())
+        let open = (new_token..hir.tokens.len())
             .take_while(|&index| {
+                positions
+                    .token_offsets
+                    .get(index)
+                    .is_some_and(|offset| *offset < end)
+            })
+            .find(|&index| {
                 hir.tokens
                     .get(index)
-                    .is_some_and(|token| matches!(token.kind, IDENT | DOT))
-            })
-            .collect();
-        if type_tokens.is_empty() || type_tokens.len() % 2 == 0 {
+                    .is_some_and(|token| matches!(token.kind, L_PAREN | L_BRACE | L_BRACK))
+            })?;
+        let mut cursor = open.checked_sub(1)?;
+        let mut suffix = String::new();
+        while cursor > new_token
+            && hir
+                .tokens
+                .get(cursor)
+                .is_some_and(|token| token.kind == R_BRACK)
+            && hir
+                .tokens
+                .get(cursor - 1)
+                .is_some_and(|token| token.kind == L_BRACK)
+        {
+            suffix.push_str("[]");
+            cursor -= 2;
+        }
+        let last_type_token = cursor;
+        if hir.tokens.get(cursor).is_some_and(|token| token.kind == GT) {
+            let mut angle_depth = 0;
+            loop {
+                let token = hir.tokens.get(cursor)?;
+                if token.kind == GT {
+                    angle_depth += 1;
+                } else if token.kind == LT {
+                    angle_depth -= 1;
+                    if angle_depth == 0 {
+                        break;
+                    }
+                }
+                cursor = cursor.checked_sub(1)?;
+            }
+            cursor = cursor.checked_sub(1)?;
+        }
+        while cursor > new_token
+            && hir
+                .tokens
+                .get(cursor)
+                .is_some_and(|token| token.kind == IDENT)
+            && hir
+                .tokens
+                .get(cursor - 1)
+                .is_some_and(|token| token.kind == DOT)
+        {
+            cursor -= 2;
+        }
+        if hir
+            .tokens
+            .get(cursor)
+            .is_none_or(|token| token.kind != IDENT)
+            || !hir
+                .tokens
+                .get(cursor - 1)
+                .and_then(|token| hir.symbol_text(token.text))
+                .is_some_and(|text| text.eq_ignore_ascii_case("new"))
+        {
             return None;
         }
-        let name = type_tokens.iter().enumerate().try_fold(
-            String::new(),
-            |mut name, (part, &token_index)| {
-                let token = hir.tokens.get(token_index)?;
-                let spelling = hir.symbol_text(token.text)?;
-                match (part % 2, token.kind) {
-                    (0, IDENT) if !spelling.is_empty() => name.push_str(spelling),
-                    (1, DOT) if spelling == "." => name.push('.'),
-                    _ => return None,
-                }
-                Some(name)
-            },
-        )?;
-        let types = self.resolve_type(&body.owner.file, Some(&body.owner), &name);
-        (types.len() == 1).then_some(TypeRef { written: name })
+        let mut name = String::new();
+        for index in cursor..=last_type_token {
+            name.push_str(hir.symbol_text(hir.tokens.get(index)?.text)?);
+        }
+        let resolved = self.resolve_type(&body.owner.file, Some(&body.owner), &name);
+        let is_collection =
+            overload_type_group(&name).is_some_and(|(kind, _)| kind == "collection");
+        if resolved.len() != 1 && !is_collection {
+            return None;
+        }
+        Some(TypeRef {
+            written: format!("{name}{suffix}"),
+        })
     }
 
     fn infer_leaf_type(&self, body: &BodyKey, start: u32, end: u32) -> Option<TypeRef> {
@@ -1464,6 +1565,25 @@ fn platform_unqualified(type_name: &str) -> (String, bool) {
     (normalized, false)
 }
 
+#[derive(Clone, Copy)]
+enum TypeCategory {
+    Workspace,
+    Primitive(&'static str),
+    Collection(&'static str),
+    Platform,
+}
+
+impl TypeCategory {
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Workspace => "workspace",
+            Self::Primitive(_) => "primitive",
+            Self::Collection(_) => "collection",
+            Self::Platform => "platform",
+        }
+    }
+}
+
 fn overload_type_group(type_name: &str) -> Option<(&'static str, &'static str)> {
     let normalized = type_name.to_ascii_lowercase();
     let type_name = normalized.strip_prefix("system.").unwrap_or(&normalized);
@@ -1711,6 +1831,36 @@ mod overload_tests {
             index.infer_expression_type(&body, call),
             Some(TypeRef {
                 written: "String".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn collection_and_platform_arguments_select_the_matching_interface_overload() {
+        let file = "/workspace/Overloads.cls";
+        let source = "interface Unit { void registerNew(SObject value); void registerNew(List<SObject> values); } class Use { void run(Account account, Unit unit) { unit.registerNew(account); unit.registerNew(new List<SObject>{account}); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let platform_call = source.find("registerNew(account").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, platform_call),
+            Some(crate::semantic_db::DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("registerNew(SObject").unwrap() as u32,
+            })
+        );
+
+        let collection_call = source.find("registerNew(new").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, collection_call),
+            Some(crate::semantic_db::DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("registerNew(List").unwrap() as u32,
             })
         );
     }
