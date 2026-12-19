@@ -12,10 +12,9 @@ use crate::facts::Facts;
 use crate::positions::soql::SoqlPlace;
 use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
-    DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
-    TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition, changed_bodies,
-    lower_bodies_with_syntax_delta, lower_declarations_from_tree, lower_file,
-    lower_file_with_facts,
+    DeclarationPositions, FileItems, LoweredBodies, LoweredDeclarations, LoweredFile, MemberItem,
+    MemberKey, MemberKind, TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition,
+    changed_bodies, lower_bodies_with_syntax_delta, lower_file, lower_file_with_facts,
 };
 use crate::syntax::Utf16Map;
 use crate::syntax::incremental::SyntaxDelta;
@@ -628,7 +627,17 @@ impl WorkspaceIndex {
         let Some(previous_items) = previous_items else {
             return self.update_file(&path, text);
         };
-        let (_facts, declarations) = lower_declarations_from_tree(&path, text, tree, utf16);
+        let Some(previous_positions) = self
+            .files
+            .get(&path)
+            .map(|state| state.declaration_positions.clone())
+        else {
+            return self.update_file(&path, text);
+        };
+        let declarations = LoweredDeclarations {
+            items: previous_items.clone(),
+            positions: previous_positions,
+        };
         let Some(bodies) = lower_bodies_with_syntax_delta(
             text,
             tree,

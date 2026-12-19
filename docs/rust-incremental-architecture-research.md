@@ -218,3 +218,21 @@ still run, and the host language server does not yet pass editor provenance
 through this experimental API. The next gate is a controlled five-round direct
 semantic-workspace benchmark with a real delta manifest, fresh-workspace query
 equivalence, and retained-capacity/RSS measurements before any host integration.
+
+## Prototype batch 2: declaration reuse
+
+For a valid delta already proven to be inside one existing method or
+constructor, the declaration envelope is outside the changed region. The
+prototype now reuses the previous declaration items and positions directly
+instead of extracting facts and lowering declarations again. This remains
+conservative because the same method only accepts exact block-local
+provenance; signature edits cannot enter this path.
+
+On a repeated NebulaLogger probe after the one-time dependency graph
+preparation, native update calls were approximately **0.061/0.035 ms** and WASM
+calls **0.102/0.072 ms** for successive body edits, with one body lowered and
+one body reused in the two-body probe. The first call remained dominated by
+deferred dependency preparation (**3.64 ms native**). These are direct
+semantic-workspace probes, not the complete language-server workload, so they
+establish the eliminated declaration work and sustained-edit direction but not
+final production latency.
