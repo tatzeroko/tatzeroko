@@ -258,6 +258,42 @@ semantic edit includes approximately **21 ms** of lowering for its largest
 681 KB file. The synthetic core semantic benchmark is approximately **3.88
 µs**, so it is not representative evidence for the production-sized edit.
 
+## Completed experiment: reuse the indexed declaration owner
+
+**Hypothesis:** `lower_bodies_from` already iterates `Facts.types` in source
+order, but scanned every lowered type again for each member to find its owner.
+The parallel `type_index` already identifies the declaration directly.
+
+**Implementation:** reused the indexed `LoweredDeclarations` entry and searched
+only its members. This removes a repeated workspace-local type scan without
+changing body keys, recovery behavior, positions or HIR construction.
+
+**After five fresh-process trials:**
+
+| Corpus | Backend | Semantic edit before | Semantic edit after | Lowering before | Lowering after | Decision |
+|---|---|---:|---:|---:|---:|---|
+| NPSP | native | 17.25 ms | 17.09 ms | 1.65 ms | 1.58 ms | Keep |
+| NPSP | WASM | 30.28 ms | 29.92 ms | host-timed | host-timed | Keep |
+| NebulaLogger | native | 30.11 ms | 28.61 ms | 21.14 ms | 19.84 ms | Keep |
+| NebulaLogger | WASM | 41.75 ms | 42.75 ms | host-timed | host-timed | Within variance |
+
+The main observed gain is approximately **6%** on NebulaLogger native lowering;
+retained capacity was unchanged. Fresh/incremental differentials and native
+conformance passed.
+
+## Rejected experiment: omit conservative-edge sorting
+
+**Hypothesis:** `register_body_names` already deduplicates names, so the
+conservative `Name`/`Metadata` edge pairs might not need sorting and
+deduplication during initial dependency preparation.
+
+**Result:** rejected. The five-trial distributions regressed across the
+measured corpora: NPSP native semantic edit rose from **17.09 to 20.34 ms**
+and preparation from **14.7 to 17.6 ms**; NebulaLogger native rose from
+**28.61 to 33.16 ms**. WASM also regressed materially. The existing sort and
+deduplication path was restored; graph correctness and retained capacity were
+unchanged.
+
 ## Lifecycle measurement: stable identity retention
 
 Twenty repeated declaration edits to NPSP's largest file increased estimated

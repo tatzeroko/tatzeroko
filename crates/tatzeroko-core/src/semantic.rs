@@ -621,12 +621,7 @@ fn lower_bodies_from(
     let mut lowered = LoweredBodies::default();
 
     for (type_index, ty) in source.types.iter().enumerate() {
-        let owner = declarations
-            .items
-            .types
-            .get(type_index)
-            .map(|item| item.key.clone());
-        let Some(owner) = owner else {
+        let Some(declaration) = declarations.items.types.get(type_index) else {
             continue;
         };
 
@@ -637,21 +632,14 @@ fn lower_bodies_from(
             ) {
                 continue;
             }
-            let member_key = declarations
-                .items
-                .types
+            let member_key = declaration
+                .members
                 .iter()
-                .find(|item| item.key == owner)
-                .and_then(|item| {
-                    item.members
-                        .iter()
-                        .find(|item| {
-                            item.key.name.eq_ignore_ascii_case(&member.name)
-                                && declarations.positions.members.get(&item.key)
-                                    == Some(&member.offset)
-                        })
-                        .map(|item| item.key.clone())
-                });
+                .find(|item| {
+                    item.key.name.eq_ignore_ascii_case(&member.name)
+                        && declarations.positions.members.get(&item.key) == Some(&member.offset)
+                })
+                .map(|item| item.key.clone());
             let Some(member_key) = member_key else {
                 continue;
             };
