@@ -1,17 +1,17 @@
 {
-	"formatVersion": 1,
-	"backend": "wasm",
-	"fixture": "/operations/classes/Queries.cls",
-	"operations": [
-		"definition:overload",
-		"definition:inherited-member",
-		"references:overload",
-		"references:inherited-member",
-		"signature:overload",
-		"completion:soql-fields",
-		"completion:soql-objects",
-		"hover:soql-field",
-		"metadata:soql-definition"
-	],
-	"status": "pass"
+  "formatVersion": 1,
+  "backend": "wasm",
+  "fixture": "/operations/classes/Queries.cls",
+  "operations": [
+    "definition:overload",
+    "definition:inherited-member",
+    "references:overload",
+    "references:inherited-member",
+    "signature:overload",
+    "completion:soql-fields",
+    "completion:soql-objects",
+    "hover:soql-field",
+    "metadata:soql-definition"
+  ],
+  "status": "pass"
 }
