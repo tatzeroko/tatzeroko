@@ -103,7 +103,7 @@ describe.each<RustSemanticBackendKind>([
 		const status = service.status();
 		expect(status.rustSemantic.backend).toBe(kind);
 		expect(status.rustSemantic.bindingCalls).toBeGreaterThan(0);
-		expect(status.rustSemantic.duplicateApexIndexing).toBe(true);
+		expect(status.rustSemantic.duplicateApexIndexing).toBe(false);
 		expect(status.rustSemantic.unsupportedRequests).toBe(0);
 
 		let definitionHandler:

@@ -32,7 +32,7 @@ describe.each<BackendKind>([
 		});
 		try {
 			const source =
-				"global class Ctrl { @AuraEnabled global static String hello(Integer value) { return ''; } }";
+				"global class Ctrl { /** Hello. */ @AuraEnabled global static String hello(Integer value) { return ''; } }";
 			workspace.updateFile("/provider/core/Ctrl.cls", source);
 			expect(workspace.importableMethods("/consumer")).toEqual([
 				expect.objectContaining({
@@ -42,6 +42,11 @@ describe.each<BackendKind>([
 						name: "hello",
 						type: "String",
 						offset: source.indexOf("hello"),
+						exposed: {
+							line: 0,
+							column: source.indexOf("hello"),
+							docText: "/** Hello. */",
+						},
 					}),
 				}),
 			]);

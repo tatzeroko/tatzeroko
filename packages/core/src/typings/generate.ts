@@ -40,7 +40,7 @@ export type ProjectTypings = {
 /** The indexes declarations are generated from. */
 export type TypingInput = {
 	readonly model: WorkspaceModel;
-	readonly index: ApexIndex;
+	readonly index?: ApexIndex;
 	readonly sobjects: SObjectIndex;
 	readonly lwc: LwcIndex;
 	/** Labels, custom permissions, static resources and message channels. */
@@ -165,13 +165,14 @@ export function generateTypings(
 	const declarations: Record<string, ScriptDeclaration> = {};
 	const methods =
 		input.apexMethods?.(project) ??
-		importableMethods(input.model, input.index, project).map(
-			({ module, indexed, method }) => ({
-				module,
-				file: indexed.file,
-				method,
-			}),
-		);
+		(input.index
+			? importableMethods(input.model, input.index, project)
+			: []
+		).map(({ module, indexed, method }) => ({
+			module,
+			file: indexed.file,
+			method,
+		}));
 	for (const method of methods) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;

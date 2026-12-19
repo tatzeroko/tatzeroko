@@ -417,6 +417,12 @@ export type DeclarationMember = {
 	}>;
 	/** UTF-16 offset of the declaration name. */
 	readonly offset: number;
+	/** Source metadata for an `@AuraEnabled` member. */
+	readonly exposed?: {
+		readonly line: number;
+		readonly column: number;
+		readonly docText?: string;
+	};
 };
 
 export type DeclarationType = {

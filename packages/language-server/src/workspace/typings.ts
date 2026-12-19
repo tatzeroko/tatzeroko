@@ -1,15 +1,18 @@
 import {
+	type ApexMember,
+	type ApexType,
+	type ApexTypeResolution,
 	type ApexTypeResolver,
 	generateTypings,
 	normalizePath,
 	type SalesforceProject,
 	type TypingMethod,
 } from "@tatzeroko/core";
+import type { DeclarationMember, DeclarationType } from "@tatzeroko/native";
 import type { WorkspaceContext } from "./types";
 
 const rustImportableMethods = (
 	state: WorkspaceContext["state"],
-	index: WorkspaceContext["state"]["workspace"]["apex"],
 ):
 	| ((project: SalesforceProject) => ReadonlyArray<TypingMethod>)
 	| undefined => {
@@ -18,35 +21,15 @@ const rustImportableMethods = (
 		return undefined;
 	}
 	return (project) =>
-		rustWorkspace.importableMethods(project.root).flatMap((projected) => {
-			const indexed = index
-				.typesIn(projected.owner.file)
-				.find(
-					(candidate) =>
-						candidate.type.name === projected.owner.name &&
-						candidate.type.outer === undefined,
-				);
-			const method = indexed?.type.members.find(
-				(candidate) =>
-					candidate.kind === "method" &&
-					candidate.name === projected.method.name &&
-					candidate.type === projected.method.type &&
-					candidate.params.length === projected.method.params.length &&
-					candidate.params.every(
-						(parameter, position) =>
-							parameter.name === projected.method.params[position]?.name &&
-							parameter.type === projected.method.params[position]?.type,
-					),
-			);
-			return indexed && method
-				? [{ module: projected.module, file: indexed.file, method }]
-				: [];
-		});
+		rustWorkspace.importableMethods(project.root).map((projected) => ({
+			module: projected.module,
+			file: projected.owner.file,
+			method: apexMember(projected.method),
+		}));
 };
 
 const rustTypeResolver = (
 	state: WorkspaceContext["state"],
-	index: WorkspaceContext["state"]["workspace"]["apex"],
 ): ApexTypeResolver | undefined => {
 	const rustWorkspace = state.rustSemantic?.workspace;
 	if (!rustWorkspace) {
@@ -63,32 +46,51 @@ const rustTypeResolver = (
 			return undefined;
 		}
 
-		const result: ReturnType<NonNullable<ApexTypeResolver>> = [];
-		for (const declaration of resolved) {
-			const qualifiedName = declaration.declaration.qualifiedName.map((part) =>
-				part.toLowerCase(),
-			);
-			const indexed = index
-				.typesIn(declaration.declaration.file)
-				.find((candidate) => {
-					const candidateName = [candidate.type.outer, candidate.type.name]
-						.filter((part): part is string => part !== undefined)
-						.map((part) => part.toLowerCase());
-					return (
-						candidateName.length === qualifiedName.length &&
-						candidateName.every(
-							(part, position) => part === qualifiedName[position],
-						)
-					);
-				});
-			if (!indexed) {
-				return undefined;
-			}
-			result.push({ ...indexed, visibility: declaration.visibility });
-		}
-		return result;
+		return resolved.map(
+			(declaration): ApexTypeResolution => ({
+				file: declaration.declaration.file,
+				type: toApexType(declaration.declaration),
+				visibility: declaration.visibility,
+			}),
+		);
 	};
 };
+
+const apexMember = (member: DeclarationMember): ApexMember => ({
+	kind: member.kind,
+	name: member.name,
+	type: member.type ?? "",
+	params: member.params,
+	modifiers: member.modifiers,
+	annotations: member.annotations,
+	offset: member.offset,
+	...(member.exposed
+		? {
+				exposed: {
+					line: member.exposed.line,
+					column: member.exposed.column,
+					...(member.exposed.docText
+						? { docText: member.exposed.docText }
+						: {}),
+				},
+			}
+		: {}),
+});
+
+const toApexType = (declaration: DeclarationType): ApexType => ({
+	kind: declaration.kind,
+	name: declaration.name,
+	outer:
+		declaration.qualifiedName.length > 1
+			? declaration.qualifiedName.at(-2)
+			: undefined,
+	modifiers: declaration.modifiers,
+	annotations: [],
+	superTypes: declaration.superTypes,
+	members: declaration.members.map(apexMember),
+	offset: 0,
+	end: 0,
+});
 
 /**
  * Generates declarations for every project and publishes them, unless they
@@ -100,13 +102,13 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 	}
 
 	const { model, apex, lwc, sobjects, named } = state.workspace;
-	const apexMethods = rustImportableMethods(state, apex);
-	const apexTypeResolver = rustTypeResolver(state, apex);
+	const apexMethods = rustImportableMethods(state);
+	const apexTypeResolver = rustTypeResolver(state);
 	const projects = model.projects.map((project) =>
 		generateTypings(
 			{
 				model,
-				index: apex,
+				...(state.rustSemantic?.workspace ? {} : { index: apex }),
 				lwc,
 				sobjects,
 				named,

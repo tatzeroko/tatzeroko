@@ -141,8 +141,21 @@ pub struct DeclarationPositions {
     pub types: HashMap<TypeKey, u32>,
     /// UTF-16 name offsets by member identity.
     pub members: HashMap<MemberKey, u32>,
+    /// Source metadata needed to reproduce generated Apex declarations.
+    pub exposed_members: HashMap<MemberKey, ExposedMember>,
     /// Source ranges of type references in declaration signatures.
     pub type_references: Vec<TypeReferencePosition>,
+}
+
+/// Source metadata for an `@AuraEnabled` member.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExposedMember {
+    /// Zero-based source line of the member name.
+    pub line: u32,
+    /// Zero-based UTF-16 column of the member name.
+    pub column: u32,
+    /// The preceding doc comment when it is a JSDoc-style block.
+    pub doc_text: Option<String>,
 }
 
 /// One declaration-signature type reference and its enclosing source type.
@@ -370,8 +383,21 @@ pub struct LoweredFile {
 /// source; this lowering does not infer missing names or signatures.
 #[must_use]
 pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
+    lower_declarations_with_text(file, None, source)
+}
+
+/// Lowers declarations and keeps the source metadata needed by declaration
+/// projections. The text is optional so the position-independent API remains
+/// useful to callers that only need semantic identities.
+#[must_use]
+pub fn lower_declarations_with_text(
+    file: &str,
+    text: Option<&str>,
+    source: &Facts,
+) -> LoweredDeclarations {
     let mut lowered = LoweredDeclarations::default();
     let mut paths_by_name: HashMap<String, Vec<String>> = HashMap::new();
+    let utf16 = text.map(Utf16Map::new);
 
     for fact_type in &source.types {
         let mut path = fact_type
@@ -399,6 +425,17 @@ pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
                     .positions
                     .members
                     .insert(member_key.clone(), member.offset);
+                if let (Some(text), Some(utf16)) = (text, utf16.as_ref())
+                    && member
+                        .annotations
+                        .iter()
+                        .any(|annotation| annotation.name.eq_ignore_ascii_case("auraenabled"))
+                {
+                    lowered.positions.exposed_members.insert(
+                        member_key.clone(),
+                        exposed_member(text, utf16, member.offset, member.doc),
+                    );
+                }
                 MemberItem {
                     key: member_key,
                     name: member.name.clone(),
@@ -455,6 +492,32 @@ pub fn lower_declarations(file: &str, source: &Facts) -> LoweredDeclarations {
     lowered
 }
 
+fn exposed_member(
+    text: &str,
+    utf16: &Utf16Map,
+    offset: u32,
+    doc: Option<(u32, u32)>,
+) -> ExposedMember {
+    let byte_offset = usize::try_from(utf16.to_byte(offset)).unwrap_or(text.len());
+    let line_start = text[..byte_offset].rfind('\n').map_or(0, |index| index + 1);
+    let line = text[..byte_offset]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count() as u32;
+    let column = offset - utf16.to_utf16(line_start as u32);
+    let doc_text = doc.and_then(|(start, end)| {
+        let start = usize::try_from(utf16.to_byte(start)).ok()?;
+        let end = usize::try_from(utf16.to_byte(end)).ok()?;
+        let comment = text.get(start..end)?;
+        comment.starts_with("/**").then(|| comment.to_owned())
+    });
+    ExposedMember {
+        line,
+        column,
+        doc_text,
+    }
+}
+
 /// Lowers method and constructor bodies from the tolerant Apex syntax tree.
 ///
 /// Trivia and positions are excluded from HIR equality. Bodies without a
@@ -478,7 +541,7 @@ pub fn lower_file_with_facts(file: &str, text: &str) -> (Facts, LoweredFile) {
     let tree = parse_tree(text);
     let utf16 = Utf16Map::new(text);
     let source = facts::extract_from(text, &tree, &utf16);
-    let mut declarations = lower_declarations(file, &source);
+    let mut declarations = lower_declarations_with_text(file, Some(text), &source);
     declaration_type_references(text, &tree, &utf16, &source, &mut declarations);
     let bodies = lower_bodies_from(text, &tree, &utf16, &source, &declarations);
     (

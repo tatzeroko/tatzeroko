@@ -146,6 +146,19 @@ pub struct DeclarationMember {
     pub annotations: Vec<(String, String)>,
     /// UTF-16 offset of the declaration name.
     pub offset: u32,
+    /// Source metadata for an `@AuraEnabled` member.
+    pub exposed: Option<DeclarationExposure>,
+}
+
+/// Source metadata for an exposed declaration member.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarationExposure {
+    /// Zero-based source line.
+    pub line: u32,
+    /// Zero-based UTF-16 column.
+    pub column: u32,
+    /// The preceding JSDoc-style block comment.
+    pub doc_text: Option<String>,
 }
 
 /// One Apex method exposed to a project's generated import modules.
@@ -402,6 +415,15 @@ impl WorkspaceIndex {
             .and_then(|file| file.declaration_positions.members.get(&member.key))
             .copied()
             .unwrap_or_default();
+        let exposed = self
+            .files
+            .get(&member.key.owner.file)
+            .and_then(|file| file.declaration_positions.exposed_members.get(&member.key))
+            .map(|member| DeclarationExposure {
+                line: member.line,
+                column: member.column,
+                doc_text: member.doc_text.clone(),
+            });
         DeclarationMember {
             key: member.key.clone(),
             name: member.name.clone(),
@@ -410,6 +432,7 @@ impl WorkspaceIndex {
             modifiers: member.modifiers.clone(),
             annotations: member.annotations.clone(),
             offset,
+            exposed,
         }
     }
 

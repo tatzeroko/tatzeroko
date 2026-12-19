@@ -29,7 +29,7 @@ export const updateOpenDocument = (
 	) {
 		const rustUpdate = updateRustFile(state, file, text);
 		if (rustUpdate?.facts) {
-			state.workspace.updateAllFacts([[file, text]], [rustUpdate.facts]);
+			state.workspace.updateNonApex(file, text);
 			return rustUpdate.report.kind !== "Unchanged";
 		}
 		if (rustUpdate) {
@@ -46,6 +46,12 @@ export const updateOpenDocument = (
 			text,
 			version,
 		);
+		if (state.rustSemantic?.workspace) {
+			const rustUpdate = updateRustFile(state, file, text);
+			return rustUpdate
+				? rustUpdate.report.kind !== "Unchanged"
+				: mayChangeDeclarations;
+		}
 		state.workspace.updateOpen(file, text, () => {
 			const facts = documents.facts(file);
 			if (!facts) {

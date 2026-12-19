@@ -114,7 +114,9 @@ const rustSemanticStatus = ({
 						runtime.workspace.estimatedOwnedCapacityBytes(),
 				}
 			: {}),
-		duplicateApexIndexing: Boolean(runtime?.workspace),
+		duplicateApexIndexing:
+			Boolean(runtime?.workspace) &&
+			[...state.workspace.apex.paths()].some(isApexFile),
 	};
 };
 

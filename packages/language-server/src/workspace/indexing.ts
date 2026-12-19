@@ -272,13 +272,10 @@ export const updateFiles = (
 	const rustFacts = updateRustFiles(context.state, files);
 	const apexFileCount = files.filter(([file]) => isApexFile(file)).length;
 	if (rustFacts && rustFacts.length === apexFileCount) {
-		const typeScriptStarted = performance.now();
-		workspace.updateAllFacts(
-			files,
-			rustFacts.map(({ facts }) => facts),
-		);
+		const hostStarted = performance.now();
+		workspace.updateAllNonApex(files);
 		context.state.indexingMetrics.typeScriptIndexMs +=
-			performance.now() - typeScriptStarted;
+			performance.now() - hostStarted;
 		return;
 	}
 

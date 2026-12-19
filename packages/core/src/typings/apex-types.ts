@@ -1,10 +1,6 @@
 import { type ApexMember, type ApexType, isAuraEnabled } from "../apex/facts";
 import type { Position } from "../apex/position";
-import type {
-	ApexIndex,
-	IndexedType,
-	TypeResolution,
-} from "../index/apex-index";
+import type { ApexIndex, TypeResolution } from "../index/apex-index";
 import { elementType } from "../index/infer";
 import { isSObjectName } from "../index/platform";
 import { isStandardObjectName } from "../index/standard-objects";
@@ -13,12 +9,24 @@ import {
 	type SObjectIndex,
 	type SObjectView,
 } from "../metadata/sobject-index";
-import type { SalesforceProject } from "../workspace/model";
+import type { SalesforceProject, Visibility } from "../workspace/model";
+
+export type ApexTypeResolution = {
+	readonly file: string;
+	readonly type: ApexType;
+	readonly visibility: Visibility;
+};
 
 export type ApexTypeResolver = (
 	apexType: string,
 	fromFile: string,
-) => ReadonlyArray<TypeResolution> | undefined;
+) => ReadonlyArray<ApexTypeResolution> | undefined;
+
+const toTypingResolution = ({
+	file,
+	type,
+	visibility,
+}: TypeResolution): ApexTypeResolution => ({ file, type, visibility });
 
 /** Names the shapes file declares itself, which no shape may take. */
 const RESERVED_SHAPE_NAMES = new Set(["SObjectRecord", "ApexWire"]);
@@ -98,7 +106,7 @@ export class ApexTypeMapper {
 	>();
 
 	constructor(
-		private readonly index: ApexIndex,
+		private readonly index: ApexIndex | undefined,
 		private readonly sobjects: SObjectIndex,
 		private readonly resolveType?: ApexTypeResolver,
 	) {}
@@ -135,7 +143,8 @@ export class ApexTypeMapper {
 
 		const resolved =
 			this.resolveType?.(type, fromFile) ??
-			this.index.resolveType(type, fromFile);
+			this.index?.resolveType(type, fromFile).map(toTypingResolution) ??
+			[];
 		if (resolved.length === 1 && resolved[0].visibility !== "undeclared") {
 			return this.classShape(resolved[0]);
 		}
@@ -260,7 +269,7 @@ export class ApexTypeMapper {
 	 * `@AuraEnabled` fields and properties, its superclasses' included. An enum
 	 * is a union of its value names; interfaces and the like are `any`.
 	 */
-	private classShape({ type, file }: IndexedType): string {
+	private classShape({ type, file }: ApexTypeResolution): string {
 		const known = this.names.get(type);
 		if (known) {
 			return `_.${known}`;
@@ -284,10 +293,14 @@ export class ApexTypeMapper {
 		const fields = new Map<string, ShapeField>();
 		// Inherited properties are serialised too; the subclass one wins.
 		const seen = new Set<ApexType>();
-		let level: IndexedType | undefined = { type, file, unit: undefined };
+		let level: ApexTypeResolution | undefined = {
+			type,
+			file,
+			visibility: "own",
+		};
 		while (level && !seen.has(level.type)) {
 			seen.add(level.type);
-			const owner: IndexedType = level;
+			const owner: ApexTypeResolution = level;
 			for (const member of owner.type.members) {
 				const { exposed } = member;
 				const isSerialised =
@@ -312,7 +325,10 @@ export class ApexTypeMapper {
 				.map(
 					(superType) =>
 						this.resolveType?.(superType, owner.file) ??
-						this.index.resolveType(superType, owner.file),
+						this.index
+							?.resolveType(superType, owner.file)
+							.map(toTypingResolution) ??
+						[],
 				)
 				.find(
 					(found) =>

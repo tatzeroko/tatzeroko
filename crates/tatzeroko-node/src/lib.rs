@@ -11,9 +11,9 @@ use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic::{MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
-    DeclarationMember, DeclarationType, DefinitionLocation, DependencySpec, ImportableMethod,
-    MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
-    ReferenceLocation, ResolvedDeclarationType, SourceHover, UpdateKind, UpdateReport,
+    DeclarationExposure, DeclarationMember, DeclarationType, DefinitionLocation, DependencySpec,
+    ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit,
+    ProjectSpec, ReferenceLocation, ResolvedDeclarationType, SourceHover, UpdateKind, UpdateReport,
     WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
@@ -911,6 +911,20 @@ pub struct JsDeclarationMember {
     pub annotations: Vec<JsAnnotation>,
     /// UTF-16 offset of the declaration name.
     pub offset: u32,
+    /// Source metadata for an `@AuraEnabled` member.
+    pub exposed: Option<JsDeclarationExposure>,
+}
+
+#[napi(object)]
+/// Source metadata for an exposed declaration member.
+pub struct JsDeclarationExposure {
+    /// Zero-based source line.
+    pub line: u32,
+    /// Zero-based UTF-16 column.
+    pub column: u32,
+    /// The preceding JSDoc-style block comment.
+    #[napi(js_name = "docText")]
+    pub doc_text: Option<String>,
 }
 
 #[napi(object)]
@@ -1469,6 +1483,15 @@ fn js_declaration_member(item: DeclarationMember) -> JsDeclarationMember {
             .map(|(name, args)| JsAnnotation { name, args })
             .collect(),
         offset: item.offset,
+        exposed: item.exposed.map(js_declaration_exposure),
+    }
+}
+
+fn js_declaration_exposure(item: DeclarationExposure) -> JsDeclarationExposure {
+    JsDeclarationExposure {
+        line: item.line,
+        column: item.column,
+        doc_text: item.doc_text,
     }
 }
 

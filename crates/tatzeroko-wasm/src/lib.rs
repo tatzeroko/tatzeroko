@@ -866,6 +866,17 @@ struct DeclarationMember {
     modifiers: Vec<String>,
     annotations: Vec<DeclarationAnnotation>,
     offset: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exposed: Option<DeclarationExposure>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationExposure {
+    line: u32,
+    column: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doc_text: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -963,6 +974,11 @@ fn projected_member(member: tatzeroko_core::semantic_db::DeclarationMember) -> D
             .map(|(name, args)| DeclarationAnnotation { name, args })
             .collect(),
         offset: member.offset,
+        exposed: member.exposed.map(|exposed| DeclarationExposure {
+            line: exposed.line,
+            column: exposed.column,
+            doc_text: exposed.doc_text,
+        }),
     }
 }
 

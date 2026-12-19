@@ -89,6 +89,27 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	}
 
 	/**
+	 * Updates only indexes other than Apex. Rust-owned Apex files are ignored
+	 * so the host can keep metadata and component indexes alive without
+	 * rebuilding a second Apex semantic index.
+	 */
+	updateNonApex(path: string, text: string): boolean {
+		const claimed = this.updateBesideApex(normalizePath(path), text);
+		return claimed === "apex" ? false : claimed;
+	}
+
+	/** Batch form of {@link updateNonApex}. */
+	updateAllNonApex(
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+	): boolean {
+		let changed = false;
+		for (const [path, text] of files) {
+			changed = this.updateNonApex(path, text) || changed;
+		}
+		return changed;
+	}
+
+	/**
 	 * Gives an open document's text to the indexes, as `update(path, text,
 	 * true)` would, except that an Apex file's facts are extracted by
 	 * `extractApex`. Returns true when generated declarations may have
