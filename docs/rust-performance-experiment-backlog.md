@@ -281,6 +281,18 @@ The main observed gain is approximately **6%** on NebulaLogger native lowering;
 retained capacity was unchanged. Fresh/incremental differentials and native
 conformance passed.
 
+## Rejected experiment: temporary declaration offset indexes
+
+**Hypothesis:** repeated reverse scans from declaration positions to keys
+could be replaced by temporary offset-to-key hash maps during additional-body
+lowering.
+
+**Result:** rejected. The map construction and hashing overhead outweighed
+the scans across all four corpora. NebulaLogger native semantic edit rose
+from **28.61 to 33.21 ms** and NPSP native from **17.09 to 19.69 ms**;
+WASM and the smaller corpora showed the same direction. The original
+position-map representation was restored.
+
 ## Rejected experiment: omit conservative-edge sorting
 
 **Hypothesis:** `register_body_names` already deduplicates names, so the
