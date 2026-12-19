@@ -6,6 +6,8 @@ use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
+use rustc_hash::FxBuildHasher;
+
 use crate::facts::Facts;
 use crate::positions::soql::SoqlPlace;
 use crate::semantic::{
@@ -405,6 +407,9 @@ enum DependencyKey {
     Metadata(NameId),
 }
 
+type DependencySet = HashSet<BodyId, FxBuildHasher>;
+type DependencyMap = HashMap<DependencyKey, DependencySet, FxBuildHasher>;
+
 /// Estimated retained container and string capacities by workspace subsystem.
 ///
 /// This excludes allocator metadata, hash-table control bytes and process
@@ -449,7 +454,7 @@ pub struct WorkspaceIndex {
     files: HashMap<String, FileState>,
     body_ids: HashMap<Arc<BodyKey>, BodyId>,
     body_keys: Vec<Arc<BodyKey>>,
-    dependencies: HashMap<DependencyKey, HashSet<BodyId>>,
+    dependencies: DependencyMap,
     /// Whether the reverse graph has been prepared for invalidation.
     dependencies_ready: bool,
     /// Whether every body has exact, resolution-based dependency keys.
@@ -2933,7 +2938,7 @@ fn index_capacity(index: &WorkspaceIndex) -> usize {
 }
 
 fn dependency_capacity(index: &WorkspaceIndex) -> usize {
-    let mut bytes = index.dependencies.capacity() * size_of::<(DependencyKey, HashSet<BodyId>)>();
+    let mut bytes = index.dependencies.capacity() * size_of::<(DependencyKey, DependencySet)>();
     for (dependency, dependents) in &index.dependencies {
         bytes += dependency_capacity_bytes(dependency);
         bytes += dependents.capacity() * size_of::<BodyId>();

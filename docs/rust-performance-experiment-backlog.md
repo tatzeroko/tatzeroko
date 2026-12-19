@@ -176,6 +176,44 @@ latency/layout win rather than a material memory reduction. Fresh/incremental
 inheritance coverage and project-scoped metadata invalidation regressions were
 added; all Rust, native/WASM and differential checks passed.
 
+## Rejected experiment: remove the temporary body-name clone
+
+**Hypothesis:** avoiding the temporary clone of each body’s `Vec<NameId>` in
+lazy preparation would materially reduce the first semantic edit.
+
+**Result:** rejected as neutral. Five trials moved NPSP native dependency
+preparation from **32.94 → 32.45 ms** and semantic edit latency from
+**35.76 → 35.26 ms**, with overlapping raw distributions and no retained
+memory change. The implementation was reverted rather than adding a second
+allocation-heavy staging map.
+
+## Completed experiment: faster reverse dependency graph hashing
+
+**Hypothesis:** the reverse dependency graph is dominated by short-lived
+`NameId`, `TypeId`, `MemberKey` and `BodyId` hash operations. The repository
+already pins `rustc-hash` for other hot indexes, so using its deterministic
+non-cryptographic hasher only for the internal dependency map and dependent
+sets could reduce graph preparation without changing collection semantics.
+
+**Implementation:** changed `WorkspaceIndex.dependencies` to
+`HashMap<DependencyKey, HashSet<BodyId, FxBuildHasher>, FxBuildHasher>`.
+All graph ordering, deduplication, invalidation breadth and public contracts
+remain unchanged.
+
+**After five sequential fresh-process trials:**
+
+| Corpus | Backend | Semantic edit before | Semantic edit after | Peak RSS after | Retained capacity after | Decision |
+|---|---|---:|---:|---:|---:|---|
+| NPSP | native | 35.76 ms | 25.78 ms | 467.5 MiB | 170.2 MiB | Keep |
+| NPSP | WASM | 86.57 ms | 53.60 ms | 441.9 MiB | 132.9 MiB | Keep |
+| NebulaLogger | native | 36.17 ms | 32.36 ms | 194.6 MiB | 44.5 MiB | Keep |
+| NebulaLogger | WASM | 56.75 ms | 45.78 ms | 202.2 MiB | 35.6 MiB | Keep |
+
+This is approximately **28% faster native / 38% faster WASM** for NPSP and
+**11% faster native / 19% faster WASM** for NebulaLogger. The largest gain is
+in first-edit dependency preparation; no semantic computation was removed and
+the existing reverse-edge representation remains easy to inspect.
+
 ## Acceptance rule
 
 An experiment is kept only when it improves the target metric beyond
