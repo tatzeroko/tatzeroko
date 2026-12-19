@@ -169,6 +169,19 @@ approximately 21.95 ms to 13.96 ms and reduced preparation to approximately
 Eliminating global preparation alone is insufficient; a future design must
 preserve exact refresh breadth rather than only conservative reachability.
 
+## Accepted experiment: partial dependency coverage for body-only edits
+
+A pure body-HIR edit cannot change another body's declaration resolution. The
+workspace now skips global dependency preparation for that case, refreshes
+only the changed body's exact dependencies, and records a `Partial` dependency
+state. The next declaration or metadata mutation prepares the full graph
+before invalidation; layout changes force preparation as well.
+
+This does not change the canonical declaration-edit matrix because its selected
+NPSP edit changes declarations and still pays approximately 14.24 ms of
+preparation. The focused regression test proves the intended first body-only
+edit behavior and the subsequent declaration invalidation path.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus

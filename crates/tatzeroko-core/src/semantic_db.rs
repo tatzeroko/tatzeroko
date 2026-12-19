@@ -481,12 +481,19 @@ pub struct WorkspaceIndex {
     body_ids: HashMap<Arc<BodyKey>, BodyId>,
     body_keys: Vec<Arc<BodyKey>>,
     dependencies: DependencyMap,
-    /// Whether the reverse graph has been prepared for invalidation.
-    dependencies_ready: bool,
-    /// Whether every body has exact, resolution-based dependency keys.
-    dependencies_complete: bool,
+    dependency_state: DependencyState,
     metadata: MetadataIndex,
     metadata_snapshots: HashMap<String, MetadataSnapshotState>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum DependencyState {
+    #[default]
+    Deferred,
+    Partial,
+    Ready,
+    Complete,
+    LayoutDirty,
 }
 
 impl WorkspaceIndex {
@@ -566,7 +573,10 @@ impl WorkspaceIndex {
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Vec<(String, Facts)> {
         let mut indexed_facts = Vec::new();
-        if self.dependencies_ready {
+        if matches!(
+            self.dependency_state,
+            DependencyState::Ready | DependencyState::Partial | DependencyState::Complete
+        ) {
             for (path, text) in files {
                 let path = normalize_path(path);
                 let (facts, lowered) = lower_file_with_facts(&path, text);
@@ -949,8 +959,7 @@ impl WorkspaceIndex {
     /// Replaces project configuration; all body answers must be reconsidered.
     pub fn set_layout(&mut self, layout: WorkspaceLayout) -> Vec<BodyKey> {
         self.layout = normalize_layout(layout);
-        self.dependencies_ready = false;
-        self.dependencies_complete = false;
+        self.dependency_state = DependencyState::LayoutDirty;
         let mut bodies: Vec<_> = self
             .files
             .values()
@@ -1989,9 +1998,37 @@ impl WorkspaceIndex {
             };
         }
 
+        let empty_items = FileItems::default();
+        let new_items = lowered
+            .as_ref()
+            .map_or(&empty_items, |file| &file.declarations.items);
+        let (preview_changed_types, preview_changed_names) = self.files.get(path).map_or_else(
+            || self.changed_declarations(None, new_items),
+            |old| self.changed_declarations(Some(old), new_items),
+        );
+        let empty_bodies = LoweredBodies::default();
+        let preview_body_changes = self.files.get(path).map_or_else(Vec::new, |old| {
+            changed_bodies(
+                &old.bodies,
+                lowered.as_ref().map_or(&empty_bodies, |file| &file.bodies),
+            )
+        });
+        let body_only = lowered.is_some()
+            && preview_changed_types.is_empty()
+            && preview_changed_names.is_empty()
+            && !preview_body_changes.is_empty();
+        let skip_dependency_prepare = body_only
+            && self.dependency_state != DependencyState::LayoutDirty
+            && matches!(
+                self.dependency_state,
+                DependencyState::Deferred | DependencyState::Partial
+            );
         let phase_started = PhaseTimer::start();
-        let (dependency_prepared_bodies, dependency_prepared_edges) =
-            self.prepare_name_dependencies();
+        let (dependency_prepared_bodies, dependency_prepared_edges) = if skip_dependency_prepare {
+            (0, 0)
+        } else {
+            self.prepare_name_dependencies()
+        };
         let dependency_prepare_micros = phase_started.micros();
         let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
@@ -1999,18 +2036,9 @@ impl WorkspaceIndex {
         }
 
         let phase_started = PhaseTimer::start();
-        let empty_items = FileItems::default();
-        let new_items = lowered
-            .as_ref()
-            .map_or(&empty_items, |file| &file.declarations.items);
-        let (changed_types, changed_names) = self.changed_declarations(old.as_ref(), new_items);
-        let empty_bodies = LoweredBodies::default();
-        let body_changes = old.as_ref().map_or_else(Vec::new, |state| {
-            changed_bodies(
-                &state.bodies,
-                lowered.as_ref().map_or(&empty_bodies, |file| &file.bodies),
-            )
-        });
+        let changed_types = preview_changed_types;
+        let changed_names = preview_changed_names;
+        let body_changes = preview_body_changes;
         let changed_body_set: HashSet<_> = body_changes.iter().cloned().collect();
         let preserved_dependencies = self.preserved_dependencies(
             old.as_ref(),
@@ -2043,6 +2071,9 @@ impl WorkspaceIndex {
         }
         let phase_started = PhaseTimer::start();
         self.refresh_dependencies(&refresh);
+        if skip_dependency_prepare {
+            self.dependency_state = DependencyState::Partial;
+        }
         let dependency_refresh_micros = phase_started.micros();
 
         let mut invalidated_bodies: Vec<_> = invalidated.into_iter().collect();
@@ -2413,11 +2444,11 @@ impl WorkspaceIndex {
                 state.body_dependencies.insert(body_id, next);
             }
         }
-        self.dependencies_ready = true;
+        self.dependency_state = DependencyState::Ready;
     }
 
     fn complete_dependencies(&mut self) {
-        if self.dependencies_complete {
+        if self.dependency_state == DependencyState::Complete {
             return;
         }
         let bodies: HashSet<_> = self
@@ -2426,16 +2457,18 @@ impl WorkspaceIndex {
             .flat_map(|file| file.bodies.bodies.keys().cloned())
             .collect();
         self.refresh_dependencies(&bodies);
-        self.dependencies_complete = true;
+        self.dependency_state = DependencyState::Complete;
     }
 
     fn prepare_name_dependencies(&mut self) -> (usize, usize) {
-        if self.dependencies_ready {
+        if matches!(
+            self.dependency_state,
+            DependencyState::Ready | DependencyState::Complete
+        ) {
             return (0, 0);
         }
         let counts = self.initialize_name_dependencies();
-        self.dependencies_ready = true;
-        self.dependencies_complete = false;
+        self.dependency_state = DependencyState::Ready;
         counts
     }
 
@@ -4132,6 +4165,37 @@ mod tests {
                 .any(|body| body.owner.file == client)
         );
         assert!(index.dependency_stats().bodies > 0);
+    }
+
+    #[test]
+    fn first_body_only_edit_skips_global_dependency_preparation() {
+        let client = "/consumer/app/Client.cls";
+        let provider = "/provider/core/Shared.cls";
+        let mut index = WorkspaceIndex::new(layout());
+        index.index_files([
+            (
+                client,
+                "class Client { void run() { Shared.make(); Integer x = 1; } }",
+            ),
+            (provider, "class Shared { void make() {} }"),
+        ]);
+
+        let report = index.update_file(
+            client,
+            "class Client { void run() { Shared.make(); Integer x = 2; } }",
+        );
+        assert_eq!(report.metrics.dependency_prepare_micros, 0);
+        assert_eq!(report.metrics.dependency_prepared_bodies, 0);
+        assert_eq!(report.metrics.dependency_prepared_edges, 0);
+
+        let report = index.update_file(provider, "class Shared { void make(Integer value) {} }");
+        assert!(report.metrics.dependency_prepared_bodies > 0);
+        assert!(
+            report
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
     }
 
     #[test]
