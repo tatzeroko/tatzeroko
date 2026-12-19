@@ -13,6 +13,7 @@ import {
 	loadScan,
 	refreshFile,
 } from "./indexing";
+import { forgetOpenDocument } from "./open-documents";
 import { removeRustFile, rustLayout } from "./rust-semantic";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
@@ -182,6 +183,7 @@ export const changeWorkspaceFolders = async (
 	}
 	for (const file of state.openDocuments.keys()) {
 		if (!isBelowRoots(state.roots, file)) {
+			forgetOpenDocument(context, file);
 			state.openDocuments.delete(file);
 		}
 	}

@@ -1743,16 +1743,17 @@ impl WorkspaceIndex {
             return UpdateReport::default();
         }
 
-        let new_declarations = lowered
+        let empty_items = FileItems::default();
+        let new_items = lowered
             .as_ref()
-            .map_or_else(FileItems::default, |file| file.declarations.items.clone());
-        let (changed_types, changed_names) =
-            self.changed_declarations(old.as_ref(), &new_declarations);
-        let next_bodies = lowered
-            .as_ref()
-            .map_or_else(LoweredBodies::default, |file| file.bodies.clone());
+            .map_or(&empty_items, |file| &file.declarations.items);
+        let (changed_types, changed_names) = self.changed_declarations(old.as_ref(), new_items);
+        let empty_bodies = LoweredBodies::default();
         let body_changes = old.as_ref().map_or_else(Vec::new, |state| {
-            changed_bodies(&state.bodies, &next_bodies)
+            changed_bodies(
+                &state.bodies,
+                lowered.as_ref().map_or(&empty_bodies, |file| &file.bodies),
+            )
         });
         let has_body_changes = !body_changes.is_empty();
         let had_new_file = lowered.is_some();

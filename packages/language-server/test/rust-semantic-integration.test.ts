@@ -417,4 +417,63 @@ describe.each<RustSemanticBackendKind>([
 		]);
 		expect(service.status().rustSemantic.duplicateApexIndexing).toBe(false);
 	});
+
+	it("rescans and recreates Rust after a disk update failure", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-disk-failure-"));
+		for (const [file, text] of Object.entries(SOURCE)) {
+			write(file, text);
+		}
+		const loaded = loadRustSemanticBackend(kind, ARTIFACTS);
+		let fail = false;
+		let creations = 0;
+		const backend = {
+			...loaded,
+			createWorkspace: (
+				workspaceRoot: string,
+				layout: Parameters<typeof loaded.createWorkspace>[1],
+			) => {
+				creations += 1;
+				const workspace = loaded.createWorkspace(workspaceRoot, layout);
+				return new Proxy(workspace, {
+					get(target, property, receiver) {
+						if (property === "indexFiles" && fail) {
+							fail = false;
+							return () => {
+								throw new Error("injected disk indexing failure");
+							};
+						}
+						return Reflect.get(target, property, receiver);
+					},
+				});
+			},
+		};
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+			rustSemantic: backend,
+		});
+		await service.initialize();
+		const file = at("user/src/classes/Use.cls");
+		const edited =
+			"class Use { String run() { Factory factory; return factory.make(2); } }";
+		fs.writeFileSync(file, edited);
+		fail = true;
+		service.filesChanged([file]);
+		await service.idle();
+		await service.idle();
+
+		expect(service.status().rustSemantic.failure).toContain(
+			"injected disk indexing failure",
+		);
+		expect(creations).toBeGreaterThan(1);
+		expect(
+			service.definitions(file, edited, edited.indexOf("Factory") + 1),
+		).toEqual([
+			{
+				file: at("base/src/classes/Factory.cls"),
+				offset: SOURCE["base/src/classes/Factory.cls"].indexOf("Factory"),
+				length: 0,
+			},
+		]);
+	});
 });

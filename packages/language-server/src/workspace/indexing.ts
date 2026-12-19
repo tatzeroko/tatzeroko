@@ -14,7 +14,7 @@ import {
 	updateRustFiles,
 	updateRustMetadata,
 } from "./rust-semantic";
-import { schedulePublish } from "./schedule";
+import { enqueue, schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
 import type { WorkspaceContext, WorkspaceState } from "./types";
 import { publishTypings } from "./typings";
@@ -269,6 +269,7 @@ export const updateFiles = (
 	workspace: SemanticWorkspace,
 	files: ReadonlyArray<readonly [string, string]>,
 ): void => {
+	const hadRustWorkspace = Boolean(context.state.rustSemantic?.workspace);
 	const rustFacts = updateRustFiles(context.state, files);
 	const apexFileCount = files.filter(([file]) => isApexFile(file)).length;
 	if (rustFacts && rustFacts.length === apexFileCount) {
@@ -277,6 +278,15 @@ export const updateFiles = (
 		context.state.indexingMetrics.typeScriptIndexMs +=
 			performance.now() - hostStarted;
 		return;
+	}
+	if (
+		hadRustWorkspace &&
+		apexFileCount > 0 &&
+		!context.state.rustSemantic?.workspace &&
+		!context.state.isIndexing &&
+		!context.state.isDisposed
+	) {
+		void enqueue(context, () => rescan(context));
 	}
 
 	const backend = context.options.apexFacts;

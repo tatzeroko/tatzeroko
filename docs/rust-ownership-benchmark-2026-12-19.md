@@ -25,6 +25,23 @@ capacity; it is intentionally absent for TypeScript.
 | NPSP | Native | 564.5 | 564 | 10.23 | 64.19 / 14.41 | 0.048 | 368.4 / 484.2 | 171.9 |
 | NPSP | WASM | 796.9 | 797 | 14.84 | 155.53 / 25.87 | 0.084 | 374.7 / 446.8 | 134.6 |
 
+Relative to the TypeScript row for the same corpus (`(backend - TS) / TS`):
+
+| Corpus | Backend | Init | Index | Warm | Semantic / restore | Sustained median | Indexed RSS / peak RSS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| apex-recipes | Native | +12.6% | +11.4% | -36.3% | +2,205.9% / +1,292.1% | -22.2% | +0.1% / -13.5% |
+| apex-recipes | WASM | +53.1% | +54.3% | +5.1% | +4,370.6% / +2,355.3% | +33.3% | +9.2% / -4.0% |
+| fflib-apex-common | Native | -2.0% | -6.7% | -27.5% | +1,347.0% / +1,221.1% | +0.5% | -0.2% / -11.9% |
+| fflib-apex-common | WASM | +108.2% | +106.7% | +32.7% | +2,593.9% / +2,364.9% | +86.7% | +17.5% / +4.3% |
+| NebulaLogger | Native | +31.8% | +32.1% | -30.2% | +6,287.4% / +7,040.5% | -31.3% | +22.1% / +20.1% |
+| NebulaLogger | WASM | +51.7% | +52.2% | +23.9% | +11,670.4% / +12,878.0% | -6.3% | +22.9% / +13.7% |
+| NPSP | Native | +16.7% | +16.5% | -15.2% | +4,994.4% / +1,071.5% | +9.1% | +26.0% / +45.2% |
+| NPSP | WASM | +64.8% | +64.7% | +23.1% | +12,243.7% / +2,003.3% | +90.9% | +28.2% / +34.0% |
+
+Rust retained capacity has no TypeScript denominator. Absolute retained capacity
+is therefore the relevant comparison: native is 8.1–171.9 MiB and WASM is
+6.2–134.6 MiB across these runs.
+
 The indexed RSS and final process RSS are reported by the harness; peak RSS is
 the independent OS measurement. Native/WASM Rust-backed runs report
 `duplicateApexIndexing: false` in all twelve reports. The TypeScript rows also
