@@ -709,16 +709,6 @@ pub fn lower_bodies_with_syntax_delta(
     if delta.full_reparse || declarations.items != *previous_items {
         return None;
     }
-    // Reused declaration and body positions are still absolute offsets. Until
-    // position shifting is implemented, only same-width replacements may use
-    // this path; insertions, deletions, and newline changes take the exact
-    // full-lowering fallback.
-    if delta.old_range.1 - delta.old_range.0 != delta.new_range.1 - delta.new_range.0
-        || delta.old_utf16_range.1 - delta.old_utf16_range.0
-            != delta.new_utf16_range.1 - delta.new_utf16_range.0
-    {
-        return None;
-    }
     let old_start = delta.old_utf16_range.0;
     let old_end = delta.old_utf16_range.1;
     let key = previous.body_starts.range(..=old_start).next_back()?.1;
@@ -734,11 +724,54 @@ pub fn lower_bodies_with_syntax_delta(
         return None;
     }
     let mut lowered = previous.clone();
-    lowered.body_starts.remove(&old_positions.range.0);
-    lowered.body_starts.insert(positions.range.0, key.clone());
     lowered.bodies.insert(key.clone(), Arc::new(hir));
     lowered.positions.insert(key.clone(), positions);
+    let shift = i64::from(delta.new_utf16_range.1)
+        - i64::from(delta.new_utf16_range.0)
+        - (i64::from(delta.old_utf16_range.1) - i64::from(delta.old_utf16_range.0));
+    if shift != 0 {
+        for (other_key, other_positions) in &mut lowered.positions {
+            if other_key != key && other_positions.range.0 >= old_end {
+                shift_body_positions(other_positions, shift)?;
+            }
+        }
+    }
+    lowered.body_starts.clear();
+    for (body_key, body_positions) in &lowered.positions {
+        lowered
+            .body_starts
+            .insert(body_positions.range.0, body_key.clone());
+    }
     Some(lowered)
+}
+
+fn shift_body_positions(positions: &mut BodyPositions, shift: i64) -> Option<()> {
+    positions.range = (
+        shift_offset(positions.range.0, shift)?,
+        shift_offset(positions.range.1, shift)?,
+    );
+    for offset in &mut positions.token_offsets {
+        *offset = shift_offset(*offset, shift)?;
+    }
+    for range in &mut positions.expression_ranges {
+        range.0 = shift_offset(range.0, shift)?;
+        range.1 = shift_offset(range.1, shift)?;
+    }
+    for range in &mut positions.statement_ranges {
+        range.0 = shift_offset(range.0, shift)?;
+        range.1 = shift_offset(range.1, shift)?;
+    }
+    for offset in &mut positions.name_offsets {
+        *offset = shift_offset(*offset, shift)?;
+    }
+    for offset in &mut positions.local_offsets {
+        *offset = shift_offset(*offset, shift)?;
+    }
+    Some(())
+}
+
+fn shift_offset(offset: u32, shift: i64) -> Option<u32> {
+    (i64::from(offset) + shift).try_into().ok()
 }
 
 fn lower_body_for_key(

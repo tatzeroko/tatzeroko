@@ -136,6 +136,16 @@ export const updateRustFile = (
 		semantic.dependencyRefreshMilliseconds +=
 			result.report.dependencyRefreshMicros / 1000;
 		semantic.refreshedBodies += result.report.refreshedBodies;
+		if (syntaxDelta) {
+			semantic.deltaUpdates += 1;
+			if (result.report.reusedBodies > 0 && result.report.loweredBodies > 0) {
+				semantic.deltaAccepted += 1;
+				semantic.deltaReusedBodies += result.report.reusedBodies;
+				semantic.deltaLoweredBodies += result.report.loweredBodies;
+			} else {
+				semantic.deltaFallbacks += 1;
+			}
+		}
 		return result;
 	} catch (error) {
 		recordFailure(state, error);

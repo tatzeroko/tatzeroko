@@ -166,6 +166,11 @@ export type ServiceStatus = IndexState & {
 		readonly invalidationMilliseconds: number;
 		readonly dependencyRefreshMilliseconds: number;
 		readonly refreshedBodies: number;
+		readonly deltaUpdates: number;
+		readonly deltaAccepted: number;
+		readonly deltaFallbacks: number;
+		readonly deltaReusedBodies: number;
+		readonly deltaLoweredBodies: number;
 		readonly retainedCapacityBytes?: number;
 		/** The TypeScript workspace remains indexed for declarations/LWC today. */
 		readonly duplicateApexIndexing: boolean;
@@ -364,6 +369,11 @@ export type WorkspaceState = {
 		invalidationMilliseconds: number;
 		dependencyRefreshMilliseconds: number;
 		refreshedBodies: number;
+		deltaUpdates: number;
+		deltaAccepted: number;
+		deltaFallbacks: number;
+		deltaReusedBodies: number;
+		deltaLoweredBodies: number;
 	};
 };
 

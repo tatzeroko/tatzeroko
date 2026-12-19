@@ -74,11 +74,16 @@ const backend =
 				requestedBackend,
 				native.ARTIFACTS,
 			);
+const apexFacts =
+	requestedBackend === "typescript"
+		? undefined
+		: languageServer.loadApexFactsBackend(requestedBackend, native.ARTIFACTS);
 const serviceStarted = performance.now();
 const service = languageServer.createWorkspaceService({
 	roots: [corpusRoot],
 	onTypings: () => {},
 	...(backend ? { rustSemantic: backend } : {}),
+	...(apexFacts ? { apexFacts } : {}),
 });
 const serviceConstructionMs = performance.now() - serviceStarted;
 
@@ -176,6 +181,55 @@ function memberOffsets(limit = 32) {
 		}
 	}
 	return samples;
+}
+
+function singleRangeChange(before, after) {
+	let start = 0;
+	while (
+		start < before.length &&
+		start < after.length &&
+		before.charCodeAt(start) === after.charCodeAt(start)
+	) {
+		start += 1;
+	}
+	let oldEnd = before.length;
+	let newEnd = after.length;
+	while (
+		oldEnd > start &&
+		newEnd > start &&
+		before.charCodeAt(oldEnd - 1) === after.charCodeAt(newEnd - 1)
+	) {
+		oldEnd -= 1;
+		newEnd -= 1;
+	}
+	return [
+		{
+			range: [start, oldEnd],
+			text: after.slice(start, newEnd),
+		},
+	];
+}
+
+function bodyEditOffset(text) {
+	const methods = /(?:public|private|protected|global)[^\n{;]*\)\s*\{/g;
+	for (const method of text.matchAll(methods)) {
+		const bodyStart = text.indexOf("{", method.index);
+		const body = text.slice(bodyStart + 1, bodyStart + 2000);
+		const assignment = body.search(/\s=\s/);
+		if (assignment >= 0) return bodyStart + 1 + assignment + 3;
+		const returned = body.search(/\breturn\s+/);
+		if (returned >= 0) {
+			return bodyStart + 1 + returned + body.slice(returned).indexOf(" ") + 1;
+		}
+	}
+	return -1;
+}
+
+function documentEdit(service, file, before, after, version) {
+	service.documentChanged(file, after, {
+		version,
+		changes: singleRangeChange(before, after),
+	});
 }
 
 function callRequest(report, operation, sample, call) {
@@ -317,15 +371,58 @@ const restoredSemanticEditMs = performance.now() - restoredSemanticEditStarted;
 const restoredAfter = status().rustSemantic;
 await service.idle();
 
-const typingFile = definitionSamples[0]?.file ?? largestFile;
+const typingFile =
+	sourceFiles.find(
+		(file) =>
+			!file.includes("/datasets/") && bodyEditOffset(texts.get(file)) >= 0,
+	) ??
+	sourceFiles.find((file) => bodyEditOffset(texts.get(file)) >= 0) ??
+	definitionSamples[0]?.file ??
+	largestFile;
 const typingText = texts.get(typingFile);
 const sustainedEditTimes = [];
+const deltaBefore = status().rustSemantic;
+let sustainedText = typingText;
 for (let edit = 0; edit < 40; edit += 1) {
-	const edited = `// typing ${edit}\n${typingText}`;
+	const offset = bodyEditOffset(sustainedText);
+	const replacement = String.fromCharCode(
+		((sustainedText.charCodeAt(offset) - 65 + (edit % 25) + 1) % 26) + 65,
+	);
+	const edited =
+		offset < 0
+			? sustainedText
+			: `${sustainedText.slice(0, offset)}${replacement}${sustainedText.slice(offset + 1)}`;
 	const measurement = timed(() =>
-		service.documentChanged(typingFile, edited, { version: 10 + edit }),
+		documentEdit(service, typingFile, sustainedText, edited, 10 + edit),
 	);
 	sustainedEditTimes.push(measurement.milliseconds);
+	sustainedText = edited;
+}
+await service.idle();
+const deltaAfter = status().rustSemantic;
+
+const widthBefore = status().rustSemantic;
+const widthOffset = Math.max(0, bodyEditOffset(sustainedText));
+const widthInsertText = `${sustainedText.slice(0, widthOffset)} ${sustainedText.slice(widthOffset)}`;
+const widthInsertStarted = performance.now();
+documentEdit(service, typingFile, sustainedText, widthInsertText, 60);
+const widthInsertMs = performance.now() - widthInsertStarted;
+const widthDeleteStarted = performance.now();
+documentEdit(service, typingFile, widthInsertText, sustainedText, 61);
+const widthDeleteMs = performance.now() - widthDeleteStarted;
+await service.idle();
+const widthAfter = status().rustSemantic;
+
+const characterTypingTimes = [];
+let characterText = sustainedText;
+const characterOffset = Math.max(0, bodyEditOffset(characterText));
+for (let index = 1; index <= 3; index += 1) {
+	const next = `${characterText.slice(0, characterOffset)}${"XYZ".slice(0, index)}${characterText.slice(characterOffset)}`;
+	const measurement = timed(() =>
+		documentEdit(service, typingFile, characterText, next, 70 + index),
+	);
+	characterTypingTimes.push(measurement.milliseconds);
+	characterText = next;
 }
 await service.idle();
 
@@ -435,6 +532,28 @@ const report = {
 		crossPackageMs,
 		metadataMs,
 		lifecycleMs,
+		deltaUpdates:
+			(deltaAfter?.deltaUpdates ?? 0) - (deltaBefore?.deltaUpdates ?? 0),
+		deltaAccepted:
+			(deltaAfter?.deltaAccepted ?? 0) - (deltaBefore?.deltaAccepted ?? 0),
+		deltaFallbacks:
+			(deltaAfter?.deltaFallbacks ?? 0) - (deltaBefore?.deltaFallbacks ?? 0),
+		deltaReusedBodies:
+			(deltaAfter?.deltaReusedBodies ?? 0) -
+			(deltaBefore?.deltaReusedBodies ?? 0),
+		deltaLoweredBodies:
+			(deltaAfter?.deltaLoweredBodies ?? 0) -
+			(deltaBefore?.deltaLoweredBodies ?? 0),
+		widthInsertMs,
+		widthDeleteMs,
+		widthDeltaUpdates:
+			(widthAfter?.deltaUpdates ?? 0) - (widthBefore?.deltaUpdates ?? 0),
+		widthDeltaAccepted:
+			(widthAfter?.deltaAccepted ?? 0) - (widthBefore?.deltaAccepted ?? 0),
+		widthDeltaFallbacks:
+			(widthAfter?.deltaFallbacks ?? 0) - (widthBefore?.deltaFallbacks ?? 0),
+		characterTypingMedianMs: median(characterTypingTimes),
+		characterTypingTimes,
 	},
 	memory: {
 		beforeIndexBytes: beforeIndexRssBytes,

@@ -115,6 +115,11 @@ const rustSemanticStatus = ({
 		invalidationMilliseconds: runtime?.invalidationMilliseconds ?? 0,
 		dependencyRefreshMilliseconds: runtime?.dependencyRefreshMilliseconds ?? 0,
 		refreshedBodies: runtime?.refreshedBodies ?? 0,
+		deltaUpdates: runtime?.deltaUpdates ?? 0,
+		deltaAccepted: runtime?.deltaAccepted ?? 0,
+		deltaFallbacks: runtime?.deltaFallbacks ?? 0,
+		deltaReusedBodies: runtime?.deltaReusedBodies ?? 0,
+		deltaLoweredBodies: runtime?.deltaLoweredBodies ?? 0,
 		...(runtime?.workspace
 			? {
 					retainedCapacityBytes:

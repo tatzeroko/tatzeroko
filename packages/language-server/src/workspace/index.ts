@@ -74,6 +74,11 @@ export const createWorkspaceService = (
 							invalidationMilliseconds: 0,
 							dependencyRefreshMilliseconds: 0,
 							refreshedBodies: 0,
+							deltaUpdates: 0,
+							deltaAccepted: 0,
+							deltaFallbacks: 0,
+							deltaReusedBodies: 0,
+							deltaLoweredBodies: 0,
 						},
 					}
 				: {}),

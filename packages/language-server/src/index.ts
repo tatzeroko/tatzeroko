@@ -6,6 +6,7 @@ import { decorateLanguageHandlers } from "./handlers";
 import { decorateLifecycle } from "./lifecycle";
 import { decorateRequests } from "./requests";
 
+export { loadApexFactsBackend } from "./apex-facts-backend";
 export { loadRustSemanticBackend } from "./rust-semantic-backend";
 export {
 	createWorkspaceService,

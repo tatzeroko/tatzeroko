@@ -14,7 +14,8 @@ use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
     DeclarationPositions, FileItems, LoweredBodies, LoweredDeclarations, LoweredFile, MemberItem,
     MemberKey, MemberKind, TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition,
-    changed_bodies, lower_bodies_with_syntax_delta, lower_file, lower_file_with_facts,
+    changed_bodies, lower_bodies_with_syntax_delta, lower_declarations_from_tree, lower_file,
+    lower_file_with_facts,
 };
 use crate::syntax::Utf16Map;
 use crate::syntax::incremental::SyntaxDelta;
@@ -634,9 +635,20 @@ impl WorkspaceIndex {
         else {
             return self.update_file(&path, text);
         };
-        let declarations = LoweredDeclarations {
-            items: previous_items.clone(),
-            positions: previous_positions,
+        let width_changed = delta.old_utf16_range.1 - delta.old_utf16_range.0
+            != delta.new_utf16_range.1 - delta.new_utf16_range.0
+            || delta.old_range.1 - delta.old_range.0 != delta.new_range.1 - delta.new_range.0;
+        let declarations = if width_changed {
+            let (_facts, declarations) = lower_declarations_from_tree(&path, text, tree, utf16);
+            if declarations.items != previous_items {
+                return self.update_file(&path, text);
+            }
+            declarations
+        } else {
+            LoweredDeclarations {
+                items: previous_items.clone(),
+                positions: previous_positions,
+            }
         };
         let Some(bodies) = lower_bodies_with_syntax_delta(
             text,
@@ -3493,9 +3505,10 @@ mod tests {
     }
 
     #[test]
-    fn syntax_delta_falls_back_for_width_changing_body_edits() {
+    fn syntax_delta_reuses_bodies_for_width_changing_body_edits() {
         let file = "/consumer/app/Width.cls";
-        let source = "class Width { void a() { Integer x = 1; x++; } void b() {} }";
+        let source =
+            "class Width { void a() { Integer x = 1; x++; } void b() { Integer y = 2; y++; } }";
         let mut incremental = WorkspaceIndex::new(layout());
         incremental.update_file(file, source);
         let mut document = Document::open(source.to_string());
@@ -3513,12 +3526,17 @@ mod tests {
             &document.utf16,
             delta,
         );
-        assert_eq!(report.metrics.reused_bodies, 0);
-        assert_eq!(report.metrics.lowered_bodies, 0);
+        assert_eq!(report.metrics.reused_bodies, 1);
+        assert_eq!(report.metrics.lowered_bodies, 1);
 
         let mut fresh = WorkspaceIndex::new(layout());
         fresh.update_file(file, &document.text);
         assert_eq!(incremental.snapshot(), fresh.snapshot());
+        let use_offset = document.text.rfind("y++;").unwrap() as u32;
+        assert_eq!(
+            incremental.definition_at(file, use_offset),
+            fresh.definition_at(file, use_offset),
+        );
     }
 
     #[test]
