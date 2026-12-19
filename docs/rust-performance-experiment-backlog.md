@@ -241,6 +241,18 @@ with no latency regression. The smaller fflib-apex-common and apex-recipes
 corpora also completed successfully without regressions; their native edits
 were 1.93 ms and 1.64 ms respectively.
 
+## Rejected experiment: sort-and-dedup body names
+
+**Hypothesis:** replacing per-token `Vec::contains` with sort-and-dedup would
+reduce quadratic name collection during indexing.
+
+**Result:** rejected. Unconditional sort-and-dedup improved NPSP indexing from
+602 to 557 ms but regressed NebulaLogger indexing from 182 to 190 ms and its
+native semantic edit from 30.11 to 31.44 ms. A thresholded hybrid restored
+the small-body path but produced no durable improvement: NPSP native semantic
+edit was 17.25 ms before and 17.89 ms after, while NebulaLogger remained
+within noise. The existing representation was restored.
+
 ## Acceptance rule
 
 An experiment is kept only when it improves the target metric beyond
