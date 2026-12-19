@@ -52,28 +52,42 @@ const rustTypeResolver = (
 	if (!rustWorkspace) {
 		return undefined;
 	}
-	return (apexType, fromFile) =>
-		rustWorkspace
-			.resolveDeclarationTypes(normalizePath(fromFile), apexType)
-			.flatMap((resolved) => {
-				const qualifiedName = resolved.declaration.qualifiedName.map((part) =>
-					part.toLowerCase(),
-				);
-				const indexed = index
-					.typesIn(resolved.declaration.file)
-					.find((candidate) => {
-						const candidateName = [candidate.type.outer, candidate.type.name]
-							.filter((part): part is string => part !== undefined)
-							.map((part) => part.toLowerCase());
-						return (
-							candidateName.length === qualifiedName.length &&
-							candidateName.every(
-								(part, position) => part === qualifiedName[position],
-							)
-						);
-					});
-				return indexed ? [{ ...indexed, visibility: resolved.visibility }] : [];
-			});
+	return (apexType, fromFile) => {
+		let resolved: ReturnType<typeof rustWorkspace.resolveDeclarationTypes>;
+		try {
+			resolved = rustWorkspace.resolveDeclarationTypes(
+				normalizePath(fromFile),
+				apexType,
+			);
+		} catch {
+			return undefined;
+		}
+
+		const result: ReturnType<NonNullable<ApexTypeResolver>> = [];
+		for (const declaration of resolved) {
+			const qualifiedName = declaration.declaration.qualifiedName.map((part) =>
+				part.toLowerCase(),
+			);
+			const indexed = index
+				.typesIn(declaration.declaration.file)
+				.find((candidate) => {
+					const candidateName = [candidate.type.outer, candidate.type.name]
+						.filter((part): part is string => part !== undefined)
+						.map((part) => part.toLowerCase());
+					return (
+						candidateName.length === qualifiedName.length &&
+						candidateName.every(
+							(part, position) => part === qualifiedName[position],
+						)
+					);
+				});
+			if (!indexed) {
+				return undefined;
+			}
+			result.push({ ...indexed, visibility: declaration.visibility });
+		}
+		return result;
+	};
 };
 
 /**
