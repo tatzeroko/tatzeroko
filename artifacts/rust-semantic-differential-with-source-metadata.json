@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "engineRevision": "3bcaa7f2c49dd56894400b61434a5ce12728baa6",
+  "engineRevision": "23de3c037b0d93b811b353e2cfcc1df24eba6ab5",
   "engineWorkingTreeDirty": true,
   "node": "v24.22.1",
   "platform": "darwin-arm64",
@@ -14,22 +14,22 @@
       "counts": {
         "queries": 36676,
         "tsUnique": 16083,
-        "exact": 15855,
-        "tsOnly": 228,
+        "exact": 15895,
+        "tsOnly": 188,
         "rustOnly": 2,
         "different": 0,
         "tsAmbiguous": 65,
         "bothUnresolved": 20526,
         "rootCauses": {
-          "platform-or-metadata": 79,
-          "nested-type-enum-static": 143,
+          "platform-or-metadata": 68,
+          "nested-type-enum-static": 114,
           "receiver-inference-scope": 6,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
-            "platform-or-metadata": 79,
-            "nested-type-enum-static": 143,
+            "platform-or-metadata": 68,
+            "nested-type-enum-static": 114,
             "receiver-inference-scope": 6,
             "source-member-inheritance": 0
           },
@@ -1265,6 +1265,12 @@
           "offset": 20438,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 9238
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 20724,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 13904
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
@@ -4028,6 +4034,12 @@
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 6987,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "offset": 8152,
           "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
           "targetOffset": 11461
@@ -4052,15 +4064,33 @@
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 10703,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "offset": 11473,
           "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
           "targetOffset": 22243
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 12360,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "offset": 13058,
           "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
           "targetOffset": 2729
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 13425,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
@@ -4095,6 +4125,12 @@
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "offset": 18087,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
+          "targetOffset": 11461
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
+          "offset": 19244,
           "target": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
           "targetOffset": 11461
         },
@@ -4187,6 +4223,12 @@
           "offset": 10802,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_SObjects.cls",
           "targetOffset": 2374
+        },
+        {
+          "source": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
+          "offset": 11437,
+          "target": "force-app/infrastructure/apex-extensions/main/default/classes/domains/fflib_SObjects2.cls",
+          "targetOffset": 4048
         },
         {
           "source": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
@@ -12566,6 +12608,12 @@
         },
         {
           "source": "force-app/main/default/classes/ALLO_AllocationsRetrievalService.cls",
+          "offset": 10535,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
+        },
+        {
+          "source": "force-app/main/default/classes/ALLO_AllocationsRetrievalService.cls",
           "offset": 11686,
           "target": "force-app/main/default/classes/ALLO_AllocationsRetrievalService.cls",
           "targetOffset": 10917
@@ -14407,6 +14455,12 @@
           "targetOffset": 4756
         },
         {
+          "source": "force-app/main/default/classes/ALLO_ManageAllocations_CTRL.cls",
+          "offset": 17222,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 9206
+        },
+        {
           "source": "force-app/main/default/classes/ALLO_ManageAllocations_TEST.cls",
           "offset": 4243,
           "target": "force-app/main/default/classes/ALLO_ManageAllocations_CTRL.cls",
@@ -16187,6 +16241,36 @@
           "offset": 3046,
           "target": "force-app/main/default/classes/UTIL_Currency.cls",
           "targetOffset": 1821
+        },
+        {
+          "source": "force-app/main/default/classes/AllocationParent.cls",
+          "offset": 5234,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 4116
+        },
+        {
+          "source": "force-app/main/default/classes/AllocationParent.cls",
+          "offset": 5272,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 4933
+        },
+        {
+          "source": "force-app/main/default/classes/AllocationParent.cls",
+          "offset": 5310,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
+        },
+        {
+          "source": "force-app/main/default/classes/AllocationParent.cls",
+          "offset": 5345,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 6326
+        },
+        {
+          "source": "force-app/main/default/classes/AllocationParent.cls",
+          "offset": 5371,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 9206
         },
         {
           "source": "force-app/main/default/classes/AllocationParent.cls",
@@ -25262,6 +25346,12 @@
         },
         {
           "source": "force-app/main/default/classes/CAO_Constants.cls",
+          "offset": 8990,
+          "target": "force-app/main/default/classes/UTIL_Finder.cls",
+          "targetOffset": 7895
+        },
+        {
+          "source": "force-app/main/default/classes/CAO_Constants.cls",
           "offset": 9116,
           "target": "force-app/main/default/classes/UTIL_Finder.cls",
           "targetOffset": 9077
@@ -27797,6 +27887,12 @@
           "offset": 54419,
           "target": "force-app/main/default/classes/UTIL_Query.cls",
           "targetOffset": 9206
+        },
+        {
+          "source": "force-app/main/default/classes/CON_ContactMerge_CTRL.cls",
+          "offset": 56895,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
         },
         {
           "source": "force-app/main/default/classes/CON_ContactMerge_TDTM.cls",
@@ -42665,6 +42761,24 @@
           "offset": 3922,
           "target": "force-app/main/default/classes/UTIL_Permissions.cls",
           "targetOffset": 16872
+        },
+        {
+          "source": "force-app/main/default/classes/ERR_Log_CTRL.cls",
+          "offset": 4347,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7473
+        },
+        {
+          "source": "force-app/main/default/classes/ERR_Log_CTRL.cls",
+          "offset": 4395,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
+        },
+        {
+          "source": "force-app/main/default/classes/ERR_Log_CTRL.cls",
+          "offset": 4436,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 9206
         },
         {
           "source": "force-app/main/default/classes/ERR_Log_TEST.cls",
@@ -63470,6 +63584,12 @@
         },
         {
           "source": "force-app/main/default/classes/RD2_DataMigration_TEST.cls",
+          "offset": 9270,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 5299
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_DataMigration_TEST.cls",
           "offset": 29978,
           "target": "force-app/main/default/objects/npe03__Recurring_Donation__c/fields/Day_of_Month__c.field-meta.xml",
           "targetOffset": 115
@@ -63533,6 +63653,12 @@
           "offset": 56332,
           "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
           "targetOffset": 5034
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_DataMigration_TEST.cls",
+          "offset": 58344,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 6656
         },
         {
           "source": "force-app/main/default/classes/RD2_DataMigration_TEST.cls",
@@ -67760,6 +67886,12 @@
         },
         {
           "source": "force-app/main/default/classes/RD2_OpportunityService_TEST.cls",
+          "offset": 44617,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 5034
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_OpportunityService_TEST.cls",
           "offset": 47623,
           "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
           "targetOffset": 9307
@@ -68249,6 +68381,12 @@
           "offset": 9617,
           "target": "force-app/main/default/classes/UTIL_Query.cls",
           "targetOffset": 4116
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_QueryService.cls",
+          "offset": 9909,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 9206
         },
         {
           "source": "force-app/main/default/classes/RD2_QueryService.cls",
@@ -69113,6 +69251,12 @@
           "offset": 15397,
           "target": "force-app/main/default/classes/RD2_ScheduleService.cls",
           "targetOffset": 2635
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_RecurringDonationsOpp_TEST.cls",
+          "offset": 15730,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 5597
         },
         {
           "source": "force-app/main/default/classes/RD2_RecurringDonationsOpp_TEST.cls",
@@ -71498,6 +71642,12 @@
         },
         {
           "source": "force-app/main/default/classes/RD2_StatusMappingSettings_TEST.cls",
+          "offset": 4141,
+          "target": "force-app/main/default/classes/RD2_StatusMapper_TEST.cls",
+          "targetOffset": 15261
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_StatusMappingSettings_TEST.cls",
           "offset": 4509,
           "target": "force-app/main/default/classes/RD2_StatusMappingSettings_CTRL.cls",
           "targetOffset": 11567
@@ -71513,6 +71663,12 @@
           "offset": 5502,
           "target": "force-app/main/default/classes/RD2_StatusMappingSettings_CTRL.cls",
           "targetOffset": 2875
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_StatusMappingSettings_TEST.cls",
+          "offset": 5796,
+          "target": "force-app/main/default/classes/RD2_StatusMapper_TEST.cls",
+          "targetOffset": 14722
         },
         {
           "source": "force-app/main/default/classes/RD2_StatusMappingSettings_TEST.cls",
@@ -72547,6 +72703,12 @@
           "targetOffset": 3275
         },
         {
+          "source": "force-app/main/default/classes/RD2_ValidationService_TEST.cls",
+          "offset": 55974,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 6996
+        },
+        {
           "source": "force-app/main/default/classes/RD2_VisualizeScheduleController.cls",
           "offset": 3170,
           "target": "force-app/main/default/classes/RD2_Settings.cls",
@@ -72575,6 +72737,12 @@
           "offset": 6049,
           "target": "force-app/main/default/classes/RD2_ScheduleService.cls",
           "targetOffset": 30582
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_VisualizeScheduleController.cls",
+          "offset": 7120,
+          "target": "force-app/main/default/classes/RD2_VisualizeScheduleController.cls",
+          "targetOffset": 25893
         },
         {
           "source": "force-app/main/default/classes/RD2_VisualizeScheduleController.cls",
@@ -72779,6 +72947,12 @@
           "offset": 18976,
           "target": "force-app/main/default/classes/TEST_RecurringDonationBuilder.cls",
           "targetOffset": 10636
+        },
+        {
+          "source": "force-app/main/default/classes/RD2_VisualizeScheduleController_TEST.cls",
+          "offset": 19449,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 5299
         },
         {
           "source": "force-app/main/default/classes/RD2_VisualizeScheduleController_TEST.cls",
@@ -80816,6 +80990,24 @@
         },
         {
           "source": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "offset": 10480,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 6996
+        },
+        {
+          "source": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "offset": 10574,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 5299
+        },
+        {
+          "source": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "offset": 10619,
+          "target": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
+          "targetOffset": 7363
+        },
+        {
+          "source": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
           "offset": 11033,
           "target": "force-app/main/default/classes/UTIL_UnitTestData_TEST.cls",
           "targetOffset": 3536
@@ -81071,6 +81263,24 @@
           "offset": 12898,
           "target": "force-app/main/default/classes/UTIL_Query.cls",
           "targetOffset": 9206
+        },
+        {
+          "source": "force-app/main/default/classes/TEST_SObjectGateway.cls",
+          "offset": 14802,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
+        },
+        {
+          "source": "force-app/main/default/classes/TEST_SObjectGateway.cls",
+          "offset": 14890,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 9206
+        },
+        {
+          "source": "force-app/main/default/classes/TEST_SObjectGateway.cls",
+          "offset": 15440,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 7872
         },
         {
           "source": "force-app/main/default/classes/USER_InActiveUser_TDTM.cls",
@@ -84206,6 +84416,12 @@
         },
         {
           "source": "force-app/main/default/classes/UTIL_Finder_TEST.cls",
+          "offset": 11742,
+          "target": "force-app/main/default/classes/UTIL_Finder.cls",
+          "targetOffset": 7475
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_Finder_TEST.cls",
           "offset": 11997,
           "target": "force-app/main/default/classes/UTIL_OrderBy.cls",
           "targetOffset": 4951
@@ -84734,6 +84950,12 @@
         },
         {
           "source": "force-app/main/default/classes/UTIL_Http.cls",
+          "offset": 5161,
+          "target": "force-app/main/default/classes/UTIL_Http.cls",
+          "targetOffset": 8495
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_Http.cls",
           "offset": 5523,
           "target": "force-app/main/default/classes/UTIL_Http.cls",
           "targetOffset": 6061
@@ -84749,6 +84971,12 @@
           "offset": 5645,
           "target": "force-app/main/default/classes/UTIL_Http.cls",
           "targetOffset": 6125
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_Http.cls",
+          "offset": 5737,
+          "target": "force-app/main/default/classes/UTIL_Http.cls",
+          "targetOffset": 8495
         },
         {
           "source": "force-app/main/default/classes/UTIL_Http.cls",
@@ -87692,6 +87920,12 @@
         },
         {
           "source": "force-app/main/default/classes/UTIL_Query_TEST.cls",
+          "offset": 11556,
+          "target": "force-app/main/default/classes/UTIL_Query.cls",
+          "targetOffset": 9206
+        },
+        {
+          "source": "force-app/main/default/classes/UTIL_Query_TEST.cls",
           "offset": 13368,
           "target": "force-app/main/default/classes/UTIL_Query.cls",
           "targetOffset": 4515
@@ -90515,6 +90749,12 @@
           "offset": 3414,
           "target": "force-app/main/default/classes/UTIL_Finder.cls",
           "targetOffset": 8310
+        },
+        {
+          "source": "force-app/main/selector/ContactMergeSelector.cls",
+          "offset": 3532,
+          "target": "force-app/main/default/classes/UTIL_Finder.cls",
+          "targetOffset": 7895
         },
         {
           "source": "force-app/main/selector/ContactMergeSelector.cls",
@@ -96174,19 +96414,6 @@
         "tsOnly": [
           {
             "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 20724,
-            "receiver": "qf.assertIsAccessible()\n\t\t  .setEnforceFLS(true)\n\t\t  .selectField('createdby.name')\n\t\t  .selectField(Contact.LastModifiedById)\n\t\t  .selectFields(new List<SObjectField>{Contact.LastModifiedDate})\n\t\t  .setEnforceFLS(false)\n\t\t  .selectField(Contact.LastName)\n\t\t  .selectFields(new List<SObjectField>{Contact.Id})",
-            "member": "setCondition",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 13904
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/infrastructure/apex-common/test/classes/fflib_SObjectUnitOfWorkTest.cls",
             "offset": 12492,
             "receiver": "uow",
@@ -96221,84 +96448,6 @@
               {
                 "file": "force-app/infrastructure/apex-extensions/main/default/classes/domains/fflib_Ids.cls",
                 "offset": 2071
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 6987,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.lessOrEqualTo(Account.AnnualRevenue, A_NUMBER)",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 10703,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.inSet(Account.Type, new Set<String> {A_STRING, HELLO_WORLD})",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 12360,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.notInSet(Account.Id, new Set<Id> {idOne, idTwo})",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 13425,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.orCriteria()\n\t\t\t\t\t\t.equalTo(Account.Name, A_STRING)\n\t\t\t\t\t\t.equalTo(Account.Name, ANOTHER_STRING)",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
-            "offset": 19244,
-            "receiver": "new fflib_Criteria()\n\t\t\t\t\t\t.FormulaCriteria('(1 AND 2) OR (1 AND 3)')\n\t\t\t\t\t\t.equalTo(Contact.LastName, 'Ford')\n\t\t\t\t\t\t.equalTo(Contact.FirstName, 'John')\n\t\t\t\t\t\t.equalTo(Contact.Department, 'MIB')",
-            "member": "evaluate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/criteria/fflib_Criteria.cls",
-                "offset": 11461
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
-            "offset": 11437,
-            "receiver": "domain",
-            "member": "getRecords",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-extensions/main/default/classes/domains/fflib_SObjects2.cls",
-                "offset": 4048
               }
             ]
           },
@@ -96395,35 +96544,9 @@
           },
           {
             "category": "tsOnly",
-            "file": "force-app/main/default/classes/ALLO_AllocationsRetrievalService.cls",
-            "offset": 10535,
-            "receiver": "new UTIL_Query()\n                .withSelectFields(oppFields)\n                .withMultiCurrencyField()\n                .withFrom(Opportunity.getSObjectType())",
-            "member": "withWhere",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7872
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/main/default/classes/ALLO_Allocations_TEST.cls",
             "offset": 88884,
             "receiver": "getAllocationsQuery(paymentId, gauId)",
-            "member": "build",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 9206
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/ALLO_ManageAllocations_CTRL.cls",
-            "offset": 17222,
-            "receiver": "new UTIL_Query()\n            .withFrom(Allocation__c.SObjectType)\n            .withSelectFields(queryFields)\n            .withWhere(\n                'Opportunity__c = :parentId ' +\n                'OR Campaign__c = :parentId ' +\n                'OR Recurring_Donation__c = :parentId ' +\n                'OR Payment__c = :parentId '\n            )",
             "member": "build",
             "ts": [
               {
@@ -96468,71 +96591,6 @@
               {
                 "file": "force-app/main/default/classes/UTIL_Query.cls",
                 "offset": 7070
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AllocationParent.cls",
-            "offset": 5234,
-            "receiver": "soql\n            .withFrom(objectType)",
-            "member": "withSelectFields",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 4116
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AllocationParent.cls",
-            "offset": 5272,
-            "receiver": "soql\n            .withFrom(objectType)\n            .withSelectFields(fields)",
-            "member": "withMultiCurrencyField",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 4933
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AllocationParent.cls",
-            "offset": 5310,
-            "receiver": "soql\n            .withFrom(objectType)\n            .withSelectFields(fields)\n            .withMultiCurrencyField()",
-            "member": "withWhere",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7872
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AllocationParent.cls",
-            "offset": 5345,
-            "receiver": "soql\n            .withFrom(objectType)\n            .withSelectFields(fields)\n            .withMultiCurrencyField()\n            .withWhere('Id = :id')",
-            "member": "withLimit",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 6326
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/AllocationParent.cls",
-            "offset": 5371,
-            "receiver": "soql\n            .withFrom(objectType)\n            .withSelectFields(fields)\n            .withMultiCurrencyField()\n            .withWhere('Id = :id')\n            .withLimit(1)",
-            "member": "build",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 9206
               }
             ]
           },
@@ -96728,32 +96786,6 @@
               {
                 "file": "force-app/main/default/classes/UTIL_Finder.cls",
                 "offset": 5807
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/CAO_Constants.cls",
-            "offset": 8990,
-            "receiver": "new UTIL_Finder(Account.SObjectType)\n                .withWhere(new UTIL_Where.FieldExpression(Account.Name).equals(CAO_Constants.BUCKET_ACCOUNT_NAME))",
-            "member": "withLimit",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Finder.cls",
-                "offset": 7895
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/CON_ContactMerge_CTRL.cls",
-            "offset": 56895,
-            "receiver": "new UTIL_Query()\n            .withFrom(DuplicateRecordSet.sObjectType)\n            .withSelectFields(new List<String>{'Id'})",
-            "member": "withWhere",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7872
               }
             ]
           },
@@ -97071,45 +97103,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "force-app/main/default/classes/ERR_Log_CTRL.cls",
-            "offset": 4347,
-            "receiver": "new UTIL_Query()\n            .withSelectFields(new String[]{ 'Name' })",
-            "member": "withFrom",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7473
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/ERR_Log_CTRL.cls",
-            "offset": 4395,
-            "receiver": "new UTIL_Query()\n            .withSelectFields(new String[]{ 'Name' })\n            .withFrom(String.valueOf(sObjType))",
-            "member": "withWhere",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7872
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/main/default/classes/ERR_Log_CTRL.cls",
-            "offset": 4436,
-            "receiver": "new UTIL_Query()\n            .withSelectFields(new String[]{ 'Name' })\n            .withFrom(String.valueOf(sObjType))\n            .withWhere('Id = :recordId')",
-            "member": "build",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 9206
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/main/default/classes/ERR_RecordError.cls",
             "offset": 10129,
             "receiver": "UTIL_Describe",
@@ -97209,6 +97202,253 @@
               {
                 "file": "force-app/main/default/classes/Gifts.cls",
                 "offset": 1894
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GiftBatch_TEST.cls",
+            "offset": 9202,
+            "receiver": "giftBatch.gifts",
+            "member": "giftsToUpdate",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/Gifts.cls",
+                "offset": 1894
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GiftBatch_TEST.cls",
+            "offset": 9806,
+            "receiver": "giftBatch.gifts",
+            "member": "giftsToUpdate",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/Gifts.cls",
+                "offset": 1894
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GiftBatches.cls",
+            "offset": 2200,
+            "receiver": "getIdFieldValues(DataImportBatch__c.fields.Id)",
+            "member": "getIds",
+            "ts": [
+              {
+                "file": "force-app/infrastructure/apex-extensions/main/default/classes/domains/fflib_Ids.cls",
+                "offset": 2071
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GiftTemplate.cls",
+            "offset": 2443,
+            "receiver": "template.layout",
+            "member": "sections",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/GE_Template.cls",
+                "offset": 15233
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/HH_CampaignDedupeBTN_CTRL.cls",
+            "offset": 14448,
+            "receiver": "ERR_Handler",
+            "member": "processError",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/ERR_Handler.cls",
+                "offset": 14996
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/HH_OppContactRoles_TDTM.cls",
+            "offset": 19807,
+            "receiver": "hhocr",
+            "member": "run",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/HH_OppContactRoles_TDTM.cls",
+                "offset": 2602
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/InstallationNotifications.cls",
+            "offset": 5154,
+            "receiver": "getAudience(notification.Audience_Implementation__c)",
+            "member": "stringValues",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UserIds.cls",
+                "offset": 2351
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
+            "offset": 12825,
+            "receiver": "SfdoInstrumentationService.lastCallData",
+            "member": "lastValue",
+            "ts": [
+              {
+                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+                "offset": 2346
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/LVL_LevelAssign_BATCH.cls",
+            "offset": 19693,
+            "receiver": "levelsSettings",
+            "member": "LastJobStartTimeContact__c",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Levels_Settings__c/fields/LastJobStartTimeContact__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/LVL_LevelAssign_BATCH.cls",
+            "offset": 20589,
+            "receiver": "levelsSettings",
+            "member": "LastJobStartTimeAccount__c",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Levels_Settings__c/fields/LastJobStartTimeAccount__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/LVL_LevelAssign_BATCH.cls",
+            "offset": 20844,
+            "receiver": "levelsSettings",
+            "member": "LastJobStartTimeContact__c",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/Levels_Settings__c/fields/LastJobStartTimeContact__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/LVL_LevelAssign_SCHED.cls",
+            "offset": 3456,
+            "receiver": "ERR_Handler",
+            "member": "processError",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/ERR_Handler.cls",
+                "offset": 14996
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/OPP_MatchingDonationsBTN_CTRL.cls",
+            "offset": 4870,
+            "receiver": "ERR_Handler",
+            "member": "processError",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/ERR_Handler.cls",
+                "offset": 14996
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/OPP_SendAcknowledgmentBTN_CTRL.cls",
+            "offset": 8584,
+            "receiver": "ERR_ExceptionHandler",
+            "member": "beautifyExceptionMessage",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/ERR_ExceptionHandler.cls",
+                "offset": 2944
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/PMT_PaymentWizard_CTRL.cls",
+            "offset": 19527,
+            "receiver": "ERR_Handler",
+            "member": "processError",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/ERR_Handler.cls",
+                "offset": 14996
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/PS_IntegrationServiceConfig.cls",
+            "offset": 7401,
+            "receiver": "paymentServicesConfigurationSelector",
+            "member": "getConfigRecordsByName",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/PaymentServicesConfigurationSelector.cls",
+                "offset": 1850
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/PS_IntegrationServiceConfig.cls",
+            "offset": 8705,
+            "receiver": "paymentServicesConfigurationSelector",
+            "member": "getLastModifiedConfigRecord",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/PaymentServicesConfigurationSelector.cls",
+                "offset": 2121
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/RD2_CancelCommitmentService.cls",
+            "offset": 5063,
+            "receiver": "PS_CommitmentRequest",
+            "member": "buildRequest",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/PS_CommitmentRequest.cls",
+                "offset": 7930
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/RD2_ChangeLogService_TEST.cls",
+            "offset": 5900,
+            "receiver": "getRecurringDonationBuilder(getContact())\n            .withCalculateNextDonationDate()",
+            "member": "build",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/TEST_RecurringDonationBuilder.cls",
+                "offset": 20352
               }
             ]
           }
@@ -99511,22 +99751,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_QueryFactoryTest.cls",
           "queries": 60,
           "tsUnique": 37,
-          "exact": 36,
-          "tsOnly": 1,
+          "exact": 37,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 23,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -100844,22 +101084,22 @@
           "file": "force-app/infrastructure/apex-extensions/tests/classes/criteria/fflib_CriteriaTest.cls",
           "queries": 59,
           "tsUnique": 21,
-          "exact": 16,
-          "tsOnly": 5,
+          "exact": 21,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 16,
           "bothUnresolved": 22,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 5,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 5,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -100906,22 +101146,22 @@
           "file": "force-app/infrastructure/apex-extensions/tests/classes/domains/fflib_SObjects2Test.cls",
           "queries": 55,
           "tsUnique": 15,
-          "exact": 14,
-          "tsOnly": 1,
+          "exact": 15,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 38,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -103262,22 +103502,22 @@
           "file": "force-app/main/default/classes/ALLO_AllocationsRetrievalService.cls",
           "queries": 57,
           "tsUnique": 30,
-          "exact": 28,
-          "tsOnly": 2,
+          "exact": 29,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -103696,21 +103936,21 @@
           "file": "force-app/main/default/classes/ALLO_ManageAllocations_CTRL.cls",
           "queries": 60,
           "tsUnique": 18,
-          "exact": 17,
-          "tsOnly": 1,
+          "exact": 18,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 42,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -104285,22 +104525,22 @@
           "file": "force-app/main/default/classes/AllocationParent.cls",
           "queries": 57,
           "tsUnique": 8,
-          "exact": 2,
-          "tsOnly": 6,
+          "exact": 7,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 49,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 6,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 6,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -106858,22 +107098,22 @@
           "file": "force-app/main/default/classes/CAO_Constants.cls",
           "queries": 26,
           "tsUnique": 12,
-          "exact": 10,
-          "tsOnly": 2,
+          "exact": 11,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 14,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -107633,22 +107873,22 @@
           "file": "force-app/main/default/classes/CON_ContactMerge_CTRL.cls",
           "queries": 59,
           "tsUnique": 17,
-          "exact": 15,
-          "tsOnly": 2,
+          "exact": 16,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 42,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -111880,22 +112120,22 @@
           "file": "force-app/main/default/classes/ERR_Log_CTRL.cls",
           "queries": 23,
           "tsUnique": 8,
-          "exact": 3,
-          "tsOnly": 5,
+          "exact": 6,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 15,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 5,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 5,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -118576,21 +118816,21 @@
           "file": "force-app/main/default/classes/RD2_DataMigration_TEST.cls",
           "queries": 64,
           "tsUnique": 30,
-          "exact": 23,
-          "tsOnly": 7,
+          "exact": 25,
+          "tsOnly": 5,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 32,
           "rootCauses": {
-            "platform-or-metadata": 2,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 5,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 2,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 5,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -119475,21 +119715,21 @@
           "file": "force-app/main/default/classes/RD2_OpportunityService_TEST.cls",
           "queries": 64,
           "tsUnique": 23,
-          "exact": 22,
-          "tsOnly": 1,
+          "exact": 23,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 41,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -119568,21 +119808,21 @@
           "file": "force-app/main/default/classes/RD2_QueryService.cls",
           "queries": 45,
           "tsUnique": 17,
-          "exact": 16,
-          "tsOnly": 1,
+          "exact": 17,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 27,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -119723,22 +119963,22 @@
           "file": "force-app/main/default/classes/RD2_RecurringDonationsOpp_TEST.cls",
           "queries": 59,
           "tsUnique": 28,
-          "exact": 27,
-          "tsOnly": 1,
+          "exact": 28,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 31,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -120219,22 +120459,22 @@
           "file": "force-app/main/default/classes/RD2_StatusMappingSettings_TEST.cls",
           "queries": 58,
           "tsUnique": 31,
-          "exact": 26,
-          "tsOnly": 5,
+          "exact": 28,
+          "tsOnly": 3,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
             "platform-or-metadata": 1,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 1,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -120405,21 +120645,21 @@
           "file": "force-app/main/default/classes/RD2_ValidationService_TEST.cls",
           "queries": 60,
           "tsUnique": 29,
-          "exact": 26,
-          "tsOnly": 3,
+          "exact": 27,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 31,
           "rootCauses": {
-            "platform-or-metadata": 2,
+            "platform-or-metadata": 1,
             "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 2,
+              "platform-or-metadata": 1,
               "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -120436,21 +120676,21 @@
           "file": "force-app/main/default/classes/RD2_VisualizeScheduleController.cls",
           "queries": 53,
           "tsUnique": 31,
-          "exact": 30,
-          "tsOnly": 1,
+          "exact": 31,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 22,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -120467,21 +120707,21 @@
           "file": "force-app/main/default/classes/RD2_VisualizeScheduleController_TEST.cls",
           "queries": 61,
           "tsUnique": 34,
-          "exact": 32,
-          "tsOnly": 2,
+          "exact": 33,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -123939,21 +124179,21 @@
           "file": "force-app/main/default/classes/TEST_OpportunityBuilder.cls",
           "queries": 33,
           "tsUnique": 8,
-          "exact": 5,
-          "tsOnly": 3,
+          "exact": 8,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 23,
           "rootCauses": {
-            "platform-or-metadata": 3,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 3,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -124001,22 +124241,22 @@
           "file": "force-app/main/default/classes/TEST_SObjectGateway.cls",
           "queries": 33,
           "tsUnique": 17,
-          "exact": 14,
-          "tsOnly": 3,
+          "exact": 17,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 16,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -125272,22 +125512,22 @@
           "file": "force-app/main/default/classes/UTIL_Finder_TEST.cls",
           "queries": 64,
           "tsUnique": 37,
-          "exact": 35,
-          "tsOnly": 2,
+          "exact": 36,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -125427,22 +125667,22 @@
           "file": "force-app/main/default/classes/UTIL_Http.cls",
           "queries": 39,
           "tsUnique": 18,
-          "exact": 14,
-          "tsOnly": 4,
+          "exact": 16,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 21,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 4,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -126481,22 +126721,22 @@
           "file": "force-app/main/default/classes/UTIL_Query_TEST.cls",
           "queries": 44,
           "tsUnique": 23,
-          "exact": 21,
-          "tsOnly": 2,
+          "exact": 22,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 21,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -127690,22 +127930,22 @@
           "file": "force-app/main/selector/ContactMergeSelector.cls",
           "queries": 35,
           "tsUnique": 19,
-          "exact": 18,
-          "tsOnly": 1,
+          "exact": 19,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 14,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -130268,22 +130508,22 @@
       "counts": {
         "queries": 6460,
         "tsUnique": 2177,
-        "exact": 2033,
-        "tsOnly": 144,
+        "exact": 2073,
+        "tsOnly": 104,
         "rustOnly": 0,
         "different": 0,
         "tsAmbiguous": 29,
         "bothUnresolved": 4254,
         "rootCauses": {
-          "platform-or-metadata": 58,
-          "nested-type-enum-static": 83,
+          "platform-or-metadata": 33,
+          "nested-type-enum-static": 68,
           "receiver-inference-scope": 3,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
-            "platform-or-metadata": 58,
-            "nested-type-enum-static": 83,
+            "platform-or-metadata": 33,
+            "nested-type-enum-static": 68,
             "receiver-inference-scope": 3,
             "source-member-inheritance": 0
           },
@@ -135626,6 +135866,18 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
+          "offset": 1908,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
+          "offset": 1933,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
           "offset": 1954,
           "target": "nebula-logger/core/main/log-management/objects/Log__c/fields/LogRetentionDate__c.field-meta.xml",
           "targetOffset": 115
@@ -135635,6 +135887,18 @@
           "offset": 2083,
           "target": "nebula-logger/core/main/log-management/classes/LogBatchPurgeScheduler.cls",
           "targetOffset": 1609
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
+          "offset": 2534,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
+          "offset": 2559,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
@@ -136112,6 +136376,12 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogEntryHandler_Tests.cls",
+          "offset": 41946,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogEntryHandler_Tests.cls",
           "offset": 43618,
           "target": "nebula-logger/core/main/log-management/classes/LogEntryHandler.cls",
           "targetOffset": 19382
@@ -136232,6 +136502,12 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogEntryMetadataViewerController_Tests.cls",
+          "offset": 5691,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogEntryMetadataViewerController_Tests.cls",
           "offset": 5817,
           "target": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/ExceptionSourceMetadataType__c.field-meta.xml",
           "targetOffset": 115
@@ -136265,6 +136541,24 @@
           "offset": 728,
           "target": "nebula-logger/core/main/configuration/classes/LoggerConfigurationSelector.cls",
           "targetOffset": 12134
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
+          "offset": 952,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
+          "offset": 1259,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
+          "offset": 1443,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
@@ -136418,6 +136712,12 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogHandler_Tests.cls",
+          "offset": 25377,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogHandler_Tests.cls",
           "offset": 25895,
           "target": "nebula-logger/core/main/log-management/objects/Log__c/fields/Priority__c.field-meta.xml",
           "targetOffset": 115
@@ -136508,9 +136808,21 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
+          "offset": 14852,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
           "offset": 17875,
           "target": "nebula-logger/core/main/log-management/objects/Log__c/fields/ParentLog__c.field-meta.xml",
           "targetOffset": 115
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
+          "offset": 19108,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
@@ -136523,6 +136835,12 @@
           "offset": 733,
           "target": "nebula-logger/core/main/configuration/classes/LoggerConfigurationSelector.cls",
           "targetOffset": 12134
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LogMassDeleteExtension_Tests.cls",
+          "offset": 1060,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LogMassDeleteExtension_Tests.cls",
@@ -136964,6 +137282,12 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
+          "offset": 1349,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
           "offset": 1415,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 2034
@@ -136982,9 +137306,21 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
+          "offset": 2089,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
           "offset": 2137,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 6228
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
+          "offset": 2678,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
@@ -137108,6 +137444,12 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
+          "offset": 1291,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
           "offset": 1350,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 2034
@@ -137117,6 +137459,12 @@
           "offset": 1435,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerSObjectHandler.cls",
           "targetOffset": 10433
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
+          "offset": 1723,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
@@ -137132,6 +137480,12 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
+          "offset": 2401,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
           "offset": 2505,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 6228
@@ -137144,9 +137498,21 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
+          "offset": 3080,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
           "offset": 3184,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 6228
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
+          "offset": 3350,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
@@ -137156,9 +137522,21 @@
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
+          "offset": 1153,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
           "offset": 1447,
           "target": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/RecordId__c.field-meta.xml",
           "targetOffset": 115
+        },
+        {
+          "source": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
+          "offset": 1543,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
         },
         {
           "source": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
@@ -138338,6 +138716,18 @@
         },
         {
           "source": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
+          "offset": 10294,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
+          "offset": 11503,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
           "offset": 11880,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 8322
@@ -138347,6 +138737,12 @@
           "offset": 14568,
           "target": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
           "targetOffset": 9404
+        },
+        {
+          "source": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
+          "offset": 19691,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
         },
         {
           "source": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
@@ -139502,6 +139898,12 @@
         },
         {
           "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
+          "offset": 1144,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
           "offset": 2324,
           "target": "nebula-logger/core/main/configuration/objects/LoggerSettings__c/fields/IsRecordFieldStrippingEnabled__c.field-meta.xml",
           "targetOffset": 115
@@ -139517,6 +139919,24 @@
           "offset": 2796,
           "target": "nebula-logger/core/main/logger-engine/objects/LogEntryEvent__e/fields/RecordJson__c.field-meta.xml",
           "targetOffset": 115
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
+          "offset": 3433,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
+          "offset": 5732,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 33670
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
+          "offset": 6533,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
@@ -139580,6 +140000,12 @@
         },
         {
           "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventHandler_Tests_FieldMappings.cls",
+          "offset": 4508,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34036
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventHandler_Tests_FieldMappings.cls",
           "offset": 4612,
           "target": "nebula-logger/core/main/logger-engine/objects/LogEntryEvent__e/fields/LoggedById__c.field-meta.xml",
           "targetOffset": 115
@@ -139607,6 +140033,42 @@
           "offset": 5217,
           "target": "nebula-logger/core/main/logger-engine/objects/LogEntryEvent__e/fields/UserLoggingLevel__c.field-meta.xml",
           "targetOffset": 115
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
+          "offset": 1030,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
+          "offset": 1055,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
+          "offset": 1241,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
+          "offset": 1273,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
+          "offset": 1404,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 34463
+        },
+        {
+          "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
+          "offset": 1429,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
@@ -140501,6 +140963,18 @@
           "offset": 1273,
           "target": "nebula-logger/core/main/configuration/objects/LoggerSettings__c/fields/LoggingLevel__c.field-meta.xml",
           "targetOffset": 115
+        },
+        {
+          "source": "nebula-logger/extra-tests/plugins/classes/LogBatchPurger_Tests_Flow.cls",
+          "offset": 1910,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
+        },
+        {
+          "source": "nebula-logger/extra-tests/plugins/classes/LogBatchPurger_Tests_Flow.cls",
+          "offset": 2121,
+          "target": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+          "targetOffset": 35006
         },
         {
           "source": "nebula-logger/extra-tests/plugins/classes/LogBatchPurger_Tests_Flow.cls",
@@ -142460,6 +142934,12 @@
         },
         {
           "source": "nebula-logger/recipes/classes/ExampleClassWithComplexLogging.cls",
+          "offset": 2864,
+          "target": "nebula-logger/core/main/logger-engine/classes/LogEntryEventBuilder.cls",
+          "targetOffset": 7126
+        },
+        {
+          "source": "nebula-logger/recipes/classes/ExampleClassWithComplexLogging.cls",
           "offset": 2942,
           "target": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
           "targetOffset": 213742
@@ -143653,32 +144133,6 @@
           {
             "category": "tsOnly",
             "file": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
-            "offset": 1908,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
-            "offset": 1933,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
             "offset": 2327,
             "receiver": "LoggerTestConfigurator",
             "member": "setMock",
@@ -143699,32 +144153,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
-            "offset": 2534,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
-            "offset": 2559,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
               }
             ]
           },
@@ -143756,32 +144184,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogEntryHandler_Tests.cls",
-            "offset": 41946,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(logEntry).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogEntryMetadataViewerController_Tests.cls",
-            "offset": 5691,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LogEntry__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
             "offset": 882,
             "receiver": "LoggerMockDataCreator",
@@ -143790,32 +144192,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
-            "offset": 952,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
-            "offset": 1259,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(logEntry).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
               }
             ]
           },
@@ -143834,45 +144210,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
-            "offset": 1443,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerTag__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogHandler_Tests.cls",
-            "offset": 25377,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(new LogEntry__c(Log__c = log.Id, LoggingLevel__c = System.LoggingLevel.ERROR.name()))",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
-            "offset": 14852,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
             "offset": 17413,
             "receiver": "LoggerMockDataCreator",
@@ -143881,45 +144218,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
-            "offset": 19108,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LogMassDeleteExtension_Tests.cls",
-            "offset": 1060,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(log).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
-            "offset": 1349,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerScenario__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
               }
             ]
           },
@@ -143939,19 +144237,6 @@
           {
             "category": "tsOnly",
             "file": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
-            "offset": 2089,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerScenario__c.SObjectType)\n      .populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
             "offset": 2583,
             "receiver": "LoggerMockDataCreator",
             "member": "createDataBuilder",
@@ -143959,19 +144244,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
-            "offset": 2678,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerScenario__c.SObjectType)\n      .populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
               }
             ]
           },
@@ -143990,71 +144262,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
-            "offset": 1291,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerTag__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
-            "offset": 1723,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerTag__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
-            "offset": 2401,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerTag__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
-            "offset": 3080,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LoggerTag__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
-            "offset": 3350,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(new LoggerTag__c(Name = tag.Name)).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
             "offset": 1083,
             "receiver": "LoggerMockDataCreator",
@@ -144063,32 +144270,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
-            "offset": 1153,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
-            "offset": 1543,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(logEntry)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
               }
             ]
           },
@@ -144141,45 +144322,6 @@
               {
                 "file": "nebula-logger/core/main/logger-engine/classes/LoggerDataStore.cls",
                 "offset": 2825
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
-            "offset": 10294,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
-            "offset": 11503,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
-            "offset": 19691,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(new Log__c(Scenario__c = originalScenario))",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
               }
             ]
           },
@@ -144290,32 +144432,6 @@
           {
             "category": "tsOnly",
             "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
-            "offset": 1144,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.AccountBrand.SObjectType)\n      .populateMockId()\n      .populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
-            "offset": 3433,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.AccountBrand.SObjectType)\n        .populateMockId()\n        .populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
             "offset": 5672,
             "receiver": "LoggerMockDataCreator",
             "member": "createDataBuilder",
@@ -144323,32 +144439,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
-            "offset": 5732,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.AccountBrand.SObjectType)",
-            "member": "populateMockId",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 33670
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
-            "offset": 6533,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.AccountBrand.SObjectType)\n      .populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
               }
             ]
           },
@@ -144380,19 +144470,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventHandler_Tests_FieldMappings.cls",
-            "offset": 4508,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LogEntryEvent__e.SObjectType)",
-            "member": "populateAllFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34036
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
             "offset": 987,
             "receiver": "LoggerMockDataCreator",
@@ -144407,58 +144484,6 @@
           {
             "category": "tsOnly",
             "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
-            "offset": 1030,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Case.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
-            "offset": 1055,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Case.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
-            "offset": 1241,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(new EmailMessage(Subject = 'Some subject', ParentId = cas.Id))",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
-            "offset": 1273,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(new EmailMessage(Subject = 'Some subject', ParentId = cas.Id))\n      .populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
             "offset": 1359,
             "receiver": "LoggerMockDataCreator",
             "member": "createDataBuilder",
@@ -144466,32 +144491,6 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 21733
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
-            "offset": 1404,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType)",
-            "member": "populateRequiredFields",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 34463
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
-            "offset": 1429,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.Log__c.SObjectType).populateRequiredFields()",
-            "member": "getRecord",
-            "ts": [
-              {
-                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
-                "offset": 35006
               }
             ]
           },
@@ -144523,14 +144522,495 @@
           },
           {
             "category": "tsOnly",
-            "file": "nebula-logger/extra-tests/plugins/classes/LogBatchPurger_Tests_Flow.cls",
-            "offset": 1910,
-            "receiver": "LoggerMockDataCreator.createDataBuilder(logEntry).populateRequiredFields()",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogBatchApexErrorEventHandler.cls",
+            "offset": 2699,
+            "receiver": "LoggerParameter",
+            "member": "matchOnPrefix",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/classes/LoggerParameter.cls",
+                "offset": 43332
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogBatchApexErrorEventHandler_Tests.cls",
+            "offset": 1422,
+            "receiver": "Logger",
+            "member": "getUserSettings",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 15109
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogBatchApexErrorEventHandler_Tests.cls",
+            "offset": 2778,
+            "receiver": "log",
+            "member": "LogEntries__r",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/Log__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogBatchApexErrorEventHandler_Tests.cls",
+            "offset": 3119,
+            "receiver": "log",
+            "member": "LogEntries__r",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/Log__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler.cls",
+            "offset": 2111,
+            "receiver": "flowLogEntry",
+            "member": "timestamp",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/FlowLogger.cls",
+                "offset": 3327
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler.cls",
+            "offset": 2208,
+            "receiver": "flowLogEntry",
+            "member": "addToLoggerBuffer",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/FlowLogger.cls",
+                "offset": 3671
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler_Tests.cls",
+            "offset": 1794,
+            "receiver": "Log__r",
+            "member": "LoggedByUsername__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/Log__c/fields/LoggedByUsername__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler_Tests.cls",
+            "offset": 1898,
+            "receiver": "Log__r",
+            "member": "LoginHistoryId__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/Log__c/fields/LoginHistoryId__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler_Tests.cls",
+            "offset": 1994,
+            "receiver": "Log__r",
+            "member": "LogoutUrl__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/Log__c/fields/LogoutUrl__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler_Tests.cls",
+            "offset": 2081,
+            "receiver": "Log__r",
+            "member": "ProfileName__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/Log__c/fields/ProfileName__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler_Tests.cls",
+            "offset": 2181,
+            "receiver": "Log__r",
+            "member": "SessionType__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/Log__c/fields/SessionType__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/classes/LogFlowExecutionErrorEventHandler_Tests.cls",
+            "offset": 2270,
+            "receiver": "Log__r",
+            "member": "TimeZoneName__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/Log__c/fields/TimeZoneName__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/triggers/LogBatchApexErrorEventTrigger.trigger",
+            "offset": 504,
+            "receiver": "LoggerSObjectHandler",
+            "member": "getHandler",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/LoggerSObjectHandler.cls",
+                "offset": 3252
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/async-failure-additions/plugin/triggers/LogBatchApexErrorEventTrigger.trigger",
+            "offset": 592,
+            "receiver": "LoggerSObjectHandler.getHandler(Schema.BatchApexErrorEvent.SObjectType, new LogBatchApexErrorEventHandler())",
+            "member": "execute",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/LoggerSObjectHandler.cls",
+                "offset": 5139
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchiveBuilder_Tests.cls",
+            "offset": 2545,
+            "receiver": "LoggerMockDataCreator",
+            "member": "setReadOnlyField",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 26893
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 990,
+            "receiver": "LoggerParameter",
+            "member": "getString",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/classes/LoggerParameter.cls",
+                "offset": 42009
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 2341,
+            "receiver": "input",
+            "member": "sobjectType",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/classes/LoggerBatchableContext.cls",
+                "offset": 752
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 2405,
+            "receiver": "input",
+            "member": "sobjectType",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/classes/LoggerBatchableContext.cls",
+                "offset": 752
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 2974,
+            "receiver": "input",
+            "member": "sobjectType",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/classes/LoggerBatchableContext.cls",
+                "offset": 752
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 4712,
+            "receiver": "Logger.getUserSettings()",
+            "member": "DefaultSaveMethod__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/objects/LoggerSettings__c/fields/DefaultSaveMethod__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 5223,
+            "receiver": "Logger",
+            "member": "getUserSettings",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 15109
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin.cls",
+            "offset": 8468,
+            "receiver": "Logger.getUserSettings()",
+            "member": "DefaultSaveMethod__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/objects/LoggerSettings__c/fields/DefaultSaveMethod__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 2101,
+            "receiver": "log",
+            "member": "LogEntries__r",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/Log__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 2898,
+            "receiver": "logToArchive",
+            "member": "LogEntries__r",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/Log__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 3207,
+            "receiver": "logToSkip",
+            "member": "LogEntries__r",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/log-management/objects/LogEntry__c/fields/Log__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 5507,
+            "receiver": "Logger",
+            "member": "getUserSettings",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 15109
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 5720,
+            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LogEntryEvent__e.SObjectType)",
+            "member": "populateRequiredFields",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 34463
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 6555,
+            "receiver": "Logger",
+            "member": "getUserSettings",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 15109
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 6771,
+            "receiver": "Logger",
+            "member": "getUserSettings",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 15109
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 9366,
+            "receiver": "Logger.getUserSettings()",
+            "member": "DefaultSaveMethod__c",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/configuration/objects/LoggerSettings__c/fields/DefaultSaveMethod__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/big-object-archiving/plugin/classes/LogEntryArchivePlugin_Tests.cls",
+            "offset": 10734,
+            "receiver": "LoggerTestConfigurator",
+            "member": "setMock",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/log-management/utilities/LoggerTestConfigurator.cls",
+                "offset": 3595
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 1216,
+            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LogEntry__c.SObjectType).populateRequiredFields()",
             "member": "getRecord",
             "ts": [
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 35006
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 1443,
+            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LogEntry__c.SObjectType)\n      .populateRequiredFields()",
+            "member": "getRecord",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 35006
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 2556,
+            "receiver": "LoggerMockDataCreator.createDataBuilder(Schema.LogEntry__c.SObjectType)",
+            "member": "populateRequiredFields",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 34463
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 6646,
+            "receiver": "LoggerMockDataCreator",
+            "member": "createDataBuilder",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 21733
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 7726,
+            "receiver": "LoggerMockDataCreator",
+            "member": "createDataBuilder",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 21733
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 7939,
+            "receiver": "LoggerMockDataCreator",
+            "member": "createDataBuilder",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 21733
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "nebula-logger/plugins/log-retention-rules/plugin/classes/LogRetentionFilter_Tests.cls",
+            "offset": 9071,
+            "receiver": "LoggerMockDataCreator",
+            "member": "createDataBuilder",
+            "ts": [
+              {
+                "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
+                "offset": 21733
               }
             ]
           }
@@ -148244,21 +148724,21 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogBatchPurgeScheduler_Tests.cls",
           "queries": 60,
           "tsUnique": 21,
-          "exact": 13,
-          "tsOnly": 8,
+          "exact": 17,
+          "tsOnly": 4,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 39,
           "rootCauses": {
-            "platform-or-metadata": 4,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 4,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 4,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 4,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -148399,22 +148879,22 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogEntryHandler_Tests.cls",
           "queries": 64,
           "tsUnique": 16,
-          "exact": 15,
-          "tsOnly": 1,
+          "exact": 16,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 48,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -148430,21 +148910,21 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogEntryMetadataViewerController_Tests.cls",
           "queries": 50,
           "tsUnique": 16,
-          "exact": 15,
-          "tsOnly": 1,
+          "exact": 16,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 34,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -148461,22 +148941,22 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogEntryTagHandler_Tests.cls",
           "queries": 58,
           "tsUnique": 20,
-          "exact": 15,
-          "tsOnly": 5,
+          "exact": 18,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 37,
           "rootCauses": {
-            "platform-or-metadata": 2,
-            "nested-type-enum-static": 3,
+            "platform-or-metadata": 0,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 2,
-              "nested-type-enum-static": 3,
+              "platform-or-metadata": 0,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -148492,21 +148972,21 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogHandler_Tests.cls",
           "queries": 64,
           "tsUnique": 17,
-          "exact": 16,
-          "tsOnly": 1,
+          "exact": 17,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 47,
           "rootCauses": {
-            "platform-or-metadata": 1,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -148523,21 +149003,21 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogManagementDataSelector_Tests.cls",
           "queries": 58,
           "tsUnique": 15,
-          "exact": 12,
-          "tsOnly": 3,
+          "exact": 14,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 43,
           "rootCauses": {
-            "platform-or-metadata": 2,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 2,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -148554,22 +149034,22 @@
           "file": "nebula-logger/core/tests/log-management/classes/LogMassDeleteExtension_Tests.cls",
           "queries": 36,
           "tsUnique": 3,
-          "exact": 2,
-          "tsOnly": 1,
+          "exact": 3,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 32,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -148740,21 +149220,21 @@
           "file": "nebula-logger/core/tests/log-management/classes/LoggerScenarioHandler_Tests.cls",
           "queries": 37,
           "tsUnique": 14,
-          "exact": 9,
-          "tsOnly": 5,
+          "exact": 12,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 23,
           "rootCauses": {
-            "platform-or-metadata": 3,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 3,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -148802,21 +149282,21 @@
           "file": "nebula-logger/core/tests/log-management/classes/LoggerTagHandler_Tests.cls",
           "queries": 48,
           "tsUnique": 15,
-          "exact": 10,
-          "tsOnly": 5,
+          "exact": 15,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 33,
           "rootCauses": {
-            "platform-or-metadata": 5,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 5,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -148833,22 +149313,22 @@
           "file": "nebula-logger/core/tests/log-management/classes/RelatedLogEntriesController_Tests.cls",
           "queries": 41,
           "tsUnique": 14,
-          "exact": 11,
-          "tsOnly": 3,
+          "exact": 13,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 27,
           "rootCauses": {
-            "platform-or-metadata": 1,
-            "nested-type-enum-static": 2,
+            "platform-or-metadata": 0,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
-              "nested-type-enum-static": 2,
+              "platform-or-metadata": 0,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -149143,21 +149623,21 @@
           "file": "nebula-logger/core/tests/logger-engine/classes/LoggerDataStore_Tests.cls",
           "queries": 62,
           "tsUnique": 18,
-          "exact": 12,
-          "tsOnly": 6,
+          "exact": 15,
+          "tsOnly": 3,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 43,
           "rootCauses": {
-            "platform-or-metadata": 3,
+            "platform-or-metadata": 0,
             "nested-type-enum-static": 3,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 3,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 3,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -149608,22 +150088,22 @@
           "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventBuilder_Tests_Security.cls",
           "queries": 62,
           "tsUnique": 9,
-          "exact": 4,
-          "tsOnly": 5,
+          "exact": 8,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 52,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 5,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 5,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -149639,22 +150119,22 @@
           "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryEventHandler_Tests_FieldMappings.cls",
           "queries": 47,
           "tsUnique": 17,
-          "exact": 14,
-          "tsOnly": 3,
+          "exact": 15,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 29,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -149670,22 +150150,22 @@
           "file": "nebula-logger/extra-tests/integration-tests/classes/LogEntryHandler_Tests_EmailMessage.cls",
           "queries": 32,
           "tsUnique": 11,
-          "exact": 3,
-          "tsOnly": 8,
+          "exact": 9,
+          "tsOnly": 2,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 20,
           "rootCauses": {
-            "platform-or-metadata": 2,
-            "nested-type-enum-static": 6,
+            "platform-or-metadata": 0,
+            "nested-type-enum-static": 2,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 2,
-              "nested-type-enum-static": 6,
+              "platform-or-metadata": 0,
+              "nested-type-enum-static": 2,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -150104,22 +150584,22 @@
           "file": "nebula-logger/extra-tests/plugins/classes/LogBatchPurger_Tests_Flow.cls",
           "queries": 46,
           "tsUnique": 17,
-          "exact": 15,
-          "tsOnly": 2,
+          "exact": 17,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 27,
           "rootCauses": {
-            "platform-or-metadata": 1,
-            "nested-type-enum-static": 1,
+            "platform-or-metadata": 0,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 1,
-              "nested-type-enum-static": 1,
+              "platform-or-metadata": 0,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -150879,22 +151359,22 @@
           "file": "nebula-logger/recipes/classes/ExampleClassWithComplexLogging.cls",
           "queries": 56,
           "tsUnique": 16,
-          "exact": 14,
-          "tsOnly": 2,
+          "exact": 15,
+          "tsOnly": 1,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 38,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
@@ -151008,22 +151488,22 @@
       "counts": {
         "queries": 1021,
         "tsUnique": 342,
-        "exact": 335,
-        "tsOnly": 7,
+        "exact": 337,
+        "tsOnly": 5,
         "rustOnly": 0,
         "different": 0,
         "tsAmbiguous": 1,
         "bothUnresolved": 678,
         "rootCauses": {
           "platform-or-metadata": 1,
-          "nested-type-enum-static": 6,
+          "nested-type-enum-static": 4,
           "receiver-inference-scope": 0,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
             "platform-or-metadata": 1,
-            "nested-type-enum-static": 6,
+            "nested-type-enum-static": 4,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -152190,6 +152670,12 @@
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 17380,
+          "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 17730
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
           "offset": 17906,
           "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 18969
@@ -152205,6 +152691,12 @@
           "offset": 19040,
           "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
           "targetOffset": 17730
+        },
+        {
+          "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
+          "offset": 20138,
+          "target": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
+          "targetOffset": 14559
         },
         {
           "source": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
@@ -153951,32 +154443,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 17380,
-            "receiver": "qf.subselectQuery(Task.SObjectType, true).selectField('Id').selectField('Subject')",
-            "member": "setCondition",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 17730
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
-            "offset": 20138,
-            "receiver": "qf.assertIsAccessible()\n\t\t  .setEnforceFLS(true)\n\t\t  .selectField('createdby.name')\n\t\t  .selectField(Contact.LastModifiedById)\n\t\t  .selectFields(new List<SObjectField>{Contact.LastModifiedDate})\n\t\t  .setEnforceFLS(false)\n\t\t  .selectField(Contact.LastName)\n\t\t  .selectFields(new List<SObjectField>{Contact.Id})\n\t\t  .setCondition( 'name like \\'%test%\\'' )\n\t\t  .setEnforceFLS(true)",
-            "member": "selectFields",
-            "ts": [
-              {
-                "file": "sfdx-source/apex-common/main/classes/fflib_QueryFactory.cls",
-                "offset": 14559
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "sfdx-source/apex-common/test/classes/fflib_SObjectDescribeTest.cls",
             "offset": 10017,
             "receiver": "fflib_SObjectDescribe",
@@ -155180,22 +155646,22 @@
           "file": "sfdx-source/apex-common/test/classes/fflib_QueryFactoryTest.cls",
           "queries": 64,
           "tsUnique": 35,
-          "exact": 33,
-          "tsOnly": 2,
+          "exact": 35,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 28,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
