@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "engineRevision": "e6720c611edab35425f38053932fc88a30a1ab3d",
+  "engineRevision": "3bcaa7f2c49dd56894400b61434a5ce12728baa6",
   "engineWorkingTreeDirty": true,
   "node": "v24.22.1",
   "platform": "darwin-arm64",
@@ -14,22 +14,22 @@
       "counts": {
         "queries": 36676,
         "tsUnique": 16083,
-        "exact": 15852,
-        "tsOnly": 231,
+        "exact": 15855,
+        "tsOnly": 228,
         "rustOnly": 2,
         "different": 0,
         "tsAmbiguous": 65,
         "bothUnresolved": 20526,
         "rootCauses": {
           "platform-or-metadata": 79,
-          "nested-type-enum-static": 146,
+          "nested-type-enum-static": 143,
           "receiver-inference-scope": 6,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
             "platform-or-metadata": 79,
-            "nested-type-enum-static": 146,
+            "nested-type-enum-static": 143,
             "receiver-inference-scope": 6,
             "source-member-inheritance": 0
           },
@@ -1985,6 +1985,24 @@
           "offset": 10958,
           "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
           "targetOffset": 6723
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 11422,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 6162
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 11650,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 7333
+        },
+        {
+          "source": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
+          "offset": 11881,
+          "target": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
+          "targetOffset": 8534
         },
         {
           "source": "force-app/infrastructure/apex-common/test/classes/fflib_StringBuilderTest.cls",
@@ -96182,45 +96200,6 @@
           },
           {
             "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 11422,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkInsert",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 6162
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 11650,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkRead",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 7333
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
-            "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
-            "offset": 11881,
-            "receiver": "fflib_SecurityUtils",
-            "member": "checkUpdate",
-            "ts": [
-              {
-                "file": "force-app/infrastructure/apex-common/main/classes/fflib_SecurityUtils.cls",
-                "offset": 8534
-              }
-            ]
-          },
-          {
-            "category": "tsOnly",
             "file": "force-app/infrastructure/apex-extensions/main/application/dynamic/classes/fflib_DynamicSelectorFactory.cls",
             "offset": 3279,
             "receiver": "newInstance(sObjectType)",
@@ -97191,6 +97170,45 @@
               {
                 "file": "force-app/main/default/classes/ERR_Handler.cls",
                 "offset": 14996
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GE_GiftEntryController.cls",
+            "offset": 17918,
+            "receiver": "ERR_ExceptionData",
+            "member": "createExceptionWrapperJSONString",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/ERR_ExceptionData.cls",
+                "offset": 4696
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GS_ChecklistSetup.cls",
+            "offset": 7712,
+            "receiver": "section",
+            "member": "GetStartedChecklistItems__r",
+            "ts": [
+              {
+                "file": "force-app/main/default/objects/GetStartedChecklistItem__mdt/fields/GS_Checklist_Section__c.field-meta.xml",
+                "offset": 115
+              }
+            ]
+          },
+          {
+            "category": "tsOnly",
+            "file": "force-app/main/default/classes/GiftBatch_TEST.cls",
+            "offset": 7752,
+            "receiver": "giftBatch.gifts",
+            "member": "giftsToUpdate",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/Gifts.cls",
+                "offset": 1894
               }
             ]
           }
@@ -99679,22 +99697,22 @@
           "file": "force-app/infrastructure/apex-common/test/classes/fflib_SecurityUtilsTest.cls",
           "queries": 52,
           "tsUnique": 22,
-          "exact": 19,
-          "tsOnly": 3,
+          "exact": 22,
+          "tsOnly": 0,
           "rustOnly": 0,
           "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 30,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
           "rootCausesByCategory": {
             "tsOnly": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
