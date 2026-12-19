@@ -7,6 +7,69 @@ describe.each<BackendKind>([
 	"native",
 	"wasm",
 ])("the %s semantic workspace", (kind) => {
+	it("projects importable Apex methods from the shared semantic model", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace", {
+			projects: [
+				{
+					root: "/consumer",
+					units: [
+						{
+							root: "/consumer/app",
+							packageName: "App",
+							dependencies: [{ name: "Core" }],
+						},
+					],
+				},
+				{
+					root: "/provider",
+					namespace: "acme",
+					units: [
+						{ root: "/provider/core", packageName: "Core", dependencies: [] },
+					],
+				},
+			],
+		});
+		try {
+			workspace.updateFile(
+				"/provider/core/Ctrl.cls",
+				"global class Ctrl { @AuraEnabled global static String hello(Integer value) { return ''; } }",
+			);
+			expect(workspace.importableMethods("/consumer")).toEqual([
+				expect.objectContaining({
+					module: "@salesforce/apex/acme.Ctrl.hello",
+					owner: expect.objectContaining({ name: "Ctrl" }),
+					method: expect.objectContaining({
+						name: "hello",
+						type: "String",
+					}),
+				}),
+			]);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("projects resolved declaration types without exposing Rust identities", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/Shared.cls";
+		try {
+			workspace.updateFile(path, "public class Shared {}");
+			expect(workspace.resolveDeclarationTypes(path, "Shared")).toEqual([
+				expect.objectContaining({
+					visibility: "own",
+					declaration: expect.objectContaining({
+						file: path,
+						name: "Shared",
+					}),
+				}),
+			]);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("uses the host-scanned package layout for dependency visibility", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace", {

@@ -112,6 +112,56 @@ pub struct TypeResolution {
     pub visibility: Visibility,
 }
 
+/// A disposable declaration projection for host-side typing emission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarationType {
+    /// Stable source identity.
+    pub key: TypeKey,
+    /// Original type spelling.
+    pub name: String,
+    /// Declaration category.
+    pub kind: TypeKind,
+    /// Declaration modifiers.
+    pub modifiers: Vec<String>,
+    /// Supertypes as written.
+    pub super_types: Vec<TypeRef>,
+    /// Members in source order.
+    pub members: Vec<MemberItem>,
+}
+
+impl From<&TypeItem> for DeclarationType {
+    fn from(item: &TypeItem) -> Self {
+        Self {
+            key: item.key.clone(),
+            name: item.name.clone(),
+            kind: item.kind,
+            modifiers: item.modifiers.clone(),
+            super_types: item.super_types.clone(),
+            members: item.members.clone(),
+        }
+    }
+}
+
+/// One Apex method exposed to a project's generated import modules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportableMethod {
+    /// Generated module name.
+    pub module: String,
+    /// The declaring type.
+    pub owner: DeclarationType,
+    /// The exposed method signature.
+    pub method: MemberItem,
+}
+
+/// A projected type and the visibility through which the caller sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedDeclarationType {
+    /// The resolved declaration.
+    pub declaration: DeclarationType,
+    /// Visibility from the requesting file.
+    pub visibility: Visibility,
+}
+
 /// A member found on a type or one of its resolvable ancestors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberResolution {
@@ -1386,6 +1436,134 @@ impl WorkspaceIndex {
     #[must_use]
     pub fn type_item(&self, id: TypeId) -> Option<&TypeItem> {
         self.type_record(id).map(|record| &record.item)
+    }
+
+    /// Projects the Apex methods importable by components in one project.
+    ///
+    /// The returned values are clones of the authoritative semantic records
+    /// and are not retained by the workspace.
+    #[must_use]
+    pub fn importable_methods(&self, project_root: &str) -> Vec<ImportableMethod> {
+        let Some((target_index, target_project)) = self
+            .layout
+            .projects
+            .iter()
+            .enumerate()
+            .find(|(_, project)| project.root == normalize_path(project_root))
+        else {
+            return Vec::new();
+        };
+
+        let mut methods = HashMap::<String, (bool, ImportableMethod)>::new();
+        let mut ambiguous = HashSet::new();
+        for record in self.types.iter().filter_map(Option::as_ref) {
+            let item = &record.item;
+            if item.kind != TypeKind::Class || item.key.qualified_name.len() != 1 {
+                continue;
+            }
+            let (Some(owner_project), owner_unit) = self.ownership(&record.file) else {
+                continue;
+            };
+            let is_own = owner_project.root == target_project.root;
+            let same_namespace_reachable = !is_own
+                && owner_project
+                    .namespace
+                    .eq_ignore_ascii_case(&target_project.namespace)
+                && target_project
+                    .units
+                    .iter()
+                    .enumerate()
+                    .any(|(unit_index, _)| {
+                        unit_reaches(
+                            &self.layout,
+                            (target_index, unit_index),
+                            owner_unit.unwrap_or((usize::MAX, usize::MAX)),
+                        )
+                    });
+            let prefix = if is_own || same_namespace_reachable {
+                Some(String::new())
+            } else if !owner_project.namespace.is_empty()
+                && item.modifiers.iter().any(|modifier| modifier == "global")
+            {
+                Some(format!("{}.", owner_project.namespace))
+            } else {
+                None
+            };
+            let Some(prefix) = prefix else {
+                continue;
+            };
+
+            for member in item.members.iter().filter(|member| {
+                member.key.kind == MemberKind::Method
+                    && member.modifiers.iter().any(|modifier| modifier == "static")
+                    && !member
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier == "private" || modifier == "protected")
+                    && (prefix.is_empty()
+                        || member.modifiers.iter().any(|modifier| modifier == "global"))
+                    && member
+                        .annotations
+                        .iter()
+                        .any(|(name, _)| name.eq_ignore_ascii_case("auraenabled"))
+            }) {
+                let module = format!("@salesforce/apex/{}{}.{}", prefix, item.name, member.name);
+                let candidate = ImportableMethod {
+                    module: module.clone(),
+                    owner: DeclarationType::from(item),
+                    method: member.clone(),
+                };
+                match methods.get(&module) {
+                    None => {
+                        methods.insert(module, (is_own, candidate));
+                    }
+                    Some((existing_own, _)) if is_own && !existing_own => {
+                        methods.insert(module.clone(), (true, candidate));
+                        ambiguous.remove(&module);
+                    }
+                    Some((existing_own, _)) if *existing_own == is_own => {
+                        ambiguous.insert(module);
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+
+        let mut result: Vec<_> = methods
+            .into_iter()
+            .filter_map(|(module, (_, method))| (!ambiguous.contains(&module)).then_some(method))
+            .collect();
+        result.sort_by(|left, right| left.module.cmp(&right.module));
+        result
+    }
+
+    /// Resolves a type for declaration emission without exposing workspace IDs.
+    #[must_use]
+    pub fn resolve_declaration_types(
+        &self,
+        from_file: &str,
+        reference: &str,
+    ) -> Vec<ResolvedDeclarationType> {
+        let mut reference = reference
+            .chars()
+            .filter(|character| !character.is_ascii_whitespace())
+            .collect::<String>();
+        if let Some(open) = reference.find('<') {
+            reference.truncate(open);
+        }
+        while reference.ends_with("[]") {
+            reference.truncate(reference.len() - 2);
+        }
+        self.resolve_type(from_file, None, &reference)
+            .into_iter()
+            .filter_map(|resolution| {
+                self.type_item(resolution.id)
+                    .map(|item| ResolvedDeclarationType {
+                        declaration: DeclarationType::from(item),
+                        visibility: resolution.visibility,
+                    })
+            })
+            .collect()
     }
 
     /// Number of active files.
@@ -2797,6 +2975,41 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn projects_importable_aura_methods_without_retaining_a_second_index() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_file(
+            "/provider/core/Ctrl.cls",
+            "global class Ctrl { @AuraEnabled global static String hello(Integer value) { return ''; } }",
+        );
+
+        let methods = index.importable_methods("/consumer");
+
+        assert_eq!(methods.len(), 1);
+        assert_eq!(methods[0].module, "@salesforce/apex/Ctrl.hello");
+        assert_eq!(methods[0].owner.key.file, "/provider/core/Ctrl.cls");
+        assert_eq!(methods[0].method.name, "hello");
+        assert_eq!(methods[0].method.params[0].1.written, "Integer");
+    }
+
+    #[test]
+    fn projects_resolved_declaration_types_without_exposing_type_ids() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_file(
+            "/provider/core/Shared.cls",
+            "public class Shared { public String value; }",
+        );
+
+        let resolved = index.resolve_declaration_types("/consumer/app/Client.cls", "Shared");
+
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(
+            resolved[0].declaration.key.file,
+            "/provider/core/Shared.cls"
+        );
+        assert_eq!(resolved[0].visibility, Visibility::Declared);
     }
 
     #[test]

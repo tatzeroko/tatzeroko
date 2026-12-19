@@ -6,9 +6,11 @@
 use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
+use tatzeroko_core::semantic::{MemberItem, MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
-    DependencySpec, MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit,
-    ProjectSpec, UpdateKind, WorkspaceIndex, WorkspaceLayout,
+    DependencySpec, ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject,
+    PackageUnit, ProjectSpec, ResolvedDeclarationType, UpdateKind, Visibility, WorkspaceIndex,
+    WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -845,6 +847,59 @@ struct DependencyInput {
     version_id: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationParam {
+    name: String,
+    #[serde(rename = "type")]
+    type_name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationMember {
+    kind: String,
+    name: String,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    type_name: Option<String>,
+    params: Vec<DeclarationParam>,
+    modifiers: Vec<String>,
+    annotations: Vec<DeclarationAnnotation>,
+}
+
+#[derive(Serialize)]
+struct DeclarationAnnotation {
+    name: String,
+    args: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeclarationType {
+    file: String,
+    qualified_name: Vec<String>,
+    name: String,
+    kind: String,
+    modifiers: Vec<String>,
+    super_types: Vec<String>,
+    members: Vec<DeclarationMember>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectedImportableMethod {
+    module: String,
+    owner: DeclarationType,
+    method: DeclarationMember,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectedResolvedDeclarationType {
+    declaration: DeclarationType,
+    visibility: String,
+}
+
 impl From<WorkspaceLayoutInput> for WorkspaceLayout {
     fn from(input: WorkspaceLayoutInput) -> Self {
         Self {
@@ -880,6 +935,77 @@ impl From<WorkspaceLayoutInput> for WorkspaceLayout {
     }
 }
 
+fn projected_member(member: MemberItem) -> DeclarationMember {
+    DeclarationMember {
+        kind: match member.key.kind {
+            MemberKind::Method => "method",
+            MemberKind::Constructor => "constructor",
+            MemberKind::Field => "field",
+            MemberKind::Property => "property",
+            MemberKind::EnumValue => "enumValue",
+        }
+        .to_owned(),
+        name: member.name,
+        type_name: member.value_type.map(|value| value.written),
+        params: member
+            .params
+            .into_iter()
+            .map(|(name, value)| DeclarationParam {
+                name,
+                type_name: value.written,
+            })
+            .collect(),
+        modifiers: member.modifiers,
+        annotations: member
+            .annotations
+            .into_iter()
+            .map(|(name, args)| DeclarationAnnotation { name, args })
+            .collect(),
+    }
+}
+
+fn projected_type(item: tatzeroko_core::semantic_db::DeclarationType) -> DeclarationType {
+    DeclarationType {
+        file: item.key.file,
+        qualified_name: item.key.qualified_name,
+        name: item.name,
+        kind: match item.kind {
+            TypeKind::Class => "class",
+            TypeKind::Interface => "interface",
+            TypeKind::Enum => "enum",
+            TypeKind::Trigger => "trigger",
+        }
+        .to_owned(),
+        modifiers: item.modifiers,
+        super_types: item
+            .super_types
+            .into_iter()
+            .map(|value| value.written)
+            .collect(),
+        members: item.members.into_iter().map(projected_member).collect(),
+    }
+}
+
+fn projected_importable(method: ImportableMethod) -> ProjectedImportableMethod {
+    ProjectedImportableMethod {
+        module: method.module,
+        owner: projected_type(method.owner),
+        method: projected_member(method.method),
+    }
+}
+
+fn projected_resolved(resolved: ResolvedDeclarationType) -> ProjectedResolvedDeclarationType {
+    ProjectedResolvedDeclarationType {
+        declaration: projected_type(resolved.declaration),
+        visibility: match resolved.visibility {
+            Visibility::Own => "own",
+            Visibility::Declared => "declared",
+            Visibility::Undeclared => "undeclared",
+        }
+        .to_owned(),
+    }
+}
+
 #[wasm_bindgen]
 impl SemanticWorkspace {
     /// Creates an index scoped to one Salesforce project root.
@@ -910,6 +1036,46 @@ impl SemanticWorkspace {
             .map_err(|error| JsError::new(&format!("invalid workspace layout: {error}")))?;
         self.index.set_layout(input.into());
         Ok(())
+    }
+
+    /// Returns an ephemeral projection of Apex methods importable by a project.
+    ///
+    /// # Errors
+    ///
+    /// When the projection cannot be serialized.
+    #[wasm_bindgen(js_name = importableMethods)]
+    pub fn importable_methods(&self, project_root: &str) -> Result<String, JsError> {
+        serde_json::to_string(
+            &self
+                .index
+                .importable_methods(project_root)
+                .into_iter()
+                .map(projected_importable)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Resolves declaration types as an ephemeral host-facing projection.
+    ///
+    /// # Errors
+    ///
+    /// When the projection cannot be serialized.
+    #[wasm_bindgen(js_name = resolveDeclarationTypes)]
+    pub fn resolve_declaration_types(
+        &self,
+        path: &str,
+        reference: &str,
+    ) -> Result<String, JsError> {
+        serde_json::to_string(
+            &self
+                .index
+                .resolve_declaration_types(path, reference)
+                .into_iter()
+                .map(projected_resolved)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Replaces or adds one Apex source file.

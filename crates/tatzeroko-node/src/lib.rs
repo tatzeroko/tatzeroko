@@ -9,9 +9,11 @@ use napi_derive::napi;
 use serde::Deserialize;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
+use tatzeroko_core::semantic::{MemberItem, MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
-    DefinitionLocation, DependencySpec, MetadataChildRelationship, MetadataField, MetadataObject,
-    PackageUnit, ProjectSpec, ReferenceLocation, SourceHover, UpdateKind, UpdateReport,
+    DeclarationType, DefinitionLocation, DependencySpec, ImportableMethod,
+    MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
+    ReferenceLocation, ResolvedDeclarationType, SourceHover, UpdateKind, UpdateReport,
     WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
@@ -881,6 +883,74 @@ pub struct JsSoqlResolution {
     pub hover: Option<String>,
 }
 
+#[napi(object)]
+/// A projected Apex parameter.
+pub struct JsDeclarationParam {
+    /// Parameter name.
+    pub name: String,
+    /// Apex type spelling.
+    #[napi(js_name = "type")]
+    pub type_name: String,
+}
+
+#[napi(object)]
+/// A projected Apex member.
+pub struct JsDeclarationMember {
+    /// Member category.
+    pub kind: String,
+    /// Member name.
+    pub name: String,
+    /// Declared result or field type.
+    #[napi(js_name = "type")]
+    pub type_name: Option<String>,
+    /// Parameters in declaration order.
+    pub params: Vec<JsDeclarationParam>,
+    /// Declaration modifiers.
+    pub modifiers: Vec<String>,
+    /// Declaration annotations.
+    pub annotations: Vec<JsAnnotation>,
+}
+
+#[napi(object)]
+/// A projected Apex type.
+pub struct JsDeclarationType {
+    /// Source file.
+    pub file: String,
+    /// Qualified type name.
+    #[napi(js_name = "qualifiedName")]
+    pub qualified_name: Vec<String>,
+    /// Type name.
+    pub name: String,
+    /// Type category.
+    pub kind: String,
+    /// Declaration modifiers.
+    pub modifiers: Vec<String>,
+    /// Supertypes as written.
+    pub super_types: Vec<String>,
+    /// Members in source order.
+    pub members: Vec<JsDeclarationMember>,
+}
+
+#[napi(object)]
+/// One importable Apex method projection.
+pub struct JsImportableMethod {
+    /// Generated module name.
+    pub module: String,
+    /// Declaring type.
+    pub owner: JsDeclarationType,
+    /// Exposed method.
+    pub method: JsDeclarationMember,
+}
+
+#[napi(object)]
+/// A projected declaration and its visibility to the caller.
+pub struct JsResolvedDeclarationType {
+    /// Projected declaration.
+    pub declaration: JsDeclarationType,
+    /// Visibility rank.
+    pub visibility: String,
+}
+
 /// One formatted source overload.
 #[napi(object)]
 pub struct JsSemanticSignature {
@@ -1205,6 +1275,34 @@ impl SemanticWorkspace {
             .map(|value_type| value_type.written)
     }
 
+    /// Returns an ephemeral projection of Apex methods importable by a project.
+    #[napi(js_name = "importableMethods")]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn importable_methods(&self, project_root: String) -> Vec<JsImportableMethod> {
+        self.index
+            .importable_methods(&project_root)
+            .into_iter()
+            .map(js_importable_method)
+            .collect()
+    }
+
+    /// Resolves declaration types as an ephemeral host-facing projection.
+    #[napi(js_name = "resolveDeclarationTypes")]
+    #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn resolve_declaration_types(
+        &self,
+        path: String,
+        reference: String,
+    ) -> Vec<JsResolvedDeclarationType> {
+        self.index
+            .resolve_declaration_types(&path, &reference)
+            .into_iter()
+            .map(js_resolved_declaration_type)
+            .collect()
+    }
+
     /// Approximate bytes retained by indexed Rust-owned collections.
     #[napi]
     #[must_use]
@@ -1293,6 +1391,81 @@ fn js_definition(location: DefinitionLocation) -> JsDefinitionLocation {
     JsDefinitionLocation {
         file: location.file,
         offset: location.offset,
+    }
+}
+
+fn js_importable_method(method: ImportableMethod) -> JsImportableMethod {
+    JsImportableMethod {
+        module: method.module,
+        owner: js_declaration_type(method.owner),
+        method: js_declaration_member(method.method),
+    }
+}
+
+fn js_resolved_declaration_type(resolved: ResolvedDeclarationType) -> JsResolvedDeclarationType {
+    JsResolvedDeclarationType {
+        declaration: js_declaration_type(resolved.declaration),
+        visibility: match resolved.visibility {
+            tatzeroko_core::semantic_db::Visibility::Own => "own",
+            tatzeroko_core::semantic_db::Visibility::Declared => "declared",
+            tatzeroko_core::semantic_db::Visibility::Undeclared => "undeclared",
+        }
+        .to_owned(),
+    }
+}
+
+fn js_declaration_type(item: DeclarationType) -> JsDeclarationType {
+    JsDeclarationType {
+        file: item.key.file,
+        qualified_name: item.key.qualified_name,
+        name: item.name,
+        kind: match item.kind {
+            TypeKind::Class => "class",
+            TypeKind::Interface => "interface",
+            TypeKind::Enum => "enum",
+            TypeKind::Trigger => "trigger",
+        }
+        .to_owned(),
+        modifiers: item.modifiers,
+        super_types: item
+            .super_types
+            .into_iter()
+            .map(|value| value.written)
+            .collect(),
+        members: item
+            .members
+            .into_iter()
+            .map(js_declaration_member)
+            .collect(),
+    }
+}
+
+fn js_declaration_member(item: MemberItem) -> JsDeclarationMember {
+    JsDeclarationMember {
+        kind: match item.key.kind {
+            MemberKind::Method => "method",
+            MemberKind::Constructor => "constructor",
+            MemberKind::Field => "field",
+            MemberKind::Property => "property",
+            MemberKind::EnumValue => "enumValue",
+        }
+        .to_owned(),
+        name: item.name,
+        type_name: item.value_type.map(|value| value.written),
+        params: item
+            .params
+            .into_iter()
+            .map(|(name, value)| JsDeclarationParam {
+                name,
+                type_name: value.written,
+            })
+            .collect(),
+        modifiers: item.modifiers,
+        annotations: item
+            .annotations
+            .into_iter()
+            .map(|(name, args)| JsAnnotation { name, args })
+            .collect(),
     }
 }
 

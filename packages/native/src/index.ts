@@ -366,6 +366,12 @@ export type SemanticWorkspace = {
 	resolveSoqlPlace(place: SoqlPlace): SoqlResolution | undefined;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
 	inferExpressionType(path: string, offset: number): string | undefined;
+	/** Ephemeral Apex declarations importable by components in a project. */
+	importableMethods(projectRoot: string): ReadonlyArray<ImportableMethod>;
+	resolveDeclarationTypes(
+		path: string,
+		reference: string,
+	): ReadonlyArray<ResolvedDeclarationType>;
 	/** Rust-owned retained capacity estimate, excluding allocator overhead. */
 	estimatedOwnedCapacityBytes(): number;
 	/** Accessible source signatures at a call in current source text. */
@@ -394,6 +400,42 @@ export type SemanticWorkspace = {
 	dependencyStats(): DependencyStats;
 	/** Releases retained workspace state; required for WebAssembly. */
 	dispose(): void;
+};
+
+export type DeclarationMember = {
+	readonly kind: "method" | "constructor" | "field" | "property" | "enumValue";
+	readonly name: string;
+	readonly type?: string;
+	readonly params: ReadonlyArray<{
+		readonly name: string;
+		readonly type: string;
+	}>;
+	readonly modifiers: ReadonlyArray<string>;
+	readonly annotations: ReadonlyArray<{
+		readonly name: string;
+		readonly args: string;
+	}>;
+};
+
+export type DeclarationType = {
+	readonly file: string;
+	readonly qualifiedName: ReadonlyArray<string>;
+	readonly name: string;
+	readonly kind: "class" | "interface" | "enum" | "trigger";
+	readonly modifiers: ReadonlyArray<string>;
+	readonly superTypes: ReadonlyArray<string>;
+	readonly members: ReadonlyArray<DeclarationMember>;
+};
+
+export type ImportableMethod = {
+	readonly module: string;
+	readonly owner: DeclarationType;
+	readonly method: DeclarationMember;
+};
+
+export type ResolvedDeclarationType = {
+	readonly declaration: DeclarationType;
+	readonly visibility: "own" | "declared" | "undeclared";
 };
 
 /** One source overload formatted for an editor. */
@@ -647,6 +689,11 @@ type AddonExports = {
 		removeMetadataObject(name: string): number;
 		resolveSoqlPlace(place: SoqlPlace): SoqlResolution | null;
 		inferExpressionType(path: string, offset: number): string | null;
+		importableMethods(projectRoot: string): ReadonlyArray<ImportableMethod>;
+		resolveDeclarationTypes(
+			path: string,
+			reference: string,
+		): ReadonlyArray<ResolvedDeclarationType>;
 		estimatedOwnedCapacityBytes(): number;
 		signatureHelp(
 			path: string,
@@ -732,6 +779,8 @@ type WasmExports = {
 		removeMetadataObject(name: string): number;
 		resolveSoqlPlace(place: string): string | undefined;
 		inferExpressionType(path: string, offset: number): string | undefined;
+		importableMethods(projectRoot: string): string;
+		resolveDeclarationTypes(path: string, reference: string): string;
 		estimatedOwnedCapacityBytes(): number;
 		signatureHelp(
 			path: string,
@@ -853,6 +902,10 @@ export function loadBackend(
 					},
 					inferExpressionType: (path, offset) =>
 						workspace.inferExpressionType(path, offset) ?? undefined,
+					importableMethods: (projectRoot) =>
+						workspace.importableMethods(projectRoot),
+					resolveDeclarationTypes: (path, reference) =>
+						workspace.resolveDeclarationTypes(path, reference),
 					estimatedOwnedCapacityBytes: () =>
 						workspace.estimatedOwnedCapacityBytes(),
 					signatureHelp: (path, text, offset) =>
@@ -1007,6 +1060,14 @@ export function loadBackend(
 				},
 				inferExpressionType: (path, offset) =>
 					workspace.inferExpressionType(path, offset),
+				importableMethods: (projectRoot) =>
+					JSON.parse(
+						workspace.importableMethods(projectRoot),
+					) as ReadonlyArray<ImportableMethod>,
+				resolveDeclarationTypes: (path, reference) =>
+					JSON.parse(
+						workspace.resolveDeclarationTypes(path, reference),
+					) as ReadonlyArray<ResolvedDeclarationType>,
 				estimatedOwnedCapacityBytes: () =>
 					workspace.estimatedOwnedCapacityBytes(),
 				signatureHelp: (path, text, offset) => {
