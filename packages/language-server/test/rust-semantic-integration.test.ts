@@ -160,6 +160,36 @@ describe.each<RustSemanticBackendKind>([
 		]);
 	});
 
+	it("uses the Rust declaration projection while preserving emitted typings", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-typing-"));
+		write(
+			"sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"app"}]}',
+		);
+		write(
+			"src/classes/Ctrl.cls",
+			"public class Ctrl {\n\t/**\n\t * Finds records.\n\t */\n\t@AuraEnabled public static String find(Integer id) { return ''; }\n}",
+		);
+		write("src/lwc/btn/btn.js", "export const value = 1;");
+		const published: ReadonlyArray<unknown>[] = [];
+		const backend = loadRustSemanticBackend(kind, ARTIFACTS);
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => published.push(projects),
+			rustSemantic: backend,
+		});
+		await service.initialize();
+
+		const typings = published.at(-1)?.[0] as {
+			modules: Readonly<Record<string, string>>;
+			files: Readonly<Record<string, string>>;
+		};
+		const apex = "@salesforce/apex/Ctrl.find";
+		expect(typings.modules[apex]).toBeDefined();
+		expect(typings.files[typings.modules[apex]]).toContain("Promise<string>");
+		expect(typings.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
+	});
+
 	it("keeps malformed edits and workspace additions observable without TypeScript fallback", async () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-ls-"));
 		for (const [file, text] of Object.entries(SOURCE)) {
