@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "engineRevision": "9ec36e2265a7121b68aeff2d49412d40f42346cf",
+  "engineRevision": "ab73fdc26e333e54d4a645ab1a330f7f57633f60",
   "engineWorkingTreeDirty": true,
   "node": "v24.22.1",
   "platform": "darwin-arm64",
@@ -14,28 +14,28 @@
       "counts": {
         "queries": 36676,
         "tsUnique": 16083,
-        "exact": 15376,
-        "tsOnly": 698,
+        "exact": 15384,
+        "tsOnly": 699,
         "rustOnly": 2,
-        "different": 11,
+        "different": 0,
         "tsAmbiguous": 65,
         "bothUnresolved": 20526,
         "rootCauses": {
           "platform-or-metadata": 135,
-          "nested-type-enum-static": 538,
+          "nested-type-enum-static": 528,
           "receiver-inference-scope": 36,
           "source-member-inheritance": 0
         },
         "rootCausesByCategory": {
           "tsOnly": {
-            "platform-or-metadata": 134,
+            "platform-or-metadata": 135,
             "nested-type-enum-static": 528,
             "receiver-inference-scope": 36,
             "source-member-inheritance": 0
           },
           "different": {
-            "platform-or-metadata": 1,
-            "nested-type-enum-static": 10,
+            "platform-or-metadata": 0,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           }
@@ -51110,6 +51110,18 @@
         },
         {
           "source": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
+          "offset": 10199,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
+        },
+        {
+          "source": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
+          "offset": 10716,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
+        },
+        {
+          "source": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
           "offset": 11890,
           "target": "force-app/main/default/objects/Level__c/fields/Minimum_Amount__c.field-meta.xml",
           "targetOffset": 115
@@ -51125,6 +51137,12 @@
           "offset": 12597,
           "target": "force-app/main/instrumentation/classes/SfdoInstrumentationEnum.cls",
           "targetOffset": 3399
+        },
+        {
+          "source": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
+          "offset": 13153,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
         },
         {
           "source": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
@@ -66119,12 +66137,6 @@
           "offset": 9617,
           "target": "force-app/main/default/classes/UTIL_Query.cls",
           "targetOffset": 4116
-        },
-        {
-          "source": "force-app/main/default/classes/RD2_QueryService.cls",
-          "offset": 9909,
-          "target": "force-app/main/default/classes/UTIL_Query.cls",
-          "targetOffset": 9206
         },
         {
           "source": "force-app/main/default/classes/RD2_QueryService.cls",
@@ -87674,15 +87686,45 @@
         },
         {
           "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
+          "offset": 9009,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
+        },
+        {
+          "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
           "offset": 9335,
           "target": "force-app/main/instrumentation/classes/SfdoInstrumentationEnum.cls",
           "targetOffset": 3297
         },
         {
           "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
+          "offset": 9798,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
+        },
+        {
+          "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
+          "offset": 10315,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
+        },
+        {
+          "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
           "offset": 10674,
           "target": "force-app/main/instrumentation/classes/SfdoInstrumentationEnum.cls",
           "targetOffset": 4152
+        },
+        {
+          "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
+          "offset": 11428,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
+        },
+        {
+          "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
+          "offset": 11799,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
         },
         {
           "source": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
@@ -90323,6 +90365,12 @@
           "offset": 75460,
           "target": "force-app/main/default/classes/UTIL_UnitTestData_TEST.cls",
           "targetOffset": 6506
+        },
+        {
+          "source": "force-app/test/ADDR_Addresses_TEST.cls",
+          "offset": 11061,
+          "target": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
+          "targetOffset": 2069
         },
         {
           "source": "force-app/test/ADDR_Addresses_TEST.cls",
@@ -94365,11 +94413,12 @@
             }
           }
         ],
-        "different": [
+        "different": [],
+        "tsAmbiguous": [
           {
-            "category": "different",
+            "category": "tsAmbiguous",
             "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectSelector.cls",
-            "offset": 13836,
+            "offset": 13547,
             "receiver": "queryFactory",
             "member": "selectField",
             "ts": [
@@ -94381,192 +94430,12 @@
                 "file": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
                 "offset": 10451
               }
-            ],
-            "rust": {
-              "file": "force-app/infrastructure/apex-common/main/classes/fflib_QueryFactory.cls",
-              "offset": 10067
-            }
+            ]
           },
-          {
-            "category": "different",
-            "file": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
-            "offset": 10199,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
-            "offset": 10716,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
-            "offset": 13153,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/default/classes/RD2_QueryService.cls",
-            "offset": 9711,
-            "receiver": "new UTIL_Query()\n            .withSelectFields(oppSubqueryFields)\n            .withFrom('npe03__Donations__r')",
-            "member": "withWhere",
-            "ts": [
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 7872
-              },
-              {
-                "file": "force-app/main/default/classes/UTIL_Query.cls",
-                "offset": 8323
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/default/classes/UTIL_Query.cls",
-              "offset": 7872
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
-            "offset": 9009,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
-            "offset": 9798,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
-            "offset": 10315,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
-            "offset": 11428,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
-            "offset": 11799,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          },
-          {
-            "category": "different",
-            "file": "force-app/test/ADDR_Addresses_TEST.cls",
-            "offset": 11061,
-            "receiver": "SfdoInstrumentationService",
-            "member": "lastCallData",
-            "ts": [
-              {
-                "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-                "offset": 2069
-              }
-            ],
-            "rust": {
-              "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService.cls",
-              "offset": 2182
-            }
-          }
-        ],
-        "tsAmbiguous": [
           {
             "category": "tsAmbiguous",
             "file": "force-app/infrastructure/apex-common/main/classes/fflib_SObjectSelector.cls",
-            "offset": 13547,
+            "offset": 13836,
             "receiver": "queryFactory",
             "member": "selectField",
             "ts": [
@@ -95516,6 +95385,23 @@
               {
                 "file": "force-app/main/default/classes/RD2_NamingService_TEST.cls",
                 "offset": 21455
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "force-app/main/default/classes/RD2_QueryService.cls",
+            "offset": 9711,
+            "receiver": "new UTIL_Query()\n            .withSelectFields(oppSubqueryFields)\n            .withFrom('npe03__Donations__r')",
+            "member": "withWhere",
+            "ts": [
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 7872
+              },
+              {
+                "file": "force-app/main/default/classes/UTIL_Query.cls",
+                "offset": 8323
               }
             ]
           },
@@ -96585,12 +96471,12 @@
           "exact": 19,
           "tsOnly": 1,
           "rustOnly": 0,
-          "different": 1,
+          "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 15,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -96603,7 +96489,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -112361,15 +112247,15 @@
           "file": "force-app/main/default/classes/LVL_LevelAssignBATCH_TEST.cls",
           "queries": 60,
           "tsUnique": 15,
-          "exact": 11,
+          "exact": 14,
           "tsOnly": 1,
           "rustOnly": 0,
-          "different": 3,
+          "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 45,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 4,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -112382,7 +112268,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -116856,10 +116742,10 @@
           "file": "force-app/main/default/classes/RD2_QueryService.cls",
           "queries": 45,
           "tsUnique": 17,
-          "exact": 12,
-          "tsOnly": 5,
+          "exact": 11,
+          "tsOnly": 6,
           "rustOnly": 0,
-          "different": 1,
+          "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 27,
           "rootCauses": {
@@ -116870,13 +116756,13 @@
           },
           "rootCausesByCategory": {
             "tsOnly": {
-              "platform-or-metadata": 4,
+              "platform-or-metadata": 5,
               "nested-type-enum-static": 1,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             },
             "different": {
-              "platform-or-metadata": 1,
+              "platform-or-metadata": 0,
               "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
@@ -124947,15 +124833,15 @@
           "file": "force-app/main/instrumentation/classes/SfdoInstrumentationService_TEST.cls",
           "queries": 60,
           "tsUnique": 41,
-          "exact": 30,
+          "exact": 35,
           "tsOnly": 6,
           "rustOnly": 0,
-          "different": 5,
+          "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 19,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 11,
+            "nested-type-enum-static": 6,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -124968,7 +124854,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 5,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -126869,15 +126755,15 @@
           "file": "force-app/test/ADDR_Addresses_TEST.cls",
           "queries": 62,
           "tsUnique": 25,
-          "exact": 23,
+          "exact": 24,
           "tsOnly": 1,
           "rustOnly": 0,
-          "different": 1,
+          "different": 0,
           "tsAmbiguous": 0,
           "bothUnresolved": 37,
           "rootCauses": {
             "platform-or-metadata": 1,
-            "nested-type-enum-static": 1,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -126890,7 +126776,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -127559,12 +127445,12 @@
         "exact": 1956,
         "tsOnly": 221,
         "rustOnly": 0,
-        "different": 8,
+        "different": 0,
         "tsAmbiguous": 29,
         "bothUnresolved": 4254,
         "rootCauses": {
           "platform-or-metadata": 58,
-          "nested-type-enum-static": 165,
+          "nested-type-enum-static": 157,
           "receiver-inference-scope": 6,
           "source-member-inheritance": 0
         },
@@ -127577,7 +127463,7 @@
           },
           "different": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 8,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           }
@@ -141362,9 +141248,10 @@
           }
         ],
         "rustOnly": [],
-        "different": [
+        "different": [],
+        "tsAmbiguous": [
           {
-            "category": "different",
+            "category": "tsAmbiguous",
             "file": "nebula-logger/core/main/log-management/classes/LogBatchPurger.cls",
             "offset": 4169,
             "receiver": "Logger",
@@ -141378,161 +141265,8 @@
                 "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
                 "offset": 93540
               }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 93540
-            }
+            ]
           },
-          {
-            "category": "different",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/ExampleInboundEmailHandler.cls",
-            "offset": 1436,
-            "receiver": "Logger",
-            "member": "info",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 84004
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 93540
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 93540
-            }
-          },
-          {
-            "category": "different",
-            "file": "nebula-logger/extra-tests/integration-tests/classes/ExampleInboundEmailHandler.cls",
-            "offset": 1540,
-            "receiver": "Logger",
-            "member": "info",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 84004
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 93540
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 93540
-            }
-          },
-          {
-            "category": "different",
-            "file": "nebula-logger/recipes/classes/Account_Batch_Logger_Example.cls",
-            "offset": 1702,
-            "receiver": "Logger",
-            "member": "fine",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 123321
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 132863
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 132863
-            }
-          },
-          {
-            "category": "different",
-            "file": "nebula-logger/recipes/classes/Account_Batch_Logger_Example.cls",
-            "offset": 2501,
-            "receiver": "Logger",
-            "member": "fine",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 123321
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 132863
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 132863
-            }
-          },
-          {
-            "category": "different",
-            "file": "nebula-logger/recipes/classes/Account_Queueable_Logger_Example.cls",
-            "offset": 2040,
-            "receiver": "Logger",
-            "member": "fine",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 123321
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 132863
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 132863
-            }
-          },
-          {
-            "category": "different",
-            "file": "nebula-logger/recipes/classes/Account_Queueable_Logger_Example.cls",
-            "offset": 2098,
-            "receiver": "Logger",
-            "member": "info",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 84004
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 93540
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 93540
-            }
-          },
-          {
-            "category": "different",
-            "file": "nebula-logger/recipes/classes/Account_Queueable_Logger_Example.cls",
-            "offset": 2172,
-            "receiver": "Logger",
-            "member": "info",
-            "ts": [
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 84004
-              },
-              {
-                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-                "offset": 93540
-              }
-            ],
-            "rust": {
-              "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
-              "offset": 93540
-            }
-          }
-        ],
-        "tsAmbiguous": [
           {
             "category": "tsAmbiguous",
             "file": "nebula-logger/core/main/logger-engine/classes/CallableLogger.cls",
@@ -141649,6 +141383,40 @@
               {
                 "file": "nebula-logger/core/tests/configuration/utilities/LoggerMockDataCreator.cls",
                 "offset": 22152
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/extra-tests/integration-tests/classes/ExampleInboundEmailHandler.cls",
+            "offset": 1436,
+            "receiver": "Logger",
+            "member": "info",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 84004
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 93540
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/extra-tests/integration-tests/classes/ExampleInboundEmailHandler.cls",
+            "offset": 1540,
+            "receiver": "Logger",
+            "member": "info",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 84004
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 93540
               }
             ]
           },
@@ -141838,6 +141606,23 @@
           {
             "category": "tsAmbiguous",
             "file": "nebula-logger/recipes/classes/Account_Batch_Logger_Example.cls",
+            "offset": 1702,
+            "receiver": "Logger",
+            "member": "fine",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 123321
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 132863
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/recipes/classes/Account_Batch_Logger_Example.cls",
             "offset": 1963,
             "receiver": "Logger",
             "member": "info",
@@ -141914,6 +141699,74 @@
               {
                 "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
                 "offset": 112826
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/recipes/classes/Account_Batch_Logger_Example.cls",
+            "offset": 2501,
+            "receiver": "Logger",
+            "member": "fine",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 123321
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 132863
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/recipes/classes/Account_Queueable_Logger_Example.cls",
+            "offset": 2040,
+            "receiver": "Logger",
+            "member": "fine",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 123321
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 132863
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/recipes/classes/Account_Queueable_Logger_Example.cls",
+            "offset": 2098,
+            "receiver": "Logger",
+            "member": "info",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 84004
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 93540
+              }
+            ]
+          },
+          {
+            "category": "tsAmbiguous",
+            "file": "nebula-logger/recipes/classes/Account_Queueable_Logger_Example.cls",
+            "offset": 2172,
+            "receiver": "Logger",
+            "member": "info",
+            "ts": [
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 84004
+              },
+              {
+                "file": "nebula-logger/core/main/logger-engine/classes/Logger.cls",
+                "offset": 93540
               }
             ]
           },
@@ -143680,12 +143533,12 @@
           "exact": 20,
           "tsOnly": 9,
           "rustOnly": 0,
-          "different": 1,
+          "different": 0,
           "tsAmbiguous": 1,
           "bothUnresolved": 27,
           "rootCauses": {
             "platform-or-metadata": 6,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 2,
             "source-member-inheritance": 0
           },
@@ -143698,7 +143551,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 1,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -146377,12 +146230,12 @@
           "exact": 3,
           "tsOnly": 1,
           "rustOnly": 0,
-          "different": 2,
+          "different": 0,
           "tsAmbiguous": 2,
           "bothUnresolved": 9,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 1,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -146395,7 +146248,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -147648,12 +147501,12 @@
           "exact": 13,
           "tsOnly": 0,
           "rustOnly": 0,
-          "different": 2,
+          "different": 0,
           "tsAmbiguous": 4,
           "bothUnresolved": 11,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 2,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -147666,7 +147519,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 2,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
@@ -147679,12 +147532,12 @@
           "exact": 18,
           "tsOnly": 0,
           "rustOnly": 0,
-          "different": 3,
+          "different": 0,
           "tsAmbiguous": 3,
           "bothUnresolved": 13,
           "rootCauses": {
             "platform-or-metadata": 0,
-            "nested-type-enum-static": 3,
+            "nested-type-enum-static": 0,
             "receiver-inference-scope": 0,
             "source-member-inheritance": 0
           },
@@ -147697,7 +147550,7 @@
             },
             "different": {
               "platform-or-metadata": 0,
-              "nested-type-enum-static": 3,
+              "nested-type-enum-static": 0,
               "receiver-inference-scope": 0,
               "source-member-inheritance": 0
             }
