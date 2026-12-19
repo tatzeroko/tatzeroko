@@ -1369,9 +1369,17 @@ impl WorkspaceIndex {
                         || callee_kind == NAME_REF)
             })
             .collect();
-        let [candidate] = candidates.as_slice() else {
+        let candidate = candidates.first()?;
+        if candidates.len() > 1
+            && candidates.iter().any(|candidate| {
+                candidate.member.value_type.as_ref()
+                    != candidates
+                        .first()
+                        .and_then(|first| first.member.value_type.as_ref())
+            })
+        {
             return None;
-        };
+        }
         candidate
             .member
             .value_type
@@ -1990,6 +1998,38 @@ mod overload_tests {
             Some(crate::semantic_db::DefinitionLocation {
                 file: file.to_owned(),
                 offset: source.find("choose(Schema").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn matching_overload_returns_preserve_a_fluent_receiver_type() {
+        let file = "/workspace/Chains.cls";
+        let source = "class Builder { public String choose(String value) { return ''; } public String choose(Integer value) { return ''; } } class Use { String run(Builder builder) { return builder.choose(missing); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let body = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap();
+        let owner = index.resolve_type(file, None, "Builder")[0].key.clone();
+        assert_eq!(
+            index
+                .resolve_method_candidates(&owner, "choose", &[None], &body.owner,)
+                .len(),
+            2
+        );
+
+        assert_eq!(
+            index.infer_expression_type(&body, source.find("choose(missing").unwrap() as u32),
+            Some(TypeRef {
+                written: "String".to_owned(),
             })
         );
     }
