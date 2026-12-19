@@ -13,6 +13,7 @@ import {
 	loadScan,
 	refreshFile,
 } from "./indexing";
+import { removeRustFile, rustLayout } from "./rust-semantic";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
 import type { WorkspaceContext, WorkspaceState } from "./types";
@@ -175,6 +176,7 @@ export const changeWorkspaceFolders = async (
 
 	for (const file of [...state.workspace.paths()]) {
 		if (!isBelowRoots(state.roots, file)) {
+			removeRustFile(state, file);
 			state.workspace.remove(file);
 		}
 	}
@@ -201,6 +203,7 @@ export const changeWorkspaceFolders = async (
 			}
 		}
 		state.workspace.setModel(new WorkspaceModel(projects.values()));
+		state.rustSemantic?.workspace?.setLayout(rustLayout(state.workspace.model));
 
 		for (const [index, scan] of scans.entries()) {
 			const root = rootsToScan[index];

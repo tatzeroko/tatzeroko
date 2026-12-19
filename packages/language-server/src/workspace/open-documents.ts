@@ -1,7 +1,8 @@
 import { isApexFile, normalizePath, type SoqlAnswer } from "@tatzeroko/core";
 import type { ApexDocuments, PositionSyntax } from "@tatzeroko/native";
-import { recordBackendFailure } from "./indexing";
+import { recordBackendFailure, rescan } from "./indexing";
 import { updateRustFile } from "./rust-semantic";
+import { enqueue } from "./schedule";
 import type { DocumentVersion, WorkspaceContext } from "./types";
 
 /**
@@ -27,6 +28,7 @@ export const updateOpenDocument = (
 		state.isDisposed ||
 		state.apexFactsFailure !== undefined
 	) {
+		const hadRustWorkspace = Boolean(state.rustSemantic?.workspace);
 		const rustUpdate = updateRustFile(state, file, text);
 		if (rustUpdate?.facts) {
 			state.workspace.updateNonApex(file, text);
@@ -34,6 +36,9 @@ export const updateOpenDocument = (
 		}
 		if (rustUpdate) {
 			return rustUpdate.report.kind !== "Unchanged";
+		}
+		if (hadRustWorkspace) {
+			void enqueue(context, () => rescan(context));
 		}
 		return state.workspace.update(file, text, true);
 	}
@@ -48,9 +53,18 @@ export const updateOpenDocument = (
 		);
 		if (state.rustSemantic?.workspace) {
 			const rustUpdate = updateRustFile(state, file, text);
-			return rustUpdate
-				? rustUpdate.report.kind !== "Unchanged"
-				: mayChangeDeclarations;
+			if (rustUpdate) {
+				return rustUpdate.report.kind !== "Unchanged";
+			}
+			state.workspace.updateOpen(file, text, () => {
+				const facts = documents.facts(file);
+				if (!facts) {
+					throw new Error(`the Apex document store does not hold ${file}`);
+				}
+				return facts;
+			});
+			void enqueue(context, () => rescan(context));
+			return mayChangeDeclarations;
 		}
 		state.workspace.updateOpen(file, text, () => {
 			const facts = documents.facts(file);

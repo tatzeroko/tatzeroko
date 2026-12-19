@@ -28,7 +28,7 @@ export const definitions = (
 	offset: number,
 	soql?: SoqlAnswer,
 ): Span[] => {
-	if (state.rustSemantic && isApexFile(file)) {
+	if (state.rustSemantic?.workspace && isApexFile(file)) {
 		const place = soql?.place;
 		if (place) {
 			const resolution = callRust(state, (workspace) =>
@@ -55,7 +55,7 @@ export const references = async (
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
-	if (context.state.rustSemantic && isApexFile(file)) {
+	if (context.state.rustSemantic?.workspace && isApexFile(file)) {
 		const references = callRust(context.state, (workspace) =>
 			workspace.referencesAt(file, offset, true),
 		);
@@ -83,7 +83,7 @@ export const signatureHelp = (
 	offset: number,
 	syntax?: Parameters<SemanticWorkspace["signatureHelp"]>[3],
 ): SignatureHelp | undefined => {
-	if (!state.rustSemantic || !isApexFile(file)) {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
 		return state.workspace.signatureHelp(file, text, offset, syntax);
 	}
 	const help = callRust(state, (workspace) =>
@@ -110,7 +110,7 @@ export const apexCompletion = (
 	offset: number,
 	syntax?: Parameters<SemanticWorkspace["apexCompletion"]>[3],
 ): ApexCompletion | undefined => {
-	if (!state.rustSemantic || !isApexFile(file)) {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
 		return state.workspace.apexCompletion(file, text, offset, syntax);
 	}
 	const completion = callRust(state, (workspace) =>
@@ -149,7 +149,7 @@ export const apexHover = (
 	offset: number,
 	soql?: SoqlAnswer,
 ): string | undefined => {
-	if (!state.rustSemantic || !isApexFile(file)) {
+	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
 		return state.workspace.apexHover(file, text, offset, soql);
 	}
 	const place = soql?.place;

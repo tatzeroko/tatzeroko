@@ -162,6 +162,10 @@ export const createWorkspaceService = (
 			for (const [root, snapshot] of snapshots) {
 				const key = normalizePath(root);
 				if (snapshot) {
+					const previous = state.schemaSnapshots.get(key);
+					if (previous) {
+						removeRustMetadata(state, previous);
+					}
 					state.schemaSnapshots.set(key, snapshot);
 					updateRustMetadata(state, snapshot);
 				} else {

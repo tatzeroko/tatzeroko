@@ -311,4 +311,110 @@ describe.each<RustSemanticBackendKind>([
 		expect(service.openText(file)).toBe(restored);
 		expect(service.status().rustSemantic.updateMilliseconds).toBeGreaterThan(0);
 	});
+
+	it("removes Rust files and refreshes layout when workspace folders change", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-folders-"));
+		const first = path.join(root, "first");
+		const second = path.join(root, "second");
+		const firstFile = path.join(first, "src/classes/First.cls");
+		const secondFile = path.join(second, "src/classes/Second.cls");
+		for (const [folder, name] of [
+			[first, "First"],
+			[second, "Second"],
+		] as const) {
+			write(
+				path.relative(root, path.join(folder, "sfdx-project.json")),
+				'{"packageDirectories":[{"path":"src"}]}',
+			);
+			write(
+				path.relative(root, path.join(folder, `src/classes/${name}.cls`)),
+				`public class ${name} {}\nclass Use${name} { ${name} value = new ${name}(); }`,
+			);
+		}
+		service = createWorkspaceService({
+			roots: [first],
+			onTypings: () => {},
+			rustSemantic: loadRustSemanticBackend(kind, ARTIFACTS),
+		});
+		await service.initialize();
+		const firstText = fs.readFileSync(firstFile, "utf8");
+		expect(
+			service.definitions(
+				firstFile,
+				firstText,
+				firstText.lastIndexOf("First") + 1,
+			),
+		).toHaveLength(1);
+
+		service.workspaceFoldersChanged([second], [first]);
+		await service.idle();
+
+		expect(
+			service.definitions(firstFile, firstText, firstText.indexOf("First") + 1),
+		).toEqual([]);
+		const secondText = fs.readFileSync(secondFile, "utf8");
+		expect(
+			service.definitions(
+				secondFile,
+				secondText,
+				secondText.lastIndexOf("Second") + 1,
+			),
+		).toHaveLength(1);
+		expect(service.status().rustSemantic.duplicateApexIndexing).toBe(false);
+	});
+
+	it("falls back to the TypeScript index after a Rust update failure", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-failure-"));
+		for (const [file, text] of Object.entries(SOURCE)) {
+			write(file, text);
+		}
+		const loaded = loadRustSemanticBackend(kind, ARTIFACTS);
+		let fail = true;
+		const backend = {
+			...loaded,
+			createWorkspace: (
+				workspaceRoot: string,
+				layout: Parameters<typeof loaded.createWorkspace>[1],
+			) => {
+				const workspace = loaded.createWorkspace(workspaceRoot, layout);
+				return new Proxy(workspace, {
+					get(target, property, receiver) {
+						if (property === "updateFileWithFacts" && fail) {
+							fail = false;
+							return () => {
+								throw new Error("injected Rust update failure");
+							};
+						}
+						return Reflect.get(target, property, receiver);
+					},
+				});
+			},
+		};
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+			rustSemantic: backend,
+		});
+		await service.initialize();
+
+		const file = at("user/src/classes/Use.cls");
+		const edited =
+			"class Use { String run() { Factory factory; return factory.make(1); } }";
+		service.documentChanged(file, edited, { version: 2 });
+		await service.idle();
+
+		expect(service.status().rustSemantic.failure).toContain(
+			"injected Rust update failure",
+		);
+		expect(
+			service.definitions(file, edited, edited.indexOf("Factory") + 1),
+		).toEqual([
+			{
+				file: at("base/src/classes/Factory.cls"),
+				offset: SOURCE["base/src/classes/Factory.cls"].indexOf("Factory"),
+				length: 0,
+			},
+		]);
+		expect(service.status().rustSemantic.duplicateApexIndexing).toBe(false);
+	});
 });
