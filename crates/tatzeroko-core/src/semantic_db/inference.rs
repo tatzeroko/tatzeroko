@@ -3,11 +3,13 @@
 use super::platform::call_type as platform_call_type;
 use super::{
     BodyKey, BodyNameResolution, BodyNameUseKind, MemberKind, MemberResolution, TypeRef,
-    WorkspaceIndex, normalize_path, split_type_arguments,
+    WorkspaceIndex, normalize_path, position_kind, position_word, split_type_arguments, type_end,
 };
+use crate::semantic::BodyHir;
 use crate::syntax::kinds::SyntaxKind::{
-    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, IDENT, INDEX_EXPR, LITERAL,
-    NAME_REF, NEW_EXPR, PAREN_EXPR, R_PAREN, TERNARY_EXPR,
+    self, ASSIGN_EXPR, BIN_EXPR, CALL_EXPR, CAST_EXPR, DOT, FIELD_EXPR, IDENT, INDEX_EXPR, L_BRACE,
+    L_BRACK, L_PAREN, LITERAL, NAME_REF, NEW_EXPR, PAREN_EXPR, PLUS, QUESTION, R_BRACE, R_BRACK,
+    R_PAREN, TERNARY_EXPR,
 };
 
 const MAX_INFERENCE_DEPTH: usize = 128;
@@ -526,7 +528,7 @@ impl WorkspaceIndex {
         let arguments = children.get(1..)?;
         let argument_types: Vec<_> = arguments
             .iter()
-            .map(|&argument| self.infer_expression_node(body, argument, 1))
+            .map(|&argument| self.infer_argument_type(body, argument, 1))
             .collect();
         let methods: Vec<_> = self
             .resolve_method_candidates(&owner, name, &argument_types, &body.owner)
@@ -839,6 +841,131 @@ impl WorkspaceIndex {
         Some(TypeRef { written })
     }
 
+    /// The type of one call argument, gated the way TypeScript's
+    /// `argumentType` gates: only whole postfix-shaped expressions have one
+    /// type; operators (`a + b`, ternaries, assignments) change the type, so
+    /// they stay unanswered. Parenthesised expressions go through the
+    /// token-level mirror of TypeScript's `parenthesized`.
+    fn infer_argument_type(
+        &self,
+        body: &BodyKey,
+        expression: usize,
+        depth: usize,
+    ) -> Option<TypeRef> {
+        let hir = self.body_hir(body)?;
+        let kind = hir.expressions.get(expression)?.kind;
+        match kind {
+            LITERAL | NAME_REF | FIELD_EXPR | CALL_EXPR | INDEX_EXPR | NEW_EXPR | CAST_EXPR => {
+                self.infer_expression_node(body, expression, depth)
+            }
+            PAREN_EXPR => self.infer_parenthesized_argument(body, expression, depth),
+            _ => None,
+        }
+    }
+
+    /// Mirrors TypeScript's `parenthesized` over the tokens inside an
+    /// argument's outer parentheses: a full type filling a pair makes it a
+    /// cast, a string-plus sum is a string, and anything else must be a lone
+    /// postfix expression whose last inner token evaluates as a bare name.
+    fn infer_parenthesized_argument(
+        &self,
+        body: &BodyKey,
+        expression: usize,
+        depth: usize,
+    ) -> Option<TypeRef> {
+        if depth >= MAX_INFERENCE_DEPTH {
+            return None;
+        }
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let &(start, end) = positions.expression_ranges.get(expression)?;
+        let tokens: Vec<_> = positions
+            .token_offsets
+            .iter()
+            .enumerate()
+            .filter(|(_, offset)| start <= **offset && **offset < end)
+            .map(|(index, _)| index)
+            .collect();
+        let open = isize::try_from(*tokens.first()?).ok()?;
+        let close = isize::try_from(*tokens.last()?).ok()?;
+        if position_kind(hir, open) != L_PAREN || position_kind(hir, close) != R_PAREN {
+            return None;
+        }
+        // `(Type) expression`: the cast decides, when a full type fills a
+        // pair. `(a.b).c()` only looks like a cast: a cast is followed by an
+        // operand.
+        if position_kind(hir, open + 1) == L_PAREN {
+            let cast_end = matching_bracket(hir, open + 1);
+            let operand = position_kind(hir, cast_end + 1);
+            let castable = matches!(
+                operand,
+                IDENT | SyntaxKind::STRING | SyntaxKind::NUMBER | L_PAREN | L_BRACK
+            );
+            if cast_end > 0
+                && cast_end < close - 1
+                && castable
+                && position_word(hir, cast_end + 1) != "instanceof"
+            {
+                let end = type_end(hir, open + 2, 0);
+                if end == cast_end {
+                    let mut name = String::new();
+                    let mut token_index = open + 2;
+                    while token_index < end {
+                        let index = usize::try_from(token_index).ok()?;
+                        let token = hir.tokens.get(index)?;
+                        name.push_str(hir.symbol_text(token.text)?);
+                        token_index += 1;
+                    }
+                    return Some(TypeRef { written: name });
+                }
+            }
+        }
+        // `('a' + b + c)`: any string operand makes the whole sum a string.
+        if is_paren_concatenation(hir, open, close) {
+            return Some(TypeRef {
+                written: "String".to_owned(),
+            });
+        }
+        // A lone postfix expression; operators at this level have mixed
+        // types, and `instanceof` leaves the type unknown. `position_word`
+        // answers empty outside an identifier, so the word check needs no
+        // kind test of its own.
+        let mut index = open + 1;
+        while index < close {
+            let kind = position_kind(hir, index);
+            if matches!(kind, L_PAREN | L_BRACK | L_BRACE) {
+                let pair = matching_bracket(hir, index);
+                if pair < 0 {
+                    return None;
+                }
+                index = pair;
+            } else if (kind != IDENT && kind != DOT && kind != QUESTION)
+                || position_word(hir, index) == "instanceof"
+            {
+                return None;
+            }
+            index += 1;
+        }
+        // TypeScript evaluates the last inner token as a bare name, where
+        // `true`, `false` and `null` are not names — unlike a bare argument
+        // of the same word, which `argumentType` types as Boolean or drops.
+        let last = close - 1;
+        if position_kind(hir, last) != IDENT {
+            return None;
+        }
+        let word = position_word(hir, last);
+        if word == "true" || word == "false" || word == "null" {
+            return None;
+        }
+        let offset = positions.token_offsets[usize::try_from(last).ok()?];
+        self.infer_leaf_type(body, offset, offset + 1)
+    }
+
     fn infer_field_type(
         &self,
         body: &BodyKey,
@@ -1000,7 +1127,7 @@ impl WorkspaceIndex {
 
         let argument_types: Vec<_> = children[1..]
             .iter()
-            .map(|&argument| self.infer_expression_node(body, argument, depth + 1))
+            .map(|&argument| self.infer_argument_type(body, argument, depth + 1))
             .collect();
         let candidates: Vec<_> = self
             .resolve_method_candidates(&owner, &name, &argument_types, &body.owner)
@@ -1161,6 +1288,59 @@ impl WorkspaceIndex {
             })
             .map(|(token, _)| token.kind)
     }
+}
+
+/// The index of the bracket closing the opening bracket at `at`, or -1
+/// when none does: a forward scan keeping one depth across all three
+/// bracket kinds, mirroring the TypeScript inference `pairs` table.
+fn matching_bracket(hir: &BodyHir, at: isize) -> isize {
+    let end = isize::try_from(hir.tokens.len()).unwrap_or(-1);
+    let mut depth = 0i32;
+    let mut index = at;
+    while index >= 0 && index < end {
+        let kind = position_kind(hir, index);
+        if matches!(kind, L_PAREN | L_BRACK | L_BRACE) {
+            depth += 1;
+        } else if matches!(kind, R_PAREN | R_BRACK | R_BRACE) {
+            depth -= 1;
+            if depth == 0 {
+                return index;
+            }
+        }
+        index += 1;
+    }
+    -1
+}
+
+/// `('a' + b)`: any string operand makes the whole sum a string.
+/// Mirrors TypeScript's `isConcatenation`: balanced groups are skipped
+/// and any other token than an identifier, number, dot or plus means
+/// "not a concatenation".
+fn is_paren_concatenation(hir: &BodyHir, open: isize, close: isize) -> bool {
+    let mut has_string = false;
+    let mut has_plus = false;
+    let mut index = open + 1;
+    while index < close {
+        let kind = position_kind(hir, index);
+        if matches!(kind, L_PAREN | L_BRACK | L_BRACE) {
+            let pair = matching_bracket(hir, index);
+            if pair < 0 {
+                return false;
+            }
+            index = pair;
+        } else if kind == PLUS {
+            has_plus = true;
+        } else if kind == SyntaxKind::STRING {
+            // Not `'a'.length() + 1`, whose operand is a number.
+            if position_kind(hir, index + 1) != DOT {
+                has_string = true;
+            }
+        } else if kind != IDENT && kind != SyntaxKind::NUMBER && kind != DOT {
+            return false;
+        }
+        index += 1;
+    }
+    has_string && has_plus
 }
 
 fn infer_numeric_literal(spelling: &str) -> Option<&'static str> {

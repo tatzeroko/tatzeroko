@@ -3424,6 +3424,48 @@ mod tests {
     }
 
     #[test]
+    fn call_inference_stays_silent_for_concatenation_arguments() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Overloads.cls";
+        let source = "class Factory { public String make(Integer value) { return ''; } public Integer make(String value) { return 1; } } class Use { Integer literal(Factory factory) { return factory.make('text'); } String bare(Factory factory, String label) { return factory.make(label + 'x'); } Integer sum(Factory factory, String label) { return factory.make((label + 'x')); } String pair(Factory factory, String label, Integer count) { return factory.make((label + count)); } }";
+        index.update_file(file, source);
+        let body = |name: &str| {
+            index
+                .body_keys()
+                .into_iter()
+                .find(|body| body.name == name)
+                .unwrap()
+        };
+        let literal = source.find("make('text')").unwrap() as u32;
+        let bare = source.find("make(label + 'x')").unwrap() as u32;
+        let sum = source.find("make((label + 'x'))").unwrap() as u32;
+        let pair = source.find("make((label + count))").unwrap() as u32;
+
+        // A plain literal still selects the String overload, whose return is
+        // an Integer; the gate must not block what TypeScript types.
+        assert_eq!(
+            index.infer_expression_type(&body("literal"), literal),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
+        );
+        // TypeScript types a bare binary-operator argument as unknown, so
+        // both overloads stay compatible; Rust stays silent beside it.
+        assert_eq!(index.infer_expression_type(&body("bare"), bare), None);
+        // A parenthesized string sum is a string, selecting the String
+        // overload exactly as TypeScript's parenthesized path does.
+        assert_eq!(
+            index.infer_expression_type(&body("sum"), sum),
+            Some(TypeRef {
+                written: "Integer".to_owned()
+            })
+        );
+        // A parenthesized sum without a string operand fails the lone
+        // postfix loop, in both engines.
+        assert_eq!(index.infer_expression_type(&body("pair"), pair), None);
+    }
+
+    #[test]
     fn expression_inference_keeps_unsupported_and_ambiguous_results_unknown() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Uncertain.cls";
