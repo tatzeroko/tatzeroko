@@ -16,6 +16,8 @@ use tatzeroko_core::semantic_db::{
     MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ReferenceLocation, ResolvedDeclarationType,
     SourceHover, UpdateKind, UpdateReport, WorkspaceIndex, WorkspaceLayout,
 };
+use tatzeroko_core::syntax::incremental::SyntaxDelta;
+use tatzeroko_core::syntax::{Utf16Map, parse_tree};
 use tatzeroko_core::{batch, documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
@@ -1049,6 +1051,27 @@ pub struct JsUpdateReport {
     pub total_bodies: u32,
     /// Total declarations in the replacement.
     pub total_declarations: u32,
+    /// Bodies reused by a syntax-delta update.
+    pub reused_bodies: u32,
+    /// Bodies lowered by a syntax-delta update.
+    pub lowered_bodies: u32,
+    /// Syntax-delta selection and application duration.
+    pub delta_micros: u32,
+}
+
+/// Parser provenance for an experimental syntax-delta semantic update.
+#[napi(object)]
+pub struct JsSyntaxDelta {
+    /// Old UTF-8 byte range of the reparsed region.
+    pub old_range: Vec<u32>,
+    /// New UTF-8 byte range of the reparsed region.
+    pub new_range: Vec<u32>,
+    /// Old UTF-16 range of the reparsed region.
+    pub old_utf16_range: Vec<u32>,
+    /// New UTF-16 range of the reparsed region.
+    pub new_utf16_range: Vec<u32>,
+    /// Whether the parser reparsed the whole file.
+    pub full_reparse: bool,
 }
 
 /// One host-owned Apex source file for initial batch indexing.
@@ -1271,6 +1294,45 @@ impl SemanticWorkspace {
             facts: has_changed_declarations.then(|| to_js(facts)),
             report: js_update_report(report),
         })
+    }
+
+    /// Applies an experimental parser-provenanced body update.
+    ///
+    /// The caller must obtain the ranges from the same document revision.
+    /// Invalid or uncertain provenance is handled by core's full-lowering
+    /// fallback.
+    ///
+    /// # Errors
+    ///
+    /// When the text is too long or a range does not contain two offsets.
+    #[napi(js_name = "updateFileWithSyntaxDelta")]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn update_file_with_syntax_delta(
+        &mut self,
+        path: String,
+        text: String,
+        delta: JsSyntaxDelta,
+    ) -> Result<JsUpdateReport> {
+        check_length(&text)?;
+        let pair = |name: &str, values: Vec<u32>| -> Result<(u32, u32)> {
+            let [start, end] = values
+                .try_into()
+                .map_err(|_| Error::from_reason(format!("{name} must contain two offsets")))?;
+            Ok((start, end))
+        };
+        let delta = SyntaxDelta {
+            old_range: pair("oldRange", delta.old_range)?,
+            new_range: pair("newRange", delta.new_range)?,
+            old_utf16_range: pair("oldUtf16Range", delta.old_utf16_range)?,
+            new_utf16_range: pair("newUtf16Range", delta.new_utf16_range)?,
+            reparsed_tokens: 0,
+            full_reparse: delta.full_reparse,
+        };
+        let tree = parse_tree(&text);
+        let utf16 = Utf16Map::new(&text);
+        Ok(js_update_report(self.index.update_file_with_syntax_delta(
+            &path, &text, &tree, &utf16, delta,
+        )))
     }
 
     /// Indexes the initial source set without per-file invalidation work.
@@ -1649,6 +1711,9 @@ fn js_update_report(report: UpdateReport) -> JsUpdateReport {
         unchanged_declarations: report.metrics.unchanged_declarations as u32,
         total_bodies: report.metrics.total_bodies as u32,
         total_declarations: report.metrics.total_declarations as u32,
+        reused_bodies: report.metrics.reused_bodies as u32,
+        lowered_bodies: report.metrics.lowered_bodies as u32,
+        delta_micros: report.metrics.delta_micros as u32,
     }
 }
 

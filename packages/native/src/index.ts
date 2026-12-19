@@ -356,6 +356,11 @@ export type SemanticWorkspace = {
 	/** Replaces or adds one Apex source file. */
 	updateFile(path: string, text: string): SemanticUpdateReport;
 	updateFileWithFacts(path: string, text: string): NativeUpdatedFacts;
+	updateFileWithSyntaxDelta(
+		path: string,
+		text: string,
+		delta: SyntaxDelta,
+	): SemanticUpdateReport;
 	/** Removes a file and its indexed answers. */
 	removeFile(path: string): SemanticUpdateReport;
 	/** Replaces one host-fed Salesforce object and its fields. */
@@ -411,6 +416,15 @@ export type SemanticWorkspace = {
 	dependencyStats(): DependencyStats;
 	/** Releases retained workspace state; required for WebAssembly. */
 	dispose(): void;
+};
+
+/** Experimental parser provenance for one semantic update. */
+export type SyntaxDelta = {
+	readonly oldRange: readonly [number, number];
+	readonly newRange: readonly [number, number];
+	readonly oldUtf16Range: readonly [number, number];
+	readonly newUtf16Range: readonly [number, number];
+	readonly fullReparse: boolean;
 };
 
 export type DeclarationMember = {
@@ -547,6 +561,12 @@ export type SemanticUpdateReport = {
 	readonly totalBodies: number;
 	/** Total declarations in the replacement. */
 	readonly totalDeclarations: number;
+	/** Bodies reused by a syntax-delta update. */
+	readonly reusedBodies: number;
+	/** Bodies lowered by a syntax-delta update. */
+	readonly loweredBodies: number;
+	/** Syntax-delta selection and application duration. */
+	readonly deltaMicros: number;
 };
 
 /** Retained typed dependency graph sizes. */
@@ -727,6 +747,11 @@ type AddonExports = {
 		): ReadonlyArray<NativeIndexedFacts>;
 		updateFile(path: string, text: string): JsUpdateReport;
 		updateFileWithFacts(path: string, text: string): NativeUpdatedFacts;
+		updateFileWithSyntaxDelta(
+			path: string,
+			text: string,
+			delta: SyntaxDelta,
+		): JsUpdateReport;
 		removeFile(path: string): JsUpdateReport;
 		updateMetadataObject(object: NativeMetadataObject): number;
 		removeMetadataObject(name: string): number;
@@ -823,6 +848,11 @@ type WasmExports = {
 		indexFiles(filesJson: string): string;
 		updateFile(path: string, text: string): string;
 		updateFileWithFacts(path: string, text: string): string;
+		updateFileWithSyntaxDelta(
+			path: string,
+			text: string,
+			delta: string,
+		): string;
 		removeFile(path: string): string;
 		updateMetadataObject(object: string): number;
 		removeMetadataObject(name: string): number;
@@ -938,6 +968,8 @@ export function loadBackend(
 					updateFile: (path, text) => workspace.updateFile(path, text),
 					updateFileWithFacts: (path, text) =>
 						workspace.updateFileWithFacts(path, text),
+					updateFileWithSyntaxDelta: (path, text, delta) =>
+						workspace.updateFileWithSyntaxDelta(path, text, delta),
 					removeFile: (path) => workspace.removeFile(path),
 					updateMetadataObject: (object) =>
 						workspace.updateMetadataObject(object),
@@ -1114,6 +1146,14 @@ export function loadBackend(
 					JSON.parse(
 						workspace.updateFileWithFacts(path, text),
 					) as NativeUpdatedFacts,
+				updateFileWithSyntaxDelta: (path, text, delta) =>
+					JSON.parse(
+						workspace.updateFileWithSyntaxDelta(
+							path,
+							text,
+							JSON.stringify(delta),
+						),
+					) as SemanticUpdateReport,
 				removeFile: (path) =>
 					JSON.parse(workspace.removeFile(path)) as SemanticUpdateReport,
 				updateMetadataObject: (object) =>

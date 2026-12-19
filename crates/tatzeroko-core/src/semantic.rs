@@ -3,9 +3,11 @@
 //! Positions belong in a separate source map: inserting text before a
 //! declaration must not change the identity used by semantic dependencies.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::facts::{self, Facts};
+use crate::syntax::incremental::SyntaxDelta;
 use crate::syntax::kinds::SyntaxKind::{
     self, ACCESSOR, BLOCK, CATCH_CLAUSE, CLASS_DECL, CONSTRUCTOR_DECL, DECLARATOR, ENUM_DECL,
     FIELD_DECL, FIELD_EXPR, FOR_EACH_STMT, FOR_STMT, IDENT, INITIALIZER, INTERFACE_DECL,
@@ -346,6 +348,8 @@ pub enum BodyOperation {
 /// Source positions corresponding to one body's HIR token sequence.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BodyPositions {
+    /// UTF-16 half-open range of the lowered region.
+    pub range: (u32, u32),
     /// UTF-16 token start offsets, in the same order as `BodyHir::tokens`.
     pub token_offsets: Vec<u32>,
     /// UTF-16 half-open ranges parallel to `BodyHir::expressions`.
@@ -362,9 +366,11 @@ pub struct BodyPositions {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoweredBodies {
     /// One HIR for each method or constructor with a parsed body.
-    pub bodies: HashMap<BodyKey, BodyHir>,
+    pub bodies: HashMap<BodyKey, Arc<BodyHir>>,
     /// Token offsets by body identity.
     pub positions: HashMap<BodyKey, BodyPositions>,
+    /// Body identities ordered by their source range start.
+    pub body_starts: BTreeMap<u32, BodyKey>,
 }
 
 /// All per-file semantic inputs derived from one parse of the source.
@@ -540,9 +546,7 @@ pub fn lower_file(file: &str, text: &str) -> LoweredFile {
 pub fn lower_file_with_facts(file: &str, text: &str) -> (Facts, LoweredFile) {
     let tree = parse_tree(text);
     let utf16 = Utf16Map::new(text);
-    let source = facts::extract_from(text, &tree, &utf16);
-    let mut declarations = lower_declarations_with_text(file, Some(text), &source);
-    declaration_type_references(text, &tree, &utf16, &source, &mut declarations);
+    let (source, declarations) = lower_declarations_from_tree(file, text, &tree, &utf16);
     let bodies = lower_bodies_from(text, &tree, &utf16, &source, &declarations);
     (
         source,
@@ -551,6 +555,20 @@ pub fn lower_file_with_facts(file: &str, text: &str) -> (Facts, LoweredFile) {
             bodies,
         },
     )
+}
+
+/// Extracts facts and declarations from an already updated syntax tree.
+#[must_use]
+pub fn lower_declarations_from_tree(
+    file: &str,
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+) -> (Facts, LoweredDeclarations) {
+    let source = facts::extract_from(text, tree, utf16);
+    let mut declarations = lower_declarations_with_text(file, Some(text), &source);
+    declaration_type_references(text, tree, utf16, &source, &mut declarations);
+    (source, declarations)
 }
 
 fn declaration_type_references(
@@ -670,6 +688,71 @@ fn lower_bodies_from(
 
     lower_additional_bodies(text, tree, utf16, declarations, &mut lowered);
     lowered
+}
+
+/// Re-lowers one body selected by parser provenance and reuses every other
+/// body without scanning or comparing their tokens.
+///
+/// This deliberately accepts only a block-local edit whose declaration
+/// interface is unchanged. Structural, malformed, and uncertain edits return
+/// `None` so the caller can use the ordinary full-lowering path.
+#[must_use]
+pub fn lower_bodies_with_syntax_delta(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    previous_items: &FileItems,
+    previous: &LoweredBodies,
+    delta: SyntaxDelta,
+) -> Option<LoweredBodies> {
+    if delta.full_reparse || declarations.items != *previous_items {
+        return None;
+    }
+    let old_start = delta.old_utf16_range.0;
+    let old_end = delta.old_utf16_range.1;
+    let key = previous.body_starts.range(..=old_start).next_back()?.1;
+    let old_positions = previous.positions.get(key)?;
+    if !matches!(key.kind, BodyKind::Method | BodyKind::Constructor)
+        || old_start < old_positions.range.0
+        || old_end > old_positions.range.1
+    {
+        return None;
+    }
+    let (hir, positions) = lower_body_for_key(text, tree, utf16, declarations, key)?;
+    if delta.new_utf16_range.0 < positions.range.0 || delta.new_utf16_range.1 > positions.range.1 {
+        return None;
+    }
+    let mut lowered = previous.clone();
+    lowered.body_starts.remove(&old_positions.range.0);
+    lowered.body_starts.insert(positions.range.0, key.clone());
+    lowered.bodies.insert(key.clone(), Arc::new(hir));
+    lowered.positions.insert(key.clone(), positions);
+    Some(lowered)
+}
+
+fn lower_body_for_key(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    declarations: &LoweredDeclarations,
+    key: &BodyKey,
+) -> Option<(BodyHir, BodyPositions)> {
+    if !matches!(key.kind, BodyKind::Method | BodyKind::Constructor) {
+        return None;
+    }
+    let offset = declarations.positions.members.get(&MemberKey {
+        owner: key.owner.clone(),
+        kind: match key.kind {
+            BodyKind::Method => MemberKind::Method,
+            BodyKind::Constructor => MemberKind::Constructor,
+            _ => return None,
+        },
+        name: key.name.clone(),
+        ordinal: key.ordinal,
+    })?;
+    let body = declaration_body(tree, utf16, *offset)?;
+    lower_block(text, tree, utf16, body)
 }
 
 fn lower_additional_bodies(
@@ -936,6 +1019,7 @@ fn lower_region(
             operations: structure.operations,
         },
         BodyPositions {
+            range: (utf16.to_utf16(start), utf16.to_utf16(end)),
             token_offsets,
             expression_ranges,
             statement_ranges,
@@ -1462,7 +1546,8 @@ fn last_direct_identifier<'a>(
 }
 
 fn insert_body(lowered: &mut LoweredBodies, key: BodyKey, hir: BodyHir, positions: BodyPositions) {
-    lowered.bodies.entry(key.clone()).or_insert(hir);
+    lowered.body_starts.insert(positions.range.0, key.clone());
+    lowered.bodies.entry(key.clone()).or_insert(Arc::new(hir));
     lowered.positions.entry(key).or_insert(positions);
 }
 

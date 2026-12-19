@@ -181,3 +181,40 @@ The parser-side `SyntaxDelta` batch is accepted as a prerequisite seam. No
 semantic lowering change is accepted until an isolated delta-aware lowering
 prototype demonstrates actual work eliminated and wins on native and WASM
 complete edit-to-query distributions without violating those gates.
+
+## Prototype batch 1: ordinary body edits
+
+The first implementation batch is deliberately experimental and is not wired
+into language-server routing. It adds:
+
+- a UTF-16 range to `BodyPositions`;
+- a range-ordered body index, so selecting the affected body does not scan all
+  body candidates;
+- `lower_bodies_with_syntax_delta`, which accepts only one block-local edit
+  inside an existing method or constructor whose declaration items are exactly
+  unchanged;
+- `WorkspaceIndex::update_file_with_syntax_delta`;
+- matching native/WASM binding methods and reuse counters.
+
+The selected body is lowered once. Other bodies retain their `Arc<BodyHir>` and
+position tables. Signature, malformed, full-reparse, initializer, accessor,
+trigger and uncertain edits use the existing full-lowering path. Dependency
+preparation and invalidation remain owned by `replace_file`; the prototype does
+not bypass that graph.
+
+Core evidence:
+
+- 171 Rust tests pass, including fresh/incremental body-HIR equivalence and
+  signature/malformed fallback tests.
+- A two-method body edit reports `loweredBodies = 1` and
+  `reusedBodies = 1`.
+- Representative binding probes report `570/571` reused bodies in
+  NebulaLogger, `28/29` in fflib-apex-common, and `2/3` in apex-recipes.
+- Native and WASM return the same reuse counts and semantic scope.
+
+These probes establish eliminated body lowering, but are not yet a complete
+edit-to-query win: declaration/facts extraction and dependency preparation
+still run, and the host language server does not yet pass editor provenance
+through this experimental API. The next gate is a controlled five-round direct
+semantic-workspace benchmark with a real delta manifest, fresh-workspace query
+equivalence, and retained-capacity/RSS measurements before any host integration.

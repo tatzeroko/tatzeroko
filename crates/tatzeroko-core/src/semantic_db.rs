@@ -13,10 +13,14 @@ use crate::positions::soql::SoqlPlace;
 use crate::semantic::{
     BodyHir, BodyKey, BodyLocalKind, BodyNameUseKind, BodyOperation, BodyPositions,
     DeclarationPositions, FileItems, LoweredBodies, LoweredFile, MemberItem, MemberKey, MemberKind,
-    TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition, changed_bodies, lower_file,
+    TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition, changed_bodies,
+    lower_bodies_with_syntax_delta, lower_declarations_from_tree, lower_file,
     lower_file_with_facts,
 };
+use crate::syntax::Utf16Map;
+use crate::syntax::incremental::SyntaxDelta;
 use crate::syntax::kinds::SyntaxKind::{self, IDENT};
+use crate::syntax::tree::Tree;
 
 mod completion;
 mod inference;
@@ -325,6 +329,12 @@ pub struct UpdateMetrics {
     pub total_bodies: usize,
     /// Total declarations in the replacement.
     pub total_declarations: usize,
+    /// Bodies reused by a syntax-delta update without re-lowering.
+    pub reused_bodies: usize,
+    /// Bodies lowered by the syntax-delta update.
+    pub lowered_bodies: usize,
+    /// Time spent selecting and applying syntax-delta reuse.
+    pub delta_micros: u64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -595,6 +605,54 @@ impl WorkspaceIndex {
         let mut report = self.replace_file(&path, Some(lowered));
         report.metrics.lowering_micros = lowering_micros;
         (facts, report)
+    }
+
+    /// Applies a parser-provenanced ordinary body edit without rediscovering
+    /// or re-lowering unrelated bodies. Any uncertain edit falls back to the
+    /// ordinary full replacement path.
+    pub fn update_file_with_syntax_delta(
+        &mut self,
+        path: &str,
+        text: &str,
+        tree: &Tree,
+        utf16: &Utf16Map,
+        delta: SyntaxDelta,
+    ) -> UpdateReport {
+        let path = normalize_path(path);
+        let delta_started = PhaseTimer::start();
+        let previous_items = self.file_items_for_path(&path);
+        let previous_bodies = self.files.get(&path).map(|state| state.bodies.clone());
+        let Some(previous_bodies) = previous_bodies else {
+            return self.update_file(&path, text);
+        };
+        let Some(previous_items) = previous_items else {
+            return self.update_file(&path, text);
+        };
+        let (_facts, declarations) = lower_declarations_from_tree(&path, text, tree, utf16);
+        let Some(bodies) = lower_bodies_with_syntax_delta(
+            text,
+            tree,
+            utf16,
+            &declarations,
+            &previous_items,
+            &previous_bodies,
+            delta,
+        ) else {
+            return self.update_file(&path, text);
+        };
+        let reused_bodies = bodies.bodies.len().saturating_sub(1);
+        let mut report = self.replace_file(
+            &path,
+            Some(LoweredFile {
+                declarations,
+                bodies,
+            }),
+        );
+        report.metrics.delta_micros = delta_started.micros();
+        report.metrics.reused_bodies = reused_bodies;
+        report.metrics.lowered_bodies = 1;
+        report.metrics.lowering_micros = report.metrics.delta_micros;
+        report
     }
 
     /// Removes a source file and invalidates bodies that depended on its names.
@@ -873,6 +931,7 @@ impl WorkspaceIndex {
         self.files
             .get(&key.owner.file)
             .and_then(|state| state.bodies.bodies.get(key))
+            .map(AsRef::as_ref)
     }
 
     /// Body identities in deterministic source-key order.
@@ -1848,6 +1907,17 @@ impl WorkspaceIndex {
                 .then_with(|| left.key.qualified_name.cmp(&right.key.qualified_name))
         });
         FileItems { types }
+    }
+
+    fn file_items_for_path(&self, path: &str) -> Option<FileItems> {
+        let state = self.files.get(path)?;
+        Some(FileItems {
+            types: state
+                .types
+                .iter()
+                .filter_map(|id| self.type_record(*id).map(|record| record.item.clone()))
+                .collect(),
+        })
     }
 
     fn replace_file(&mut self, path: &str, lowered: Option<LoweredFile>) -> UpdateReport {
@@ -3045,7 +3115,7 @@ fn body_hir_capacity(index: &WorkspaceIndex) -> usize {
                     .bodies
                     .bodies
                     .values()
-                    .map(body_hir_capacity_bytes)
+                    .map(|hir| body_hir_capacity_bytes(hir))
                     .sum::<usize>()
         })
         .sum()
@@ -3293,6 +3363,8 @@ fn is_inside(path: &str, root: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::positions::soql::SoqlPlace;
+    use crate::syntax::Document;
+    use crate::syntax::incremental::edit_with_delta;
 
     use super::{
         BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec,
@@ -3329,6 +3401,85 @@ mod tests {
                     }],
                 },
             ],
+        }
+    }
+
+    #[test]
+    fn syntax_delta_reuses_unedited_bodies_and_matches_fresh_lowering() {
+        let file = "/consumer/app/Delta.cls";
+        let source = "class Delta { void a() { Integer x = 1; x++; } void b() { String y = 'x'; y += 'z'; } }";
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        let mut document = Document::open(source.to_string());
+        let edit_at = document.text.find("x++;").unwrap() as u32;
+        let (how, delta) = edit_with_delta(&mut document, edit_at, edit_at + 1, "y");
+        assert!(matches!(
+            how,
+            crate::syntax::incremental::Reparse::Block { .. }
+        ));
+
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.lowered_bodies, 1);
+        assert_eq!(report.metrics.reused_bodies, 1);
+
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+        assert_eq!(
+            incremental.body_hir(
+                &incremental
+                    .body_keys()
+                    .into_iter()
+                    .find(|key| key.name == "b")
+                    .unwrap(),
+            ),
+            fresh.body_hir(
+                &fresh
+                    .body_keys()
+                    .into_iter()
+                    .find(|key| key.name == "b")
+                    .unwrap(),
+            ),
+        );
+    }
+
+    #[test]
+    fn syntax_delta_falls_back_for_signature_and_malformed_edits() {
+        let file = "/consumer/app/Fallback.cls";
+        let source = "class Fallback { void a() { Integer x = 1; x++; } void b() {} }";
+        for (needle, replacement) in [("void a", "void c"), ("x++;", "/*")] {
+            let mut incremental = WorkspaceIndex::new(layout());
+            incremental.update_file(file, source);
+            let mut document = Document::open(source.to_string());
+            let at = document.text.find(needle).unwrap() as u32;
+            let end = if replacement == "/*" {
+                at + needle.len() as u32
+            } else {
+                at + 4
+            };
+            let (how, delta) = edit_with_delta(&mut document, at, end, replacement);
+            assert!(
+                matches!(how, crate::syntax::incremental::Reparse::Full),
+                "{needle}: {how:?}"
+            );
+            let report = incremental.update_file_with_syntax_delta(
+                file,
+                &document.text,
+                &document.tree,
+                &document.utf16,
+                delta,
+            );
+            assert_eq!(report.metrics.reused_bodies, 0);
+            assert_eq!(report.metrics.lowered_bodies, 0);
+            let mut fresh = WorkspaceIndex::new(layout());
+            fresh.update_file(file, &document.text);
+            assert_eq!(incremental.snapshot(), fresh.snapshot());
         }
     }
 

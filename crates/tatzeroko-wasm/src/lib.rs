@@ -12,6 +12,8 @@ use tatzeroko_core::semantic_db::{
     MetadataSnapshot, MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ResolvedDeclarationType,
     UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
 };
+use tatzeroko_core::syntax::incremental::SyntaxDelta;
+use tatzeroko_core::syntax::{Utf16Map, parse_tree};
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
@@ -295,6 +297,19 @@ struct JsUpdateReport {
     unchanged_declarations: usize,
     total_bodies: usize,
     total_declarations: usize,
+    reused_bodies: usize,
+    lowered_bodies: usize,
+    delta_micros: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSyntaxDelta {
+    old_range: [u32; 2],
+    new_range: [u32; 2],
+    old_utf16_range: [u32; 2],
+    new_utf16_range: [u32; 2],
+    full_reparse: bool,
 }
 
 #[derive(Serialize)]
@@ -1161,6 +1176,60 @@ impl SemanticWorkspace {
             unchanged_declarations: report.metrics.unchanged_declarations,
             total_bodies: report.metrics.total_bodies,
             total_declarations: report.metrics.total_declarations,
+            reused_bodies: report.metrics.reused_bodies,
+            lowered_bodies: report.metrics.lowered_bodies,
+            delta_micros: report.metrics.delta_micros,
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Applies an experimental parser-provenanced body update.
+    ///
+    /// # Errors
+    ///
+    /// When the text or syntax-delta JSON is invalid, or the result cannot be
+    /// serialized.
+    #[wasm_bindgen(js_name = updateFileWithSyntaxDelta)]
+    pub fn update_file_with_syntax_delta(
+        &mut self,
+        path: &str,
+        text: &str,
+        delta_json: &str,
+    ) -> Result<String, JsError> {
+        if u32::try_from(text.len()).is_err() {
+            return Err(JsError::new("text too long"));
+        }
+        let input: JsSyntaxDelta = serde_json::from_str(delta_json)
+            .map_err(|error| JsError::new(&format!("invalid syntax delta: {error}")))?;
+        let delta = SyntaxDelta {
+            old_range: input.old_range.into(),
+            new_range: input.new_range.into(),
+            old_utf16_range: input.old_utf16_range.into(),
+            new_utf16_range: input.new_utf16_range.into(),
+            reparsed_tokens: 0,
+            full_reparse: input.full_reparse,
+        };
+        let tree = parse_tree(text);
+        let utf16 = Utf16Map::new(text);
+        let report = self
+            .index
+            .update_file_with_syntax_delta(path, text, &tree, &utf16, delta);
+        serde_json::to_string(&JsUpdateReport {
+            kind: format!("{:?}", report.kind),
+            changed_types: report.changed_types.len() as u32,
+            invalidated_bodies: report.invalidated_bodies.len() as u32,
+            lowering_micros: report.metrics.lowering_micros,
+            dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+            invalidation_micros: report.metrics.invalidation_micros,
+            dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+            refreshed_bodies: report.metrics.refreshed_bodies as u32,
+            unchanged_bodies: report.metrics.unchanged_bodies,
+            unchanged_declarations: report.metrics.unchanged_declarations,
+            total_bodies: report.metrics.total_bodies,
+            total_declarations: report.metrics.total_declarations,
+            reused_bodies: report.metrics.reused_bodies,
+            lowered_bodies: report.metrics.lowered_bodies,
+            delta_micros: report.metrics.delta_micros,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }
@@ -1195,6 +1264,9 @@ impl SemanticWorkspace {
                 unchanged_declarations: report.metrics.unchanged_declarations,
                 total_bodies: report.metrics.total_bodies,
                 total_declarations: report.metrics.total_declarations,
+                reused_bodies: report.metrics.reused_bodies,
+                lowered_bodies: report.metrics.lowered_bodies,
+                delta_micros: report.metrics.delta_micros,
             },
         })
         .map_err(|error| JsError::new(&error.to_string()))
@@ -1221,6 +1293,9 @@ impl SemanticWorkspace {
             unchanged_declarations: report.metrics.unchanged_declarations,
             total_bodies: report.metrics.total_bodies,
             total_declarations: report.metrics.total_declarations,
+            reused_bodies: report.metrics.reused_bodies,
+            lowered_bodies: report.metrics.lowered_bodies,
+            delta_micros: report.metrics.delta_micros,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }

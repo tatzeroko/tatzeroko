@@ -54,6 +54,10 @@ pub struct SyntaxDelta {
     pub old_range: (u32, u32),
     /// The new source range represented by the reparsed region.
     pub new_range: (u32, u32),
+    /// The old source range in UTF-16 code units.
+    pub old_utf16_range: (u32, u32),
+    /// The new source range in UTF-16 code units.
+    pub new_utf16_range: (u32, u32),
     /// Number of tokens in the replacement region.
     pub reparsed_tokens: usize,
     /// Whether the whole document was reparsed.
@@ -98,6 +102,7 @@ pub fn edit_with_delta(
     insert: &str,
 ) -> (Reparse, SyntaxDelta) {
     let old_len = doc.text.len() as u32;
+    let old_utf16_len = doc.utf16.len_utf16();
     let mut text = String::with_capacity(doc.text.len() + insert.len());
     text.push_str(&doc.text[..start as usize]);
     text.push_str(insert);
@@ -106,13 +111,16 @@ pub fn edit_with_delta(
     let block = enclosing_block(&doc.tree, start, end);
     let Some(block) = block else {
         doc.tree = crate::syntax::tree::parse_tree(&text);
-        doc.utf16 = Utf16Map::new(&text);
+        let new_utf16 = Utf16Map::new(&text);
+        doc.utf16 = new_utf16;
         doc.text = text;
         return (
             Reparse::Full,
             SyntaxDelta {
                 old_range: (0, old_len),
                 new_range: (0, doc.text.len() as u32),
+                old_utf16_range: (0, old_utf16_len),
+                new_utf16_range: (0, doc.utf16.len_utf16()),
                 reparsed_tokens: doc.tree.token_count(),
                 full_reparse: true,
             },
@@ -120,15 +128,22 @@ pub fn edit_with_delta(
     };
 
     let old_range = doc.tree.node_range(block);
+    let old_utf16_block_range = (
+        doc.utf16.to_utf16(old_range.0),
+        doc.utf16.to_utf16(old_range.1),
+    );
     let Some((tree, tokens)) = splice_block(&doc.tree, &doc.text, &text, block, delta) else {
         doc.tree = crate::syntax::tree::parse_tree(&text);
-        doc.utf16 = Utf16Map::new(&text);
+        let new_utf16 = Utf16Map::new(&text);
+        doc.utf16 = new_utf16;
         doc.text = text;
         return (
             Reparse::Full,
             SyntaxDelta {
                 old_range: (0, old_len),
                 new_range: (0, doc.text.len() as u32),
+                old_utf16_range: (0, old_utf16_len),
+                new_utf16_range: (0, doc.utf16.len_utf16()),
                 reparsed_tokens: doc.tree.token_count(),
                 full_reparse: true,
             },
@@ -136,14 +151,21 @@ pub fn edit_with_delta(
     };
 
     let new_range = (old_range.0, (i64::from(old_range.1) + delta) as u32);
+    let new_utf16 = Utf16Map::new(&text);
+    let new_utf16_range = (
+        new_utf16.to_utf16(new_range.0),
+        new_utf16.to_utf16(new_range.1),
+    );
     doc.tree = tree;
-    doc.utf16 = Utf16Map::new(&text);
+    doc.utf16 = new_utf16;
     doc.text = text;
     (
         Reparse::Block { tokens },
         SyntaxDelta {
             old_range,
             new_range,
+            old_utf16_range: old_utf16_block_range,
+            new_utf16_range,
             reparsed_tokens: tokens,
             full_reparse: false,
         },
