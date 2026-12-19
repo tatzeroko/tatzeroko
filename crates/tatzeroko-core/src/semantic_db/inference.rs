@@ -1129,7 +1129,7 @@ impl WorkspaceIndex {
         end: u32,
         depth: usize,
     ) -> Option<InferredType> {
-        let receiver = self.infer_expression_with_origin(body, *children.first()?, depth + 1)?;
+        let receiver = self.infer_expression_with_origin(body, *children.first()?, depth + 1);
         let hir = self.body_hir(body)?;
         let positions = self
             .files
@@ -1147,6 +1147,21 @@ impl WorkspaceIndex {
             .max_by_key(|entry| *entry.1)?
             .0;
         let name = hir.symbol_text(name_use.name)?;
+        let receiver_written = receiver
+            .as_ref()
+            .map(|receiver| receiver.reference.written.clone())
+            .or_else(|| self.receiver_spelling(body, *children.first()?));
+        if name.eq_ignore_ascii_case("sobjecttype")
+            && receiver_written.is_some_and(|written| self.metadata_object(&written).is_some())
+        {
+            return Some(InferredType {
+                reference: TypeRef {
+                    written: "Schema.SObjectType".to_owned(),
+                },
+                origin: None,
+            });
+        }
+        let receiver = receiver?;
         let types = match &receiver.origin {
             Some(origin) => {
                 self.resolve_type(&origin.file, Some(origin), &receiver.reference.written)
@@ -1690,7 +1705,7 @@ fn infer_numeric_binary(left: &str, right: &str) -> Option<TypeRef> {
 #[cfg(test)]
 mod overload_tests {
     use super::*;
-    use crate::semantic_db::{BodyNameResolution, ProjectSpec, WorkspaceLayout};
+    use crate::semantic_db::{BodyNameResolution, MetadataObject, ProjectSpec, WorkspaceLayout};
 
     #[test]
     fn a_known_source_subtype_favors_its_base_parameter_over_an_incompatible_primitive() {
@@ -1861,6 +1876,89 @@ mod overload_tests {
             Some(crate::semantic_db::DefinitionLocation {
                 file: file.to_owned(),
                 offset: source.find("registerNew(List").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn workspace_arguments_remain_compatible_with_platform_overloads() {
+        let file = "/workspace/Overloads.cls";
+        let source = "class AccountWrapper {} class Chooser { public static void choose(Account value) {} public static void choose(String value) {} } class Use { void run(AccountWrapper value) { Chooser.choose(value); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        let owner = index.resolve_type(file, None, "Chooser")[0].key.clone();
+        let from = index
+            .body_keys()
+            .into_iter()
+            .find(|body| body.name == "run")
+            .unwrap()
+            .owner;
+
+        let candidates = index.resolve_method_candidates(
+            &owner,
+            "choose",
+            &[Some(TypeRef {
+                written: "AccountWrapper".to_owned(),
+            })],
+            &from,
+        );
+
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].member.params[0].1.written, "Account");
+    }
+
+    #[test]
+    fn nested_parentheses_preserve_a_postfix_argument_type() {
+        let file = "/workspace/Parentheses.cls";
+        let source = "class Value { String getValue() { return ''; } } class Chooser { public static void choose(String value) {} } class Use { void run(Value factory) { Chooser.choose(((factory.getValue()))); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+
+        let call = source.find("choose(((factory").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, call),
+            Some(crate::semantic_db::DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("choose(String").unwrap() as u32,
+            })
+        );
+    }
+
+    #[test]
+    fn sobject_type_tokens_select_the_schema_overload() {
+        let file = "/workspace/Metadata.cls";
+        let source = "class Chooser { public static void choose(Schema.SObjectType value) {} public static void choose(String value) {} } class Use { void run() { Chooser.choose(Account.SObjectType); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+        index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: Vec::new(),
+            child_relationships: Vec::new(),
+        });
+
+        let call = source.find("choose(Account").unwrap() as u32;
+        assert_eq!(
+            index.definition_at(file, call),
+            Some(crate::semantic_db::DefinitionLocation {
+                file: file.to_owned(),
+                offset: source.find("choose(Schema").unwrap() as u32,
             })
         );
     }
