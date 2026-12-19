@@ -99,10 +99,39 @@ differentials and conformance. The exact phase timers are native-only because
 the core crate deliberately does not use a wall-clock API on `wasm32`; the
 integrated edit distributions remain valid for both backends.
 
+## Completed experiment: intern metadata dependency keys
+
+**Hypothesis:** dependency preparation spends avoidable time cloning and
+normalizing metadata names into every body edge. Metadata names already belong
+to the workspace name interner, so metadata reverse edges can use `NameId`
+instead of an owned `String`.
+
+**Implementation:** changed `DependencyKey::Metadata(String)` to
+`DependencyKey::Metadata(NameId)`, using the existing interner for both edge
+construction and invalidation. The external metadata snapshot and query
+contracts are unchanged.
+
+**After five fresh-process trials:**
+
+| Corpus | Backend | Semantic edit | Dependency preparation | Retained Rust capacity | Decision |
+|---|---|---:|---:|---:|---|
+| NPSP | native | 38.11 ms | 35.36 ms | 171.2 MiB | Keep |
+| NPSP | WASM | 89.75 ms | not timed on wasm32 | 134.0 MiB | Keep |
+| NebulaLogger | native | 35.89 ms | 8.82 ms | 44.6 MiB | Keep |
+| NebulaLogger | WASM | 57.98 ms | not timed on wasm32 | 35.7 MiB | Keep |
+
+Compared with the preserved-edge batch, NPSP improved from **53.12 → 38.11
+ms native** and **131.84 → 89.75 ms WASM**. NebulaLogger improved from
+**41.25 → 35.89 ms native** and **65.70 → 57.98 ms WASM**. Retained Rust
+capacity also fell by approximately 0.7 MiB for NPSP native and 7.7 MiB for
+NebulaLogger native. Native/WASM differential checks, conformance, language
+server tests and lifecycle stress passed.
+
 ## Next experiment
 
 The remaining NPSP cost is dependency preparation and high-fanout invalidation.
-Instrument or optimize that path next. Do not start Rayon, SIMD or an arena
+The metadata-key experiment reduced preparation but did not eliminate it.
+Instrument the high-fanout path next. Do not start Rayon, SIMD or an arena
 rewrite until repeated profiles show that algorithmic work is no longer the
 dominant cost.
 

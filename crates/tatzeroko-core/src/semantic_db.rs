@@ -402,7 +402,7 @@ enum DependencyKey {
     Name(NameId),
     Type(TypeKey),
     Member(MemberKey),
-    Metadata(String),
+    Metadata(NameId),
 }
 
 /// Estimated retained container and string capacities by workspace subsystem.
@@ -595,12 +595,7 @@ impl WorkspaceIndex {
         let current = self.metadata.object(&object_name);
         let mut invalidated = HashSet::new();
         for changed in previous.iter().chain(current) {
-            for name in metadata_names(changed) {
-                self.invalidate_dependency(
-                    &DependencyKey::Metadata(name.to_ascii_lowercase()),
-                    &mut invalidated,
-                );
-            }
+            self.invalidate_metadata_names(changed, &mut invalidated);
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
@@ -621,12 +616,7 @@ impl WorkspaceIndex {
         let mut invalidated = HashSet::new();
         for index in previous.iter().chain(self.metadata_snapshots.get(&root)) {
             for object in index.index.objects() {
-                for name in metadata_names(object) {
-                    self.invalidate_dependency(
-                        &DependencyKey::Metadata(name.to_ascii_lowercase()),
-                        &mut invalidated,
-                    );
-                }
+                self.invalidate_metadata_names(object, &mut invalidated);
             }
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
@@ -646,12 +636,7 @@ impl WorkspaceIndex {
         };
         let mut invalidated = HashSet::new();
         for object in previous.index.objects() {
-            for name in metadata_names(object) {
-                self.invalidate_dependency(
-                    &DependencyKey::Metadata(name.to_ascii_lowercase()),
-                    &mut invalidated,
-                );
-            }
+            self.invalidate_metadata_names(object, &mut invalidated);
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
@@ -680,12 +665,7 @@ impl WorkspaceIndex {
             return Vec::new();
         };
         let mut invalidated = HashSet::new();
-        for name in metadata_names(&removed) {
-            self.invalidate_dependency(
-                &DependencyKey::Metadata(name.to_ascii_lowercase()),
-                &mut invalidated,
-            );
-        }
+        self.invalidate_metadata_names(&removed, &mut invalidated);
         let mut keys: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut keys);
         keys.dedup();
@@ -2101,6 +2081,19 @@ impl WorkspaceIndex {
         );
     }
 
+    fn invalidate_metadata_names(
+        &self,
+        object: &MetadataObject,
+        invalidated: &mut HashSet<BodyKey>,
+    ) {
+        for name in metadata_names(object) {
+            let Some(name_id) = self.names.lookup(name) else {
+                continue;
+            };
+            self.invalidate_dependency(&DependencyKey::Metadata(name_id), invalidated);
+        }
+    }
+
     fn remove_file_state(&mut self, state: &FileState) {
         for id in &state.types {
             self.remove_type(*id);
@@ -2259,9 +2252,7 @@ impl WorkspaceIndex {
             let mut dependencies = Vec::with_capacity(names.len() * 2);
             for name_id in names {
                 dependencies.push(DependencyKey::Name(name_id));
-                if let Some(name) = self.names.names.get(name_id.0) {
-                    dependencies.push(DependencyKey::Metadata(name.clone()));
-                }
+                dependencies.push(DependencyKey::Metadata(name_id));
             }
             dependencies.sort_unstable();
             dependencies.dedup();
@@ -2287,7 +2278,7 @@ impl WorkspaceIndex {
                 continue;
             };
             if let Some(name_id) = self.names.lookup(name) {
-                dependencies.push(DependencyKey::Metadata(name.to_ascii_lowercase()));
+                dependencies.push(DependencyKey::Metadata(name_id));
                 match self.resolve_body_name(body, question) {
                     BodyNameResolution::Members(members) if members.len() == 1 => {
                         dependencies.push(DependencyKey::Type(members[0].owner.clone()));
@@ -2932,10 +2923,9 @@ fn dependency_capacity(index: &WorkspaceIndex) -> usize {
 
 fn dependency_capacity_bytes(dependency: &DependencyKey) -> usize {
     match dependency {
-        DependencyKey::Name(_) => size_of::<NameId>(),
+        DependencyKey::Name(_) | DependencyKey::Metadata(_) => size_of::<NameId>(),
         DependencyKey::Type(key) => size_of::<TypeKey>() + type_key_capacity_bytes(key),
         DependencyKey::Member(key) => size_of::<MemberKey>() + member_key_capacity_bytes(key),
-        DependencyKey::Metadata(name) => size_of::<String>() + name.capacity(),
     }
 }
 
