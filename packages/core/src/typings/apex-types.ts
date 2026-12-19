@@ -1,6 +1,10 @@
 import { type ApexMember, type ApexType, isAuraEnabled } from "../apex/facts";
 import type { Position } from "../apex/position";
-import type { ApexIndex, IndexedType } from "../index/apex-index";
+import type {
+	ApexIndex,
+	IndexedType,
+	TypeResolution,
+} from "../index/apex-index";
 import { elementType } from "../index/infer";
 import { isSObjectName } from "../index/platform";
 import { isStandardObjectName } from "../index/standard-objects";
@@ -10,6 +14,11 @@ import {
 	type SObjectView,
 } from "../metadata/sobject-index";
 import type { SalesforceProject } from "../workspace/model";
+
+export type ApexTypeResolver = (
+	apexType: string,
+	fromFile: string,
+) => ReadonlyArray<TypeResolution> | undefined;
 
 /** Names the shapes file declares itself, which no shape may take. */
 const RESERVED_SHAPE_NAMES = new Set(["SObjectRecord", "ApexWire"]);
@@ -91,6 +100,7 @@ export class ApexTypeMapper {
 	constructor(
 		private readonly index: ApexIndex,
 		private readonly sobjects: SObjectIndex,
+		private readonly resolveType?: ApexTypeResolver,
 	) {}
 
 	/** In name order, so output does not depend on discovery order. */
@@ -123,7 +133,9 @@ export class ApexTypeMapper {
 			return arrayOf(this.map(element, fromFile));
 		}
 
-		const resolved = this.index.resolveType(type, fromFile);
+		const resolved =
+			this.resolveType?.(type, fromFile) ??
+			this.index.resolveType(type, fromFile);
 		if (resolved.length === 1 && resolved[0].visibility !== "undeclared") {
 			return this.classShape(resolved[0]);
 		}
@@ -297,7 +309,11 @@ export class ApexTypeMapper {
 
 			// The first supertype that resolves to exactly one class.
 			level = owner.type.superTypes
-				.map((superType) => this.index.resolveType(superType, owner.file))
+				.map(
+					(superType) =>
+						this.resolveType?.(superType, owner.file) ??
+						this.index.resolveType(superType, owner.file),
+				)
 				.find(
 					(found) =>
 						found.length === 1 &&

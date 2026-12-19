@@ -1,5 +1,7 @@
 import {
+	type ApexTypeResolver,
 	generateTypings,
+	normalizePath,
 	type SalesforceProject,
 	type TypingMethod,
 } from "@tatzeroko/core";
@@ -42,6 +44,38 @@ const rustImportableMethods = (
 		});
 };
 
+const rustTypeResolver = (
+	state: WorkspaceContext["state"],
+	index: WorkspaceContext["state"]["workspace"]["apex"],
+): ApexTypeResolver | undefined => {
+	const rustWorkspace = state.rustSemantic?.workspace;
+	if (!rustWorkspace) {
+		return undefined;
+	}
+	return (apexType, fromFile) =>
+		rustWorkspace
+			.resolveDeclarationTypes(normalizePath(fromFile), apexType)
+			.flatMap((resolved) => {
+				const qualifiedName = resolved.declaration.qualifiedName.map((part) =>
+					part.toLowerCase(),
+				);
+				const indexed = index
+					.typesIn(resolved.declaration.file)
+					.find((candidate) => {
+						const candidateName = [candidate.type.outer, candidate.type.name]
+							.filter((part): part is string => part !== undefined)
+							.map((part) => part.toLowerCase());
+						return (
+							candidateName.length === qualifiedName.length &&
+							candidateName.every(
+								(part, position) => part === qualifiedName[position],
+							)
+						);
+					});
+				return indexed ? [{ ...indexed, visibility: resolved.visibility }] : [];
+			});
+};
+
 /**
  * Generates declarations for every project and publishes them, unless they
  * are identical to the last published declarations.
@@ -53,6 +87,7 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 
 	const { model, apex, lwc, sobjects, named } = state.workspace;
 	const apexMethods = rustImportableMethods(state, apex);
+	const apexTypeResolver = rustTypeResolver(state, apex);
 	const projects = model.projects.map((project) =>
 		generateTypings(
 			{
@@ -62,6 +97,7 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 				sobjects,
 				named,
 				...(apexMethods ? { apexMethods } : {}),
+				...(apexTypeResolver ? { apexTypeResolver } : {}),
 			},
 			project,
 		),

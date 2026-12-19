@@ -59,6 +59,7 @@ export {
 	type SignatureHelp,
 	type Span,
 } from "./semantic";
+export type { ApexTypeResolver } from "./typings/apex-types";
 export {
 	expandTypings,
 	generateTypings,

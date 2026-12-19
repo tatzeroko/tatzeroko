@@ -190,6 +190,83 @@ describe.each<RustSemanticBackendKind>([
 		expect(typings.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
 	});
 
+	it("keeps complete generated typings byte-identical to TypeScript", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-typing-parity-"));
+		write(
+			"sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"app"}]}',
+		);
+		write(
+			"src/classes/Ctrl.cls",
+			"public class Ctrl {\n\t/** Finds records. */\n\t@AuraEnabled public static String find(Integer id) { return ''; }\n}",
+		);
+		write("src/lwc/btn/btn.js", "export const value = 1;");
+
+		const baseline: ReadonlyArray<unknown>[] = [];
+		const reference = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => baseline.push(projects),
+		});
+		await reference.initialize();
+
+		const projected: ReadonlyArray<unknown>[] = [];
+		const backend = loadRustSemanticBackend(kind, ARTIFACTS);
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => projected.push(projects),
+			rustSemantic: backend,
+		});
+		await service.initialize();
+		reference.dispose();
+
+		expect(projected.at(-1)).toEqual(baseline.at(-1));
+	});
+
+	it("keeps generated typings equivalent through body and signature edits", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-typing-edits-"));
+		write("sfdx-project.json", '{"packageDirectories":[{"path":"src"}]}');
+		const file = "src/classes/Ctrl.cls";
+		const initial =
+			"public class Ctrl { @AuraEnabled public static String find(Integer id) { return ''; } }";
+		write(file, initial);
+
+		const baseline: ReadonlyArray<unknown>[] = [];
+		const reference = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => baseline.push(projects),
+		});
+		await reference.initialize();
+		const projected: ReadonlyArray<unknown>[] = [];
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => projected.push(projects),
+			rustSemantic: loadRustSemanticBackend(kind, ARTIFACTS),
+		});
+		await service.initialize();
+		const initialTypings = baseline.at(-1);
+
+		write(file, initial.replace("return ''", "return 'body'"));
+		await reference.filesChanged([at(file)]);
+		await service.filesChanged([at(file)]);
+		await reference.idle();
+		await service.idle();
+		expect(projected.at(-1)).toEqual(initialTypings);
+
+		write(
+			file,
+			initial.replace(
+				"String find(Integer id)",
+				"String find(Integer id, String prefix)",
+			),
+		);
+		await reference.filesChanged([at(file)]);
+		await service.filesChanged([at(file)]);
+		await reference.idle();
+		await service.idle();
+		expect(projected.at(-1)).toEqual(baseline.at(-1));
+		reference.dispose();
+	});
+
 	it("keeps malformed edits and workspace additions observable without TypeScript fallback", async () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-ls-"));
 		for (const [file, text] of Object.entries(SOURCE)) {

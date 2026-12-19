@@ -8,7 +8,11 @@ import { moduleOf, type NamedKind } from "../metadata/named";
 import type { NamedIndex } from "../metadata/named-index";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
-import { ApexTypeMapper, auraMethods } from "./apex-types";
+import {
+	ApexTypeMapper,
+	type ApexTypeResolver,
+	auraMethods,
+} from "./apex-types";
 import { type Mapping, sourceMap } from "./source-map";
 
 /** What a generated module declares, for readers that answer about its import. */
@@ -45,6 +49,8 @@ export type TypingInput = {
 	readonly apexMethods?: (
 		project: SalesforceProject,
 	) => ReadonlyArray<TypingMethod>;
+	/** Optional authoritative Apex type resolver. */
+	readonly apexTypeResolver?: ApexTypeResolver;
 };
 
 /** Marks virtual paths. Must match the TypeScript plugin. */
@@ -149,7 +155,11 @@ export function generateTypings(
 	project: SalesforceProject,
 ): ProjectTypings {
 	const virtualFolder = `${project.root}${VIRTUAL_FOLDER}`;
-	const mapper = new ApexTypeMapper(input.index, input.sobjects);
+	const mapper = new ApexTypeMapper(
+		input.index,
+		input.sobjects,
+		input.apexTypeResolver,
+	);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
 	const declarations: Record<string, ScriptDeclaration> = {};

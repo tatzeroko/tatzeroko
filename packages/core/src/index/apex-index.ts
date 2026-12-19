@@ -7,6 +7,7 @@ import {
 	type ApexFactsInput,
 	type ApexMember,
 	type ApexType,
+	exposeTypes,
 	extractApexFacts,
 } from "../apex/facts";
 import { tokenize } from "../apex/lexer";
@@ -228,18 +229,17 @@ export class ApexIndex {
 		if (files.length !== facts.length) {
 			throw new Error("Apex fact count does not match source file count");
 		}
-		const internedFacts = facts.map((file) =>
-			"identifiers" in file
-				? {
-						types: file.types,
-						symbols: Uint32Array.from(
-							file.identifiers.map((identifier) =>
-								this.pool.intern(identifier),
-							),
-						).sort(),
-					}
-				: file,
-		);
+		const internedFacts = facts.map((file, index) => {
+			if (!("identifiers" in file)) {
+				return file;
+			}
+			return {
+				types: exposeTypes(file.types, files[index][1]),
+				symbols: Uint32Array.from(
+					file.identifiers.map((identifier) => this.pool.intern(identifier)),
+				).sort(),
+			};
+		});
 		let changed = false;
 		for (const [index, [path]] of files.entries()) {
 			const file = normalizePath(path);
