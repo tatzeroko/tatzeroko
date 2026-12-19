@@ -315,6 +315,26 @@ end-to-end distributions, retained capacity and RSS remain included. The next
 instrumentation target is a phase report shared by both bindings so lowering
 and dependency-preparation comparisons do not depend on host-side gaps.
 
+## Instrumentation milestone: unchanged-work characterization
+
+The shared core update report now exposes `unchangedBodies`,
+`unchangedDeclarations`, `totalBodies`, and `totalDeclarations` through both
+native and WASM bindings. These are characterization counters: they identify
+position-independent artifacts that the current implementation still fully
+re-lowers, rather than claiming that reuse has already occurred.
+
+This keeps the reuse gate explicit:
+
+- body HIR equality excludes positions, so position-only edits can report
+  unchanged bodies while replacing current position tables;
+- declaration equality is checked by the existing semantic item comparison;
+- malformed or structurally changed artifacts are not counted as reusable;
+- dependency preservation remains governed by `preserved_dependencies`, not by
+  these counters.
+
+The next implementation milestone can therefore compare avoided lowering work
+against this baseline without changing semantic invalidation policy.
+
 ## Rejected experiment: omit conservative-edge sorting
 
 **Hypothesis:** `register_body_names` already deduplicates names, so the

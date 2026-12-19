@@ -317,6 +317,14 @@ pub struct UpdateMetrics {
     pub dependency_refresh_micros: u64,
     /// Bodies in the refresh set.
     pub refreshed_bodies: usize,
+    /// Position-independent bodies equal to their prior version.
+    pub unchanged_bodies: usize,
+    /// Position-independent declarations equal to their prior version.
+    pub unchanged_declarations: usize,
+    /// Total executable bodies in the replacement.
+    pub total_bodies: usize,
+    /// Total declarations in the replacement.
+    pub total_declarations: usize,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1843,6 +1851,7 @@ impl WorkspaceIndex {
     }
 
     fn replace_file(&mut self, path: &str, lowered: Option<LoweredFile>) -> UpdateReport {
+        let work_counts = self.semantic_work_counts(path, lowered.as_ref());
         if let Some(lowered) = lowered.as_ref()
             && self.file_semantics_match(path, lowered)
         {
@@ -1860,6 +1869,7 @@ impl WorkspaceIndex {
             state.bodies.positions.clone_from(&lowered.bodies.positions);
             return UpdateReport {
                 kind: UpdateKind::PositionsOnly,
+                metrics: work_counts,
                 ..UpdateReport::default()
             };
         }
@@ -1943,8 +1953,55 @@ impl WorkspaceIndex {
                 invalidation_micros,
                 dependency_refresh_micros,
                 refreshed_bodies: refresh.len(),
-                ..UpdateMetrics::default()
+                ..work_counts
             },
+        }
+    }
+
+    fn semantic_work_counts(&self, path: &str, lowered: Option<&LoweredFile>) -> UpdateMetrics {
+        let Some(lowered) = lowered else {
+            return UpdateMetrics::default();
+        };
+        let total_bodies = lowered.bodies.bodies.len();
+        let total_declarations = lowered.declarations.items.types.len();
+        let Some(old) = self.files.get(path) else {
+            return UpdateMetrics {
+                total_bodies,
+                total_declarations,
+                ..UpdateMetrics::default()
+            };
+        };
+        let unchanged_bodies = lowered
+            .bodies
+            .bodies
+            .iter()
+            .filter(|(key, body)| {
+                old.bodies
+                    .bodies
+                    .get(*key)
+                    .is_some_and(|candidate| candidate == *body)
+            })
+            .count();
+        let unchanged_declarations = old
+            .types
+            .iter()
+            .filter_map(|id| self.type_record(*id))
+            .filter(|record| {
+                lowered
+                    .declarations
+                    .items
+                    .types
+                    .iter()
+                    .find(|item| item.key == record.item.key)
+                    .is_some_and(|item| item == &record.item)
+            })
+            .count();
+        UpdateMetrics {
+            unchanged_bodies,
+            unchanged_declarations,
+            total_bodies,
+            total_declarations,
+            ..UpdateMetrics::default()
         }
     }
 
@@ -3332,6 +3389,24 @@ mod tests {
         assert_eq!(update.kind, UpdateKind::PositionsOnly);
         assert_eq!(update.invalidated_bodies, Vec::new());
         assert_eq!(index.interned_name_count(), names_before);
+    }
+
+    #[test]
+    fn reports_position_independent_work_unchanged_by_an_edit() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Client.cls";
+        index.update_file(file, "class Client { void run() { Shared.make(); } }");
+
+        let update = index.update_file(
+            file,
+            "class Client { void run() { Shared.make(); /* moved */ } }",
+        );
+
+        assert_eq!(update.kind, UpdateKind::PositionsOnly);
+        assert_eq!(update.metrics.total_declarations, 1);
+        assert_eq!(update.metrics.unchanged_declarations, 1);
+        assert_eq!(update.metrics.total_bodies, 1);
+        assert_eq!(update.metrics.unchanged_bodies, 1);
     }
 
     #[test]

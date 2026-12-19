@@ -291,6 +291,10 @@ struct JsUpdateReport {
     invalidation_micros: u64,
     dependency_refresh_micros: u64,
     refreshed_bodies: u32,
+    unchanged_bodies: usize,
+    unchanged_declarations: usize,
+    total_bodies: usize,
+    total_declarations: usize,
 }
 
 #[derive(Serialize)]
@@ -1153,6 +1157,10 @@ impl SemanticWorkspace {
             invalidation_micros: report.metrics.invalidation_micros,
             dependency_refresh_micros: report.metrics.dependency_refresh_micros,
             refreshed_bodies: report.metrics.refreshed_bodies as u32,
+            unchanged_bodies: report.metrics.unchanged_bodies,
+            unchanged_declarations: report.metrics.unchanged_declarations,
+            total_bodies: report.metrics.total_bodies,
+            total_declarations: report.metrics.total_declarations,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }
@@ -1183,6 +1191,10 @@ impl SemanticWorkspace {
                 invalidation_micros: report.metrics.invalidation_micros,
                 dependency_refresh_micros: report.metrics.dependency_refresh_micros,
                 refreshed_bodies: report.metrics.refreshed_bodies as u32,
+                unchanged_bodies: report.metrics.unchanged_bodies,
+                unchanged_declarations: report.metrics.unchanged_declarations,
+                total_bodies: report.metrics.total_bodies,
+                total_declarations: report.metrics.total_declarations,
             },
         })
         .map_err(|error| JsError::new(&error.to_string()))
@@ -1205,6 +1217,10 @@ impl SemanticWorkspace {
             invalidation_micros: report.metrics.invalidation_micros,
             dependency_refresh_micros: report.metrics.dependency_refresh_micros,
             refreshed_bodies: report.metrics.refreshed_bodies as u32,
+            unchanged_bodies: report.metrics.unchanged_bodies,
+            unchanged_declarations: report.metrics.unchanged_declarations,
+            total_bodies: report.metrics.total_bodies,
+            total_declarations: report.metrics.total_declarations,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }

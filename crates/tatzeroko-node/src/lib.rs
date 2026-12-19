@@ -1041,6 +1041,14 @@ pub struct JsUpdateReport {
     pub dependency_refresh_micros: u32,
     /// Bodies in the dependency refresh set.
     pub refreshed_bodies: u32,
+    /// Position-independent bodies equal to their prior version.
+    pub unchanged_bodies: u32,
+    /// Position-independent declarations equal to their prior version.
+    pub unchanged_declarations: u32,
+    /// Total executable bodies in the replacement.
+    pub total_bodies: u32,
+    /// Total declarations in the replacement.
+    pub total_declarations: u32,
 }
 
 /// One host-owned Apex source file for initial batch indexing.
@@ -1637,6 +1645,10 @@ fn js_update_report(report: UpdateReport) -> JsUpdateReport {
         invalidation_micros: report.metrics.invalidation_micros as u32,
         dependency_refresh_micros: report.metrics.dependency_refresh_micros as u32,
         refreshed_bodies: report.metrics.refreshed_bodies as u32,
+        unchanged_bodies: report.metrics.unchanged_bodies as u32,
+        unchanged_declarations: report.metrics.unchanged_declarations as u32,
+        total_bodies: report.metrics.total_bodies as u32,
+        total_declarations: report.metrics.total_declarations as u32,
     }
 }
 

@@ -539,6 +539,14 @@ export type SemanticUpdateReport = {
 	readonly invalidationMicros: number;
 	readonly dependencyRefreshMicros: number;
 	readonly refreshedBodies: number;
+	/** Position-independent bodies equal to their prior version. */
+	readonly unchangedBodies: number;
+	/** Position-independent declarations equal to their prior version. */
+	readonly unchangedDeclarations: number;
+	/** Total executable bodies in the replacement. */
+	readonly totalBodies: number;
+	/** Total declarations in the replacement. */
+	readonly totalDeclarations: number;
 };
 
 /** Retained typed dependency graph sizes. */
