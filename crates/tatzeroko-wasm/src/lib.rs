@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
-use tatzeroko_core::semantic::{MemberItem, MemberKind, TypeKind};
+use tatzeroko_core::semantic::{MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
     DependencySpec, ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject,
     PackageUnit, ProjectSpec, ResolvedDeclarationType, UpdateKind, Visibility, WorkspaceIndex,
@@ -865,6 +865,7 @@ struct DeclarationMember {
     params: Vec<DeclarationParam>,
     modifiers: Vec<String>,
     annotations: Vec<DeclarationAnnotation>,
+    offset: u32,
 }
 
 #[derive(Serialize)]
@@ -935,7 +936,7 @@ impl From<WorkspaceLayoutInput> for WorkspaceLayout {
     }
 }
 
-fn projected_member(member: MemberItem) -> DeclarationMember {
+fn projected_member(member: tatzeroko_core::semantic_db::DeclarationMember) -> DeclarationMember {
     DeclarationMember {
         kind: match member.key.kind {
             MemberKind::Method => "method",
@@ -961,6 +962,7 @@ fn projected_member(member: MemberItem) -> DeclarationMember {
             .into_iter()
             .map(|(name, args)| DeclarationAnnotation { name, args })
             .collect(),
+        offset: member.offset,
     }
 }
 

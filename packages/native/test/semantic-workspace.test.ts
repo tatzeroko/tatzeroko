@@ -31,10 +31,9 @@ describe.each<BackendKind>([
 			],
 		});
 		try {
-			workspace.updateFile(
-				"/provider/core/Ctrl.cls",
-				"global class Ctrl { @AuraEnabled global static String hello(Integer value) { return ''; } }",
-			);
+			const source =
+				"global class Ctrl { @AuraEnabled global static String hello(Integer value) { return ''; } }";
+			workspace.updateFile("/provider/core/Ctrl.cls", source);
 			expect(workspace.importableMethods("/consumer")).toEqual([
 				expect.objectContaining({
 					module: "@salesforce/apex/acme.Ctrl.hello",
@@ -42,6 +41,7 @@ describe.each<BackendKind>([
 					method: expect.objectContaining({
 						name: "hello",
 						type: "String",
+						offset: source.indexOf("hello"),
 					}),
 				}),
 			]);
@@ -54,9 +54,12 @@ describe.each<BackendKind>([
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
 		const path = "/workspace/Shared.cls";
+		const source =
+			"public class Shared { public String value() { return ''; } }";
 		try {
-			workspace.updateFile(path, "public class Shared {}");
-			expect(workspace.resolveDeclarationTypes(path, "Shared")).toEqual([
+			workspace.updateFile(path, source);
+			const resolved = workspace.resolveDeclarationTypes(path, "Shared");
+			expect(resolved).toEqual([
 				expect.objectContaining({
 					visibility: "own",
 					declaration: expect.objectContaining({
@@ -65,6 +68,9 @@ describe.each<BackendKind>([
 					}),
 				}),
 			]);
+			expect(resolved[0]?.declaration.members[0]?.offset).toBe(
+				source.indexOf("value"),
+			);
 		} finally {
 			workspace.dispose();
 		}

@@ -9,9 +9,9 @@ use napi_derive::napi;
 use serde::Deserialize;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
-use tatzeroko_core::semantic::{MemberItem, MemberKind, TypeKind};
+use tatzeroko_core::semantic::{MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
-    DeclarationType, DefinitionLocation, DependencySpec, ImportableMethod,
+    DeclarationMember, DeclarationType, DefinitionLocation, DependencySpec, ImportableMethod,
     MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
     ReferenceLocation, ResolvedDeclarationType, SourceHover, UpdateKind, UpdateReport,
     WorkspaceIndex, WorkspaceLayout,
@@ -909,6 +909,8 @@ pub struct JsDeclarationMember {
     pub modifiers: Vec<String>,
     /// Declaration annotations.
     pub annotations: Vec<JsAnnotation>,
+    /// UTF-16 offset of the declaration name.
+    pub offset: u32,
 }
 
 #[napi(object)]
@@ -1440,7 +1442,7 @@ fn js_declaration_type(item: DeclarationType) -> JsDeclarationType {
     }
 }
 
-fn js_declaration_member(item: MemberItem) -> JsDeclarationMember {
+fn js_declaration_member(item: DeclarationMember) -> JsDeclarationMember {
     JsDeclarationMember {
         kind: match item.key.kind {
             MemberKind::Method => "method",
@@ -1466,6 +1468,7 @@ fn js_declaration_member(item: MemberItem) -> JsDeclarationMember {
             .into_iter()
             .map(|(name, args)| JsAnnotation { name, args })
             .collect(),
+        offset: item.offset,
     }
 }
 

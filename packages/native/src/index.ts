@@ -415,6 +415,8 @@ export type DeclarationMember = {
 		readonly name: string;
 		readonly args: string;
 	}>;
+	/** UTF-16 offset of the declaration name. */
+	readonly offset: number;
 };
 
 export type DeclarationType = {

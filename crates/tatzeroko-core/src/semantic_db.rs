@@ -126,20 +126,26 @@ pub struct DeclarationType {
     /// Supertypes as written.
     pub super_types: Vec<TypeRef>,
     /// Members in source order.
-    pub members: Vec<MemberItem>,
+    pub members: Vec<DeclarationMember>,
 }
 
-impl From<&TypeItem> for DeclarationType {
-    fn from(item: &TypeItem) -> Self {
-        Self {
-            key: item.key.clone(),
-            name: item.name.clone(),
-            kind: item.kind,
-            modifiers: item.modifiers.clone(),
-            super_types: item.super_types.clone(),
-            members: item.members.clone(),
-        }
-    }
+/// A declaration member with its source name offset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarationMember {
+    /// Stable semantic member identity.
+    pub key: MemberKey,
+    /// Original spelling of the declaration name.
+    pub name: String,
+    /// Declared result or field type.
+    pub value_type: Option<TypeRef>,
+    /// Parameters in declaration order.
+    pub params: Vec<(String, TypeRef)>,
+    /// Modifiers as extracted by the facts reader.
+    pub modifiers: Vec<String>,
+    /// Annotation names and arguments in source order.
+    pub annotations: Vec<(String, String)>,
+    /// UTF-16 offset of the declaration name.
+    pub offset: u32,
 }
 
 /// One Apex method exposed to a project's generated import modules.
@@ -150,7 +156,7 @@ pub struct ImportableMethod {
     /// The declaring type.
     pub owner: DeclarationType,
     /// The exposed method signature.
-    pub method: MemberItem,
+    pub method: DeclarationMember,
 }
 
 /// A projected type and the visibility through which the caller sees it.
@@ -389,6 +395,39 @@ pub struct WorkspaceIndex {
 }
 
 impl WorkspaceIndex {
+    fn declaration_member(&self, member: &MemberItem) -> DeclarationMember {
+        let offset = self
+            .files
+            .get(&member.key.owner.file)
+            .and_then(|file| file.declaration_positions.members.get(&member.key))
+            .copied()
+            .unwrap_or_default();
+        DeclarationMember {
+            key: member.key.clone(),
+            name: member.name.clone(),
+            value_type: member.value_type.clone(),
+            params: member.params.clone(),
+            modifiers: member.modifiers.clone(),
+            annotations: member.annotations.clone(),
+            offset,
+        }
+    }
+
+    fn declaration_type(&self, item: &TypeItem) -> DeclarationType {
+        DeclarationType {
+            key: item.key.clone(),
+            name: item.name.clone(),
+            kind: item.kind,
+            modifiers: item.modifiers.clone(),
+            super_types: item.super_types.clone(),
+            members: item
+                .members
+                .iter()
+                .map(|member| self.declaration_member(member))
+                .collect(),
+        }
+    }
+
     /// Creates an empty index over an explicit project layout.
     #[must_use]
     pub fn new(layout: WorkspaceLayout) -> Self {
@@ -1510,8 +1549,8 @@ impl WorkspaceIndex {
                 let module = format!("@salesforce/apex/{}{}.{}", prefix, item.name, member.name);
                 let candidate = ImportableMethod {
                     module: module.clone(),
-                    owner: DeclarationType::from(item),
-                    method: member.clone(),
+                    owner: self.declaration_type(item),
+                    method: self.declaration_member(member),
                 };
                 match methods.get(&module) {
                     None => {
@@ -1559,7 +1598,7 @@ impl WorkspaceIndex {
             .filter_map(|resolution| {
                 self.type_item(resolution.id)
                     .map(|item| ResolvedDeclarationType {
-                        declaration: DeclarationType::from(item),
+                        declaration: self.declaration_type(item),
                         visibility: resolution.visibility,
                     })
             })
