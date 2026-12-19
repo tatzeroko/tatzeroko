@@ -66,6 +66,7 @@ export {
 	namedExport,
 	type ProjectTypings,
 	type ScriptDeclaration,
+	type TypingMethod,
 	VIRTUAL_FOLDER,
 } from "./typings/generate";
 export { originalPosition } from "./typings/source-map";
