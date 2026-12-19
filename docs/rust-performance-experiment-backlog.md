@@ -335,6 +335,17 @@ This keeps the reuse gate explicit:
 The next implementation milestone can therefore compare avoided lowering work
 against this baseline without changing semantic invalidation policy.
 
+## Rejected experiments: structural HIR sharing and broad body reuse
+
+Structural sharing behind `Arc` reused **67/68** NPSP bodies and **570/571**
+NebulaLogger bodies after a one-body edit, but did not avoid the initial full
+lowering and regressed the integrated distributions. A pre-lowering verifier
+that reconstructed only position tables for every unchanged body also
+regressed NebulaLogger native/WASM semantic edits to **38.12/76.45 ms**.
+A 256-token threshold remained worse at **36.05/74.98 ms**. Both approaches
+were reverted. Future reuse must use syntax-delta provenance to avoid scanning
+all candidates.
+
 ## Rejected experiment: omit conservative-edge sorting
 
 **Hypothesis:** `register_body_names` already deduplicates names, so the
