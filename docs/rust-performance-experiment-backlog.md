@@ -147,6 +147,30 @@ caused `position_only_edit_does_not_construct_deferred_dependencies` and
 Keeping the lazy lifecycle is more important than moving approximately 45 ms
 from the first edit into indexing. No code from this experiment was retained.
 
+## In progress: incrementally maintained conservative postings
+
+The corrected syntax-delta benchmark measured NPSP's deferred preparation at
+about 18 ms while constructing roughly 14,760 body postings and 451,022
+duplicated name/metadata edges. A bounded prototype now maintains one
+conservative `NameId -> BodyId` posting map during file storage and removal.
+The first mutation after deferred indexing or a layout change consults those
+postings; exact typed/member dependencies resume after that update.
+
+The prototype does not parallelize or compact the map. It removes the global
+first-edit construction pass without changing the exact refresh boundary. It
+also keeps conservative postings out of later invalidation so typed-member
+precision is not regressed. The retained edge count is reported as name
+postings rather than duplicated name/metadata edges.
+
+### Rejected result
+
+The first four-corpus A/B run reduced NPSP native first-edit median from
+approximately 21.95 ms to 13.96 ms and reduced preparation to approximately
+0.003 ms. It was rejected because NebulaLogger's first edit rose from roughly
+44 ms to 397 ms: conservative postings invalidated and refreshed 616 bodies.
+Eliminating global preparation alone is insufficient; a future design must
+preserve exact refresh breadth rather than only conservative reachability.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus
