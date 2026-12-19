@@ -78,3 +78,17 @@ local offsets, and rebuilds the ordered body index.
 Overflow, changed declaration items, full reparses, malformed syntax and
 ambiguous ownership still fall back. Manual offset shifting without updating
 all parallel position arrays was rejected as unsafe.
+
+## Follow-up instrumentation
+
+The semantic update report now includes the number of bodies visited and
+conservative edges installed by deferred dependency preparation. A corrected
+NPSP smoke run measured **14,760 bodies** and **451,022 edges** prepared during
+approximately **14.3 ms** of first-edit preparation. This confirms that the
+remaining cost is a global body/name-edge construction pass, not invalidation
+or dependency refresh.
+
+Balanced malformed block edits now fall back whenever the reparsed block has
+any parser error, not only a missing closing brace. Regression coverage also
+includes positive-width insertion, negative-width deletion, multiple later
+bodies, and an astral character whose UTF-16 shift is two code units.

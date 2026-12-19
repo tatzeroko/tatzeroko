@@ -553,6 +553,8 @@ export type SemanticUpdateReport = {
 	readonly invalidatedBodies: number;
 	readonly loweringMicros: number;
 	readonly dependencyPrepareMicros: number;
+	readonly dependencyPreparedBodies: number;
+	readonly dependencyPreparedEdges: number;
 	readonly invalidationMicros: number;
 	readonly dependencyRefreshMicros: number;
 	readonly refreshedBodies: number;

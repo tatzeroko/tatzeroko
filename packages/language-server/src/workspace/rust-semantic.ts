@@ -131,6 +131,8 @@ export const updateRustFile = (
 		semantic.loweringMilliseconds += result.report.loweringMicros / 1000;
 		semantic.dependencyPrepareMilliseconds +=
 			result.report.dependencyPrepareMicros / 1000;
+		semantic.dependencyPreparedBodies += result.report.dependencyPreparedBodies;
+		semantic.dependencyPreparedEdges += result.report.dependencyPreparedEdges;
 		semantic.invalidationMilliseconds +=
 			result.report.invalidationMicros / 1000;
 		semantic.dependencyRefreshMilliseconds +=

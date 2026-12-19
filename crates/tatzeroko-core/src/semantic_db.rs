@@ -315,6 +315,10 @@ pub struct UpdateMetrics {
     pub lowering_micros: u64,
     /// Dependency graph preparation time.
     pub dependency_prepare_micros: u64,
+    /// Bodies visited while preparing conservative dependency edges.
+    pub dependency_prepared_bodies: usize,
+    /// Conservative dependency edges installed during preparation.
+    pub dependency_prepared_edges: usize,
     /// Changed-name and invalidation traversal time.
     pub invalidation_micros: u64,
     /// Dependency edge refresh time.
@@ -1941,6 +1945,7 @@ impl WorkspaceIndex {
         })
     }
 
+    #[allow(clippy::too_many_lines)]
     fn replace_file(&mut self, path: &str, lowered: Option<LoweredFile>) -> UpdateReport {
         let work_counts = self.semantic_work_counts(path, lowered.as_ref());
         if let Some(lowered) = lowered.as_ref()
@@ -1966,7 +1971,8 @@ impl WorkspaceIndex {
         }
 
         let phase_started = PhaseTimer::start();
-        self.prepare_name_dependencies();
+        let (dependency_prepared_bodies, dependency_prepared_edges) =
+            self.prepare_name_dependencies();
         let dependency_prepare_micros = phase_started.micros();
         let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
@@ -2041,6 +2047,8 @@ impl WorkspaceIndex {
             invalidated_bodies,
             metrics: UpdateMetrics {
                 dependency_prepare_micros,
+                dependency_prepared_bodies,
+                dependency_prepared_edges,
                 invalidation_micros,
                 dependency_refresh_micros,
                 refreshed_bodies: refresh.len(),
@@ -2402,16 +2410,17 @@ impl WorkspaceIndex {
         self.dependencies_complete = true;
     }
 
-    fn prepare_name_dependencies(&mut self) {
+    fn prepare_name_dependencies(&mut self) -> (usize, usize) {
         if self.dependencies_ready {
-            return;
+            return (0, 0);
         }
-        self.initialize_name_dependencies();
+        let counts = self.initialize_name_dependencies();
         self.dependencies_ready = true;
         self.dependencies_complete = false;
+        counts
     }
 
-    fn initialize_name_dependencies(&mut self) {
+    fn initialize_name_dependencies(&mut self) -> (usize, usize) {
         // Name edges are conservative but cheap. They make the first semantic
         // edit incremental; affected bodies are replaced with exact edges by
         // `refresh_dependencies` below.
@@ -2449,6 +2458,18 @@ impl WorkspaceIndex {
                 state.body_dependencies.insert(body_id, dependencies);
             }
         }
+        let prepared_bodies = self
+            .files
+            .values()
+            .map(|state| state.body_dependencies.len())
+            .sum();
+        let prepared_edges = self
+            .files
+            .values()
+            .flat_map(|state| state.body_dependencies.values())
+            .map(Vec::len)
+            .sum();
+        (prepared_bodies, prepared_edges)
     }
 
     fn dependencies_for_body(&self, body: &BodyKey) -> Vec<DependencyKey> {
@@ -3505,6 +3526,30 @@ mod tests {
     }
 
     #[test]
+    fn syntax_delta_falls_back_for_brace_balanced_malformed_body() {
+        let file = "/consumer/app/MalformedBody.cls";
+        let source = "class MalformedBody { void a() { Integer x = 1; x++; } void b() {} }";
+        let mut document = Document::open(source.to_string());
+        let at = document.text.find("x++;").unwrap() as u32;
+        let (how, delta) = edit_with_delta(&mut document, at, at + 4, "x = ;");
+        assert!(matches!(how, crate::syntax::incremental::Reparse::Full));
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.reused_bodies, 0);
+        assert_eq!(report.metrics.lowered_bodies, 0);
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+    }
+
+    #[test]
     fn syntax_delta_reuses_bodies_for_width_changing_body_edits() {
         let file = "/consumer/app/Width.cls";
         let source =
@@ -3513,7 +3558,7 @@ mod tests {
         incremental.update_file(file, source);
         let mut document = Document::open(source.to_string());
         let at = document.text.find("x++;").unwrap() as u32;
-        let (how, delta) = edit_with_delta(&mut document, at, at + 1, "/* changed */");
+        let (how, delta) = edit_with_delta(&mut document, at, at, "/* changed */");
         assert!(matches!(
             how,
             crate::syntax::incremental::Reparse::Block { .. }
@@ -3537,6 +3582,66 @@ mod tests {
             incremental.definition_at(file, use_offset),
             fresh.definition_at(file, use_offset),
         );
+    }
+
+    #[test]
+    fn syntax_delta_shifts_multiple_later_bodies_and_utf16_positions() {
+        let file = "/consumer/app/Shift.cls";
+        let source = "class Shift { void before() { Integer a = 1; a++; } void changed() { Integer b = 2; b++; } void afterOne() { Integer c = 3; c++; } void afterTwo() { Integer d = 4; d++; } }";
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        let mut document = Document::open(source.to_string());
+        let edit_at = document.text.find("b++;").unwrap() as u32;
+        let inserted = "/*😀*/ ";
+        let (how, delta) = edit_with_delta(&mut document, edit_at, edit_at, inserted);
+        assert!(matches!(
+            how,
+            crate::syntax::incremental::Reparse::Block { .. }
+        ));
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.lowered_bodies, 1);
+        assert_eq!(report.metrics.reused_bodies, 3);
+
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+        for needle in ["c++;", "d++;"] {
+            let offset = document.text.find(needle).unwrap() as u32;
+            assert_eq!(
+                incremental.definition_at(file, offset),
+                fresh.definition_at(file, offset),
+            );
+        }
+
+        let remove_at = document.text.find(inserted).unwrap() as u32;
+        let (how, delta) = edit_with_delta(
+            &mut document,
+            remove_at,
+            remove_at + inserted.len() as u32,
+            "",
+        );
+        assert!(matches!(
+            how,
+            crate::syntax::incremental::Reparse::Block { .. }
+        ));
+        let report = incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+        assert_eq!(report.metrics.lowered_bodies, 1);
+        assert_eq!(report.metrics.reused_bodies, 3);
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &document.text);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
     }
 
     #[test]

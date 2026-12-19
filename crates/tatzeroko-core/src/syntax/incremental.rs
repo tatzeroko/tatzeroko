@@ -197,7 +197,7 @@ fn splice_block(
     let input = Input::new(slice, &lexed);
     let parsed = parse_block(&input)?;
     let (mut events, errors) = (parsed.events, parsed.errors);
-    if errors.iter().any(|&(_, m)| m == "expected '}'") {
+    if !errors.is_empty() {
         return None;
     }
 

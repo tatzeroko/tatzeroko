@@ -71,6 +71,8 @@ export const createWorkspaceService = (
 							typingCalls: 0,
 							loweringMilliseconds: 0,
 							dependencyPrepareMilliseconds: 0,
+							dependencyPreparedBodies: 0,
+							dependencyPreparedEdges: 0,
 							invalidationMilliseconds: 0,
 							dependencyRefreshMilliseconds: 0,
 							refreshedBodies: 0,

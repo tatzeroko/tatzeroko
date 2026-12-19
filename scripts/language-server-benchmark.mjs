@@ -579,6 +579,10 @@ function rustPhaseDelta(before, after) {
 		dependencyPrepareMs:
 			after.dependencyPrepareMilliseconds -
 			before.dependencyPrepareMilliseconds,
+		dependencyPreparedBodies:
+			after.dependencyPreparedBodies - before.dependencyPreparedBodies,
+		dependencyPreparedEdges:
+			after.dependencyPreparedEdges - before.dependencyPreparedEdges,
 		invalidationMs:
 			after.invalidationMilliseconds - before.invalidationMilliseconds,
 		dependencyRefreshMs:

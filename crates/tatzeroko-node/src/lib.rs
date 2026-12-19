@@ -1040,6 +1040,10 @@ pub struct JsUpdateReport {
     pub lowering_micros: u32,
     /// Dependency preparation duration in microseconds.
     pub dependency_prepare_micros: u32,
+    /// Bodies visited while preparing dependency edges.
+    pub dependency_prepared_bodies: u32,
+    /// Dependency edges installed during preparation.
+    pub dependency_prepared_edges: u32,
     /// Invalidation traversal duration in microseconds.
     pub invalidation_micros: u32,
     /// Dependency refresh duration in microseconds.
@@ -1720,6 +1724,8 @@ fn js_update_report(report: UpdateReport) -> JsUpdateReport {
         invalidated_bodies: report.invalidated_bodies.len() as u32,
         lowering_micros: report.metrics.lowering_micros as u32,
         dependency_prepare_micros: report.metrics.dependency_prepare_micros as u32,
+        dependency_prepared_bodies: report.metrics.dependency_prepared_bodies as u32,
+        dependency_prepared_edges: report.metrics.dependency_prepared_edges as u32,
         invalidation_micros: report.metrics.invalidation_micros as u32,
         dependency_refresh_micros: report.metrics.dependency_refresh_micros as u32,
         refreshed_bodies: report.metrics.refreshed_bodies as u32,
