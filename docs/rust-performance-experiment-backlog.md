@@ -293,6 +293,28 @@ from **28.61 to 33.21 ms** and NPSP native from **17.09 to 19.69 ms**;
 WASM and the smaller corpora showed the same direction. The original
 position-map representation was restored.
 
+## Four-corpus checkpoint after owner lookup
+
+Five fresh-process trials on the current branch report the following medians.
+`Sustained` is the harness's repeated-edit median; retained capacity and RSS
+are logical Rust capacity and peak process RSS respectively.
+
+| Corpus | Backend | Startup/index | Warm query | Semantic edit | Sustained edit | Lowering | Dependency prep | Retained capacity | Peak RSS |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| NPSP | native | 577 ms | 9.63 ms | 17.09 ms | 0.046 ms | 1.58 ms | 14.62 ms | 152.9 MiB | 438.2 MiB |
+| NPSP | WASM | 755 ms | 14.81 ms | 29.92 ms | 0.078 ms | — | — | 120.8 MiB | 428.2 MiB |
+| NebulaLogger | native | 179 ms | 2.81 ms | 28.61 ms | 0.010 ms | 19.84 ms | 3.60 ms | 37.5 MiB | 184.4 MiB |
+| NebulaLogger | WASM | 230 ms | 5.12 ms | 42.75 ms | 0.016 ms | — | — | 32.0 MiB | 195.3 MiB |
+| fflib-apex-common | native | 16 ms | 8.87 ms | 2.03 ms | 0.202 ms | 0.78 ms | 0.73 ms | 7.0 MiB | 97.0 MiB |
+| fflib-apex-common | WASM | 34 ms | 15.37 ms | 3.71 ms | 0.390 ms | — | — | 5.6 MiB | 119.7 MiB |
+| apex-recipes | native | 39 ms | 2.49 ms | 1.66 ms | 0.023 ms | 0.42 ms | 0.89 ms | 7.3 MiB | 100.3 MiB |
+| apex-recipes | WASM | 58 ms | 4.41 ms | 3.26 ms | 0.037 ms | — | — | 5.9 MiB | 119.4 MiB |
+
+WASM phase timings are not exposed by the current host report, but its
+end-to-end distributions, retained capacity and RSS remain included. The next
+instrumentation target is a phase report shared by both bindings so lowering
+and dependency-preparation comparisons do not depend on host-side gaps.
+
 ## Rejected experiment: omit conservative-edge sorting
 
 **Hypothesis:** `register_body_names` already deduplicates names, so the
