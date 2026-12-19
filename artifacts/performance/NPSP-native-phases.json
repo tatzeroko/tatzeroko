@@ -1,0 +1,205 @@
+{
+  "outputPath": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/artifacts/performance/language-server-NPSP-native-1797707690943.json",
+  "summary": {
+    "initializeMs": {
+      "min": 544.095833,
+      "median": 548.713209,
+      "max": 559.657125,
+      "values": [
+        559.657125,
+        548.713209,
+        544.095833
+      ]
+    },
+    "indexMs": {
+      "min": 544,
+      "median": 549,
+      "max": 560,
+      "values": [
+        560,
+        549,
+        544
+      ]
+    },
+    "warmRequestMs": {
+      "min": 9.106624999999894,
+      "median": 9.4240420000001,
+      "max": 9.450166999999965,
+      "values": [
+        9.4240420000001,
+        9.450166999999965,
+        9.106624999999894
+      ]
+    },
+    "semanticEditMs": {
+      "min": 60.420624999999745,
+      "median": 60.68029200000001,
+      "max": 65.11270799999966,
+      "values": [
+        65.11270799999966,
+        60.420624999999745,
+        60.68029200000001
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 18.227750000000015,
+      "median": 19.54354199999989,
+      "max": 19.93258300000025,
+      "values": [
+        19.54354199999989,
+        18.227750000000015,
+        19.93258300000025
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.044834000000264496,
+      "median": 0.04508399999986068,
+      "max": 0.04875000000038199,
+      "values": [
+        0.044834000000264496,
+        0.04508399999986068,
+        0.04875000000038199
+      ]
+    },
+    "rustTypingMs": {
+      "min": 100.35099999999977,
+      "median": 100.63545799999963,
+      "max": 100.76200000000028,
+      "values": [
+        100.35099999999977,
+        100.63545799999963,
+        100.76200000000028
+      ]
+    },
+    "rustBindingMs": {
+      "min": 138.24521100000322,
+      "median": 139.6873810000003,
+      "max": 148.89271499999143,
+      "values": [
+        148.89271499999143,
+        138.24521100000322,
+        139.6873810000003
+      ]
+    },
+    "rustLoweringMs": {
+      "min": 8.040999999999999,
+      "median": 8.105999999999996,
+      "max": 8.223999999999995,
+      "values": [
+        8.040999999999999,
+        8.105999999999996,
+        8.223999999999995
+      ]
+    },
+    "rustDependencyPrepareMs": {
+      "min": 46.446,
+      "median": 46.64,
+      "max": 50.494,
+      "values": [
+        50.494,
+        46.446,
+        46.64
+      ]
+    },
+    "rustInvalidationMs": {
+      "min": 0.158,
+      "median": 0.177,
+      "max": 0.186,
+      "values": [
+        0.186,
+        0.158,
+        0.177
+      ]
+    },
+    "rustDependencyRefreshMs": {
+      "min": 22.114,
+      "median": 23.849,
+      "max": 23.972,
+      "values": [
+        23.972,
+        22.114,
+        23.849
+      ]
+    },
+    "semanticLoweringMs": {
+      "min": 1.5750000000000002,
+      "median": 1.584,
+      "max": 1.67,
+      "values": [
+        1.584,
+        1.67,
+        1.5750000000000002
+      ]
+    },
+    "semanticDependencyPrepareMs": {
+      "min": 46.446,
+      "median": 46.64,
+      "max": 50.494,
+      "values": [
+        50.494,
+        46.446,
+        46.64
+      ]
+    },
+    "semanticInvalidationMs": {
+      "min": 0.09,
+      "median": 0.097,
+      "max": 0.11,
+      "values": [
+        0.097,
+        0.09,
+        0.11
+      ]
+    },
+    "semanticDependencyRefreshMs": {
+      "min": 11.064,
+      "median": 11.392,
+      "max": 11.925,
+      "values": [
+        11.925,
+        11.064,
+        11.392
+      ]
+    },
+    "semanticTypingMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "values": [
+        0,
+        0,
+        0
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 385875968,
+      "median": 386514944,
+      "max": 412336128,
+      "values": [
+        412336128,
+        385875968,
+        386514944
+      ]
+    },
+    "peakRssBytes": {
+      "min": 498253824,
+      "median": 500842496,
+      "max": 501940224,
+      "values": [
+        501940224,
+        498253824,
+        500842496
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 180290941,
+      "median": 180291957,
+      "max": 180292141,
+      "values": [
+        180290941,
+        180291957,
+        180292141
+      ]
+    }
+  }
+}

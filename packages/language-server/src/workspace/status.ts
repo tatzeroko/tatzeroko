@@ -108,6 +108,13 @@ const rustSemanticStatus = ({
 		bindingCalls: runtime?.bindingCalls ?? 0,
 		bindingMilliseconds: runtime?.bindingMilliseconds ?? 0,
 		updateMilliseconds: runtime?.updateMilliseconds ?? 0,
+		typingMilliseconds: runtime?.typingMilliseconds ?? 0,
+		typingCalls: runtime?.typingCalls ?? 0,
+		loweringMilliseconds: runtime?.loweringMilliseconds ?? 0,
+		dependencyPrepareMilliseconds: runtime?.dependencyPrepareMilliseconds ?? 0,
+		invalidationMilliseconds: runtime?.invalidationMilliseconds ?? 0,
+		dependencyRefreshMilliseconds: runtime?.dependencyRefreshMilliseconds ?? 0,
+		refreshedBodies: runtime?.refreshedBodies ?? 0,
 		...(runtime?.workspace
 			? {
 					retainedCapacityBytes:

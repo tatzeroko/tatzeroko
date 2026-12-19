@@ -1,0 +1,118 @@
+# Rust semantic performance experiment backlog
+
+Status: active; production routing remains TypeScript.
+
+## Baseline contract
+
+Every experiment uses:
+
+- a fresh process per trial;
+- the same pinned corpus revision and request/edit manifest;
+- TypeScript, native and WASM backends;
+- at least five trials after one discarded warm-up trial;
+- median, minimum, maximum and every raw value;
+- correctness comparison with a fresh Rust workspace and the TypeScript
+  reference;
+- indexed RSS, OS peak RSS, Rust retained capacity and dependency statistics.
+
+Run repeated integrated measurements with:
+
+```sh
+node scripts/rust-semantic-performance.mjs NPSP native 5
+node scripts/rust-semantic-performance.mjs NebulaLogger native 5
+node scripts/rust-semantic-performance.mjs NPSP wasm 5
+node scripts/rust-semantic-performance.mjs NebulaLogger wasm 5
+```
+
+The existing `scripts/language-server-benchmark.mjs` remains the workload
+definition. The wrapper records distributions in `artifacts/performance/`.
+
+### Current three-trial baseline
+
+These runs were made from the current working tree on macOS arm64. They are
+fresh-process trials, but not an OS `/usr/bin/time -l` run; `peakRssBytes` is
+the in-process companion measurement.
+
+| Corpus | Backend | Semantic edit median | Peak RSS median | Retained Rust capacity median |
+|---|---|---:|---:|---:|
+| NPSP | TypeScript | 1.32 ms | 345.8 MiB | — |
+| NPSP | native | 69.70 ms | 506.3 MiB | 171.9 MiB |
+| NPSP | WASM | 146.01 ms | 474.4 MiB | 134.6 MiB |
+| NebulaLogger | TypeScript | 6.64 ms | 187.6 MiB | — |
+| NebulaLogger | native | 434.86 ms | 213.9 MiB | 52.3 MiB |
+| NebulaLogger | WASM | 795.11 ms | 205.4 MiB | 40.1 MiB |
+
+The current baseline confirms the P0 priority: native and WASM semantic edit
+cost remains materially above TypeScript, especially on NebulaLogger. These
+measurements are evidence for investigation, not an optimization acceptance.
+The repository has no local `v0.3.2` tag or release worktree, so a direct
+released-v0.3.2 comparison is not claimed; it remains a required follow-up
+using the same harness and corpus revision.
+
+## Prioritized experiments
+
+| Priority | Hypothesis | Measurement | Correctness constraint | Decision |
+|---|---|---|---|---|
+| P0 | Declaration-changing edits spend most time in invalidation or projection, not parsing | Phase timings, affected bodies, dependency traversals, host declaration publish time | Incremental answers equal a fresh Rust workspace and TypeScript reference | Open |
+| P0 | `replace_file` retains or clones more data than required | Allocation profile, retained-capacity breakdown before/after, clone counts | No change to identity, invalidation breadth or source positions | Remove only measured clones |
+| P0 | NebulaLogger’s edit cost comes from broader dependency fan-out than NPSP | Affected-body distribution, reverse-edge counts, dependency traversal counts per edit | Same invalidated answers as fresh recomputation | Open |
+| P1 | Recomputing only affected bodies can avoid full declaration projection | Separate Rust update, declaration projection, serialization and host-update timers | Byte-identical declarations/source maps | Open |
+| P1 | Stable compact IDs reduce repeated `BodyKey`/`TypeKey` storage | Heap breakdown and RSS after an isolated ID experiment | Native/WASM conformance and memory-safe disposal | Open |
+| P1 | Lazy dependency construction is beneficial after the first edit | Cold index, first edit, sustained edits and retained capacity | Fresh/incremental equivalence and bounded latency | Open |
+| P2 | Parallel independent indexing improves large cold starts | Rayon experiment with controlled worker counts | Deterministic ordering and identical answers | Do not attempt before P0 |
+| P2 | Binding serialization is material in warm queries and edits | Binding-side timers and payload sizes | Node/WASM answer equality | Open |
+| P3 | SIMD or cache-layout changes matter | CPU profile and cache-miss evidence | No unsafe implementation without a measured win | Deferred |
+| P3 | Long-lived open/close cycles retain capacity | Repeated lifecycle RSS/capacity series | No stale documents, facts or threads | Open |
+
+## Completed experiment: preserve unchanged dependency edges
+
+**Hypothesis:** replacing a file need not recompute dependencies for bodies
+whose lowered HIR and identity are unchanged. The previous implementation
+removed the old file's reverse edges, stored the replacement, then refreshed
+every body in that file. This was especially expensive for NebulaLogger's
+681,742-byte file.
+
+**Baseline:** five fresh-process integrated trials measured median semantic edits
+of **79.74 ms native / 155.54 ms WASM for NPSP** and
+**439.40 ms native / 788.18 ms WASM for NebulaLogger**. Direct profiling showed
+Nebula's dependency refresh dominating the semantic edit despite only one
+invalidated body.
+
+**Implementation:** unchanged body dependency vectors are transferred across
+file replacement and their reverse memberships are restored. Only changed,
+new or invalidated bodies enter dependency refresh. No query result cache,
+parallelism or new storage representation was introduced.
+
+**After five fresh-process trials:**
+
+| Corpus | Backend | Semantic edit before | Semantic edit after | Peak RSS after | Decision |
+|---|---|---:|---:|---:|---|
+| NPSP | native | 79.74 ms | 53.12 ms | 478.0 MiB | Keep |
+| NPSP | WASM | 155.54 ms | 131.84 ms | 448.4 MiB | Keep |
+| NebulaLogger | native | 439.40 ms | 41.25 ms | 197.6 MiB | Keep |
+| NebulaLogger | WASM | 788.18 ms | 65.70 ms | 203.6 MiB | Keep |
+
+The improvement is approximately **90.6% native / 91.7% WASM** for the
+NebulaLogger workload and **33.4% native / 15.2% WASM** for NPSP. The
+preserved-edge path passed Rust fresh/incremental tests, native/WASM edit
+differentials and conformance. The exact phase timers are native-only because
+the core crate deliberately does not use a wall-clock API on `wasm32`; the
+integrated edit distributions remain valid for both backends.
+
+## Next experiment
+
+The remaining NPSP cost is dependency preparation and high-fanout invalidation.
+Instrument or optimize that path next. Do not start Rayon, SIMD or an arena
+rewrite until repeated profiles show that algorithmic work is no longer the
+dominant cost.
+
+## Acceptance rule
+
+An experiment is kept only when it improves the target metric beyond
+run-to-run variance, preserves all semantic and lifecycle gates, and records
+the memory trade-off. Neutral or regressive experiments are reverted and
+recorded here with their measurements.
+
+The first implementation target is instrumentation, not Rayon, SIMD, arenas or
+new caches. The measured semantic-edit regressions must be decomposed before
+storage or parallelism changes are proposed.

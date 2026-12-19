@@ -185,6 +185,7 @@ export const changeWorkspaceFolders = async (
 		if (!isBelowRoots(state.roots, file)) {
 			forgetOpenDocument(context, file);
 			state.openDocuments.delete(file);
+			state.openDocumentVersions.delete(file);
 		}
 	}
 

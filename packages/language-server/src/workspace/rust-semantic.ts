@@ -7,6 +7,7 @@ import {
 import type {
 	NativeIndexedFacts,
 	NativeMetadataObject,
+	NativeMetadataSnapshot,
 	NativeUpdatedFacts,
 	NativeWorkspaceLayout,
 	SemanticWorkspace,
@@ -90,6 +91,19 @@ export const snapshotObjects = (
 	}));
 };
 
+const metadataSnapshot = (
+	snapshot: SchemaSnapshot,
+): NativeMetadataSnapshot => ({
+	origin: {
+		file: snapshot.origin.file,
+		orgId: snapshot.origin.orgId,
+		userId: snapshot.origin.userId,
+		generation: snapshot.origin.generation,
+		capturedAt: snapshot.origin.capturedAt,
+	},
+	objects: snapshotObjects(snapshot),
+});
+
 export const updateRustFile = (
 	state: WorkspaceState,
 	file: string,
@@ -102,7 +116,16 @@ export const updateRustFile = (
 	}
 	const started = performance.now();
 	try {
-		return workspace.updateFileWithFacts(normalizePath(file), text);
+		const result = workspace.updateFileWithFacts(normalizePath(file), text);
+		semantic.loweringMilliseconds += result.report.loweringMicros / 1000;
+		semantic.dependencyPrepareMilliseconds +=
+			result.report.dependencyPrepareMicros / 1000;
+		semantic.invalidationMilliseconds +=
+			result.report.invalidationMicros / 1000;
+		semantic.dependencyRefreshMilliseconds +=
+			result.report.dependencyRefreshMicros / 1000;
+		semantic.refreshedBodies += result.report.refreshedBodies;
+		return result;
 	} catch (error) {
 		recordFailure(state, error);
 		return undefined;
@@ -160,48 +183,44 @@ export const removeRustFile = (state: WorkspaceState, file: string): void => {
 
 export const updateRustMetadata = (
 	state: WorkspaceState,
+	projectRoot: string,
 	snapshot: SchemaSnapshot,
 ): void => {
 	if (!state.rustSemantic?.workspace) {
 		return;
 	}
-	for (const object of snapshotObjects(snapshot)) {
-		if (!state.rustSemantic.workspace) {
-			return;
-		}
-		const started = performance.now();
-		try {
-			state.rustSemantic.workspace.updateMetadataObject(object);
-		} catch (error) {
-			recordFailure(state, error);
-		}
-		const elapsed = performance.now() - started;
-		state.rustSemantic.updateMilliseconds += elapsed;
-		state.indexingMetrics.rustMetadataMs += elapsed;
+	const started = performance.now();
+	try {
+		state.rustSemantic.workspace.replaceMetadataSnapshot(
+			normalizePath(projectRoot),
+			metadataSnapshot(snapshot),
+		);
+	} catch (error) {
+		recordFailure(state, error);
 	}
+	const elapsed = performance.now() - started;
+	state.rustSemantic.updateMilliseconds += elapsed;
+	state.indexingMetrics.rustMetadataMs += elapsed;
 };
 
 export const removeRustMetadata = (
 	state: WorkspaceState,
-	snapshot: SchemaSnapshot,
+	projectRoot: string,
 ): void => {
 	if (!state.rustSemantic?.workspace) {
 		return;
 	}
-	for (const object of snapshotObjects(snapshot)) {
-		if (!state.rustSemantic.workspace) {
-			return;
-		}
-		const started = performance.now();
-		try {
-			state.rustSemantic.workspace.removeMetadataObject(object.name);
-		} catch (error) {
-			recordFailure(state, error);
-		}
-		const elapsed = performance.now() - started;
-		state.rustSemantic.updateMilliseconds += elapsed;
-		state.indexingMetrics.rustMetadataMs += elapsed;
+	const started = performance.now();
+	try {
+		state.rustSemantic.workspace.removeMetadataSnapshot(
+			normalizePath(projectRoot),
+		);
+	} catch (error) {
+		recordFailure(state, error);
 	}
+	const elapsed = performance.now() - started;
+	state.rustSemantic.updateMilliseconds += elapsed;
+	state.indexingMetrics.rustMetadataMs += elapsed;
 };
 
 export const callRust = <T>(

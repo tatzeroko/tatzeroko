@@ -31,7 +31,7 @@ pub struct CompletionResult {
 impl WorkspaceIndex {
     pub(super) fn metadata_completion_at(
         &self,
-        _file: &str,
+        file: &str,
         text: &str,
         offset: u32,
     ) -> Option<CompletionResult> {
@@ -50,7 +50,7 @@ impl WorkspaceIndex {
                 replace_offset: replace.0,
                 replace_length: replace.1.saturating_sub(replace.0),
                 items: self
-                    .metadata
+                    .metadata_for_file(file)
                     .object_names()
                     .into_iter()
                     .map(|label| CompletionItem {
@@ -65,7 +65,9 @@ impl WorkspaceIndex {
                 outer_object: Some(range),
             } => {
                 let parent = text_at(&document, range)?;
-                let names = self.metadata.child_relationship_names(parent);
+                let names = self
+                    .metadata_for_file(file)
+                    .child_relationship_names(parent);
                 Some(CompletionResult {
                     context: "soql-object",
                     replace_offset: replace.0,
@@ -88,13 +90,16 @@ impl WorkspaceIndex {
                 let relationship = text_at(&document, range)?;
                 let object = if let Some(parent_range) = relationship_of {
                     let parent = text_at(&document, parent_range)?;
-                    let child = self.metadata.child_relationship(parent, relationship);
+                    let child = self
+                        .metadata_for_file(file)
+                        .child_relationship(parent, relationship);
                     let child_object = child
                         .as_ref()
                         .map(|relationship| relationship.child_object.as_str());
                     return Some(field_result(
                         replace,
-                        child_object.and_then(|object| self.metadata.field_names(object)),
+                        child_object
+                            .and_then(|object| self.metadata_for_file(file).field_names(object)),
                         child_object.unwrap_or(relationship),
                     ));
                 } else {
@@ -102,7 +107,7 @@ impl WorkspaceIndex {
                 };
                 Some(field_result(
                     replace,
-                    self.metadata.field_names(object),
+                    self.metadata_for_file(file).field_names(object),
                     object,
                 ))
             }

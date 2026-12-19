@@ -32,7 +32,7 @@ export const definitions = (
 		const place = soql?.place;
 		if (place) {
 			const resolution = callRust(state, (workspace) =>
-				workspace.resolveSoqlPlace(place),
+				workspace.resolveSoqlPlaceAt(file, place),
 			);
 			return resolution?.definition
 				? [{ ...resolution.definition, length: 0 }]
@@ -156,7 +156,7 @@ export const apexHover = (
 	if (place) {
 		return callRust(
 			state,
-			(workspace) => workspace.resolveSoqlPlace(place)?.hover,
+			(workspace) => workspace.resolveSoqlPlaceAt(file, place)?.hover,
 		);
 	}
 	return callRust(

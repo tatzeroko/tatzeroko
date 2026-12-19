@@ -67,6 +67,13 @@ export const createWorkspaceService = (
 							bindingCalls: 0,
 							bindingMilliseconds: 0,
 							updateMilliseconds: 0,
+							typingMilliseconds: 0,
+							typingCalls: 0,
+							loweringMilliseconds: 0,
+							dependencyPrepareMilliseconds: 0,
+							invalidationMilliseconds: 0,
+							dependencyRefreshMilliseconds: 0,
+							refreshedBodies: 0,
 						},
 					}
 				: {}),
@@ -159,23 +166,32 @@ export const createWorkspaceService = (
 			declaresDependency(state, sourceFile, targetFile),
 
 		setSchemaSnapshots: (snapshots) => {
+			const hadRustWorkspace = Boolean(state.rustSemantic?.workspace);
 			for (const [root, snapshot] of snapshots) {
 				const key = normalizePath(root);
 				if (snapshot) {
 					const previous = state.schemaSnapshots.get(key);
 					if (previous) {
-						removeRustMetadata(state, previous);
+						removeRustMetadata(state, key);
 					}
 					state.schemaSnapshots.set(key, snapshot);
-					updateRustMetadata(state, snapshot);
+					updateRustMetadata(state, key, snapshot);
 				} else {
 					const previous = state.schemaSnapshots.get(key);
 					state.schemaSnapshots.delete(key);
 					if (previous) {
-						removeRustMetadata(state, previous);
+						removeRustMetadata(state, key);
 					}
 				}
 				state.workspace.setSchemaSnapshot(key, snapshot);
+			}
+			if (
+				hadRustWorkspace &&
+				!state.rustSemantic?.workspace &&
+				!state.isIndexing &&
+				!state.isDisposed
+			) {
+				void enqueue(context, () => rescan(context));
 			}
 			if (snapshots.size > 0) {
 				schedulePublish(context);

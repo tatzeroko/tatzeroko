@@ -674,6 +674,75 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("keeps metadata snapshots isolated by project and replaces stale objects", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace", {
+			projects: [
+				{ root: "/one", units: [] },
+				{ root: "/two", units: [] },
+			],
+		});
+		const snapshot = (field: string, file: string) => ({
+			origin: {
+				orgId: "org",
+				userId: "user",
+				capturedAt: "now",
+				file,
+				generation: 1,
+			},
+			objects: [
+				{
+					name: "Account",
+					fields: [
+						{
+							name: field,
+							metadataType: "Text",
+							apexType: "String",
+							referenceTo: [],
+							file,
+							offset: 1,
+						},
+					],
+				},
+			],
+		});
+		try {
+			workspace.replaceMetadataSnapshot(
+				"/one",
+				snapshot("OneOnly", "/one/schema.json"),
+			);
+			workspace.replaceMetadataSnapshot(
+				"/two",
+				snapshot("TwoOnly", "/two/schema.json"),
+			);
+			const place = {
+				kind: "field" as const,
+				object: "Account",
+				path: ["OneOnly"],
+				segment: 0,
+			};
+			expect(
+				workspace.resolveSoqlPlaceAt("/one/classes/Query.cls", place),
+			).toEqual({
+				definition: { file: "/one/schema.json", offset: 1 },
+				hover: "`Account.OneOnly`: Text",
+			});
+			expect(
+				workspace.resolveSoqlPlaceAt("/two/classes/Query.cls", place),
+			).toBeUndefined();
+
+			workspace.replaceMetadataSnapshot(
+				"/one",
+				snapshot("Replacement", "/one/replacement.json"),
+			);
+			expect(
+				workspace.resolveSoqlPlaceAt("/one/classes/Query.cls", place),
+			).toBeUndefined();
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves explicit describe child relationships without child fields", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

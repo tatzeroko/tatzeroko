@@ -12,9 +12,9 @@ use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic::{MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
     DeclarationExposure, DeclarationMember, DeclarationType, DefinitionLocation, DependencySpec,
-    ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit,
-    ProjectSpec, ReferenceLocation, ResolvedDeclarationType, SourceHover, UpdateKind, UpdateReport,
-    WorkspaceIndex, WorkspaceLayout,
+    ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject, MetadataSnapshot,
+    MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ReferenceLocation, ResolvedDeclarationType,
+    SourceHover, UpdateKind, UpdateReport, WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 
@@ -1031,6 +1031,16 @@ pub struct JsUpdateReport {
     pub changed_types: u32,
     /// Bodies whose semantic answers require recomputation.
     pub invalidated_bodies: u32,
+    /// Parse and lowering duration in microseconds.
+    pub lowering_micros: u32,
+    /// Dependency preparation duration in microseconds.
+    pub dependency_prepare_micros: u32,
+    /// Invalidation traversal duration in microseconds.
+    pub invalidation_micros: u32,
+    /// Dependency refresh duration in microseconds.
+    pub dependency_refresh_micros: u32,
+    /// Bodies in the dependency refresh set.
+    pub refreshed_bodies: u32,
 }
 
 /// One host-owned Apex source file for initial batch indexing.
@@ -1122,6 +1132,30 @@ pub struct JsMetadataObject {
     pub child_relationships: Option<Vec<JsMetadataChildRelationship>>,
 }
 
+#[napi(object)]
+/// Provenance for one host-published metadata snapshot.
+pub struct JsMetadataSnapshotOrigin {
+    /// Snapshot cache file.
+    pub file: String,
+    /// Connected Salesforce organization identifier.
+    pub org_id: String,
+    /// Connected Salesforce user identifier.
+    pub user_id: String,
+    /// Monotonic cache generation.
+    pub generation: i64,
+    /// Capture timestamp supplied by the host.
+    pub captured_at: String,
+}
+
+#[napi(object)]
+/// Complete metadata snapshot for one project.
+pub struct JsMetadataSnapshot {
+    /// Snapshot provenance.
+    pub origin: JsMetadataSnapshotOrigin,
+    /// Objects visible in the snapshot.
+    pub objects: Vec<JsMetadataObject>,
+}
+
 fn metadata_object(object: JsMetadataObject) -> MetadataObject {
     MetadataObject {
         name: object.name,
@@ -1152,6 +1186,19 @@ fn metadata_object(object: JsMetadataObject) -> MetadataObject {
                 offset: relationship.offset,
             })
             .collect(),
+    }
+}
+
+fn metadata_snapshot(snapshot: JsMetadataSnapshot) -> MetadataSnapshot {
+    MetadataSnapshot {
+        origin: MetadataSnapshotOrigin {
+            file: snapshot.origin.file,
+            org_id: snapshot.origin.org_id,
+            user_id: snapshot.origin.user_id,
+            generation: snapshot.origin.generation.cast_unsigned(),
+            captured_at: snapshot.origin.captured_at,
+        },
+        objects: snapshot.objects.into_iter().map(metadata_object).collect(),
     }
 }
 
@@ -1252,7 +1299,10 @@ impl SemanticWorkspace {
     }
 
     /// Returns retained typed dependency graph sizes.
+    /// Resolves a SOQL place using the requesting file's project snapshot.
+    /// Resolves a SOQL place using the requesting source file's project snapshot.
     #[napi]
+    #[allow(clippy::needless_pass_by_value)]
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
     pub fn dependency_stats(&self) -> JsDependencyStats {
@@ -1279,6 +1329,26 @@ impl SemanticWorkspace {
     #[allow(clippy::needless_pass_by_value)]
     pub fn remove_metadata_object(&mut self, name: String) -> u32 {
         self.index.remove_metadata_object(&name).len() as u32
+    }
+
+    /// Atomically replaces one project's metadata snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn replace_metadata_snapshot(
+        &mut self,
+        project_root: String,
+        snapshot: JsMetadataSnapshot,
+    ) -> u32 {
+        self.index
+            .replace_metadata_snapshot(&project_root, metadata_snapshot(snapshot))
+            .len() as u32
+    }
+
+    /// Removes one project's metadata snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn remove_metadata_snapshot(&mut self, project_root: String) -> u32 {
+        self.index.remove_metadata_snapshot(&project_root).len() as u32
     }
 
     /// Infers an expression type at a UTF-16 offset, when known.
@@ -1396,6 +1466,23 @@ impl SemanticWorkspace {
     #[must_use]
     pub fn resolve_soql_place(&self, place: JsSoqlPlace) -> Option<JsSoqlResolution> {
         let answer = self.index.resolve_soql_place(&core_soql_place(place)?)?;
+        Some(JsSoqlResolution {
+            definition: answer.definition.map(js_definition),
+            hover: answer.hover,
+        })
+    }
+
+    /// Resolves a SOQL place using the requesting source file's project snapshot.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn resolve_soql_place_at(
+        &self,
+        file: String,
+        place: JsSoqlPlace,
+    ) -> Option<JsSoqlResolution> {
+        let answer = self
+            .index
+            .resolve_soql_place_at(&file, &core_soql_place(place)?)?;
         Some(JsSoqlResolution {
             definition: answer.definition.map(js_definition),
             hover: answer.hover,
@@ -1545,6 +1632,11 @@ fn js_update_report(report: UpdateReport) -> JsUpdateReport {
         kind: format!("{:?}", report.kind),
         changed_types: report.changed_types.len() as u32,
         invalidated_bodies: report.invalidated_bodies.len() as u32,
+        lowering_micros: report.metrics.lowering_micros as u32,
+        dependency_prepare_micros: report.metrics.dependency_prepare_micros as u32,
+        invalidation_micros: report.metrics.invalidation_micros as u32,
+        dependency_refresh_micros: report.metrics.dependency_refresh_micros as u32,
+        refreshed_bodies: report.metrics.refreshed_bodies as u32,
     }
 }
 

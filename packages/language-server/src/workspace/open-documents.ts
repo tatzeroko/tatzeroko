@@ -5,6 +5,11 @@ import { updateRustFile } from "./rust-semantic";
 import { enqueue } from "./schedule";
 import type { DocumentVersion, WorkspaceContext } from "./types";
 
+const rustMayChangeDeclarations = (
+	report: NonNullable<ReturnType<typeof updateRustFile>>,
+): boolean =>
+	report.report.kind === "Removed" || report.report.changedTypes > 0;
+
 /**
  * Indexes an open document's text. An Apex document goes through the facts
  * backend's store when it has one: the store applies the editor's changes,
@@ -32,10 +37,10 @@ export const updateOpenDocument = (
 		const rustUpdate = updateRustFile(state, file, text);
 		if (rustUpdate?.facts) {
 			state.workspace.updateNonApex(file, text);
-			return rustUpdate.report.kind !== "Unchanged";
+			return rustMayChangeDeclarations(rustUpdate);
 		}
 		if (rustUpdate) {
-			return rustUpdate.report.kind !== "Unchanged";
+			return rustMayChangeDeclarations(rustUpdate);
 		}
 		if (hadRustWorkspace) {
 			void enqueue(context, () => rescan(context));
@@ -54,7 +59,7 @@ export const updateOpenDocument = (
 		if (state.rustSemantic?.workspace) {
 			const rustUpdate = updateRustFile(state, file, text);
 			if (rustUpdate) {
-				return rustUpdate.report.kind !== "Unchanged";
+				return rustMayChangeDeclarations(rustUpdate);
 			}
 			state.workspace.updateOpen(file, text, () => {
 				const facts = documents.facts(file);

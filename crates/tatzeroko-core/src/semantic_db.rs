@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::size_of;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 use crate::facts::Facts;
 use crate::positions::soql::SoqlPlace;
@@ -21,8 +23,11 @@ mod platform;
 mod signatures;
 
 pub use completion::{CompletionItem, CompletionResult};
-use metadata::MetadataIndex;
-pub use metadata::{ChildRelationship, MetadataChildRelationship, MetadataField, MetadataObject};
+pub use metadata::{
+    ChildRelationship, MetadataChildRelationship, MetadataField, MetadataObject, MetadataSnapshot,
+    MetadataSnapshotOrigin,
+};
+use metadata::{MetadataIndex, MetadataSnapshotState};
 pub use signatures::{SemanticSignature, SignatureHelp};
 
 /// Workspace-local interned name identity.
@@ -290,6 +295,51 @@ pub struct UpdateReport {
     pub changed_types: Vec<TypeKey>,
     /// Bodies that require recomputation, including consumers of changed names.
     pub invalidated_bodies: Vec<BodyKey>,
+    /// Measured work phases for this replacement.
+    pub metrics: UpdateMetrics,
+}
+
+/// Phase timings and work counts for one incremental replacement.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UpdateMetrics {
+    /// Parsing and lowering time, including facts extraction.
+    pub lowering_micros: u64,
+    /// Dependency graph preparation time.
+    pub dependency_prepare_micros: u64,
+    /// Changed-name and invalidation traversal time.
+    pub invalidation_micros: u64,
+    /// Dependency edge refresh time.
+    pub dependency_refresh_micros: u64,
+    /// Bodies in the refresh set.
+    pub refreshed_bodies: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct PhaseTimer(Instant);
+
+#[cfg(target_arch = "wasm32")]
+struct PhaseTimer;
+
+impl PhaseTimer {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start() -> Self {
+        Self(Instant::now())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn start() -> Self {
+        Self
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn micros(&self) -> u64 {
+        self.0.elapsed().as_micros() as u64
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn micros(&self) -> u64 {
+        0
+    }
 }
 
 /// Retained dependency graph sizes used to judge incremental overhead.
@@ -405,6 +455,7 @@ pub struct WorkspaceIndex {
     /// Whether every body has exact, resolution-based dependency keys.
     dependencies_complete: bool,
     metadata: MetadataIndex,
+    metadata_snapshots: HashMap<String, MetadataSnapshotState>,
 }
 
 impl WorkspaceIndex {
@@ -509,16 +560,23 @@ impl WorkspaceIndex {
     /// Replaces or adds a source file and reports semantic invalidation.
     pub fn update_file(&mut self, path: &str, text: &str) -> UpdateReport {
         let path = normalize_path(path);
+        let started = PhaseTimer::start();
         let lowered = lower_file(&path, text);
-        self.replace_file(&path, Some(lowered))
+        let lowering_micros = started.micros();
+        let mut report = self.replace_file(&path, Some(lowered));
+        report.metrics.lowering_micros = lowering_micros;
+        report
     }
 
     /// Replaces a source file and returns its parser facts with the same parse
     /// used for the semantic update.
     pub fn update_file_with_facts(&mut self, path: &str, text: &str) -> (Facts, UpdateReport) {
         let path = normalize_path(path);
+        let started = PhaseTimer::start();
         let (facts, lowered) = lower_file_with_facts(&path, text);
-        let report = self.replace_file(&path, Some(lowered));
+        let lowering_micros = started.micros();
+        let mut report = self.replace_file(&path, Some(lowered));
+        report.metrics.lowering_micros = lowering_micros;
         (facts, report)
     }
 
@@ -548,6 +606,70 @@ impl WorkspaceIndex {
         sort_body_keys(&mut keys);
         keys.dedup();
         keys
+    }
+
+    /// Atomically replaces the metadata view for one project root.
+    pub fn replace_metadata_snapshot(
+        &mut self,
+        project_root: &str,
+        snapshot: MetadataSnapshot,
+    ) -> Vec<BodyKey> {
+        self.prepare_name_dependencies();
+        let root = normalize_path(project_root);
+        let next = snapshot.into_state();
+        let previous = self.metadata_snapshots.insert(root.clone(), next);
+        let mut invalidated = HashSet::new();
+        for index in previous.iter().chain(self.metadata_snapshots.get(&root)) {
+            for object in index.index.objects() {
+                for name in metadata_names(object) {
+                    self.invalidate_dependency(
+                        &DependencyKey::Metadata(name.to_ascii_lowercase()),
+                        &mut invalidated,
+                    );
+                }
+            }
+        }
+        let mut keys: Vec<_> = invalidated.into_iter().collect();
+        sort_body_keys(&mut keys);
+        keys.dedup();
+        keys
+    }
+
+    /// Removes the metadata view for one project root.
+    pub fn remove_metadata_snapshot(&mut self, project_root: &str) -> Vec<BodyKey> {
+        self.prepare_name_dependencies();
+        let Some(previous) = self
+            .metadata_snapshots
+            .remove(&normalize_path(project_root))
+        else {
+            return Vec::new();
+        };
+        let mut invalidated = HashSet::new();
+        for object in previous.index.objects() {
+            for name in metadata_names(object) {
+                self.invalidate_dependency(
+                    &DependencyKey::Metadata(name.to_ascii_lowercase()),
+                    &mut invalidated,
+                );
+            }
+        }
+        let mut keys: Vec<_> = invalidated.into_iter().collect();
+        sort_body_keys(&mut keys);
+        keys.dedup();
+        keys
+    }
+
+    /// Returns the provenance of the snapshot visible to a source file.
+    #[must_use]
+    pub fn metadata_snapshot_origin(&self, file: &str) -> Option<&MetadataSnapshotOrigin> {
+        let file = normalize_path(file);
+        self.layout
+            .projects
+            .iter()
+            .filter(|project| is_inside(&file, &project.root))
+            .max_by_key(|project| project.root.len())
+            .and_then(|project| self.metadata_snapshots.get(&project.root))
+            .map(|snapshot| &snapshot.origin)
     }
 
     /// Removes one host-fed Salesforce object and returns bodies mentioning
@@ -595,9 +717,16 @@ impl WorkspaceIndex {
     /// Resolves an already parsed SOQL place against the shared metadata index.
     #[must_use]
     pub fn resolve_soql_place(&self, place: &SoqlPlace) -> Option<SoqlResolution> {
+        self.resolve_soql_place_at("", place)
+    }
+
+    /// Resolves a SOQL place using the snapshot selected by the requesting file.
+    #[must_use]
+    pub fn resolve_soql_place_at(&self, file: &str, place: &SoqlPlace) -> Option<SoqlResolution> {
+        let metadata = self.metadata_for_file(file);
         let (definition, hover) = match place {
             SoqlPlace::Object { object } => {
-                let metadata = self.metadata.object(object)?;
+                let metadata = metadata.object(object)?;
                 let definition =
                     metadata
                         .file
@@ -614,7 +743,7 @@ impl WorkspaceIndex {
                 parent,
                 relationship,
             } => {
-                let child = self.metadata.child_relationship(parent, relationship)?;
+                let child = metadata.child_relationship(parent, relationship)?;
                 let definition = Some(DefinitionLocation {
                     file: child.field.file.clone(),
                     offset: child.field.offset,
@@ -626,7 +755,7 @@ impl WorkspaceIndex {
                 (definition, hover)
             }
             SoqlPlace::Field { .. } => {
-                let (object, field) = self.metadata.soql_field(place)?;
+                let (object, field) = metadata.soql_field(place)?;
                 let definition = Some(DefinitionLocation {
                     file: field.file.clone(),
                     offset: field.offset,
@@ -654,6 +783,17 @@ impl WorkspaceIndex {
     ) -> Option<crate::semantic_db::CompletionResult> {
         self.metadata_completion_at(file, text, offset)
             .or_else(|| self.source_completion_at(file, text, offset))
+    }
+
+    fn metadata_for_file(&self, file: &str) -> &MetadataIndex {
+        let file = normalize_path(file);
+        self.layout
+            .projects
+            .iter()
+            .filter(|project| is_inside(&file, &project.root))
+            .max_by_key(|project| project.root.len())
+            .and_then(|project| self.metadata_snapshots.get(&project.root))
+            .map_or(&self.metadata, |snapshot| &snapshot.index)
     }
 
     /// Finds source-member hover at a uniquely resolved body name.
@@ -1737,12 +1877,15 @@ impl WorkspaceIndex {
             };
         }
 
+        let phase_started = PhaseTimer::start();
         self.prepare_name_dependencies();
+        let dependency_prepare_micros = phase_started.micros();
         let old = self.files.remove(path);
         if old.is_none() && lowered.is_none() {
             return UpdateReport::default();
         }
 
+        let phase_started = PhaseTimer::start();
         let empty_items = FileItems::default();
         let new_items = lowered
             .as_ref()
@@ -1755,10 +1898,14 @@ impl WorkspaceIndex {
                 lowered.as_ref().map_or(&empty_bodies, |file| &file.bodies),
             )
         });
+        let changed_body_set: HashSet<_> = body_changes.iter().cloned().collect();
+        let preserved_dependencies =
+            self.preserved_dependencies(old.as_ref(), lowered.as_ref(), &changed_body_set);
         let has_body_changes = !body_changes.is_empty();
         let had_new_file = lowered.is_some();
         let file_was_removed = lowered.is_none();
         let position_changes = positions_changed(old.as_ref(), lowered.as_ref());
+        let invalidation_micros = phase_started.micros();
         let mut invalidated: HashSet<_> = body_changes.into_iter().collect();
         let mut refresh = invalidated.clone();
         self.invalidate_name_dependents(changed_names, &mut invalidated);
@@ -1771,11 +1918,15 @@ impl WorkspaceIndex {
 
         if let Some(lowered) = lowered {
             self.store_file(path.to_owned(), lowered);
-            if let Some(state) = self.files.get(path) {
+            if !preserved_dependencies.is_empty() {
+                self.restore_dependencies(preserved_dependencies, path);
+            } else if let Some(state) = self.files.get(path) {
                 refresh.extend(state.bodies.bodies.keys().cloned());
             }
         }
+        let phase_started = PhaseTimer::start();
         self.refresh_dependencies(&refresh);
+        let dependency_refresh_micros = phase_started.micros();
 
         let mut invalidated_bodies: Vec<_> = invalidated.into_iter().collect();
         sort_body_keys(&mut invalidated_bodies);
@@ -1796,6 +1947,50 @@ impl WorkspaceIndex {
             kind,
             changed_types,
             invalidated_bodies,
+            metrics: UpdateMetrics {
+                dependency_prepare_micros,
+                invalidation_micros,
+                dependency_refresh_micros,
+                refreshed_bodies: refresh.len(),
+                ..UpdateMetrics::default()
+            },
+        }
+    }
+
+    fn preserved_dependencies(
+        &self,
+        old: Option<&FileState>,
+        lowered: Option<&LoweredFile>,
+        changed_bodies: &HashSet<BodyKey>,
+    ) -> Vec<(BodyKey, Vec<DependencyKey>)> {
+        let Some((old, lowered)) = old.zip(lowered) else {
+            return Vec::new();
+        };
+        old.body_dependencies
+            .iter()
+            .filter_map(|(body_id, dependencies)| {
+                let body = self.body_keys.get(body_id.0)?;
+                (!changed_bodies.contains(body.as_ref())
+                    && lowered.bodies.bodies.contains_key(body.as_ref()))
+                .then(|| (body.as_ref().clone(), dependencies.clone()))
+            })
+            .collect()
+    }
+
+    fn restore_dependencies(&mut self, preserved: Vec<(BodyKey, Vec<DependencyKey>)>, path: &str) {
+        for (body, dependencies) in preserved {
+            let Some(body_id) = self.body_ids.get(&body).copied() else {
+                continue;
+            };
+            for dependency in &dependencies {
+                self.dependencies
+                    .entry(dependency.clone())
+                    .or_default()
+                    .insert(body_id);
+            }
+            if let Some(state) = self.files.get_mut(path) {
+                state.body_dependencies.insert(body_id, dependencies);
+            }
         }
     }
 
@@ -3005,8 +3200,9 @@ mod tests {
 
     use super::{
         BodyLocalKind, BodyNameResolution, DefinitionLocation, DependencySpec,
-        MetadataChildRelationship, MetadataField, MetadataObject, PackageUnit, ProjectSpec,
-        TypeRef, UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
+        MetadataChildRelationship, MetadataField, MetadataObject, MetadataSnapshot,
+        MetadataSnapshotOrigin, PackageUnit, ProjectSpec, TypeRef, UpdateKind, Visibility,
+        WorkspaceIndex, WorkspaceLayout,
     };
 
     fn layout() -> WorkspaceLayout {
@@ -3923,6 +4119,86 @@ mod tests {
         let removed = index.remove_metadata_object("ACCOUNT");
         assert_eq!(removed, invalidated);
         assert_eq!(index.metadata_field("Account", "Name"), None);
+    }
+
+    #[test]
+    fn metadata_snapshots_are_project_scoped_and_replaced_atomically() {
+        let mut index = WorkspaceIndex::new(layout());
+        let account_field = |name: &str, file: &str| MetadataField {
+            name: name.to_owned(),
+            metadata_type: Some("Text".to_owned()),
+            apex_type: Some("String".to_owned()),
+            reference_to: Vec::new(),
+            relationship_name: None,
+            file: file.to_owned(),
+            offset: 0,
+        };
+        let snapshot = |field: &str, file: &str| MetadataSnapshot {
+            origin: MetadataSnapshotOrigin {
+                file: file.to_owned(),
+                org_id: "org".to_owned(),
+                user_id: "user".to_owned(),
+                generation: 1,
+                captured_at: "now".to_owned(),
+            },
+            objects: vec![MetadataObject {
+                name: "Account".to_owned(),
+                file: None,
+                offset: None,
+                fields: vec![account_field(field, file)],
+                child_relationships: Vec::new(),
+            }],
+        };
+        index.replace_metadata_snapshot(
+            "/consumer",
+            snapshot("ConsumerOnly", "/consumer/schema.json"),
+        );
+        index.replace_metadata_snapshot(
+            "/provider",
+            snapshot("ProviderOnly", "/provider/schema.json"),
+        );
+
+        let place = SoqlPlace::Field {
+            object: "Account".to_owned(),
+            path: vec!["ConsumerOnly".to_owned()],
+            segment: 0,
+            parent: None,
+        };
+        assert_eq!(
+            index
+                .resolve_soql_place_at("/consumer/app/Query.cls", &place)
+                .and_then(|answer| answer.definition)
+                .map(|location| location.file),
+            Some("/consumer/schema.json".to_owned())
+        );
+        assert!(
+            index
+                .resolve_soql_place_at("/provider/core/Query.cls", &place)
+                .is_none()
+        );
+
+        index.replace_metadata_snapshot(
+            "/consumer",
+            snapshot("ReplacementOnly", "/consumer/replacement.json"),
+        );
+        assert!(
+            index
+                .resolve_soql_place_at("/consumer/app/Query.cls", &place)
+                .is_none()
+        );
+        let replacement = SoqlPlace::Field {
+            object: "Account".to_owned(),
+            path: vec!["ReplacementOnly".to_owned()],
+            segment: 0,
+            parent: None,
+        };
+        assert_eq!(
+            index
+                .resolve_soql_place_at("/consumer/app/Query.cls", &replacement)
+                .and_then(|answer| answer.definition)
+                .map(|location| location.file),
+            Some("/consumer/replacement.json".to_owned())
+        );
     }
 
     #[test]

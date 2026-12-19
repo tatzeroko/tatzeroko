@@ -158,6 +158,14 @@ export type ServiceStatus = IndexState & {
 		readonly bindingMilliseconds: number;
 		/** Rust workspace update cost and retained capacity. */
 		readonly updateMilliseconds: number;
+		/** Host declaration generation and publication cost. */
+		readonly typingMilliseconds: number;
+		readonly typingCalls: number;
+		readonly loweringMilliseconds: number;
+		readonly dependencyPrepareMilliseconds: number;
+		readonly invalidationMilliseconds: number;
+		readonly dependencyRefreshMilliseconds: number;
+		readonly refreshedBodies: number;
 		readonly retainedCapacityBytes?: number;
 		/** The TypeScript workspace remains indexed for declarations/LWC today. */
 		readonly duplicateApexIndexing: boolean;
@@ -349,6 +357,13 @@ export type WorkspaceState = {
 		bindingCalls: number;
 		bindingMilliseconds: number;
 		updateMilliseconds: number;
+		typingMilliseconds: number;
+		typingCalls: number;
+		loweringMilliseconds: number;
+		dependencyPrepareMilliseconds: number;
+		invalidationMilliseconds: number;
+		dependencyRefreshMilliseconds: number;
+		refreshedBodies: number;
 	};
 };
 

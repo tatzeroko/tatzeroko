@@ -304,13 +304,17 @@ service.documentChanged(largestFile, largestText, { version: 3 });
 const restoredLargeEditMs = performance.now() - restoredLargeEditStarted;
 await service.idle();
 const semanticEditText = `${largestText}\nclass RustBenchmarkAddedType {}`;
+const semanticBefore = status().rustSemantic;
 const semanticEditStarted = performance.now();
 service.documentChanged(largestFile, semanticEditText, { version: 4 });
 const semanticEditMs = performance.now() - semanticEditStarted;
+const semanticAfter = status().rustSemantic;
 await service.idle();
 const restoredSemanticEditStarted = performance.now();
+const restoredBefore = status().rustSemantic;
 service.documentChanged(largestFile, largestText, { version: 5 });
 const restoredSemanticEditMs = performance.now() - restoredSemanticEditStarted;
+const restoredAfter = status().rustSemantic;
 await service.idle();
 
 const typingFile = definitionSamples[0]?.file ?? largestFile;
@@ -396,6 +400,13 @@ const report = {
 		warmRequestMs,
 		rustBindingMs: rustMetrics.bindingMilliseconds,
 		rustBindingCalls: rustMetrics.bindingCalls,
+		rustTypingMs: rustMetrics.typingMilliseconds,
+		rustTypingCalls: rustMetrics.typingCalls,
+		rustLoweringMs: rustMetrics.loweringMilliseconds,
+		rustDependencyPrepareMs: rustMetrics.dependencyPrepareMilliseconds,
+		rustInvalidationMs: rustMetrics.invalidationMilliseconds,
+		rustDependencyRefreshMs: rustMetrics.dependencyRefreshMilliseconds,
+		rustRefreshedBodies: rustMetrics.refreshedBodies,
 		unsupportedRequests: rustMetrics.unsupportedRequests,
 		unsupportedFrequency:
 			rustMetrics.bindingCalls === 0
@@ -410,6 +421,8 @@ const report = {
 		restoredLargeEditMs,
 		semanticEditMs,
 		restoredSemanticEditMs,
+		semanticRustPhases: rustPhaseDelta(semanticBefore, semanticAfter),
+		restoredSemanticRustPhases: rustPhaseDelta(restoredBefore, restoredAfter),
 		sustainedEdits: sustainedEditTimes.length,
 		sustainedMedianMs: median(sustainedEditTimes),
 		sustainedTotalMs: sustainedEditTimes.reduce(
@@ -440,6 +453,22 @@ service.dispose();
 mkdirSync(path.dirname(outputPath), { recursive: true });
 writeFileSync(outputPath, `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify({ outputPath, report }, null, 2));
+
+function rustPhaseDelta(before, after) {
+	return {
+		loweringMs: after.loweringMilliseconds - before.loweringMilliseconds,
+		dependencyPrepareMs:
+			after.dependencyPrepareMilliseconds -
+			before.dependencyPrepareMilliseconds,
+		invalidationMs:
+			after.invalidationMilliseconds - before.invalidationMilliseconds,
+		dependencyRefreshMs:
+			after.dependencyRefreshMilliseconds -
+			before.dependencyRefreshMilliseconds,
+		refreshedBodies: after.refreshedBodies - before.refreshedBodies,
+		typingMs: after.typingMilliseconds - before.typingMilliseconds,
+	};
+}
 
 function median(values) {
 	const sorted = [...values].sort((left, right) => left - right);

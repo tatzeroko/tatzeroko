@@ -9,8 +9,8 @@ use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
 use tatzeroko_core::semantic::{MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
     DependencySpec, ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject,
-    PackageUnit, ProjectSpec, ResolvedDeclarationType, UpdateKind, Visibility, WorkspaceIndex,
-    WorkspaceLayout,
+    MetadataSnapshot, MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ResolvedDeclarationType,
+    UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
 };
 use tatzeroko_core::{batch, documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -286,6 +286,11 @@ struct JsUpdateReport {
     kind: String,
     changed_types: u32,
     invalidated_bodies: u32,
+    lowering_micros: u64,
+    dependency_prepare_micros: u64,
+    invalidation_micros: u64,
+    dependency_refresh_micros: u64,
+    refreshed_bodies: u32,
 }
 
 #[derive(Serialize)]
@@ -415,6 +420,38 @@ struct JsMetadataObject {
     offset: Option<u32>,
     fields: Vec<JsMetadataField>,
     child_relationships: Option<Vec<JsMetadataChildRelationship>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataSnapshot {
+    origin: JsMetadataSnapshotOrigin,
+    objects: Vec<JsMetadataObject>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsMetadataSnapshotOrigin {
+    file: String,
+    org_id: String,
+    user_id: String,
+    generation: u64,
+    captured_at: String,
+}
+
+impl From<JsMetadataSnapshot> for MetadataSnapshot {
+    fn from(snapshot: JsMetadataSnapshot) -> Self {
+        Self {
+            origin: MetadataSnapshotOrigin {
+                file: snapshot.origin.file,
+                org_id: snapshot.origin.org_id,
+                user_id: snapshot.origin.user_id,
+                generation: snapshot.origin.generation,
+                captured_at: snapshot.origin.captured_at,
+            },
+            objects: snapshot.objects.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 impl From<JsMetadataObject> for MetadataObject {
@@ -1111,6 +1148,11 @@ impl SemanticWorkspace {
             kind: format!("{:?}", report.kind),
             changed_types: report.changed_types.len() as u32,
             invalidated_bodies: report.invalidated_bodies.len() as u32,
+            lowering_micros: report.metrics.lowering_micros,
+            dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+            invalidation_micros: report.metrics.invalidation_micros,
+            dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+            refreshed_bodies: report.metrics.refreshed_bodies as u32,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }
@@ -1136,6 +1178,11 @@ impl SemanticWorkspace {
                 kind: format!("{:?}", report.kind),
                 changed_types: report.changed_types.len() as u32,
                 invalidated_bodies: report.invalidated_bodies.len() as u32,
+                lowering_micros: report.metrics.lowering_micros,
+                dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+                invalidation_micros: report.metrics.invalidation_micros,
+                dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+                refreshed_bodies: report.metrics.refreshed_bodies as u32,
             },
         })
         .map_err(|error| JsError::new(&error.to_string()))
@@ -1153,6 +1200,11 @@ impl SemanticWorkspace {
             kind: format!("{:?}", report.kind),
             changed_types: report.changed_types.len() as u32,
             invalidated_bodies: report.invalidated_bodies.len() as u32,
+            lowering_micros: report.metrics.lowering_micros,
+            dependency_prepare_micros: report.metrics.dependency_prepare_micros,
+            invalidation_micros: report.metrics.invalidation_micros,
+            dependency_refresh_micros: report.metrics.dependency_refresh_micros,
+            refreshed_bodies: report.metrics.refreshed_bodies as u32,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }
@@ -1190,6 +1242,31 @@ impl SemanticWorkspace {
     #[wasm_bindgen(js_name = removeMetadataObject)]
     pub fn remove_metadata_object(&mut self, name: &str) -> u32 {
         self.index.remove_metadata_object(name).len() as u32
+    }
+
+    /// Atomically replaces one project's metadata snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the snapshot JSON is invalid.
+    #[wasm_bindgen(js_name = replaceMetadataSnapshot)]
+    pub fn replace_metadata_snapshot(
+        &mut self,
+        project_root: &str,
+        snapshot: &str,
+    ) -> Result<u32, JsError> {
+        let snapshot: JsMetadataSnapshot =
+            serde_json::from_str(snapshot).map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(self
+            .index
+            .replace_metadata_snapshot(project_root, snapshot.into())
+            .len() as u32)
+    }
+
+    /// Removes one project's metadata snapshot.
+    #[wasm_bindgen(js_name = removeMetadataSnapshot)]
+    pub fn remove_metadata_snapshot(&mut self, project_root: &str) -> u32 {
+        self.index.remove_metadata_snapshot(project_root).len() as u32
     }
 
     /// Infers an expression type at a UTF-16 offset, when known.
@@ -1409,5 +1486,35 @@ impl SemanticWorkspace {
         serde_json::to_string(&value)
             .map(Some)
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Resolves a parsed SOQL place using the requesting source file's project.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the SOQL place JSON or response JSON is invalid.
+    #[wasm_bindgen(js_name = resolveSoqlPlaceAt)]
+    pub fn resolve_soql_place_at(
+        &self,
+        file: &str,
+        place: &str,
+    ) -> Result<Option<String>, JsError> {
+        let place: JsSoqlPlaceInput =
+            serde_json::from_str(place).map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(place) = core_soql_place(place) else {
+            return Ok(None);
+        };
+        let Some(answer) = self.index.resolve_soql_place_at(file, &place) else {
+            return Ok(None);
+        };
+        serde_json::to_string(&JsSoqlResolution {
+            definition: answer.definition.map(|location| JsDefinitionLocation {
+                file: location.file,
+                offset: location.offset,
+            }),
+            hover: answer.hover,
+        })
+        .map(Some)
+        .map_err(|error| JsError::new(&error.to_string()))
     }
 }

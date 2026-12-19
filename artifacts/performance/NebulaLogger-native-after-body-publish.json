@@ -1,0 +1,95 @@
+{
+  "outputPath": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/artifacts/performance/language-server-NebulaLogger-native-1797707331378.json",
+  "summary": {
+    "initializeMs": {
+      "min": 185.730584,
+      "median": 193.039334,
+      "max": 204.4635,
+      "values": [
+        185.730584,
+        204.4635,
+        193.039334
+      ]
+    },
+    "indexMs": {
+      "min": 186,
+      "median": 193,
+      "max": 204,
+      "values": [
+        186,
+        204,
+        193
+      ]
+    },
+    "warmRequestMs": {
+      "min": 2.9695829999999432,
+      "median": 2.972334000000046,
+      "max": 3.096290999999951,
+      "values": [
+        2.972334000000046,
+        3.096290999999951,
+        2.9695829999999432
+      ]
+    },
+    "semanticEditMs": {
+      "min": 427.52475000000004,
+      "median": 448.901125,
+      "max": 449.67991600000005,
+      "values": [
+        427.52475000000004,
+        448.901125,
+        449.67991600000005
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 417.62308400000006,
+      "median": 435.80262500000003,
+      "max": 437.37479200000007,
+      "values": [
+        417.62308400000006,
+        435.80262500000003,
+        437.37479200000007
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.009540999999899213,
+      "median": 0.009625000000141881,
+      "max": 0.009792000000061307,
+      "values": [
+        0.009625000000141881,
+        0.009540999999899213,
+        0.009792000000061307
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 165691392,
+      "median": 165806080,
+      "max": 166068224,
+      "values": [
+        166068224,
+        165691392,
+        165806080
+      ]
+    },
+    "peakRssBytes": {
+      "min": 223903744,
+      "median": 225034240,
+      "max": 225067008,
+      "values": [
+        225067008,
+        223903744,
+        225034240
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 54850578,
+      "median": 54855386,
+      "max": 54863154,
+      "values": [
+        54855386,
+        54850578,
+        54863154
+      ]
+    }
+  }
+}

@@ -362,8 +362,19 @@ export type SemanticWorkspace = {
 	updateMetadataObject(object: NativeMetadataObject): number;
 	/** Removes one host-fed Salesforce object. */
 	removeMetadataObject(name: string): number;
+	/** Atomically replaces one project's connected metadata snapshot. */
+	replaceMetadataSnapshot(
+		projectRoot: string,
+		snapshot: NativeMetadataSnapshot,
+	): number;
+	/** Removes one project's connected metadata snapshot. */
+	removeMetadataSnapshot(projectRoot: string): number;
 	/** Resolves a previously parsed SOQL place from supplied metadata facts. */
 	resolveSoqlPlace(place: SoqlPlace): SoqlResolution | undefined;
+	resolveSoqlPlaceAt(
+		file: string,
+		place: SoqlPlace,
+	): SoqlResolution | undefined;
 	/** Type at a UTF-16 expression offset, or undefined when unsupported/unknown. */
 	inferExpressionType(path: string, offset: number): string | undefined;
 	/** Ephemeral Apex declarations importable by components in a project. */
@@ -523,6 +534,11 @@ export type SemanticUpdateReport = {
 	readonly kind: string;
 	readonly changedTypes: number;
 	readonly invalidatedBodies: number;
+	readonly loweringMicros: number;
+	readonly dependencyPrepareMicros: number;
+	readonly invalidationMicros: number;
+	readonly dependencyRefreshMicros: number;
+	readonly refreshedBodies: number;
 };
 
 /** Retained typed dependency graph sizes. */
@@ -566,6 +582,17 @@ export type NativeMetadataObject = {
 	readonly offset?: number;
 	readonly fields: ReadonlyArray<NativeMetadataField>;
 	readonly childRelationships?: ReadonlyArray<NativeMetadataChildRelationship>;
+};
+
+export type NativeMetadataSnapshot = {
+	readonly origin: {
+		readonly file: string;
+		readonly orgId: string;
+		readonly userId: string;
+		readonly generation: number;
+		readonly capturedAt: string;
+	};
+	readonly objects: ReadonlyArray<NativeMetadataObject>;
 };
 
 /** One Apex source file supplied for initial semantic indexing. */
@@ -695,7 +722,13 @@ type AddonExports = {
 		removeFile(path: string): JsUpdateReport;
 		updateMetadataObject(object: NativeMetadataObject): number;
 		removeMetadataObject(name: string): number;
+		replaceMetadataSnapshot(
+			projectRoot: string,
+			snapshot: NativeMetadataSnapshot,
+		): number;
+		removeMetadataSnapshot(projectRoot: string): number;
 		resolveSoqlPlace(place: SoqlPlace): SoqlResolution | null;
+		resolveSoqlPlaceAt(file: string, place: SoqlPlace): SoqlResolution | null;
 		inferExpressionType(path: string, offset: number): string | null;
 		importableMethods(projectRoot: string): ReadonlyArray<ImportableMethod>;
 		resolveDeclarationTypes(
@@ -785,7 +818,10 @@ type WasmExports = {
 		removeFile(path: string): string;
 		updateMetadataObject(object: string): number;
 		removeMetadataObject(name: string): number;
+		replaceMetadataSnapshot(projectRoot: string, snapshot: string): number;
+		removeMetadataSnapshot(projectRoot: string): number;
 		resolveSoqlPlace(place: string): string | undefined;
+		resolveSoqlPlaceAt(file: string, place: string): string | undefined;
 		inferExpressionType(path: string, offset: number): string | undefined;
 		importableMethods(projectRoot: string): string;
 		resolveDeclarationTypes(path: string, reference: string): string;
@@ -898,6 +934,10 @@ export function loadBackend(
 					updateMetadataObject: (object) =>
 						workspace.updateMetadataObject(object),
 					removeMetadataObject: (name) => workspace.removeMetadataObject(name),
+					replaceMetadataSnapshot: (projectRoot, snapshot) =>
+						workspace.replaceMetadataSnapshot(projectRoot, snapshot),
+					removeMetadataSnapshot: (projectRoot) =>
+						workspace.removeMetadataSnapshot(projectRoot),
 					resolveSoqlPlace: (place) => {
 						const answer = workspace.resolveSoqlPlace(place);
 						if (!answer) {
@@ -907,6 +947,17 @@ export function loadBackend(
 							...(answer.definition ? { definition: answer.definition } : {}),
 							...(answer.hover ? { hover: answer.hover } : {}),
 						};
+					},
+					resolveSoqlPlaceAt: (file, place) => {
+						const answer = workspace.resolveSoqlPlaceAt(file, place);
+						return answer
+							? {
+									...(answer.definition
+										? { definition: answer.definition }
+										: {}),
+									...(answer.hover ? { hover: answer.hover } : {}),
+								}
+							: undefined;
 					},
 					inferExpressionType: (path, offset) =>
 						workspace.inferExpressionType(path, offset) ?? undefined,
@@ -1060,8 +1111,24 @@ export function loadBackend(
 				updateMetadataObject: (object) =>
 					workspace.updateMetadataObject(JSON.stringify(object)),
 				removeMetadataObject: (name) => workspace.removeMetadataObject(name),
+				replaceMetadataSnapshot: (projectRoot, snapshot) =>
+					workspace.replaceMetadataSnapshot(
+						projectRoot,
+						JSON.stringify(snapshot),
+					),
+				removeMetadataSnapshot: (projectRoot) =>
+					workspace.removeMetadataSnapshot(projectRoot),
 				resolveSoqlPlace: (place) => {
 					const answer = workspace.resolveSoqlPlace(JSON.stringify(place));
+					return answer === undefined
+						? undefined
+						: (JSON.parse(answer) as SoqlResolution);
+				},
+				resolveSoqlPlaceAt: (file, place) => {
+					const answer = workspace.resolveSoqlPlaceAt(
+						file,
+						JSON.stringify(place),
+					);
 					return answer === undefined
 						? undefined
 						: (JSON.parse(answer) as SoqlResolution);

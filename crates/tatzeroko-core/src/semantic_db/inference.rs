@@ -293,7 +293,9 @@ impl WorkspaceIndex {
         )?;
         let resolved_types = self.resolve_type(&body.owner.file, Some(&body.owner), &type_name);
         if resolved_types.is_empty() {
-            let object = self.metadata_object(&type_name)?;
+            let object = self
+                .metadata_for_file(&body.owner.file)
+                .object(&type_name)?;
             return Some(super::DefinitionLocation {
                 file: object.file.clone()?,
                 offset: object.offset?,
@@ -1183,7 +1185,11 @@ impl WorkspaceIndex {
             .map(|receiver| receiver.reference.written.clone())
             .or_else(|| self.receiver_spelling(body, *children.first()?));
         if name.eq_ignore_ascii_case("sobjecttype")
-            && receiver_written.is_some_and(|written| self.metadata_object(&written).is_some())
+            && receiver_written.is_some_and(|written| {
+                self.metadata_for_file(&body.owner.file)
+                    .object(&written)
+                    .is_some()
+            })
         {
             return Some(InferredType {
                 reference: TypeRef {
@@ -1205,7 +1211,7 @@ impl WorkspaceIndex {
         };
         if types.is_empty() {
             return self
-                .metadata
+                .metadata_for_file(&body.owner.file)
                 .field_type(&receiver.reference.written, name)
                 .map(|written| InferredType {
                     reference: TypeRef { written },
@@ -1285,7 +1291,8 @@ impl WorkspaceIndex {
             return None;
         }
         let name = hir.symbol_text(hir.names.get(question)?.name)?;
-        self.metadata_field(&object, name)
+        self.metadata_for_file(&body.owner.file)
+            .field(&object, name)
     }
 
     fn infer_call_type(

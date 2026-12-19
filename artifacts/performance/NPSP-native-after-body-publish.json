@@ -1,0 +1,95 @@
+{
+  "outputPath": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/artifacts/performance/language-server-NPSP-native-1797707326482.json",
+  "summary": {
+    "initializeMs": {
+      "min": 551.625583,
+      "median": 596.327666,
+      "max": 606.005375,
+      "values": [
+        596.327666,
+        551.625583,
+        606.005375
+      ]
+    },
+    "indexMs": {
+      "min": 552,
+      "median": 596,
+      "max": 606,
+      "values": [
+        596,
+        552,
+        606
+      ]
+    },
+    "warmRequestMs": {
+      "min": 9.67245899999989,
+      "median": 9.768125000000055,
+      "max": 11.139500000000226,
+      "values": [
+        9.67245899999989,
+        11.139500000000226,
+        9.768125000000055
+      ]
+    },
+    "semanticEditMs": {
+      "min": 61.18266700000004,
+      "median": 69.32045800000014,
+      "max": 70.02662499999997,
+      "values": [
+        61.18266700000004,
+        70.02662499999997,
+        69.32045800000014
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 14.199457999999595,
+      "median": 14.723000000000411,
+      "max": 15.070749999999862,
+      "values": [
+        14.199457999999595,
+        15.070749999999862,
+        14.723000000000411
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.04791699999987031,
+      "median": 0.04820800000015879,
+      "max": 0.04841699999997218,
+      "values": [
+        0.04791699999987031,
+        0.04820800000015879,
+        0.04841699999997218
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 386367488,
+      "median": 386498560,
+      "max": 387874816,
+      "values": [
+        386367488,
+        386498560,
+        387874816
+      ]
+    },
+    "peakRssBytes": {
+      "min": 506036224,
+      "median": 507248640,
+      "max": 508821504,
+      "values": [
+        506036224,
+        507248640,
+        508821504
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 180291869,
+      "median": 180292253,
+      "max": 180292525,
+      "values": [
+        180292253,
+        180291869,
+        180292525
+      ]
+    }
+  }
+}

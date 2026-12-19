@@ -64,13 +64,60 @@ pub struct ChildRelationship {
     pub field: MetadataField,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct MetadataIndex {
     objects: HashMap<String, MetadataObject>,
     fields: HashMap<String, HashMap<String, usize>>,
 }
 
+/// Provenance for one atomically published metadata view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataSnapshotOrigin {
+    /// Snapshot cache file.
+    pub file: String,
+    /// Connected Salesforce organization identifier.
+    pub org_id: String,
+    /// Connected Salesforce user identifier.
+    pub user_id: String,
+    /// Monotonic cache generation.
+    pub generation: u64,
+    /// Capture timestamp supplied by the host.
+    pub captured_at: String,
+}
+
+/// The complete metadata view visible to one project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataSnapshot {
+    /// Provenance shared by every object in the snapshot.
+    pub origin: MetadataSnapshotOrigin,
+    /// Complete object set; replacement removes objects omitted here.
+    pub objects: Vec<MetadataObject>,
+}
+
+impl MetadataSnapshot {
+    pub(super) fn into_state(self) -> MetadataSnapshotState {
+        let mut index = MetadataIndex::default();
+        for object in self.objects {
+            index.update(object);
+        }
+        MetadataSnapshotState {
+            origin: self.origin,
+            index,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct MetadataSnapshotState {
+    pub(super) origin: MetadataSnapshotOrigin,
+    pub(super) index: MetadataIndex,
+}
+
 impl MetadataIndex {
+    pub(super) fn objects(&self) -> impl Iterator<Item = &MetadataObject> {
+        self.objects.values()
+    }
+
     pub(super) fn object_names(&self) -> Vec<String> {
         let mut names: Vec<_> = self
             .objects

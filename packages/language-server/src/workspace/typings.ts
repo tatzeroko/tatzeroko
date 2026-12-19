@@ -102,6 +102,10 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 	}
 
 	const { model, apex, lwc, sobjects, named } = state.workspace;
+	const started = performance.now();
+	if (state.rustSemantic) {
+		state.rustSemantic.typingCalls += 1;
+	}
 	const apexMethods = rustImportableMethods(state);
 	const apexTypeResolver = rustTypeResolver(state);
 	const projects = model.projects.map((project) =>
@@ -120,6 +124,9 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 	);
 
 	const projectsJson = JSON.stringify(projects);
+	if (state.rustSemantic) {
+		state.rustSemantic.typingMilliseconds += performance.now() - started;
+	}
 	if (projectsJson === state.publishedJson) {
 		return;
 	}
