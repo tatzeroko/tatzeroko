@@ -241,6 +241,23 @@ with no latency regression. The smaller fflib-apex-common and apex-recipes
 corpora also completed successfully without regressions; their native edits
 were 1.93 ms and 1.64 ms respectively.
 
+## Rejected experiment: split `updateFile` from `updateFileWithFacts`
+
+**Hypothesis:** the WASM boundary might spend meaningful time serializing
+facts that the language-server path does not always consume, so a separate
+no-facts update method could reduce edit latency.
+
+**Result:** rejected as neutral on the measured workload. Three isolated NPSP
+trials on the 131,968-byte largest file measured native `updateFile` at
+**15.81 ms** versus **16.42 ms** for `updateFileWithFacts`; WASM measured
+**21.56 ms** versus **21.77 ms**. The difference is too small and the host
+still needs facts on recovery/indexing paths to justify another boundary API.
+
+The remaining large-file gap is lowering: NebulaLogger's integrated native
+semantic edit includes approximately **21 ms** of lowering for its largest
+681 KB file. The synthetic core semantic benchmark is approximately **3.88
+µs**, so it is not representative evidence for the production-sized edit.
+
 ## Rejected experiment: sort-and-dedup body names
 
 **Hypothesis:** replacing per-token `Vec::contains` with sort-and-dedup would
