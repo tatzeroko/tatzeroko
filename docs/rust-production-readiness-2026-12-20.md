@@ -10,11 +10,11 @@ implementation.
 | --- | --- | --- |
 | Same answers | Native/WASM conformance, pinned corpus tests, operation and edit differentials, and the current differential artifact | **Pass for the accepted scope** |
 | Unfinished code | Malformed signature, malformed edit, stale-version and incremental tests; broader damaged-operation sampling remains limited | **Partial** |
-| Lifecycle | Native/WASM dispose tests and `lifecycle-stress.mjs`; 210 language-server tests; cancellation, stale-state and fallback recovery | **Pass locally; dedicated server crash/restart harness absent** |
+| Lifecycle | Native/WASM dispose tests and `lifecycle-stress.mjs`; 211 language-server tests; cancellation, stale-state, fallback and crash/restart recovery | **Pass locally; cross-platform lifecycle remains CI evidence** |
 | Platforms | Packaged macOS universal, darwin-arm64 native, WASM and missing-addon fallback suites pass; `vsix-targets.yml` defines Linux, Windows and macOS jobs | **Partial: CI evidence required** |
 | Failure | Backend load fallback, injected Rust update failure, disk-index recovery and observable unsupported answers are tested | **Pass for tested failures** |
 | Resources | 60 fresh-process trials across four pinned corpora and three backends; proposed budgets evaluated against current HEAD TypeScript | **Fail: native and WASM exceed proposed budgets** |
-| Robustness | Malformed-source tests pass; fuzz targets and scheduled workflow exist for lexers, facts and reparsing | **Pending a recorded clean fuzz run** |
+| Robustness | Malformed-source tests plus current-HEAD fuzz runs for lexers, facts and reparsing | **Pass for the existing parser fuzz scope** |
 
 ## M4 assessment
 
@@ -42,11 +42,24 @@ exploratory optimization:
 
 1. Resolve the native/WASM performance failures against an explicitly approved
    budget; do not promote while the proposed budgets fail.
-2. Run the packaged VS Code matrix on the supported Linux and Windows runners
-   and retain its artifacts.
-3. Run the scheduled fuzz workflow to completion and retain a clean result.
-4. Extend the malformed/incremental matrix only where the promotion owner
+2. Extend the malformed/incremental matrix only where the promotion owner
    requires evidence for a supported operation.
+
+## Fuzz evidence
+
+The existing three fuzz targets were run on current HEAD `6e6781c` for 60
+seconds each with `-max_len=65536`, seeded from the pinned Apex conformance
+files:
+
+| Target | Seed | Iterations | Final coverage | Final corpus |
+| --- | ---: | ---: | ---: | ---: |
+| `lexers` | 1749354227 | 1,871,846 | `cov 517`, `ft 2507` | 702 files / 210 KiB |
+| `facts` | 1817585688 | 392,814 | `cov 4270`, `ft 18070` | 3,088 files / 1,481 KiB |
+| `reparse` | 1889735300 | 554,566 | `cov 3887`, `ft 19804` | 3,592 files / 1,911 KiB |
+
+Wall times were 79.49 seconds, 62.12 seconds and 61.70 seconds respectively.
+All targets exited successfully with no crashes, assertions, sanitizer reports
+or artifacts. Generated corpus files were removed after the run.
 
 ## Packaged verification completed here
 
@@ -58,9 +71,83 @@ darwin-arm64, VS Code `1.151.1`:
 - universal VSIX with the native addon absent: 2 tests, including visible
   fallback to WASM.
 
-The package was built from `cab0b8f` with version `0.3.2`. The universal and
-darwin-arm64 package manifests and checksums are generated beside the local
-artifacts and are not release artifacts.
+The local package was built from `cab0b8f` with version `0.3.2`. The universal
+and darwin-arm64 package manifests and checksums are generated beside the local
+artifacts and are not release artifacts. The current-HEAD Linux and Windows
+matrix is recorded by GitHub Actions run `50674485039`, which passed Linux x64,
+Linux ARM64, Windows x64 and Windows ARM64 editor installation jobs. Its
+verified source was `50eef38`; the later `6e6781c` and subsequent
+documentation-only changes do not alter packaged production code.
+
+## Focused production acceptance assessment
+
+### Native primary backend
+
+Native is the only backend that passes the proposed cold-initialization and
+warm-query limits in the current integrated TypeScript comparison. It still
+fails the proposed edit-to-query and RSS limits, so it is not acceptable as a
+default backend.
+
+### WASM fallback backend
+
+WASM must provide portability and fallback correctness; it is not required to
+match native. It remains unacceptable as a fallback under the proposed
+performance criteria because cold initialization fails on all four corpora,
+warm-query p95 fails on three, edit-to-query exceeds 2x on all four, and NPSP
+RSS exceeds the 25% limit.
+
+The following values are p95 milliseconds unless marked RSS. Each Rust value
+is shown beside the current integrated TypeScript control. “First edit” is the
+body-edit-to-query path; structural edits and sustained same-width edits are
+separate columns. Warm query is the benchmark's warm batch.
+
+| Corpus/backend | Init | Warm query | First edit→query | Structural edit→query | Sustained edit | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NPSP / TypeScript | 511.288 | 12.719 | 22.647 | 19.381 | 0.062 | 333.0 |
+| NPSP / native | 553.644 | 11.757 | 33.461 | 43.939 | 0.068 | 454.9 |
+| NPSP / WASM | 788.673 | 15.672 | 39.995 | 77.486 | 0.126 | 436.3 |
+| NebulaLogger / TypeScript | 150.584 | 4.015 | 4.571 | 11.262 | 0.021 | 184.3 |
+| NebulaLogger / native | 177.531 | 3.083 | 4.461 | 29.542 | 0.047 | 191.7 |
+| NebulaLogger / WASM | 235.154 | 5.628 | 6.926 | 43.473 | 0.091 | 195.8 |
+| fflib / TypeScript | 14.432 | 12.694 | 1.582 | 1.174 | 0.264 | 112.6 |
+| fflib / native | 14.457 | 8.844 | 2.192 | 2.170 | 0.262 | 97.8 |
+| fflib / WASM | 32.232 | 15.348 | 5.076 | 3.740 | 0.500 | 115.1 |
+| apex-recipes / TypeScript | 32.818 | 3.950 | 1.518 | 1.104 | 0.070 | 119.8 |
+| apex-recipes / native | 34.338 | 2.435 | 2.230 | 2.588 | 0.099 | 101.2 |
+| apex-recipes / WASM | 54.694 | 4.235 | 3.839 | 4.688 | 0.120 | 116.1 |
+
+### Resource ownership and blockers
+
+Rust-backed mode still retains TypeScript state for the host workspace model,
+LWC/template indexes, named metadata, links, schema indexes, declaration
+rendering, source maps, TypeScript 7 publication, fallback behavior and
+differential/reference tooling. The TypeScript semantic workspace and Apex
+facts/document fallback also remain available where configured or required.
+
+Those retained structures are measured overhead only where the benchmark
+reports it; their removal is not a measured saving. Any memory or latency
+improvement from deleting legacy Apex computation is hypothetical until a
+separate, authorized deletion change is benchmarked.
+
+The smallest concrete native blockers already identified by profiling are:
+
+1. NPSP remains preparation-bound in the populated-layout path.
+2. NebulaLogger remains comparatively lowering/binding-bound.
+3. The next measured phase boundary is
+   `initialize_name_dependencies`: body-name cloning, edge construction,
+   sorting/deduplication and reverse insertion.
+
+These are existing profiling conclusions, not a request to start a new
+optimization campaign. Compact postings, parallel graph construction, SIMD,
+PGO and scheduler changes remain explicitly deferred.
+
+### Release baseline
+
+v0.3.2 cannot provide a comparable end-user language-server semantic baseline:
+it predates the Rust semantic backend and exposes only the public server
+entrypoint. Its available core-resolve measurements are useful historical
+context, but they are not equivalent to the integrated init/query/edit/RSS
+workload above.
 
 ## Differential-only TypeScript answers
 
@@ -93,6 +180,6 @@ sequence is:
 5. Consider legacy deletion only in a later, separate change.
 
 The current recommendation is therefore **do not promote**. The concrete
-blockers are missing approved resource budgets, current-HEAD cross-platform
-packaged evidence, and a recorded clean fuzz run; no default-routing change is
-included in this checkpoint.
+blockers are the failed native/WASM resource budgets and current-HEAD
+cross-platform packaged evidence; the parser fuzz gate is now green for its
+existing scope. No default-routing change is included in this checkpoint.
