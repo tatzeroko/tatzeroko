@@ -369,7 +369,7 @@ regressive.
 | E6 | Temporary buffer reuse | Reuse expression/statement traversal stacks per lowering invocation while keeping returned HIR vectors owned. | Rejected: native gains were below threshold and WASM regressed. |
 | E7 | SIMD scanning | Profile both lexers first; only test safe scanning changes if a scanner loop is a demonstrated end-to-end hotspot. | Blocked by absent hotspot evidence; no unsafe SIMD under the current safety policy. |
 | E8 | Boundary projections | Measure JSON/string cloning and WASM getter-copy payloads; compare a compact/batched projection while preserving a byte-equivalent host adapter. | Queued; WASM JSON/getter paths are the highest-value boundary target. |
-| E9 | Compiler optimization | Run isolated pinned release variants for LTO/codegen units on native and WASM; PGO requires a repository-pinned LLVM profile workflow. | LTO/codegen matrix is ready; PGO blocked until tooling is reproducible and pinned. |
+| E9 | Compiler optimization | Run isolated pinned release variants for LTO/codegen units on native and WASM; PGO requires a repository-pinned LLVM profile workflow. | Native matrix was neutral; WASM and PGO remain blocked/queued for the same reproducible workflow. |
 
 ### E6 evidence
 
@@ -428,6 +428,27 @@ about **3.5%** on NebulaLogger and regressed about **1%** on NPSP; edit-to-query
 was unchanged. Peak RSS remained within the 5% bound, but the end-to-end
 improvement gate was not met. The prototype was reverted. This leaves E4 as a
 useful microbenchmark result, not a production change.
+
+### E9 evidence: native LTO/codegen-unit matrix
+
+Using the pinned Rust 1.100.1 toolchain and isolated Cargo target
+directories, the native addon was built with the current `lto=true,
+codegen-units=1` profile, `lto=thin, codegen-units=4`, and
+`lto=false, codegen-units=16`. The variants were swapped into the same
+five-trial fresh-process harness and restored afterward.
+
+| Variant | NPSP cold index | NebulaLogger cold index | NPSP edit-to-query | NebulaLogger edit-to-query | Addon |
+|---|---:|---:|---:|---:|---:|
+| Current `fat/1` | 443 ms | 141 ms | 40.40 ms | 25.64 ms | 1.9 MiB |
+| `thin/4` | 425 ms | 143 ms | 40.92 ms | 25.64 ms | 2.3 MiB |
+| `false/16` | 430 ms | 144 ms | 40.96 ms | 26.35 ms | 2.4 MiB |
+
+The thin variant's NPSP improvement did not reproduce on NebulaLogger and
+both alternatives increased artifact size and did not improve edit-to-query.
+The native compiler experiment is therefore **neutral/rejected**. No compiler
+flags changed in production. A matching WASM variant matrix and PGO remain
+blocked until the repository has a pinned, reproducible profile workflow;
+native results cannot be generalized to WASM.
 
 ## Completed experiment: compact resolved type dependency keys
 
