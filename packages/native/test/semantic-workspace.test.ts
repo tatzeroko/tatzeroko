@@ -231,6 +231,26 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("completes Apex types after new through both bindings", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class AccountService {} class AccountController { " +
+			"void run() { new AccountS; } }";
+		try {
+			workspace.updateFile(path, source);
+			const offset = source.indexOf("AccountS;") + "AccountS".length;
+			expect(workspace.completionAt(path, source, offset)).toEqual({
+				context: "apex-type",
+				replace: [offset - "AccountS".length, offset],
+				items: [{ label: "AccountService", kind: "type" }],
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves enum values as static members of enum receivers", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

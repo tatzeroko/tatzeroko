@@ -128,6 +128,11 @@ impl WorkspaceIndex {
             return None;
         }
         let replace = word_range(&document, offset);
+        let syntax = position_syntax(&document, offset);
+        if let Some(result) = self.apex_type_completion(&file, &document, offset, replace, &syntax)
+        {
+            return Some(result);
+        }
         for (body, hir) in &state.bodies.bodies {
             let positions = state.bodies.positions.get(body)?;
             let Some(question) = super::body_name_question_at(hir, positions, offset) else {
@@ -197,6 +202,57 @@ impl WorkspaceIndex {
             });
         }
         None
+    }
+
+    fn apex_type_completion(
+        &self,
+        file: &str,
+        document: &Document,
+        offset: u32,
+        replace: (u32, u32),
+        syntax: &crate::positions::PositionSyntax,
+    ) -> Option<CompletionResult> {
+        let before = document
+            .text
+            .get(..document.utf16.to_byte(offset) as usize)?;
+        let after_new = before.rfind("new").is_some_and(|start| {
+            let word_start = document.utf16.to_byte(replace.0) as usize;
+            start + 3 <= word_start
+                && (start == 0
+                    || !before.as_bytes()[start - 1].is_ascii_alphanumeric()
+                        && before.as_bytes()[start - 1] != b'_')
+                && before[start + 3..word_start]
+                    .chars()
+                    .all(char::is_whitespace)
+        });
+        if !after_new || syntax.completion.kind() != "statement" {
+            return None;
+        }
+        let prefix = text_at(document, replace)?.to_ascii_lowercase();
+        let mut seen = std::collections::HashSet::new();
+        let mut items = Vec::new();
+        for indexed in self.types.iter().flatten() {
+            if !indexed.item.name.to_ascii_lowercase().starts_with(&prefix)
+                || self
+                    .resolve_type(file, None, &indexed.item.key.qualified_name.join("."))
+                    .is_empty()
+                || !seen.insert(indexed.item.name.to_ascii_lowercase())
+            {
+                continue;
+            }
+            items.push(CompletionItem {
+                label: indexed.item.name.clone(),
+                kind: "type",
+            });
+        }
+        items.sort_by(|left, right| left.label.cmp(&right.label));
+        (!items.is_empty()).then_some(CompletionResult {
+            context: "apex-type",
+            replace_offset: replace.0,
+            replace_length: replace.1.saturating_sub(replace.0),
+            items,
+            unresolved: None,
+        })
     }
 }
 

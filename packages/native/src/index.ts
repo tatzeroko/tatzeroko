@@ -549,12 +549,17 @@ export type CompletionItem = {
 		| "property"
 		| "enum"
 		| "constructor"
+		| "type"
 		| "method";
 };
 
 /** Metadata-backed completion at an inline SOQL position. */
 export type CompletionResult = {
-	readonly context: "soql-object" | "soql-field" | "source-member";
+	readonly context:
+		| "soql-object"
+		| "soql-field"
+		| "source-member"
+		| "apex-type";
 	readonly replace: TextRange;
 	readonly items: ReadonlyArray<CompletionItem>;
 	readonly unresolved?: string;
@@ -961,7 +966,7 @@ type WasmExports = {
 };
 
 type JsCompletionResult = {
-	context: "soql-object" | "soql-field" | "source-member";
+	context: "soql-object" | "soql-field" | "source-member" | "apex-type";
 	replaceOffset: number;
 	replaceLength: number;
 	items: ReadonlyArray<CompletionItem>;
