@@ -1,9 +1,10 @@
 # Legacy TypeScript semantic removal plan
 
-This is a post-promotion plan, not an authorization to delete code. Default
-routing remains TypeScript until the production-readiness gates in
-`docs/rust-production-readiness-2026-12-20.md` are green and a maintainer
-explicitly approves promotion.
+This is an internal migration-branch plan. Rust is promoted as the extension's
+internal default on this branch, but public production and release acceptance
+remain blocked by the failed performance budgets in
+`docs/rust-production-readiness-2026-12-20.md`. This plan does not authorize
+deletion of any module without the consumer proof below.
 
 ## Removable only after promotion and consumer proof
 
@@ -58,3 +59,12 @@ Before an M6 deletion batch:
    remaining Apex implementation dependency.
 5. The deletion diff is independently reviewed and the complete verification
    matrix passes.
+
+## Current deletion decision
+
+No listed Apex implementation has passed the removal gates. `ApexIndex` remains
+an input to generated typings and the TypeScript reference workspace;
+`FileResolver`, `soqlAt`, position syntax, completion, signatures, resolution,
+hover and references remain reachable through that reference/fallback path and
+its tests; and the Apex document store still supplies open-edit and recovery
+contracts. Therefore this checkpoint removes no legacy semantic module.
