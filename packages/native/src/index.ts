@@ -467,8 +467,13 @@ export type DeclarationType = {
 
 export type ImportableMethod = {
 	readonly module: string;
-	readonly owner: DeclarationType;
+	readonly owner: ImportableOwner;
 	readonly method: DeclarationMember;
+};
+
+export type ImportableOwner = {
+	readonly file: string;
+	readonly name: string;
 };
 
 export type ResolvedDeclarationType = {

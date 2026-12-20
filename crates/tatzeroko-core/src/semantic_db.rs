@@ -15,7 +15,7 @@ use crate::semantic::{
     DeclarationPositions, FileItems, LoweredBodies, LoweredDeclarations, LoweredFile, MemberItem,
     MemberKey, MemberKind, TypeItem, TypeKey, TypeKind, TypeRef, TypeReferencePosition,
     changed_bodies, lower_bodies_with_syntax_delta, lower_declarations_from_tree, lower_file,
-    lower_file_with_facts, reuse_bodies_for_declaration_delta,
+    lower_file_with_facts, rebase_declaration_positions, reuse_bodies_for_declaration_delta,
 };
 use crate::syntax::Utf16Map;
 use crate::syntax::incremental::SyntaxDelta;
@@ -180,10 +180,19 @@ pub struct DeclarationExposure {
 pub struct ImportableMethod {
     /// Generated module name.
     pub module: String,
-    /// The declaring type.
-    pub owner: DeclarationType,
+    /// The declaring type identity needed by generated imports.
+    pub owner: ImportableOwner,
     /// The exposed method signature.
     pub method: DeclarationMember,
+}
+
+/// The compact owner projection used by importable method generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportableOwner {
+    /// Source file containing the declaring type.
+    pub file: String,
+    /// Declaring type name.
+    pub name: String,
 }
 
 /// A projected type and the visibility through which the caller sees it.
@@ -657,9 +666,20 @@ impl WorkspaceIndex {
         let width_changed = delta.old_utf16_range.1 - delta.old_utf16_range.0
             != delta.new_utf16_range.1 - delta.new_utf16_range.0
             || delta.old_range.1 - delta.old_range.0 != delta.new_range.1 - delta.new_range.0;
-        let declarations = if width_changed || !body_edit {
+        let declarations = if !body_edit {
             let (_facts, declarations) = lower_declarations_from_tree(&path, text, tree, utf16);
             declarations
+        } else if width_changed {
+            rebase_declaration_positions(text, utf16, &previous_positions, delta)
+                .map(|positions| LoweredDeclarations {
+                    items: previous_items.clone(),
+                    positions,
+                })
+                .unwrap_or_else(|| {
+                    let (_facts, declarations) =
+                        lower_declarations_from_tree(&path, text, tree, utf16);
+                    declarations
+                })
         } else {
             LoweredDeclarations {
                 items: previous_items.clone(),
@@ -1821,7 +1841,10 @@ impl WorkspaceIndex {
                 let module = format!("@salesforce/apex/{}{}.{}", prefix, item.name, member.name);
                 let candidate = ImportableMethod {
                     module: module.clone(),
-                    owner: self.declaration_type(item),
+                    owner: ImportableOwner {
+                        file: record.file.clone(),
+                        name: item.name.clone(),
+                    },
                     method: self.declaration_member(member),
                 };
                 match methods.get(&module) {
@@ -3723,6 +3746,10 @@ mod tests {
             incremental.definition_at(file, use_offset),
             fresh.definition_at(file, use_offset),
         );
+        assert_eq!(
+            incremental.declaration_positions(file),
+            fresh.declaration_positions(file),
+        );
     }
 
     #[test]
@@ -3752,6 +3779,10 @@ mod tests {
         let mut fresh = WorkspaceIndex::new(layout());
         fresh.update_file(file, &document.text);
         assert_eq!(incremental.snapshot(), fresh.snapshot());
+        assert_eq!(
+            incremental.declaration_positions(file),
+            fresh.declaration_positions(file),
+        );
         for needle in ["c++;", "d++;"] {
             let offset = document.text.find(needle).unwrap() as u32;
             assert_eq!(
@@ -3783,6 +3814,10 @@ mod tests {
         let mut fresh = WorkspaceIndex::new(layout());
         fresh.update_file(file, &document.text);
         assert_eq!(incremental.snapshot(), fresh.snapshot());
+        assert_eq!(
+            incremental.declaration_positions(file),
+            fresh.declaration_positions(file),
+        );
     }
 
     #[test]
@@ -3797,7 +3832,7 @@ mod tests {
 
         assert_eq!(methods.len(), 1);
         assert_eq!(methods[0].module, "@salesforce/apex/Ctrl.hello");
-        assert_eq!(methods[0].owner.key.file, "/provider/core/Ctrl.cls");
+        assert_eq!(methods[0].owner.file, "/provider/core/Ctrl.cls");
         assert_eq!(methods[0].method.name, "hello");
         assert_eq!(methods[0].method.params[0].1.written, "Integer");
     }

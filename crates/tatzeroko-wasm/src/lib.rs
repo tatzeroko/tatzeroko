@@ -1003,8 +1003,15 @@ struct DeclarationType {
 #[serde(rename_all = "camelCase")]
 struct ProjectedImportableMethod {
     module: String,
-    owner: DeclarationType,
+    owner: ProjectedImportableOwner,
     method: DeclarationMember,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectedImportableOwner {
+    file: String,
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -1109,7 +1116,10 @@ fn projected_type(item: tatzeroko_core::semantic_db::DeclarationType) -> Declara
 fn projected_importable(method: ImportableMethod) -> ProjectedImportableMethod {
     ProjectedImportableMethod {
         module: method.module,
-        owner: projected_type(method.owner),
+        owner: ProjectedImportableOwner {
+            file: method.owner.file,
+            name: method.owner.name,
+        },
         method: projected_member(method.method),
     }
 }

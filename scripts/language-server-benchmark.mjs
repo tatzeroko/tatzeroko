@@ -401,6 +401,20 @@ const restoredLargeEditStarted = performance.now();
 service.documentChanged(largestFile, largestText, { version: 21 });
 const restoredLargeEditMs = performance.now() - restoredLargeEditStarted;
 await service.idle();
+const largeWidthOffset = Math.max(0, bodyEditOffset(largestText));
+const largeWidthText = `${largestText.slice(0, largeWidthOffset)}/* width */${largestText.slice(largeWidthOffset)}`;
+const largeWidthInsertStarted = performance.now();
+documentEdit(service, largestFile, largestText, largeWidthText, 22);
+const largeWidthInsertMs = performance.now() - largeWidthInsertStarted;
+const largeWidthInsertIdleStarted = performance.now();
+await service.idle();
+const largeWidthInsertIdleMs = performance.now() - largeWidthInsertIdleStarted;
+const largeWidthDeleteStarted = performance.now();
+documentEdit(service, largestFile, largeWidthText, largestText, 23);
+const largeWidthDeleteMs = performance.now() - largeWidthDeleteStarted;
+const largeWidthDeleteIdleStarted = performance.now();
+await service.idle();
+const largeWidthDeleteIdleMs = performance.now() - largeWidthDeleteIdleStarted;
 const semanticEditText = `${largestText}\nclass RustBenchmarkAddedType {}`;
 const semanticBefore = status().rustSemantic;
 const semanticEditToQueryStarted = performance.now();
@@ -459,10 +473,15 @@ const widthInsertText = `${sustainedText.slice(0, widthOffset)} ${sustainedText.
 const widthInsertStarted = performance.now();
 documentEdit(service, typingFile, sustainedText, widthInsertText, 90);
 const widthInsertMs = performance.now() - widthInsertStarted;
+const widthInsertIdleStarted = performance.now();
+await service.idle();
+const widthInsertIdleMs = performance.now() - widthInsertIdleStarted;
 const widthDeleteStarted = performance.now();
 documentEdit(service, typingFile, widthInsertText, sustainedText, 91);
 const widthDeleteMs = performance.now() - widthDeleteStarted;
+const widthDeleteIdleStarted = performance.now();
 await service.idle();
+const widthDeleteIdleMs = performance.now() - widthDeleteIdleStarted;
 const widthAfter = status().rustSemantic;
 
 const characterTypingTimes = [];
@@ -583,6 +602,10 @@ const report = {
 		largestFileBytes: Buffer.byteLength(largestText),
 		largeEditMs,
 		restoredLargeEditMs,
+		largeWidthInsertMs,
+		largeWidthInsertIdleMs,
+		largeWidthDeleteMs,
+		largeWidthDeleteIdleMs,
 		semanticEditMs,
 		semanticEditToQueryMs,
 		semanticIdleMs,
@@ -620,7 +643,9 @@ const report = {
 			(deltaAfter?.deltaLoweredBodies ?? 0) -
 			(deltaBefore?.deltaLoweredBodies ?? 0),
 		widthInsertMs,
+		widthInsertIdleMs,
 		widthDeleteMs,
+		widthDeleteIdleMs,
 		widthDeltaUpdates:
 			(widthAfter?.deltaUpdates ?? 0) - (widthBefore?.deltaUpdates ?? 0),
 		widthDeltaAccepted:

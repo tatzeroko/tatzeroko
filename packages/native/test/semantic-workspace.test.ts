@@ -50,6 +50,10 @@ describe.each<BackendKind>([
 					}),
 				}),
 			]);
+			expect(workspace.importableMethods("/consumer")[0]?.owner).toEqual({
+				file: "/provider/core/Ctrl.cls",
+				name: "Ctrl",
+			});
 		} finally {
 			workspace.dispose();
 		}

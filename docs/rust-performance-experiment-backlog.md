@@ -271,6 +271,41 @@ edit probes. A one-trial NebulaLogger native malformed-edit probe completed
 without fallback errors and restored the original text; it is a coverage
 probe, not a performance cohort.
 
+## Accepted experiment: compact importable-method owner projection
+
+`ImportableMethod` previously carried a complete cloned `DeclarationType` for
+each Aura-enabled method. The language-server declaration generator consumes
+only `owner.file`; the owner name is retained for the public projection test.
+The native and WASM bindings now carry only `{ file, name }` for this field.
+
+Against the previous five-trial NPSP cohort, cumulative host typing moved from
+approximately **252.4 ms to 189.2 ms** native and **309.9 ms to 201.9 ms**
+WASM. The integrated semantic edit-to-query median moved from **45.97 ms to
+43.97 ms** native; the WASM total was **74.40 ms to 76.41 ms**, within the
+observed noisy binding/runtime range. Retained Rust capacity was unchanged.
+The host declaration snapshots and importable-method conformance tests remain
+exact.
+
+## Accepted experiment: width-changing body declaration reuse
+
+For parser-provenanced edits wholly inside a body, declaration identities and
+signature text are reused. The incremental path now rebases type/member/type
+reference offsets and exposed-member UTF-16 line/column metadata, falling back
+to full declaration lowering if any position overlaps the reparsed region.
+
+An identical five-trial NebulaLogger large-file width probe measured:
+
+| Backend | Insert before | Insert after | Delete before | Delete after |
+|---|---:|---:|---:|---:|
+| Native | 19.49 ms | 17.47 ms | 18.26 ms | 16.22 ms |
+| WASM | 26.69 ms | 26.08 ms | 24.99 ms | 24.44 ms |
+
+The native reduction is about 10% on both directions; the WASM reduction is
+within noise but non-regressive. Fresh/incremental declaration-position and
+semantic snapshots match, including UTF-16 position shifts. The benchmark
+workload was extended to measure this edit shape directly; the existing
+large-prefix edit is not a substitute for it.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus

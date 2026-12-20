@@ -959,9 +959,18 @@ pub struct JsImportableMethod {
     /// Generated module name.
     pub module: String,
     /// Declaring type.
-    pub owner: JsDeclarationType,
+    pub owner: JsImportableOwner,
     /// Exposed method.
     pub method: JsDeclarationMember,
+}
+
+#[napi(object)]
+/// Compact declaring type identity for an importable Apex method.
+pub struct JsImportableOwner {
+    /// Source file.
+    pub file: String,
+    /// Type name.
+    pub name: String,
 }
 
 #[napi(object)]
@@ -1640,7 +1649,10 @@ fn js_definition(location: DefinitionLocation) -> JsDefinitionLocation {
 fn js_importable_method(method: ImportableMethod) -> JsImportableMethod {
     JsImportableMethod {
         module: method.module,
-        owner: js_declaration_type(method.owner),
+        owner: JsImportableOwner {
+            file: method.owner.file,
+            name: method.owner.name,
+        },
         method: js_declaration_member(method.method),
     }
 }

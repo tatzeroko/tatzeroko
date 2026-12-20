@@ -571,6 +571,65 @@ pub fn lower_declarations_from_tree(
     (source, declarations)
 }
 
+/// Rebases declaration navigation positions across a body-local syntax delta.
+///
+/// Declaration identities and signature text are unchanged when the parser
+/// proves that the reparsed region is inside a body. Positions that overlap
+/// the region are rejected so callers can fall back to full declaration
+/// lowering.
+pub(crate) fn rebase_declaration_positions(
+    text: &str,
+    utf16: &Utf16Map,
+    previous: &DeclarationPositions,
+    delta: SyntaxDelta,
+) -> Option<DeclarationPositions> {
+    let old = delta.old_utf16_range;
+    let shift = i64::from(delta.new_utf16_range.1)
+        - i64::from(delta.new_utf16_range.0)
+        - (i64::from(old.1) - i64::from(old.0));
+    let rebase = |position: u32| {
+        if position < old.0 {
+            Some(position)
+        } else if position >= old.1 {
+            u32::try_from(i64::from(position) + shift).ok()
+        } else {
+            None
+        }
+    };
+
+    let mut positions = previous.clone();
+    for offset in positions
+        .types
+        .values_mut()
+        .chain(positions.members.values_mut())
+    {
+        *offset = rebase(*offset)?;
+    }
+    for reference in &mut positions.type_references {
+        if reference.start < old.1 && reference.end > old.0 {
+            return None;
+        }
+        reference.start = rebase(reference.start)?;
+        reference.end = rebase(reference.end)?;
+    }
+    for (key, exposed) in &mut positions.exposed_members {
+        let offset = *positions.members.get(key)?;
+        let (line, column) = line_column(text, utf16, offset)?;
+        exposed.line = line;
+        exposed.column = column;
+    }
+    Some(positions)
+}
+
+fn line_column(text: &str, utf16: &Utf16Map, offset: u32) -> Option<(u32, u32)> {
+    let byte_offset = usize::try_from(utf16.to_byte(offset)).ok()?;
+    let prefix = text.get(..byte_offset)?;
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+    let column = offset - utf16.to_utf16(line_start as u32);
+    Some((line, column))
+}
+
 fn declaration_type_references(
     text: &str,
     tree: &Tree,
