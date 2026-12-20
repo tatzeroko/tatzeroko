@@ -190,6 +190,23 @@ fn incremental_delta_reports_reparsed_block_and_full_fallback() {
 }
 
 #[test]
+fn incremental_edit_of_an_incomplete_method_matches_fresh_parse() {
+    // The missing method brace makes the original block uncertain. Repairing
+    // it must use the same recovered tree as a fresh parse, rather than
+    // retaining the old malformed method shape.
+    let source = "class C { void broken() { if (ready { work(); }";
+    let mut doc = Document::open(source.to_string());
+    let at = doc.text.len() as u32;
+    let (how, delta) = edit_with_delta(&mut doc, at, at, " }");
+    assert_eq!(how, Reparse::Full);
+    assert!(delta.full_reparse);
+
+    let fresh = parse_tree(&doc.text);
+    assert_eq!(doc.tree.debug(&doc.text), fresh.debug(&doc.text));
+    assert_eq!(doc.tree.rebuild(&doc.text), doc.text);
+}
+
+#[test]
 fn corpus_grammar_gaps() {
     for s in [
         "x = (a * .01).setScale(2);",

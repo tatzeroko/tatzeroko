@@ -71,3 +71,29 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn repairing_an_incomplete_method_keeps_fresh_facts() {
+    let mut documents = Documents::new(true);
+    let source = "class C { void broken() { if (ready { work(); }";
+    documents.open("C.cls", 0, source.to_string());
+
+    let result = documents
+        .change(
+            "C.cls",
+            1,
+            &[Change {
+                range: Some((
+                    source.encode_utf16().count() as u32,
+                    source.encode_utf16().count() as u32,
+                )),
+                text: " }",
+            }],
+        )
+        .unwrap();
+
+    let text = format!("{source} }}");
+    assert_eq!(result.mismatches, 0);
+    assert_eq!(documents.text("C.cls"), Some(text.as_str()));
+    assert_eq!(documents.facts("C.cls"), Some(&facts::extract(&text)));
+}

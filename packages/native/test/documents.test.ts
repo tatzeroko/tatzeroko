@@ -260,6 +260,31 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("repairs an incomplete method like a fresh parse", () => {
+		const documents = backend.createDocuments(true);
+		const fresh = backend.createDocuments(true);
+		const source = "class C { void broken() { if (ready { work(); }";
+		try {
+			documents.open("incomplete.cls", 1, source);
+			const offset = source.length;
+			const changed = documents.change("incomplete.cls", 2, [
+				{
+					range: [offset, offset],
+					text: " }",
+				},
+			]);
+			expect(changed.mismatches).toBe(0);
+			const text = `${source} }`;
+			fresh.open("fresh.cls", 1, text);
+			expect(documents.facts("incomplete.cls")).toEqual(
+				fresh.facts("fresh.cls"),
+			);
+		} finally {
+			documents.dispose();
+			fresh.dispose();
+		}
+	});
+
 	it("refuses a stale version and an offset inside a surrogate pair, and closes", () => {
 		const documents = backend.createDocuments();
 		try {

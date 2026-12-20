@@ -3903,6 +3903,32 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_method_repair_matches_a_fresh_workspace() {
+        let file = "/consumer/app/Incomplete.cls";
+        let source = "class Incomplete { void broken() { if (ready { work(); }";
+        let updated = format!("{source} }}");
+        let mut document = Document::open(source.to_string());
+        let at = document.text.encode_utf16().count() as u32;
+        let (how, delta) = edit_with_delta(&mut document, at, at, " }");
+        assert!(matches!(how, crate::syntax::incremental::Reparse::Full));
+        assert!(delta.full_reparse);
+
+        let mut incremental = WorkspaceIndex::new(layout());
+        incremental.update_file(file, source);
+        incremental.update_file_with_syntax_delta(
+            file,
+            &document.text,
+            &document.tree,
+            &document.utf16,
+            delta,
+        );
+
+        let mut fresh = WorkspaceIndex::new(layout());
+        fresh.update_file(file, &updated);
+        assert_eq!(incremental.snapshot(), fresh.snapshot());
+    }
+
+    #[test]
     fn syntax_delta_reuses_bodies_for_width_changing_body_edits() {
         let file = "/consumer/app/Width.cls";
         let source =
