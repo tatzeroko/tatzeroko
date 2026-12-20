@@ -10,29 +10,38 @@ implementation.
 | --- | --- | --- |
 | Same answers | Native/WASM conformance, pinned corpus tests, operation and edit differentials, and the current differential artifact | **Pass for the accepted scope** |
 | Unfinished code | Malformed signature, malformed edit, stale-version and incremental tests; broader damaged-operation sampling remains limited | **Partial** |
-| Lifecycle | Native/WASM dispose tests and `lifecycle-stress.mjs`; repeated process/worker lifecycle passes | **Pass locally; cross-platform pending** |
+| Lifecycle | Native/WASM dispose tests and `lifecycle-stress.mjs`; 210 language-server tests; cancellation, stale-state and fallback recovery | **Pass locally; dedicated server crash/restart harness absent** |
 | Platforms | Packaged macOS universal, darwin-arm64 native, WASM and missing-addon fallback suites pass; `vsix-targets.yml` defines Linux, Windows and macOS jobs | **Partial: CI evidence required** |
 | Failure | Backend load fallback, injected Rust update failure, disk-index recovery and observable unsupported answers are tested | **Pass for tested failures** |
-| Resources | 60 fresh-process trials across four pinned corpora and three backends; latency, RSS and retained Rust capacity are recorded | **Partial: no approved production budgets** |
+| Resources | 60 fresh-process trials across four pinned corpora and three backends; proposed budgets evaluated against current HEAD TypeScript | **Fail: native and WASM exceed proposed budgets** |
 | Robustness | Malformed-source tests pass; fuzz targets and scheduled workflow exist for lexers, facts and reparsing | **Pending a recorded clean fuzz run** |
 
 ## M4 assessment
 
-M4 is **not closed**. The current performance checkpoint is good regression
-evidence: it records a TypeScript control and native/WASM measurements for
-startup, indexing, body and structural edits, edit-to-query latency, sustained
-edits, RSS and retained capacity. Rust is not required to win every column, and
-speculative storage, SIMD, PGO and scheduler work remains deferred. However,
-the repository has not approved executable production budgets for latency,
-memory, responsiveness or retained capacity. Measurements alone cannot make
-the Decision-9 resource gate green.
+M4 is **not closed**. The proposed budgets were evaluated literally against the
+current integrated TypeScript control. The released v0.3.2 artifact has only a
+comparable core baseline, because it predates the integrated Rust semantic
+backend; an equivalent release semantic baseline cannot be fabricated.
+
+Native passes cold initialization and warm-query limits, but fails the
+edit-to-query 2x limit on NPSP (2.27x), NebulaLogger (2.62x) and apex-recipes
+(2.34x), and fails NPSP RSS (+36.6% versus the 25% limit). WASM fails cold
+initialization on all corpora, warm-query limits on three corpora,
+edit-to-query's 2x limit on all corpora, and NPSP RSS (+31.0%). Both backends
+remain below 100 ms for the measured edit-to-query p95 values, but that does
+not waive the separate 2x condition.
+
+The 2x ratio is sensitive to very small baselines, but it is retained
+unchanged for this decision because the requested budget must not be silently
+relaxed. No-unbounded-growth evidence is provisional: the current 20-edit
+churn series shows bounded owned-capacity changes, not a long-duration proof.
+Speculative storage, SIMD, PGO and scheduler work remains deferred.
 
 The remaining no-go items are evidence availability, not a request for
 exploratory optimization:
 
-1. Define and approve production resource budgets, then run the acceptance
-   check against them. The budgets must allow justified slower columns rather
-   than require Rust to win every benchmark.
+1. Resolve the native/WASM performance failures against an explicitly approved
+   budget; do not promote while the proposed budgets fail.
 2. Run the packaged VS Code matrix on the supported Linux and Windows runners
    and retain its artifacts.
 3. Run the scheduled fuzz workflow to completion and retain a clean result.
