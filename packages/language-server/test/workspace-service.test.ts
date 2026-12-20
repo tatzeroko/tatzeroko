@@ -55,8 +55,8 @@ describe("WorkspaceService", () => {
 		await service.initialize();
 	});
 
-	afterEach(() => {
-		service.dispose();
+	afterEach(async () => {
+		await service.dispose();
 		fs.rmSync(path.dirname(root), { recursive: true, force: true });
 	});
 
@@ -1100,7 +1100,7 @@ describe("WorkspaceService with a store of open Apex documents", () => {
 		expect(searchFromCaller(service)).toEqual([
 			{ target: file, offset: EDITED.indexOf("search(") },
 		]);
-		service.dispose();
+		await service.dispose();
 		expect(calls.at(-1)).toBe("dispose");
 	});
 

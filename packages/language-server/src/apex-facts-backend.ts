@@ -1,6 +1,11 @@
 import { cpus, homedir } from "node:os";
 import { basename } from "node:path";
-import { ARTIFACTS, type Backend, loadBackend } from "@tatzeroko/native";
+import {
+	ARTIFACTS,
+	type Backend,
+	type ComputeRuntime,
+	loadBackend,
+} from "@tatzeroko/native";
 import type { ApexFactsBackend, ApexFactsFallback } from "./workspace/types";
 
 /**
@@ -61,6 +66,7 @@ export const loadApexFactsBackend = (
 	kind: ApexFactsBackendKind,
 	artifacts: string = ARTIFACTS,
 	load: LoadBuild = loadBackend,
+	runtime?: ComputeRuntime,
 ): ApexFactsBackend | undefined => {
 	if (kind === "typescript") {
 		return undefined;
@@ -68,7 +74,7 @@ export const loadApexFactsBackend = (
 
 	const fallbacks: ApexFactsFallback[] = [];
 	for (const build of BUILDS_TRIED[kind]) {
-		const loaded = tryLoad(build, artifacts, load);
+		const loaded = tryLoad(build, artifacts, load, runtime);
 		if ("reason" in loaded) {
 			fallbacks.push({ backend: build, reason: loaded.reason });
 			continue;
@@ -100,6 +106,7 @@ const tryLoad = (
 	kind: Backend["kind"],
 	artifacts: string,
 	load: LoadBuild,
+	runtime?: ComputeRuntime,
 ): Omit<ApexFactsBackend, "requested"> | { readonly reason: string } => {
 	let backend: Backend;
 	try {
@@ -111,7 +118,10 @@ const tryLoad = (
 	let extractor: ReturnType<Backend["createFactsExtractor"]> | undefined;
 	try {
 		const threads = Math.max(1, Math.min(MAX_FACTS_THREADS, cpus().length - 1));
-		const started = backend.createFactsExtractor(threads);
+		const started =
+			runtime?.kind === kind
+				? runtime.createFactsExtractor()
+				: backend.createFactsExtractor(threads);
 		extractor = started;
 		const documents = backend.createDocuments();
 		return {
@@ -119,6 +129,7 @@ const tryLoad = (
 			extract: (texts) => started.extract(texts),
 			documents,
 			dispose: () => started.dispose(),
+			...(runtime?.kind === kind ? { runtime } : {}),
 		};
 	} catch (error) {
 		extractor?.dispose();

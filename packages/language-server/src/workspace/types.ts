@@ -10,6 +10,7 @@ import type {
 } from "@tatzeroko/core";
 import type {
 	ApexDocuments,
+	ComputeRuntime,
 	OffsetChange,
 	SemanticWorkspace as RustSemanticWorkspace,
 	WorkspaceMemoryBreakdown,
@@ -39,6 +40,8 @@ export type WorkspaceServiceOptions = {
 	 * unanswered and appear in status counters.
 	 */
 	readonly rustSemantic?: RustSemanticBackend;
+	/** Runtime owned by this service for Rust children, when selected. */
+	readonly rustSemanticRuntime?: ComputeRuntime;
 };
 
 /** A build passed over while loading the requested one, and why. */
@@ -64,6 +67,7 @@ export type ApexFactsBackend = {
 	 * and frees it on dispose.
 	 */
 	readonly documents?: ApexDocuments;
+	readonly runtime?: ComputeRuntime;
 };
 
 /**
@@ -206,7 +210,7 @@ export type WorkspaceService = {
 	/** Scans and indexes everything, then publishes declarations. */
 	readonly initialize: () => Promise<void>;
 	/** Stops queued work and pending publication. */
-	readonly dispose: () => void;
+	readonly dispose: () => Promise<void>;
 	/**
 	 * Resolves when all work queued so far is done, publishing at once any
 	 * declarations still waiting for their debounce delay.
@@ -353,6 +357,7 @@ export type WorkspaceState = {
 	publishTimer?: ReturnType<typeof setTimeout>;
 	/** Tail of the serialized task queue. */
 	queue: Promise<void>;
+	disposePromise?: Promise<void>;
 	isDisposed: boolean;
 	isIndexing: boolean;
 	lastScan?: ScanTimings;
@@ -370,6 +375,7 @@ export type WorkspaceState = {
 	apexFactsFailure?: string;
 	rustSemantic?: {
 		readonly backend: RustSemanticBackend;
+		readonly runtime?: ComputeRuntime;
 		workspace?: RustSemanticWorkspace;
 		failure?: string;
 		unsupportedRequests: number;

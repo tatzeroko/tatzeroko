@@ -3,6 +3,8 @@
 // napi-rs generates the unsafe glue between Node-API and these functions.
 #![allow(unsafe_code)]
 
+mod runtime;
+
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
@@ -20,6 +22,7 @@ use tatzeroko_core::semantic_db::{
 use tatzeroko_core::syntax::incremental::SyntaxDelta;
 use tatzeroko_core::syntax::{Utf16Map, parse_tree};
 use tatzeroko_core::{batch, documents, facts, lexer};
+use runtime::RuntimeInner;
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
 /// without copying, and `docs` as triples.
@@ -210,6 +213,52 @@ pub fn extract_facts(text: String) -> Result<JsFacts> {
     Ok(to_js(facts::extract(&text)))
 }
 
+/// Owns one bounded native compute pool and its shutdown protocol.
+#[napi]
+pub struct ComputeRuntime {
+    inner: std::sync::Arc<RuntimeInner>,
+}
+
+#[napi]
+impl ComputeRuntime {
+    #[napi(constructor)]
+    pub fn new(threads: Option<u32>) -> Result<Self> {
+        Ok(Self {
+            inner: RuntimeInner::new(threads)?,
+        })
+    }
+
+    #[napi(getter)]
+    pub fn threads(&self) -> u32 {
+        self.inner.threads()
+    }
+
+    #[napi(getter, js_name = "activeOperations")]
+    pub fn active_operations(&self) -> u32 {
+        self.inner.active()
+    }
+
+    /// Closes admission, drains active calls, and joins every worker.
+    #[napi]
+    pub fn dispose(&self) {
+        self.inner.shutdown();
+    }
+
+    #[napi(js_name = "createFactsExtractor")]
+    pub fn create_facts_extractor(&self) -> FactsExtractor {
+        FactsExtractor {
+            runtime: self.inner.clone(),
+            disposed: false,
+            owns_runtime: false,
+        }
+    }
+
+    #[napi(js_name = "createSemanticWorkspace")]
+    pub fn create_semantic_workspace(&self, root: String) -> SemanticWorkspace {
+        SemanticWorkspace::with_runtime(root, self.inner.clone())
+    }
+}
+
 /// A batch of files' facts, encoded as `tatzeroko_core::batch` describes.
 #[napi(object)]
 pub struct EncodedFacts {
@@ -231,8 +280,9 @@ pub struct EncodedFacts {
 /// at exit, 0xC0000005).
 #[napi]
 pub struct FactsExtractor {
-    pool: Option<rayon::ThreadPool>,
-    threads: Vec<std::thread::JoinHandle<()>>,
+    runtime: std::sync::Arc<RuntimeInner>,
+    disposed: bool,
+    owns_runtime: bool,
 }
 
 #[napi]
@@ -245,50 +295,34 @@ impl FactsExtractor {
     /// When the threads cannot be started.
     #[napi(constructor)]
     pub fn new(threads: Option<u32>) -> Result<Self> {
-        let mut handles = Vec::new();
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads.unwrap_or(0) as usize)
-            .spawn_handler(|thread| {
-                let handle = std::thread::Builder::new()
-                    .name(format!("tatzeroko-facts-{}", thread.index()))
-                    .spawn(|| thread.run())?;
-                handles.push(handle);
-                Ok(())
-            })
-            .build();
-        let mut extractor = FactsExtractor {
-            pool: None,
-            threads: handles,
-        };
-        match pool {
-            Ok(pool) => {
-                extractor.pool = Some(pool);
-                Ok(extractor)
-            }
-            // Dropping the extractor joins the threads that did start.
-            Err(error) => Err(Error::new(Status::GenericFailure, error.to_string())),
-        }
+        Ok(Self {
+            runtime: RuntimeInner::new(threads)?,
+            disposed: false,
+            owns_runtime: true,
+        })
     }
 
     /// How many threads it extracts on; 0 once disposed.
     #[napi(getter)]
     #[must_use]
     pub fn threads(&self) -> u32 {
-        self.pool
-            .as_ref()
-            .map_or(0, |pool| pool.current_num_threads() as u32)
+        if self.disposed {
+            0
+        } else {
+            self.runtime.threads()
+        }
     }
 
     /// Stops its threads and waits for them to end. Further extraction
     /// fails; disposing again does nothing.
     #[napi]
     pub fn dispose(&mut self) {
-        // Dropping the pool tells its threads to stop once they are idle;
-        // extraction blocks the caller, so none is running here.
-        drop(self.pool.take());
-        for thread in self.threads.drain(..) {
-            // A thread that panicked has ended all the same.
-            let _ = thread.join();
+        if self.disposed {
+            return;
+        }
+        self.disposed = true;
+        if self.owns_runtime {
+            self.runtime.shutdown();
         }
     }
 
@@ -305,14 +339,16 @@ impl FactsExtractor {
         for text in &texts {
             check_length(text)?;
         }
-        let Some(pool) = &self.pool else {
+        if self.disposed {
             return Err(Error::new(
                 Status::GenericFailure,
                 "the extractor is disposed".to_owned(),
             ));
-        };
+        }
         let references: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let encoded = pool.install(|| batch::extract_encoded(&references));
+        let encoded = self
+            .runtime
+            .run(|| batch::extract_encoded(&references))?;
         Ok(EncodedFacts {
             text: encoded.text,
             lengths: Uint32Array::new(encoded.lengths),
@@ -783,6 +819,8 @@ impl ApexDocuments {
 #[napi]
 pub struct SemanticWorkspace {
     index: WorkspaceIndex,
+    runtime: std::sync::Arc<RuntimeInner>,
+    disposed: bool,
 }
 
 #[derive(Deserialize)]
@@ -1346,7 +1384,14 @@ impl SemanticWorkspace {
     #[napi(constructor)]
     #[must_use]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn new(root: String) -> Self {
+    pub fn new(root: String) -> Result<Self> {
+        Ok(Self::with_runtime(
+            root,
+            RuntimeInner::new(None)?,
+        ))
+    }
+
+    fn with_runtime(root: String, runtime: std::sync::Arc<RuntimeInner>) -> Self {
         SemanticWorkspace {
             index: WorkspaceIndex::new(WorkspaceLayout {
                 projects: vec![ProjectSpec {
@@ -1354,7 +1399,28 @@ impl SemanticWorkspace {
                     ..ProjectSpec::default()
                 }],
             }),
+            runtime,
+            disposed: false,
         }
+    }
+
+    fn ensure_live(&self) -> Result<()> {
+        if self.disposed {
+            Err(Error::new(
+                Status::GenericFailure,
+                "the semantic workspace is disposed",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Releases this workspace's admission to the compute runtime.
+    ///
+    /// The shared runtime remains available to its other children.
+    #[napi]
+    pub fn dispose(&mut self) {
+        self.disposed = true;
     }
 
     /// Replaces the initially empty project layout with host-scanned data.
@@ -1368,6 +1434,7 @@ impl SemanticWorkspace {
     #[napi(js_name = "setLayout")]
     #[allow(clippy::needless_pass_by_value)] // napi-rs requires owned JS strings at this boundary.
     pub fn set_layout(&mut self, layout_json: String) -> Result<()> {
+        self.ensure_live()?;
         let input: WorkspaceLayoutInput = serde_json::from_str(&layout_json)
             .map_err(|error| Error::from_reason(format!("invalid workspace layout: {error}")))?;
         self.index.set_layout(input.into());
@@ -1382,8 +1449,10 @@ impl SemanticWorkspace {
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     pub fn update_file(&mut self, path: String, text: String) -> Result<JsUpdateReport> {
+        self.ensure_live()?;
         check_length(&text)?;
-        Ok(js_update_report(self.index.update_file(&path, &text)))
+        self.runtime
+            .run(|| js_update_report(self.index.update_file(&path, &text)))
     }
 
     /// Replaces one Apex source file and returns facts from that same parse.
@@ -1394,12 +1463,15 @@ impl SemanticWorkspace {
     #[napi(js_name = "updateFileWithFacts")]
     #[allow(clippy::needless_pass_by_value)]
     pub fn update_file_with_facts(&mut self, path: String, text: String) -> Result<JsUpdatedFacts> {
+        self.ensure_live()?;
         check_length(&text)?;
-        let (facts, report) = self.index.update_file_with_facts(&path, &text);
-        let has_changed_declarations = report.kind == UpdateKind::SemanticChange;
-        Ok(JsUpdatedFacts {
-            facts: has_changed_declarations.then(|| to_js(facts)),
-            report: js_update_report(report),
+        self.runtime.run(|| {
+            let (facts, report) = self.index.update_file_with_facts(&path, &text);
+            let has_changed_declarations = report.kind == UpdateKind::SemanticChange;
+            JsUpdatedFacts {
+                facts: has_changed_declarations.then(|| to_js(facts)),
+                report: js_update_report(report),
+            }
         })
     }
 
@@ -1420,6 +1492,7 @@ impl SemanticWorkspace {
         text: String,
         delta: JsSyntaxDelta,
     ) -> Result<JsUpdateReport> {
+        self.ensure_live()?;
         check_length(&text)?;
         let pair = |name: &str, values: Vec<u32>| -> Result<(u32, u32)> {
             let [start, end] = values
@@ -1437,9 +1510,11 @@ impl SemanticWorkspace {
         };
         let tree = parse_tree(&text);
         let utf16 = Utf16Map::new(&text);
-        Ok(js_update_report(self.index.update_file_with_syntax_delta(
-            &path, &text, &tree, &utf16, delta,
-        )))
+        self.runtime.run(|| {
+            js_update_report(self.index.update_file_with_syntax_delta(
+                &path, &text, &tree, &utf16, delta,
+            ))
+        })
     }
 
     /// Indexes the initial source set without per-file invalidation work.
@@ -1450,29 +1525,33 @@ impl SemanticWorkspace {
     #[napi(js_name = "indexFiles")]
     #[allow(clippy::needless_pass_by_value)]
     pub fn index_files(&mut self, files: Vec<JsSourceFile>) -> Result<Vec<JsIndexedFacts>> {
+        self.ensure_live()?;
         for file in &files {
             check_length(&file.text)?;
         }
-        Ok(self
-            .index
-            .index_files(
-                files
-                    .iter()
-                    .map(|file| (file.path.as_str(), file.text.as_str())),
-            )
-            .into_iter()
-            .map(|(path, facts)| JsIndexedFacts {
-                path,
-                facts: to_js(facts),
-            })
-            .collect())
+        self.runtime.run(|| {
+            self.index
+                .index_files(
+                    files
+                        .iter()
+                        .map(|file| (file.path.as_str(), file.text.as_str())),
+                )
+                .into_iter()
+                .map(|(path, facts)| JsIndexedFacts {
+                    path,
+                    facts: to_js(facts),
+                })
+                .collect()
+        })
     }
 
     /// Removes a file from the semantic workspace.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn remove_file(&mut self, path: String) -> JsUpdateReport {
-        js_update_report(self.index.remove_file(&path))
+    pub fn remove_file(&mut self, path: String) -> Result<JsUpdateReport> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| js_update_report(self.index.remove_file(&path)))
     }
 
     /// Returns retained typed dependency graph sizes.

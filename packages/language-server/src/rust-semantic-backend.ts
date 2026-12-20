@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import {
 	ARTIFACTS,
 	type BackendKind,
+	type ComputeRuntime,
 	loadBackend,
 	type NativeWorkspaceLayout,
 	type SemanticWorkspace,
@@ -19,9 +20,11 @@ export type RustSemanticBackend = {
 	readonly requested: RustSemanticBackendKind;
 	readonly fallbacks?: ReadonlyArray<RustSemanticFallback>;
 	readonly failure?: string;
+	readonly createRuntime: (threads?: number) => ComputeRuntime;
 	readonly createWorkspace: (
 		root: string,
 		layout: NativeWorkspaceLayout,
+		runtime?: ComputeRuntime,
 	) => SemanticWorkspace;
 };
 
@@ -49,8 +52,9 @@ export const loadRustSemanticBackend: LoadRustSemanticBackend = (
 				name: build,
 				requested: kind,
 				...(fallbacks.length > 0 ? { fallbacks } : {}),
-				createWorkspace: (root, layout) =>
-					backend.createSemanticWorkspace(root, layout),
+				createRuntime: (threads) => backend.createRuntime(threads),
+				createWorkspace: (root, layout, runtime) =>
+					backend.createSemanticWorkspace(root, layout, runtime),
 			};
 		} catch (error) {
 			fallbacks.push({
@@ -69,6 +73,9 @@ export const loadRustSemanticBackend: LoadRustSemanticBackend = (
 		requested: kind,
 		fallbacks,
 		failure: `cannot load Rust semantic backend: ${failure}`,
+		createRuntime: () => {
+			throw new Error(`Rust semantic backend is unavailable: ${failure}`);
+		},
 		createWorkspace: () => {
 			throw new Error(`Rust semantic backend is unavailable: ${failure}`);
 		},

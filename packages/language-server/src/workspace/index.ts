@@ -63,6 +63,7 @@ export const createWorkspaceService = (
 				? {
 						rustSemantic: {
 							backend: options.rustSemantic,
+							runtime: options.rustSemanticRuntime,
 							unsupportedRequests: 0,
 							bindingCalls: 0,
 							bindingMilliseconds: 0,
@@ -98,14 +99,29 @@ export const createWorkspaceService = (
 	const { state } = context;
 
 	return {
-		initialize: () => enqueue(context, () => rescan(context)),
+		initialize: async () => {
+			await enqueue(context, () => rescan(context));
+			if (state.disposePromise) {
+				await state.disposePromise;
+			}
+		},
 
 		dispose: () => {
+			if (state.disposePromise) {
+				return state.disposePromise;
+			}
 			state.isDisposed = true;
 			clearTimeout(state.publishTimer);
-			options.apexFacts?.documents?.dispose();
-			options.apexFacts?.dispose();
-			state.rustSemantic?.workspace?.dispose();
+			state.publishTimer = undefined;
+			state.disposePromise = (async () => {
+				await state.queue;
+				state.rustSemantic?.workspace?.dispose();
+				options.apexFacts?.documents?.dispose();
+				options.apexFacts?.dispose();
+				state.rustSemantic?.runtime?.dispose();
+				options.apexFacts?.runtime?.dispose();
+			})();
+			return state.disposePromise;
 		},
 
 		idle: async () => {

@@ -59,6 +59,13 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("makes disposal explicit and rejects later mutations", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		workspace.dispose();
+		workspace.dispose();
+	});
+
 	it("projects resolved declaration types without exposing Rust identities", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

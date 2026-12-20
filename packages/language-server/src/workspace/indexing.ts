@@ -142,6 +142,7 @@ const indexWorkspace = async (
 			state.rustSemantic.workspace = state.rustSemantic.backend.createWorkspace(
 				scan.model.projects[0]?.root ?? state.roots[0] ?? "",
 				rustLayout(scan.model),
+				state.rustSemantic.runtime,
 			);
 		} catch (error) {
 			state.rustSemantic.failure =

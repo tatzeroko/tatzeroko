@@ -142,6 +142,16 @@ const decorateInitialize = ({
 
 		const roots = workspaceRoots(params, options);
 		state.salesforceRoot = roots[0] && normalizePath(roots[0]);
+		const rustSemantic = options.rustSemanticBackend
+			? loadRustSemanticBackend(
+					options.rustSemanticBackend,
+					options.nativeArtifacts,
+				)
+			: undefined;
+		const rustSemanticRuntime =
+			rustSemantic && !rustSemantic.failure
+				? rustSemantic.createRuntime()
+				: undefined;
 		state.service = createWorkspaceService({
 			roots,
 			onTypings: (projects) => {
@@ -154,13 +164,13 @@ const decorateInitialize = ({
 			apexFacts: loadApexFactsBackend(
 				options.apexFactsBackend ?? "typescript",
 				options.nativeArtifacts,
+				undefined,
+				rustSemanticRuntime,
 			),
-			...(options.rustSemanticBackend
+			...(rustSemantic
 				? {
-						rustSemantic: loadRustSemanticBackend(
-							options.rustSemanticBackend,
-							options.nativeArtifacts,
-						),
+						rustSemantic,
+						rustSemanticRuntime,
 					}
 				: {}),
 		});
@@ -247,9 +257,9 @@ const decorateInitialized = ({ connection, state }: ServerContext) => {
 };
 
 const decorateShutdown = ({ connection, state }: ServerContext) => {
-	connection.onShutdown(() => {
+	connection.onShutdown(async () => {
 		state.overlay?.dispose();
-		state.service?.dispose();
+		await state.service?.dispose();
 		state.service = undefined;
 	});
 };

@@ -3,6 +3,20 @@ import { join } from "node:path";
 /** Which build of tatzeroko-core answers: the Node-API addon or WebAssembly. */
 export type BackendKind = "native" | "wasm";
 
+/** Execution ownership shared by facts and semantic children of one backend. */
+export type ComputeRuntime = {
+	readonly kind: BackendKind;
+	readonly threads: number;
+	readonly activeOperations: number;
+	/** Rejects new native work, drains active work and joins workers. */
+	readonly dispose: () => void;
+	readonly createFactsExtractor: () => FactsExtractor;
+	readonly createSemanticWorkspace: (
+		root: string,
+		layout?: NativeWorkspaceLayout,
+	) => SemanticWorkspace;
+};
+
 /**
  * Tokens in the shape of core's `ReadonlyTokens`, without the text: offsets
  * are UTF-16 code units, as JavaScript counts them.
@@ -699,6 +713,7 @@ export type ReferenceLocation = DefinitionLocation & {
 /** The operations both builds offer, with identical results. */
 export type Backend = {
 	readonly kind: BackendKind;
+	readonly createRuntime: (threads?: number) => ComputeRuntime;
 	tokenize(text: string): NativeTokens;
 	/** One file's facts, for conformance: indexing uses `createFactsExtractor`. */
 	extractFacts(text: string): NativeFacts;
@@ -713,6 +728,7 @@ export type Backend = {
 	createSemanticWorkspace(
 		root: string,
 		layout?: NativeWorkspaceLayout,
+		runtime?: ComputeRuntime,
 	): SemanticWorkspace;
 };
 
@@ -753,6 +769,17 @@ type AddonExports = {
 		readonly threads: number;
 		extract(texts: ReadonlyArray<string>): EncodedFacts;
 		dispose(): void;
+	};
+	ComputeRuntime: new (
+		threads?: number,
+	) => {
+		readonly threads: number;
+		readonly activeOperations: number;
+		dispose(): void;
+		createFactsExtractor(): InstanceType<AddonExports["FactsExtractor"]>;
+		createSemanticWorkspace(
+			root: string,
+		): InstanceType<AddonExports["SemanticWorkspace"]>;
 	};
 	ApexDocuments: new (
 		verify?: boolean,
@@ -832,6 +859,7 @@ type AddonExports = {
 		): JsCompletionResult | null;
 		sourceHoverAt(path: string, offset: number): JsSourceHover | null;
 		dependencyStats(): JsDependencyStats;
+		dispose?(): void;
 	};
 };
 
@@ -949,6 +977,84 @@ type JsUpdateReport = SemanticUpdateReport;
 type JsDependencyStats = DependencyStats;
 type JsWorkspaceMemoryBreakdown = WorkspaceMemoryBreakdown;
 
+type NativeSemanticInstance = InstanceType<AddonExports["SemanticWorkspace"]>;
+
+const wrapNativeSemanticWorkspace = (
+	workspace: NativeSemanticInstance,
+	layout?: NativeWorkspaceLayout,
+): SemanticWorkspace => {
+	if (layout) {
+		workspace.setLayout(JSON.stringify(layout));
+	}
+	return {
+		setLayout: (nextLayout) => workspace.setLayout(JSON.stringify(nextLayout)),
+		indexFiles: (files) => workspace.indexFiles(files),
+		updateFile: (path, text) => workspace.updateFile(path, text),
+		updateFileWithFacts: (path, text) =>
+			workspace.updateFileWithFacts(path, text),
+		updateFileWithSyntaxDelta: (path, text, delta) =>
+			workspace.updateFileWithSyntaxDelta(path, text, delta),
+		removeFile: (path) => workspace.removeFile(path),
+		updateMetadataObject: (object) => workspace.updateMetadataObject(object),
+		removeMetadataObject: (name) => workspace.removeMetadataObject(name),
+		replaceMetadataSnapshot: (projectRoot, snapshot) =>
+			workspace.replaceMetadataSnapshot(projectRoot, snapshot),
+		removeMetadataSnapshot: (projectRoot) =>
+			workspace.removeMetadataSnapshot(projectRoot),
+		resolveSoqlPlace: (place) => {
+			const answer = workspace.resolveSoqlPlace(place);
+			return answer
+				? {
+						...(answer.definition ? { definition: answer.definition } : {}),
+						...(answer.hover ? { hover: answer.hover } : {}),
+					}
+				: undefined;
+		},
+		resolveSoqlPlaceAt: (file, place) => {
+			const answer = workspace.resolveSoqlPlaceAt(file, place);
+			return answer
+				? {
+						...(answer.definition ? { definition: answer.definition } : {}),
+						...(answer.hover ? { hover: answer.hover } : {}),
+					}
+				: undefined;
+		},
+		inferExpressionType: (path, offset) =>
+			workspace.inferExpressionType(path, offset) ?? undefined,
+		importableMethods: (projectRoot) =>
+			workspace.importableMethods(projectRoot),
+		resolveDeclarationTypes: (path, reference) =>
+			workspace.resolveDeclarationTypes(path, reference),
+		estimatedOwnedCapacityBytes: () => workspace.estimatedOwnedCapacityBytes(),
+		estimatedOwnedCapacityBreakdown: () =>
+			workspace.estimatedOwnedCapacityBreakdown(),
+		signatureHelp: (path, text, offset) =>
+			workspace.signatureHelp(path, text, offset) ?? undefined,
+		definitionAt: (path, offset) =>
+			workspace.definitionAt(path, offset) ?? undefined,
+		referencesAt: (path, offset, includeDeclaration = true) =>
+			workspace.referencesAt(path, offset, includeDeclaration) ?? undefined,
+		completionAt: (path, text, offset) => {
+			const result = workspace.completionAt(path, text, offset);
+			return result
+				? {
+						context: result.context,
+						replace: [
+							result.replaceOffset,
+							result.replaceOffset + result.replaceLength,
+						],
+						items: result.items,
+						...(result.unresolved ? { unresolved: result.unresolved } : {}),
+					}
+				: undefined;
+		},
+		sourceHoverAt: (path, offset) =>
+			workspace.sourceHoverAt(path, offset) ?? undefined,
+		dependencyStats: () => workspace.dependencyStats(),
+		dispose: () => workspace.dispose?.(),
+	};
+};
+
 /**
  * Loads one build from `artifacts`.
  *
@@ -962,6 +1068,30 @@ export function loadBackend(
 		const addon = require(join(artifacts, addonName())) as AddonExports;
 		return {
 			kind,
+			createRuntime(threads) {
+				const runtime = new addon.ComputeRuntime(threads);
+				return {
+					kind,
+					threads: runtime.threads,
+					get activeOperations() {
+						return runtime.activeOperations;
+					},
+					dispose: () => runtime.dispose(),
+					createFactsExtractor: () => {
+						const extractor = runtime.createFactsExtractor();
+						return {
+							threads: extractor.threads,
+							extract: (texts) => extractor.extract(texts),
+							dispose: () => extractor.dispose?.(),
+						};
+					},
+					createSemanticWorkspace: (root, layout) =>
+						wrapNativeSemanticWorkspace(
+							runtime.createSemanticWorkspace(root),
+							layout,
+						),
+				};
+			},
 			tokenize: (text) => addon.tokenize(text),
 			extractFacts: (text) => addon.extractFacts(text),
 			createFactsExtractor(threads) {
@@ -1003,87 +1133,12 @@ export function loadBackend(
 					dispose: () => {},
 				};
 			},
-			createSemanticWorkspace(root, layout) {
-				const workspace = new addon.SemanticWorkspace(root);
-				if (layout) {
-					workspace.setLayout(JSON.stringify(layout));
+			createSemanticWorkspace(root, layout, runtime) {
+				if (runtime?.kind === kind) {
+					return runtime.createSemanticWorkspace(root, layout);
 				}
-				return {
-					setLayout: (nextLayout) =>
-						workspace.setLayout(JSON.stringify(nextLayout)),
-					indexFiles: (files) => workspace.indexFiles(files),
-					updateFile: (path, text) => workspace.updateFile(path, text),
-					updateFileWithFacts: (path, text) =>
-						workspace.updateFileWithFacts(path, text),
-					updateFileWithSyntaxDelta: (path, text, delta) =>
-						workspace.updateFileWithSyntaxDelta(path, text, delta),
-					removeFile: (path) => workspace.removeFile(path),
-					updateMetadataObject: (object) =>
-						workspace.updateMetadataObject(object),
-					removeMetadataObject: (name) => workspace.removeMetadataObject(name),
-					replaceMetadataSnapshot: (projectRoot, snapshot) =>
-						workspace.replaceMetadataSnapshot(projectRoot, snapshot),
-					removeMetadataSnapshot: (projectRoot) =>
-						workspace.removeMetadataSnapshot(projectRoot),
-					resolveSoqlPlace: (place) => {
-						const answer = workspace.resolveSoqlPlace(place);
-						if (!answer) {
-							return undefined;
-						}
-						return {
-							...(answer.definition ? { definition: answer.definition } : {}),
-							...(answer.hover ? { hover: answer.hover } : {}),
-						};
-					},
-					resolveSoqlPlaceAt: (file, place) => {
-						const answer = workspace.resolveSoqlPlaceAt(file, place);
-						return answer
-							? {
-									...(answer.definition
-										? { definition: answer.definition }
-										: {}),
-									...(answer.hover ? { hover: answer.hover } : {}),
-								}
-							: undefined;
-					},
-					inferExpressionType: (path, offset) =>
-						workspace.inferExpressionType(path, offset) ?? undefined,
-					importableMethods: (projectRoot) =>
-						workspace.importableMethods(projectRoot),
-					resolveDeclarationTypes: (path, reference) =>
-						workspace.resolveDeclarationTypes(path, reference),
-					estimatedOwnedCapacityBytes: () =>
-						workspace.estimatedOwnedCapacityBytes(),
-					estimatedOwnedCapacityBreakdown: () =>
-						workspace.estimatedOwnedCapacityBreakdown(),
-					signatureHelp: (path, text, offset) =>
-						workspace.signatureHelp(path, text, offset) ?? undefined,
-					definitionAt: (path, offset) =>
-						workspace.definitionAt(path, offset) ?? undefined,
-					referencesAt: (path, offset, includeDeclaration = true) =>
-						workspace.referencesAt(path, offset, includeDeclaration) ??
-						undefined,
-					completionAt: (path, text, offset) => {
-						const result = workspace.completionAt(path, text, offset);
-						return result
-							? {
-									context: result.context,
-									replace: [
-										result.replaceOffset,
-										result.replaceOffset + result.replaceLength,
-									],
-									items: result.items,
-									...(result.unresolved
-										? { unresolved: result.unresolved }
-										: {}),
-								}
-							: undefined;
-					},
-					sourceHoverAt: (path, offset) =>
-						workspace.sourceHoverAt(path, offset) ?? undefined,
-					dependencyStats: () => workspace.dependencyStats(),
-					dispose: () => {},
-				};
+				const workspace = new addon.SemanticWorkspace(root);
+				return wrapNativeSemanticWorkspace(workspace, layout);
 			},
 		};
 	}
@@ -1093,6 +1148,29 @@ export function loadBackend(
 	) as WasmExports;
 	return {
 		kind,
+		createRuntime() {
+			let disposed = false;
+			return {
+				kind,
+				threads: 1,
+				activeOperations: 0,
+				dispose: () => {
+					disposed = true;
+				},
+				createFactsExtractor: () => {
+					if (disposed) {
+						throw new Error("the compute runtime is disposed");
+					}
+					return this.createFactsExtractor();
+				},
+				createSemanticWorkspace: (root, layout) => {
+					if (disposed) {
+						throw new Error("the compute runtime is disposed");
+					}
+					return this.createSemanticWorkspace(root, layout);
+				},
+			};
+		},
 		tokenize(text) {
 			const tokens = wasm.tokenize(text);
 			try {
@@ -1177,11 +1255,15 @@ export function loadBackend(
 				dispose: () => documents.free(),
 			};
 		},
-		createSemanticWorkspace(root, layout) {
+		createSemanticWorkspace(root, layout, runtime) {
+			if (runtime?.kind === kind) {
+				return runtime.createSemanticWorkspace(root, layout);
+			}
 			const workspace = new wasm.SemanticWorkspace(root);
 			if (layout) {
 				workspace.setLayout(JSON.stringify(layout));
 			}
+			let disposed = false;
 			return {
 				setLayout: (nextLayout) =>
 					workspace.setLayout(JSON.stringify(nextLayout)),
@@ -1292,7 +1374,12 @@ export function loadBackend(
 				},
 				dependencyStats: () =>
 					JSON.parse(workspace.dependencyStats()) as DependencyStats,
-				dispose: () => workspace.free(),
+				dispose: () => {
+					if (!disposed) {
+						disposed = true;
+						workspace.free();
+					}
+				},
 			};
 		},
 	};
