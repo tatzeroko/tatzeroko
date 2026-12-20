@@ -243,6 +243,34 @@ capacity from process RSS but does not claim to explain all of the roughly
 455 MiB native peak RSS. Body HIR and source positions are the first storage
 targets; dependency postings are smaller and remain semantically sensitive.
 
+## Accepted experiment: edit-to-query phase attribution
+
+The integrated benchmark now separates the synchronous edit call, idle
+completion, and query call for first-body and declaration edits. The five-trial
+matrix is summarized in
+`artifacts/performance/rust-edit-phase-attribution-2026-12-20.json`.
+
+The native results identify different next seams:
+
+| Corpus | Edit-to-query | Idle | Query call | Largest Rust phase |
+|---|---:|---:|---:|---|
+| NPSP | 45.97 ms | 22.10 ms | 0.045 ms | typing 22.00 ms; dependency preparation 14.35 ms |
+| NebulaLogger | 25.76 ms | 1.85 ms | 0.024 ms | lowering 10.03 ms |
+| apex-recipes | 2.71 ms | 0.93 ms | 0.023 ms | typing 0.92 ms |
+| fflib-apex-common | 2.03 ms | 0.10 ms | 0.033 ms | dependency preparation 0.61 ms |
+
+The query calls are negligible in all four native cells; a query-side
+optimization is therefore not justified by this workload. NPSP should be
+profiled at the typing/dependency boundary, while NebulaLogger should be
+profiled inside structural lowering. WASM internal phase timers remain zero by
+design, so its wall-clock and binding measurements remain the decision
+evidence.
+
+The benchmark also records width-changing, character-typing and malformed
+edit probes. A one-trial NebulaLogger native malformed-edit probe completed
+without fallback errors and restored the original text; it is a coverage
+probe, not a performance cohort.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus

@@ -1,0 +1,536 @@
+{
+	"formatVersion": 1,
+	"description": "Five integrated trials with edit, idle, and query-call timings separated.",
+	"files": [
+		"language-server-NPSP-native-1797729661767.json",
+		"language-server-NPSP-typescript-1797729639331.json",
+		"language-server-NPSP-wasm-1797729692031.json",
+		"language-server-NebulaLogger-native-1797729665667.json",
+		"language-server-NebulaLogger-typescript-1797729642946.json",
+		"language-server-NebulaLogger-wasm-1797729697276.json",
+		"language-server-apex-recipes-native-1797729667537.json",
+		"language-server-apex-recipes-typescript-1797729644890.json",
+		"language-server-apex-recipes-wasm-1797729699834.json",
+		"language-server-fflib-apex-common-native-1797729666477.json",
+		"language-server-fflib-apex-common-typescript-1797729643812.json",
+		"language-server-fflib-apex-common-wasm-1797729698495.json"
+	],
+	"cells": [
+		{
+			"corpus": "NPSP",
+			"backend": "native",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 5.4995420000000195,
+				"firstBodyIdleMs": 23.587666999999783,
+				"firstBodyQueryMs": 0.04270799999994779,
+				"firstBodyOnlyEditToQueryMs": 35.64545799999996,
+				"semanticEditMs": 17.27191700000003,
+				"semanticIdleMs": 22.097375000000284,
+				"semanticQueryMs": 0.04500000000007276,
+				"semanticEditToQueryMs": 45.96816600000011,
+				"largeEditMs": 2.3376250000001164,
+				"restoredLargeEditMs": 2.246625000000222,
+				"restoredSemanticEditMs": 8.726166999999805
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0.05,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.005,
+					"dependencyRefreshMs": 0.033,
+					"typingMs": 23.4287089999998,
+					"documentStoreMs": 0.0785000000000764
+				},
+				"semanticRustPhases": {
+					"loweringMs": 1.4120000000000004,
+					"dependencyPrepareMs": 14.35,
+					"invalidationMs": 0.037000000000000005,
+					"dependencyRefreshMs": 0,
+					"typingMs": 22.004625000000033,
+					"documentStoreMs": 0.604041000000052
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 1.4480000000000004,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.027000000000000003,
+					"dependencyRefreshMs": 0,
+					"typingMs": 21.08441700000003,
+					"documentStoreMs": 0.5876250000001164
+				}
+			}
+		},
+		{
+			"corpus": "NPSP",
+			"backend": "typescript",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 2.933375000000069,
+				"firstBodyIdleMs": 15.606375000000071,
+				"firstBodyQueryMs": 0.03904099999999744,
+				"firstBodyOnlyEditToQueryMs": 20.695000000000164,
+				"semanticEditMs": 1.2495420000000195,
+				"semanticIdleMs": 13.634166999999934,
+				"semanticQueryMs": 0.3709169999999631,
+				"semanticEditToQueryMs": 17.690374999999904,
+				"largeEditMs": 1.3049579999999423,
+				"restoredLargeEditMs": 1.0872079999999187,
+				"restoredSemanticEditMs": 3.396915999999692
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				}
+			}
+		},
+		{
+			"corpus": "NPSP",
+			"backend": "wasm",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 10.416292000000794,
+				"firstBodyIdleMs": 27.979416999999557,
+				"firstBodyQueryMs": 0.07016700000076526,
+				"firstBodyOnlyEditToQueryMs": 47.71995800000059,
+				"semanticEditMs": 34.22541699999965,
+				"semanticIdleMs": 30.903041000000485,
+				"semanticQueryMs": 0.0657919999994192,
+				"semanticEditToQueryMs": 74.39820899999995,
+				"largeEditMs": 4.1357090000001335,
+				"restoredLargeEditMs": 3.6539160000002084,
+				"restoredSemanticEditMs": 12.581291999999848
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 27.63066699999945,
+					"documentStoreMs": 0.29662499999994907
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 30.805249999999432,
+					"documentStoreMs": 1.0584170000001905
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 24.63433299999997,
+					"documentStoreMs": 0.9809580000001006
+				}
+			}
+		},
+		{
+			"corpus": "NebulaLogger",
+			"backend": "native",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 1.0639579999999569,
+				"firstBodyIdleMs": 2.277249999999981,
+				"firstBodyQueryMs": 0.021542000000067674,
+				"firstBodyOnlyEditToQueryMs": 4.234625000000051,
+				"semanticEditMs": 22.67229199999997,
+				"semanticIdleMs": 1.8518340000000535,
+				"semanticQueryMs": 0.02425000000005184,
+				"semanticEditToQueryMs": 25.764208000000053,
+				"largeEditMs": 17.089459000000033,
+				"restoredLargeEditMs": 16.21641699999998,
+				"restoredSemanticEditMs": 20.118708999999967
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0.019,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.003,
+					"dependencyRefreshMs": 0.027,
+					"typingMs": 2.2500420000000076,
+					"documentStoreMs": 0.04354200000000219
+				},
+				"semanticRustPhases": {
+					"loweringMs": 10.026,
+					"dependencyPrepareMs": 3.663,
+					"invalidationMs": 0.185,
+					"dependencyRefreshMs": 0,
+					"typingMs": 1.8318749999999682,
+					"documentStoreMs": 3.866624999999999
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 10.184999999999999,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.22000000000000003,
+					"dependencyRefreshMs": 0,
+					"typingMs": 1.6440000000000055,
+					"documentStoreMs": 3.759999999999991
+				}
+			}
+		},
+		{
+			"corpus": "NebulaLogger",
+			"backend": "typescript",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 0.8540000000000418,
+				"firstBodyIdleMs": 3.0091249999999263,
+				"firstBodyQueryMs": 0.126166000000012,
+				"firstBodyOnlyEditToQueryMs": 4.552624999999921,
+				"semanticEditMs": 6.386792000000014,
+				"semanticIdleMs": 2.508874999999989,
+				"semanticQueryMs": 1.6494169999999713,
+				"semanticEditToQueryMs": 11.03566699999999,
+				"largeEditMs": 6.536500000000046,
+				"restoredLargeEditMs": 5.852374999999938,
+				"restoredSemanticEditMs": 6.566084000000046
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				}
+			}
+		},
+		{
+			"corpus": "NebulaLogger",
+			"backend": "wasm",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 2.9955830000000105,
+				"firstBodyIdleMs": 2.729332999999997,
+				"firstBodyQueryMs": 0.044334000000048945,
+				"firstBodyOnlyEditToQueryMs": 7.021250000000009,
+				"semanticEditMs": 38.0865,
+				"semanticIdleMs": 2.331457999999998,
+				"semanticQueryMs": 0.059041999999976724,
+				"semanticEditToQueryMs": 42.11083299999996,
+				"largeEditMs": 27.293583000000012,
+				"restoredLargeEditMs": 25.6444580000001,
+				"restoredSemanticEditMs": 32.18566699999997
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 2.6973749999999654,
+					"documentStoreMs": 0.2324590000000626
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 2.3115830000000415,
+					"documentStoreMs": 5.859042000000045
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 3.003541999999925,
+					"documentStoreMs": 5.792083000000048
+				}
+			}
+		},
+		{
+			"corpus": "apex-recipes",
+			"backend": "native",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 0.6845419999999933,
+				"firstBodyIdleMs": 1.2182080000000042,
+				"firstBodyQueryMs": 0.01712499999999295,
+				"firstBodyOnlyEditToQueryMs": 2.0465839999999957,
+				"semanticEditMs": 1.5587500000000034,
+				"semanticIdleMs": 0.9254169999999817,
+				"semanticQueryMs": 0.0227079999999944,
+				"semanticEditToQueryMs": 2.7089579999999955,
+				"largeEditMs": 0.7003750000000082,
+				"restoredLargeEditMs": 0.5797919999999976,
+				"restoredSemanticEditMs": 0.8739169999999774
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0.033,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.002,
+					"dependencyRefreshMs": 0.068,
+					"typingMs": 1.191790999999995,
+					"documentStoreMs": 0.05104199999999537
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0.3780000000000001,
+					"dependencyPrepareMs": 0.818,
+					"invalidationMs": 0.012999999999999998,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.915582999999998,
+					"documentStoreMs": 0.11316699999997581
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0.4139999999999999,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.010000000000000002,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.8536670000000015,
+					"documentStoreMs": 0.12137500000000045
+				}
+			}
+		},
+		{
+			"corpus": "apex-recipes",
+			"backend": "typescript",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 0.5066249999999854,
+				"firstBodyIdleMs": 0.8047500000000127,
+				"firstBodyQueryMs": 0.09804099999999494,
+				"firstBodyOnlyEditToQueryMs": 1.4628329999999892,
+				"semanticEditMs": 0.30066700000000424,
+				"semanticIdleMs": 0.517832999999996,
+				"semanticQueryMs": 0.1989590000000021,
+				"semanticEditToQueryMs": 1.0636250000000018,
+				"largeEditMs": 0.3325420000000179,
+				"restoredLargeEditMs": 0.27216699999999605,
+				"restoredSemanticEditMs": 0.3068749999999909
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				}
+			}
+		},
+		{
+			"corpus": "apex-recipes",
+			"backend": "wasm",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 2.256875000000008,
+				"firstBodyIdleMs": 1.3841670000000192,
+				"firstBodyQueryMs": 0.02950000000001296,
+				"firstBodyOnlyEditToQueryMs": 3.8920420000000036,
+				"semanticEditMs": 3.0370840000000214,
+				"semanticIdleMs": 1.2740840000000162,
+				"semanticQueryMs": 0.03999999999999204,
+				"semanticEditToQueryMs": 4.577750000000009,
+				"largeEditMs": 1.225958999999989,
+				"restoredLargeEditMs": 1.0643750000000125,
+				"restoredSemanticEditMs": 1.5201250000000073
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 1.3553330000000017,
+					"documentStoreMs": 0.21991700000000947
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 1.2622920000000022,
+					"documentStoreMs": 0.26191700000001106
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 1.145542000000006,
+					"documentStoreMs": 0.24683299999998098
+				}
+			}
+		},
+		{
+			"corpus": "fflib-apex-common",
+			"backend": "native",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 1.778708999999992,
+				"firstBodyIdleMs": 0.2121659999999963,
+				"firstBodyQueryMs": 0.025542000000001508,
+				"firstBodyOnlyEditToQueryMs": 2.1073750000000047,
+				"semanticEditMs": 1.7713329999999985,
+				"semanticIdleMs": 0.10054199999999014,
+				"semanticQueryMs": 0.03283300000001077,
+				"semanticEditToQueryMs": 2.0324169999999953,
+				"largeEditMs": 1.103833999999992,
+				"restoredLargeEditMs": 0.9454580000000021,
+				"restoredSemanticEditMs": 1.2553340000000048
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0.245,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.013,
+					"dependencyRefreshMs": 0.561,
+					"typingMs": 0.18766600000000722,
+					"documentStoreMs": 0.10674999999999102
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0.5799999999999998,
+					"dependencyPrepareMs": 0.607,
+					"invalidationMs": 0.018000000000000002,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.09412499999999113,
+					"documentStoreMs": 0.18616699999998332
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0.617,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0.016,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.08050000000000068,
+					"documentStoreMs": 0.20858400000000188
+				}
+			}
+		},
+		{
+			"corpus": "fflib-apex-common",
+			"backend": "typescript",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 0.96875,
+				"firstBodyIdleMs": 0.22299999999999898,
+				"firstBodyQueryMs": 0.11074999999999591,
+				"firstBodyOnlyEditToQueryMs": 1.321458000000007,
+				"semanticEditMs": 0.5275419999999968,
+				"semanticIdleMs": 0.10379199999999855,
+				"semanticQueryMs": 0.25287500000000307,
+				"semanticEditToQueryMs": 0.9007500000000022,
+				"largeEditMs": 0.5451249999999845,
+				"restoredLargeEditMs": 0.522166999999996,
+				"restoredSemanticEditMs": 0.5579999999999927
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0,
+					"documentStoreMs": 0
+				}
+			}
+		},
+		{
+			"corpus": "fflib-apex-common",
+			"backend": "wasm",
+			"medianEditingMs": {
+				"firstBodyOnlyEditMs": 4.491333000000026,
+				"firstBodyIdleMs": 0.23612499999998704,
+				"firstBodyQueryMs": 0.0559159999999963,
+				"firstBodyOnlyEditToQueryMs": 4.9753749999999854,
+				"semanticEditMs": 3.3312919999999906,
+				"semanticIdleMs": 0.140041999999994,
+				"semanticQueryMs": 0.029916000000014265,
+				"semanticEditToQueryMs": 3.720041000000009,
+				"largeEditMs": 1.9488750000000152,
+				"restoredLargeEditMs": 1.7130000000000223,
+				"restoredSemanticEditMs": 2.3717919999999992
+			},
+			"medianRustPhasesMs": {
+				"firstBodyRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.20716699999999832,
+					"documentStoreMs": 0.3581670000000088
+				},
+				"semanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.12854200000001015,
+					"documentStoreMs": 0.3894159999999829
+				},
+				"restoredSemanticRustPhases": {
+					"loweringMs": 0,
+					"dependencyPrepareMs": 0,
+					"invalidationMs": 0,
+					"dependencyRefreshMs": 0,
+					"typingMs": 0.10370800000001168,
+					"documentStoreMs": 0.3929160000000138
+				}
+			}
+		}
+	]
+}

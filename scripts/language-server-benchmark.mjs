@@ -478,6 +478,20 @@ for (let index = 1; index <= 3; index += 1) {
 }
 await service.idle();
 
+const malformedBefore = status().rustSemantic;
+const malformedText = `${characterText}\n{`;
+const malformedEditStarted = performance.now();
+documentEdit(service, typingFile, characterText, malformedText, 120);
+const malformedEditMs = performance.now() - malformedEditStarted;
+const malformedIdleStarted = performance.now();
+await service.idle();
+const malformedIdleMs = performance.now() - malformedIdleStarted;
+const malformedAfter = status().rustSemantic;
+const malformedRestoreStarted = performance.now();
+documentEdit(service, typingFile, malformedText, characterText, 121);
+const malformedRestoreMs = performance.now() - malformedRestoreStarted;
+await service.idle();
+
 const lifecycleStarted = performance.now();
 service.documentChanged(typingFile, typingText, { version: 200 });
 await service.idle();
@@ -613,6 +627,10 @@ const report = {
 			(widthAfter?.deltaAccepted ?? 0) - (widthBefore?.deltaAccepted ?? 0),
 		widthDeltaFallbacks:
 			(widthAfter?.deltaFallbacks ?? 0) - (widthBefore?.deltaFallbacks ?? 0),
+		malformedEditMs,
+		malformedIdleMs,
+		malformedRestoreMs,
+		malformedRustPhases: rustPhaseDelta(malformedBefore, malformedAfter),
 		characterTypingMedianMs: median(characterTypingTimes),
 		characterTypingTimes,
 	},
