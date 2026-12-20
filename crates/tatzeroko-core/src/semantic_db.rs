@@ -4206,7 +4206,7 @@ mod tests {
         let provider = "/provider/core/Shared.cls";
         let mut index = WorkspaceIndex::new(layout());
 
-        assert!(index.set_layout(layout()).is_empty());
+        assert_eq!(index.set_layout(layout()).len(), 0);
         index.index_files([
             (
                 client,

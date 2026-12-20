@@ -1,0 +1,1352 @@
+{
+  "formatVersion": 1,
+  "corpus": "NPSP",
+  "backend": "native",
+  "rounds": 5,
+  "node": "v24.22.1",
+  "platform": "darwin-arm64",
+  "reports": [
+    {
+      "formatVersion": 1,
+      "corpus": "NPSP",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 1070,
+      "sourceBytes": 14447479,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP"
+      ],
+      "setup": {
+        "moduleReadyMs": 52.746166,
+        "hostScanMs": 50.548500000000004,
+        "sourceReadMs": 131.73141300000003,
+        "serviceConstructionMs": 0.24375000000000568,
+        "initializeMs": 539.7138749999999,
+        "phases": {
+          "files": 9573,
+          "declarationsMs": 446,
+          "totalMs": 540,
+          "scanMs": 45.291124999999994,
+          "sourceReadMs": 131.73141300000003,
+          "typeScriptIndexMs": 94.59095300000104,
+          "rustIndexMs": 229.19312599999986,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 6.672753999999713,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.41524900000035814,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.0941259999997328,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 136.63108200000033,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.6872899999993933,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 9.646208000000115,
+        "rustBindingMs": 150.18270899999777,
+        "rustBindingCalls": 449,
+        "rustTypingMs": 250.10308199999963,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 3.1648750000013024,
+        "rustLoweringMs": 7.465000000000006,
+        "rustDependencyPrepareMs": 14.129,
+        "rustInvalidationMs": 0.18300000000000008,
+        "rustDependencyRefreshMs": 0.5430000000000003,
+        "rustRefreshedBodies": 52,
+        "unsupportedRequests": 183,
+        "unsupportedFrequency": 0.40757238307349664,
+        "rustAdapterAndSerializationMs": 3.462838000002648
+      },
+      "editing": {
+        "largestFile": "force-app/test/ADDR_Addresses_TEST.cls",
+        "largestFileBytes": 131968,
+        "largeEditMs": 2.3262909999998556,
+        "restoredLargeEditMs": 2.206166999999823,
+        "semanticEditMs": 16.999541000000136,
+        "semanticEditToQueryMs": 43.46404200000006,
+        "restoredSemanticEditMs": 7.087458999999853,
+        "firstBodyOnlyEditMs": 5.106416999999965,
+        "firstBodyOnlyEditToQueryMs": 33.40145900000016,
+        "firstBodyRustPhases": {
+          "loweringMs": 0.048,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.003,
+          "dependencyRefreshMs": 0.033,
+          "refreshedBodies": 7,
+          "typingMs": 23.48529099999996,
+          "documentStoreMs": 0.07470899999998437
+        },
+        "semanticRustPhases": {
+          "loweringMs": 1.4249999999999998,
+          "dependencyPrepareMs": 14.129,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMs": 0.038,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 21.615457999999762,
+          "documentStoreMs": 0.5942920000002232
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 1.4169999999999998,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.031,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 20.83145800000011,
+          "documentStoreMs": 0.5692089999997734
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.06620799999973315,
+        "sustainedTotalMs": 2.9659599999999955,
+        "crossPackageFiles": [
+          "datasets/rd2/config_npsp_for_ldv_data_load.cls"
+        ],
+        "crossPackageMs": 21.445374999999785,
+        "metadataMs": 0.46183300000029703,
+        "lifecycleMs": 65.09191699999974,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 240,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.1612499999996544,
+        "widthDeleteMs": 0.0648750000000291,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.0909999999998945,
+        "characterTypingTimes": [
+          0.22841699999980847,
+          0.0909999999998945,
+          0.07654200000024503
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 109887488,
+        "afterIndexBytes": 396951552,
+        "finalRssBytes": 476954624,
+        "peakRssBytes": 476954624,
+        "retainedRustCapacityBytes": 153098682,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 183,
+          "bindingCalls": 449,
+          "bindingMilliseconds": 150.18270899999777,
+          "updateMilliseconds": 253.78720599999895,
+          "typingMilliseconds": 250.10308199999963,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 3.1648750000013024,
+          "loweringMilliseconds": 7.465000000000006,
+          "dependencyPrepareMilliseconds": 14.129,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMilliseconds": 0.18300000000000008,
+          "dependencyRefreshMilliseconds": 0.5430000000000003,
+          "refreshedBodies": 52,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 270,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 153098682,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NPSP",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 1070,
+      "sourceBytes": 14447479,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP"
+      ],
+      "setup": {
+        "moduleReadyMs": 56.291,
+        "hostScanMs": 50.500708,
+        "sourceReadMs": 139.06241599999927,
+        "serviceConstructionMs": 0.15945800000000077,
+        "initializeMs": 547.766417,
+        "phases": {
+          "files": 9573,
+          "declarationsMs": 451,
+          "totalMs": 548,
+          "scanMs": 44.74570800000001,
+          "sourceReadMs": 139.06241599999927,
+          "typeScriptIndexMs": 95.02920199999855,
+          "rustIndexMs": 229.83916599999986,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 6.787755999998353,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.4854990000003454,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.2258379999996123,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 146.30575199999998,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.7059610000001157,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 9.23483299999998,
+        "rustBindingMs": 159.4106210000034,
+        "rustBindingCalls": 449,
+        "rustTypingMs": 248.00649799999997,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 3.0789220000006026,
+        "rustLoweringMs": 7.315999999999997,
+        "rustDependencyPrepareMs": 14.135,
+        "rustInvalidationMs": 0.1720000000000001,
+        "rustDependencyRefreshMs": 0.5500000000000003,
+        "rustRefreshedBodies": 52,
+        "unsupportedRequests": 183,
+        "unsupportedFrequency": 0.40757238307349664,
+        "rustAdapterAndSerializationMs": 3.519332999996095
+      },
+      "editing": {
+        "largestFile": "force-app/test/ADDR_Addresses_TEST.cls",
+        "largestFileBytes": 131968,
+        "largeEditMs": 2.258957999999893,
+        "restoredLargeEditMs": 2.170458999999937,
+        "semanticEditMs": 16.91537500000004,
+        "semanticEditToQueryMs": 43.2717090000001,
+        "restoredSemanticEditMs": 7.0823340000001735,
+        "firstBodyOnlyEditMs": 4.334583999999722,
+        "firstBodyOnlyEditToQueryMs": 31.921458999999686,
+        "firstBodyRustPhases": {
+          "loweringMs": 0.049,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.003,
+          "dependencyRefreshMs": 0.032,
+          "refreshedBodies": 7,
+          "typingMs": 22.92950000000019,
+          "documentStoreMs": 0.0654580000000351
+        },
+        "semanticRustPhases": {
+          "loweringMs": 1.3730000000000002,
+          "dependencyPrepareMs": 14.135,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMs": 0.034,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 21.26458300000013,
+          "documentStoreMs": 0.5917920000001686
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 1.375,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.031000000000000007,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 20.472125000000233,
+          "documentStoreMs": 0.5637500000002547
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.06566699999984849,
+        "sustainedTotalMs": 2.955831000001581,
+        "crossPackageFiles": [
+          "datasets/rd2/config_npsp_for_ldv_data_load.cls"
+        ],
+        "crossPackageMs": 21.48712499999965,
+        "metadataMs": 0.4627500000001419,
+        "lifecycleMs": 64.39570800000001,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 240,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.1545840000003409,
+        "widthDeleteMs": 0.06416699999999764,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.08470799999986411,
+        "characterTypingTimes": [
+          0.20029199999999037,
+          0.08470799999986411,
+          0.07412500000009459
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 110329856,
+        "afterIndexBytes": 397656064,
+        "finalRssBytes": 477413376,
+        "peakRssBytes": 477413376,
+        "retainedRustCapacityBytes": 153104026,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 183,
+          "bindingCalls": 449,
+          "bindingMilliseconds": 159.4106210000034,
+          "updateMilliseconds": 254.195498999999,
+          "typingMilliseconds": 248.00649799999997,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 3.0789220000006026,
+          "loweringMilliseconds": 7.315999999999997,
+          "dependencyPrepareMilliseconds": 14.135,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMilliseconds": 0.1720000000000001,
+          "dependencyRefreshMilliseconds": 0.5500000000000003,
+          "refreshedBodies": 52,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 270,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 153104026,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NPSP",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 1070,
+      "sourceBytes": 14447479,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP"
+      ],
+      "setup": {
+        "moduleReadyMs": 59.323666,
+        "hostScanMs": 49.445166,
+        "sourceReadMs": 137.12183300000078,
+        "serviceConstructionMs": 0.1672089999999855,
+        "initializeMs": 542.6315,
+        "phases": {
+          "files": 9573,
+          "declarationsMs": 448,
+          "totalMs": 543,
+          "scanMs": 43.049874999999986,
+          "sourceReadMs": 137.12183300000078,
+          "typeScriptIndexMs": 93.11432900000008,
+          "rustIndexMs": 228.73899900000004,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 7.362661999999887,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.4366670000006252,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.1452930000002652,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 133.5792910000007,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.6866679999993721,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 10.067041000000245,
+        "rustBindingMs": 147.85183500000244,
+        "rustBindingCalls": 449,
+        "rustTypingMs": 256.25474899999915,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 3.210630999998102,
+        "rustLoweringMs": 7.632000000000006,
+        "rustDependencyPrepareMs": 14.181,
+        "rustInvalidationMs": 0.2020000000000001,
+        "rustDependencyRefreshMs": 0.5450000000000003,
+        "rustRefreshedBodies": 52,
+        "unsupportedRequests": 183,
+        "unsupportedFrequency": 0.40757238307349664,
+        "rustAdapterAndSerializationMs": 3.7416639999996733
+      },
+      "editing": {
+        "largestFile": "force-app/test/ADDR_Addresses_TEST.cls",
+        "largestFileBytes": 131968,
+        "largeEditMs": 2.334875000000011,
+        "restoredLargeEditMs": 2.2207499999999527,
+        "semanticEditMs": 16.948417000000063,
+        "semanticEditToQueryMs": 43.73354199999994,
+        "restoredSemanticEditMs": 8.24624999999969,
+        "firstBodyOnlyEditMs": 4.134874999999738,
+        "firstBodyOnlyEditToQueryMs": 32.54874999999993,
+        "firstBodyRustPhases": {
+          "loweringMs": 0.046,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.003,
+          "dependencyRefreshMs": 0.032,
+          "refreshedBodies": 7,
+          "typingMs": 23.475332999999864,
+          "documentStoreMs": 0.06750000000010914
+        },
+        "semanticRustPhases": {
+          "loweringMs": 1.3539999999999996,
+          "dependencyPrepareMs": 14.181,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMs": 0.042,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 21.698624999999993,
+          "documentStoreMs": 0.5739579999999478
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 1.6340000000000003,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.028999999999999998,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 22.691249999999854,
+          "documentStoreMs": 0.624250000000302
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.06683299999986048,
+        "sustainedTotalMs": 3.0207069999987652,
+        "crossPackageFiles": [
+          "datasets/rd2/config_npsp_for_ldv_data_load.cls"
+        ],
+        "crossPackageMs": 21.742957999999817,
+        "metadataMs": 0.4343330000001515,
+        "lifecycleMs": 66.22170800000004,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 240,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.16683299999976953,
+        "widthDeleteMs": 0.06558299999960582,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.0816660000000411,
+        "characterTypingTimes": [
+          0.18799999999964712,
+          0.0816660000000411,
+          0.07291699999996126
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 109887488,
+        "afterIndexBytes": 397688832,
+        "finalRssBytes": 478035968,
+        "peakRssBytes": 478035968,
+        "retainedRustCapacityBytes": 153098682,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 183,
+          "bindingCalls": 449,
+          "bindingMilliseconds": 147.85183500000244,
+          "updateMilliseconds": 253.69504200000128,
+          "typingMilliseconds": 256.25474899999915,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 3.210630999998102,
+          "loweringMilliseconds": 7.632000000000006,
+          "dependencyPrepareMilliseconds": 14.181,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMilliseconds": 0.2020000000000001,
+          "dependencyRefreshMilliseconds": 0.5450000000000003,
+          "refreshedBodies": 52,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 270,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 153098682,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NPSP",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 1070,
+      "sourceBytes": 14447479,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP"
+      ],
+      "setup": {
+        "moduleReadyMs": 63.401917,
+        "hostScanMs": 53.82683300000001,
+        "sourceReadMs": 136.50074500000102,
+        "serviceConstructionMs": 0.15979100000001267,
+        "initializeMs": 544.969625,
+        "phases": {
+          "files": 9573,
+          "declarationsMs": 450,
+          "totalMs": 545,
+          "scanMs": 43.91570799999997,
+          "sourceReadMs": 136.50074500000102,
+          "typeScriptIndexMs": 95.34604999999999,
+          "rustIndexMs": 231.21129699999983,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 7.422088000000031,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.49266699999952834,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.2457539999993514,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 133.18312400000082,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.6792509999995673,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 11.836583000000246,
+        "rustBindingMs": 148.82379899999955,
+        "rustBindingCalls": 449,
+        "rustTypingMs": 250.948127,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 3.213293000001613,
+        "rustLoweringMs": 7.581999999999999,
+        "rustDependencyPrepareMs": 14.668,
+        "rustInvalidationMs": 0.18800000000000008,
+        "rustDependencyRefreshMs": 0.5550000000000003,
+        "rustRefreshedBodies": 52,
+        "unsupportedRequests": 183,
+        "unsupportedFrequency": 0.40757238307349664,
+        "rustAdapterAndSerializationMs": 4.393373999999312
+      },
+      "editing": {
+        "largestFile": "force-app/test/ADDR_Addresses_TEST.cls",
+        "largestFileBytes": 131968,
+        "largeEditMs": 2.3286669999997684,
+        "restoredLargeEditMs": 2.233874999999898,
+        "semanticEditMs": 17.59262499999977,
+        "semanticEditToQueryMs": 43.990291999999954,
+        "restoredSemanticEditMs": 7.12170900000001,
+        "firstBodyOnlyEditMs": 4.8975829999999405,
+        "firstBodyOnlyEditToQueryMs": 33.47545799999989,
+        "firstBodyRustPhases": {
+          "loweringMs": 0.05,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.003,
+          "dependencyRefreshMs": 0.036,
+          "refreshedBodies": 7,
+          "typingMs": 23.8168340000002,
+          "documentStoreMs": 0.08975000000009459
+        },
+        "semanticRustPhases": {
+          "loweringMs": 1.476,
+          "dependencyPrepareMs": 14.668,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMs": 0.036,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 21.54208400000016,
+          "documentStoreMs": 0.6204579999998714
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 1.4420000000000002,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.039999999999999994,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 20.746583999999984,
+          "documentStoreMs": 0.5732499999999163
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.06441700000004857,
+        "sustainedTotalMs": 2.9577870000002804,
+        "crossPackageFiles": [
+          "datasets/rd2/config_npsp_for_ldv_data_load.cls"
+        ],
+        "crossPackageMs": 21.549458999999842,
+        "metadataMs": 0.4538750000001528,
+        "lifecycleMs": 65.53950000000032,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 240,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.1485829999996895,
+        "widthDeleteMs": 0.0731670000000122,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.08741599999984828,
+        "characterTypingTimes": [
+          0.22212500000023283,
+          0.08741599999984828,
+          0.07566699999961202
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 104972288,
+        "afterIndexBytes": 395902976,
+        "finalRssBytes": 476577792,
+        "peakRssBytes": 476577792,
+        "retainedRustCapacityBytes": 153096890,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 183,
+          "bindingCalls": 449,
+          "bindingMilliseconds": 148.82379899999955,
+          "updateMilliseconds": 256.41692399999914,
+          "typingMilliseconds": 250.948127,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 3.213293000001613,
+          "loweringMilliseconds": 7.581999999999999,
+          "dependencyPrepareMilliseconds": 14.668,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMilliseconds": 0.18800000000000008,
+          "dependencyRefreshMilliseconds": 0.5550000000000003,
+          "refreshedBodies": 52,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 270,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 153096890,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NPSP",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP",
+      "backend": "native",
+      "selectedRustBackend": "native",
+      "requestedRustBackend": "native",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 1070,
+      "sourceBytes": 14447479,
+      "projects": 1,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NPSP"
+      ],
+      "setup": {
+        "moduleReadyMs": 55.556708,
+        "hostScanMs": 50.649542,
+        "sourceReadMs": 135.67612799999932,
+        "serviceConstructionMs": 0.18041600000000813,
+        "initializeMs": 555.1128329999999,
+        "phases": {
+          "files": 9573,
+          "declarationsMs": 460,
+          "totalMs": 555,
+          "scanMs": 51.12741599999998,
+          "sourceReadMs": 135.67612799999932,
+          "typeScriptIndexMs": 95.2746199999998,
+          "rustIndexMs": 234.06554799999998,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 6.6061210000002575,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.4574150000003101,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.1108749999996235,
+          "sources": {
+            "unsupported": 32
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 141.98995900000023,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 23,
+          "milliseconds": 0.726998999999978,
+          "sources": {
+            "unsupported": 23
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 11.43945900000017,
+        "rustBindingMs": 155.7743390000005,
+        "rustBindingCalls": 449,
+        "rustTypingMs": 249.02129100000002,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 3.1947059999974954,
+        "rustLoweringMs": 7.473999999999997,
+        "rustDependencyPrepareMs": 14.19,
+        "rustInvalidationMs": 0.1840000000000001,
+        "rustDependencyRefreshMs": 0.5550000000000004,
+        "rustRefreshedBodies": 52,
+        "unsupportedRequests": 183,
+        "unsupportedFrequency": 0.40757238307349664,
+        "rustAdapterAndSerializationMs": 4.9367109999971035
+      },
+      "editing": {
+        "largestFile": "force-app/test/ADDR_Addresses_TEST.cls",
+        "largestFileBytes": 131968,
+        "largeEditMs": 2.372917000000143,
+        "restoredLargeEditMs": 2.2810420000000704,
+        "semanticEditMs": 17.029457999999977,
+        "semanticEditToQueryMs": 43.332792000000154,
+        "restoredSemanticEditMs": 7.161833000000115,
+        "firstBodyOnlyEditMs": 4.994375000000218,
+        "firstBodyOnlyEditToQueryMs": 32.799625000000106,
+        "firstBodyRustPhases": {
+          "loweringMs": 0.049,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.004,
+          "dependencyRefreshMs": 0.032,
+          "refreshedBodies": 7,
+          "typingMs": 23.125082999999904,
+          "documentStoreMs": 0.0725840000000062
+        },
+        "semanticRustPhases": {
+          "loweringMs": 1.404,
+          "dependencyPrepareMs": 14.19,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMs": 0.034,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 21.416917000000012,
+          "documentStoreMs": 0.6083340000000135
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 1.3600000000000003,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0.028000000000000004,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 20.45370899999989,
+          "documentStoreMs": 0.5489579999998568
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.06808299999966039,
+        "sustainedTotalMs": 3.024210000000494,
+        "crossPackageFiles": [
+          "datasets/rd2/config_npsp_for_ldv_data_load.cls"
+        ],
+        "crossPackageMs": 21.57241699999986,
+        "metadataMs": 0.4412919999999758,
+        "lifecycleMs": 64.65112499999987,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 240,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.16366699999980483,
+        "widthDeleteMs": 0.06729200000017954,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.08750000000009095,
+        "characterTypingTimes": [
+          0.21458300000040254,
+          0.08750000000009095,
+          0.07691599999998289
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 105021440,
+        "afterIndexBytes": 395935744,
+        "finalRssBytes": 475250688,
+        "peakRssBytes": 475250688,
+        "retainedRustCapacityBytes": 153096890,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "native",
+          "requested": "native",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 183,
+          "bindingCalls": 449,
+          "bindingMilliseconds": 155.7743390000005,
+          "updateMilliseconds": 258.6769609999991,
+          "typingMilliseconds": 249.02129100000002,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 3.1947059999974954,
+          "loweringMilliseconds": 7.473999999999997,
+          "dependencyPrepareMilliseconds": 14.19,
+          "dependencyPreparedBodies": 14760,
+          "dependencyPreparedEdges": 451022,
+          "invalidationMilliseconds": 0.1840000000000001,
+          "dependencyRefreshMilliseconds": 0.5550000000000004,
+          "refreshedBodies": 52,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 270,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 153096890,
+          "duplicateApexIndexing": false
+        }
+      }
+    }
+  ],
+  "summary": {
+    "initializeMs": {
+      "min": 539.7138749999999,
+      "median": 544.969625,
+      "max": 555.1128329999999,
+      "p95": 553.6435498,
+      "standardDeviation": 5.255097336825036,
+      "values": [
+        539.7138749999999,
+        547.766417,
+        542.6315,
+        544.969625,
+        555.1128329999999
+      ]
+    },
+    "indexMs": {
+      "min": 540,
+      "median": 545,
+      "max": 555,
+      "p95": 553.6,
+      "standardDeviation": 5.114684741017769,
+      "values": [
+        540,
+        548,
+        543,
+        545,
+        555
+      ]
+    },
+    "warmRequestMs": {
+      "min": 9.23483299999998,
+      "median": 10.067041000000245,
+      "max": 11.836583000000246,
+      "p95": 11.75715820000023,
+      "standardDeviation": 1.0169442096722416,
+      "values": [
+        9.646208000000115,
+        9.23483299999998,
+        10.067041000000245,
+        11.836583000000246,
+        11.43945900000017
+      ]
+    },
+    "semanticEditMs": {
+      "min": 16.91537500000004,
+      "median": 16.999541000000136,
+      "max": 17.59262499999977,
+      "p95": 17.479991599999813,
+      "standardDeviation": 0.250905891908706,
+      "values": [
+        16.999541000000136,
+        16.91537500000004,
+        16.948417000000063,
+        17.59262499999977,
+        17.029457999999977
+      ]
+    },
+    "semanticEditToQueryMs": {
+      "min": 43.2717090000001,
+      "median": 43.46404200000006,
+      "max": 43.990291999999954,
+      "p95": 43.938941999999955,
+      "standardDeviation": 0.2680296710108793,
+      "values": [
+        43.46404200000006,
+        43.2717090000001,
+        43.73354199999994,
+        43.990291999999954,
+        43.332792000000154
+      ]
+    },
+    "firstBodyOnlyEditMs": {
+      "min": 4.134874999999738,
+      "median": 4.8975829999999405,
+      "max": 5.106416999999965,
+      "p95": 5.084008600000016,
+      "standardDeviation": 0.38563159849093537,
+      "values": [
+        5.106416999999965,
+        4.334583999999722,
+        4.134874999999738,
+        4.8975829999999405,
+        4.994375000000218
+      ]
+    },
+    "firstBodyOnlyEditToQueryMs": {
+      "min": 31.921458999999686,
+      "median": 32.799625000000106,
+      "max": 33.47545799999989,
+      "p95": 33.46065819999994,
+      "standardDeviation": 0.5742212568429427,
+      "values": [
+        33.40145900000016,
+        31.921458999999686,
+        32.54874999999993,
+        33.47545799999989,
+        32.799625000000106
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 7.0823340000001735,
+      "median": 7.12170900000001,
+      "max": 8.24624999999969,
+      "p95": 8.029366599999776,
+      "standardDeviation": 0.45405995041654545,
+      "values": [
+        7.087458999999853,
+        7.0823340000001735,
+        8.24624999999969,
+        7.12170900000001,
+        7.161833000000115
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.06441700000004857,
+      "median": 0.06620799999973315,
+      "max": 0.06808299999966039,
+      "p95": 0.06783299999970041,
+      "standardDeviation": 0.0012166320066970984,
+      "values": [
+        0.06620799999973315,
+        0.06566699999984849,
+        0.06683299999986048,
+        0.06441700000004857,
+        0.06808299999966039
+      ]
+    },
+    "rustTypingMs": {
+      "min": 248.00649799999997,
+      "median": 250.10308199999963,
+      "max": 256.25474899999915,
+      "p95": 255.19342459999933,
+      "standardDeviation": 2.870787511416641,
+      "values": [
+        250.10308199999963,
+        248.00649799999997,
+        256.25474899999915,
+        250.948127,
+        249.02129100000002
+      ]
+    },
+    "rustDocumentStoreMs": {
+      "min": 3.0789220000006026,
+      "median": 3.1947059999974954,
+      "max": 3.213293000001613,
+      "p95": 3.212760600000911,
+      "standardDeviation": 0.049852041259998536,
+      "values": [
+        3.1648750000013024,
+        3.0789220000006026,
+        3.210630999998102,
+        3.213293000001613,
+        3.1947059999974954
+      ]
+    },
+    "rustBindingMs": {
+      "min": 147.85183500000244,
+      "median": 150.18270899999777,
+      "max": 159.4106210000034,
+      "p95": 158.68336460000282,
+      "standardDeviation": 4.448055604439971,
+      "values": [
+        150.18270899999777,
+        159.4106210000034,
+        147.85183500000244,
+        148.82379899999955,
+        155.7743390000005
+      ]
+    },
+    "rustLoweringMs": {
+      "min": 7.315999999999997,
+      "median": 7.473999999999997,
+      "max": 7.632000000000006,
+      "p95": 7.622000000000004,
+      "standardDeviation": 0.10928202047912751,
+      "values": [
+        7.465000000000006,
+        7.315999999999997,
+        7.632000000000006,
+        7.581999999999999,
+        7.473999999999997
+      ]
+    },
+    "rustDependencyPrepareMs": {
+      "min": 14.129,
+      "median": 14.181,
+      "max": 14.668,
+      "p95": 14.5724,
+      "standardDeviation": 0.20512883756312753,
+      "values": [
+        14.129,
+        14.135,
+        14.181,
+        14.668,
+        14.19
+      ]
+    },
+    "rustInvalidationMs": {
+      "min": 0.1720000000000001,
+      "median": 0.1840000000000001,
+      "max": 0.2020000000000001,
+      "p95": 0.1992000000000001,
+      "standardDeviation": 0.009682974749528164,
+      "values": [
+        0.18300000000000008,
+        0.1720000000000001,
+        0.2020000000000001,
+        0.18800000000000008,
+        0.1840000000000001
+      ]
+    },
+    "rustDependencyRefreshMs": {
+      "min": 0.5430000000000003,
+      "median": 0.5500000000000003,
+      "max": 0.5550000000000004,
+      "p95": 0.5550000000000004,
+      "standardDeviation": 0.004963869458396371,
+      "values": [
+        0.5430000000000003,
+        0.5500000000000003,
+        0.5450000000000003,
+        0.5550000000000003,
+        0.5550000000000004
+      ]
+    },
+    "semanticLoweringMs": {
+      "min": 1.3539999999999996,
+      "median": 1.404,
+      "max": 1.476,
+      "p95": 1.4658,
+      "standardDeviation": 0.0425610150254902,
+      "values": [
+        1.4249999999999998,
+        1.3730000000000002,
+        1.3539999999999996,
+        1.476,
+        1.404
+      ]
+    },
+    "semanticDependencyPrepareMs": {
+      "min": 14.129,
+      "median": 14.181,
+      "max": 14.668,
+      "p95": 14.5724,
+      "standardDeviation": 0.20512883756312753,
+      "values": [
+        14.129,
+        14.135,
+        14.181,
+        14.668,
+        14.19
+      ]
+    },
+    "semanticInvalidationMs": {
+      "min": 0.034,
+      "median": 0.036,
+      "max": 0.042,
+      "p95": 0.0412,
+      "standardDeviation": 0.002993325909419153,
+      "values": [
+        0.038,
+        0.034,
+        0.042,
+        0.036,
+        0.034
+      ]
+    },
+    "semanticDependencyRefreshMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticTypingMs": {
+      "min": 21.26458300000013,
+      "median": 21.54208400000016,
+      "max": 21.698624999999993,
+      "p95": 21.681991599999947,
+      "standardDeviation": 0.15270474232655099,
+      "values": [
+        21.615457999999762,
+        21.26458300000013,
+        21.698624999999993,
+        21.54208400000016,
+        21.416917000000012
+      ]
+    },
+    "semanticDocumentStoreMs": {
+      "min": 0.5739579999999478,
+      "median": 0.5942920000002232,
+      "max": 0.6204579999998714,
+      "p95": 0.6180331999998998,
+      "standardDeviation": 0.015755555850514243,
+      "values": [
+        0.5942920000002232,
+        0.5917920000001686,
+        0.5739579999999478,
+        0.6204579999998714,
+        0.6083340000000135
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 395902976,
+      "median": 396951552,
+      "max": 397688832,
+      "p95": 397682278.4,
+      "standardDeviation": 786609.473308223,
+      "values": [
+        396951552,
+        397656064,
+        397688832,
+        395902976,
+        395935744
+      ]
+    },
+    "peakRssBytes": {
+      "min": 475250688,
+      "median": 476954624,
+      "max": 478035968,
+      "p95": 477911449.6,
+      "standardDeviation": 934525.8958255999,
+      "values": [
+        476954624,
+        477413376,
+        478035968,
+        476577792,
+        475250688
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 153096890,
+      "median": 153098682,
+      "max": 153104026,
+      "p95": 153102957.2,
+      "standardDeviation": 2621.501249284463,
+      "values": [
+        153098682,
+        153104026,
+        153098682,
+        153096890,
+        153096890
+      ]
+    }
+  }
+}
