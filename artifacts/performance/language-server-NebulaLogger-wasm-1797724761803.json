@@ -1,0 +1,1322 @@
+{
+  "formatVersion": 1,
+  "corpus": "NebulaLogger",
+  "backend": "wasm",
+  "rounds": 5,
+  "node": "v24.22.1",
+  "platform": "darwin-arm64",
+  "reports": [
+    {
+      "formatVersion": 1,
+      "corpus": "NebulaLogger",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+      "backend": "wasm",
+      "selectedRustBackend": "wasm",
+      "requestedRustBackend": "wasm",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 245,
+      "sourceBytes": 2910320,
+      "projects": 2,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger/nebula-logger/managed-package"
+      ],
+      "setup": {
+        "moduleReadyMs": 54.61775,
+        "hostScanMs": 14.061917000000001,
+        "sourceReadMs": 65.00112699999981,
+        "serviceConstructionMs": 0.15237500000000637,
+        "initializeMs": 210.696209,
+        "phases": {
+          "files": 1413,
+          "declarationsMs": 188,
+          "totalMs": 211,
+          "scanMs": 12.360040999999995,
+          "sourceReadMs": 65.00112699999981,
+          "typeScriptIndexMs": 27.578289000000012,
+          "rustIndexMs": 98.43983200000005,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 5.63333399999965,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.9437480000000278,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.4926250000002028,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 69.09525399999995,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 24,
+          "milliseconds": 0.8934149999995498,
+          "sources": {
+            "unsupported": 23,
+            "rust": 1
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 5.383332999999993,
+        "rustBindingMs": 82.13767300000012,
+        "rustBindingCalls": 450,
+        "rustTypingMs": 27.183747999999923,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 24.70686999999964,
+        "rustLoweringMs": 0,
+        "rustDependencyPrepareMs": 0,
+        "rustInvalidationMs": 0,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 46,
+        "unsupportedRequests": 149,
+        "unsupportedFrequency": 0.33111111111111113,
+        "rustAdapterAndSerializationMs": 0.7002940000002127
+      },
+      "editing": {
+        "largestFile": "nebula-logger/core/tests/logger-engine/classes/Logger_Tests.cls",
+        "largestFileBytes": 681742,
+        "largeEditMs": 25.37516699999992,
+        "restoredLargeEditMs": 24.553457999999978,
+        "semanticEditMs": 31.124667000000045,
+        "semanticEditToQueryMs": 34.597083,
+        "restoredSemanticEditMs": 30.59800000000007,
+        "firstBodyOnlyEditMs": 7.848541000000068,
+        "firstBodyOnlyEditToQueryMs": 10.490000000000009,
+        "semanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 2.20154100000002,
+          "documentStoreMs": 5.9382080000000315
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 1.9482499999999163,
+          "documentStoreMs": 5.648916999999983
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.08304199999997763,
+        "sustainedTotalMs": 4.639791999999829,
+        "crossPackageFiles": [
+          "config/scratch-orgs/experience-cloud/classes/ChangePasswordController.cls",
+          "nebula-logger/managed-package/core/main/configuration/classes/LoggerInstallHandler.cls"
+        ],
+        "crossPackageMs": 1.804124999999999,
+        "metadataMs": 2.6328750000000127,
+        "lifecycleMs": 6.190375000000017,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 40,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.11529199999995399,
+        "widthDeleteMs": 0.04833299999995688,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.09216599999990649,
+        "characterTypingTimes": [
+          0.12533300000006875,
+          0.09216599999990649,
+          0.08866699999998673
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 87556096,
+        "afterIndexBytes": 172310528,
+        "finalRssBytes": 208535552,
+        "peakRssBytes": 208535552,
+        "retainedRustCapacityBytes": 33571590,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "wasm",
+          "requested": "wasm",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 149,
+          "bindingCalls": 450,
+          "bindingMilliseconds": 82.13767300000012,
+          "updateMilliseconds": 198.53150099999922,
+          "typingMilliseconds": 27.183747999999923,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 24.70686999999964,
+          "loweringMilliseconds": 0,
+          "dependencyPrepareMilliseconds": 0,
+          "dependencyPreparedBodies": 3146,
+          "dependencyPreparedEdges": 127554,
+          "invalidationMilliseconds": 0,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 46,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 45,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 33571590,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NebulaLogger",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+      "backend": "wasm",
+      "selectedRustBackend": "wasm",
+      "requestedRustBackend": "wasm",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 245,
+      "sourceBytes": 2910320,
+      "projects": 2,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger/nebula-logger/managed-package"
+      ],
+      "setup": {
+        "moduleReadyMs": 57.61125,
+        "hostScanMs": 13.486249999999998,
+        "sourceReadMs": 63.4508740000001,
+        "serviceConstructionMs": 0.15066699999999855,
+        "initializeMs": 209.884458,
+        "phases": {
+          "files": 1413,
+          "declarationsMs": 189,
+          "totalMs": 210,
+          "scanMs": 13.105417000000003,
+          "sourceReadMs": 63.4508740000001,
+          "typeScriptIndexMs": 27.683250000000058,
+          "rustIndexMs": 98.28029200000003,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 5.716045999999892,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.9678780000000984,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.4878730000002633,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 68.8173770000003,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 24,
+          "milliseconds": 0.8251260000002958,
+          "sources": {
+            "unsupported": 23,
+            "rust": 1
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 5.110290999999961,
+        "rustBindingMs": 81.6815439999989,
+        "rustBindingCalls": 450,
+        "rustTypingMs": 26.818623000000287,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 23.853251,
+        "rustLoweringMs": 0,
+        "rustDependencyPrepareMs": 0,
+        "rustInvalidationMs": 0,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 46,
+        "unsupportedRequests": 149,
+        "unsupportedFrequency": 0.33111111111111113,
+        "rustAdapterAndSerializationMs": 0.6457120000009127
+      },
+      "editing": {
+        "largestFile": "nebula-logger/core/tests/logger-engine/classes/Logger_Tests.cls",
+        "largestFileBytes": 681742,
+        "largeEditMs": 24.863292,
+        "restoredLargeEditMs": 23.468333999999913,
+        "semanticEditMs": 28.602792000000022,
+        "semanticEditToQueryMs": 32.176458000000025,
+        "restoredSemanticEditMs": 31.258749999999964,
+        "firstBodyOnlyEditMs": 7.955834000000095,
+        "firstBodyOnlyEditToQueryMs": 10.56658399999992,
+        "semanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 2.313209000000029,
+          "documentStoreMs": 5.5903749999999945
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 1.8875410000000556,
+          "documentStoreMs": 5.3738329999999905
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.08266600000001745,
+        "sustainedTotalMs": 4.627246999999784,
+        "crossPackageFiles": [
+          "config/scratch-orgs/experience-cloud/classes/ChangePasswordController.cls",
+          "nebula-logger/managed-package/core/main/configuration/classes/LoggerInstallHandler.cls"
+        ],
+        "crossPackageMs": 1.7377500000000055,
+        "metadataMs": 2.5873340000000553,
+        "lifecycleMs": 6.053290999999945,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 40,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.11341700000002675,
+        "widthDeleteMs": 0.04729199999997036,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.09162500000002183,
+        "characterTypingTimes": [
+          0.12304199999994125,
+          0.09162500000002183,
+          0.08741599999996197
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 87736320,
+        "afterIndexBytes": 172244992,
+        "finalRssBytes": 207552512,
+        "peakRssBytes": 207552512,
+        "retainedRustCapacityBytes": 33571590,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "wasm",
+          "requested": "wasm",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 149,
+          "bindingCalls": 450,
+          "bindingMilliseconds": 81.6815439999989,
+          "updateMilliseconds": 194.9618770000007,
+          "typingMilliseconds": 26.818623000000287,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 23.853251,
+          "loweringMilliseconds": 0,
+          "dependencyPrepareMilliseconds": 0,
+          "dependencyPreparedBodies": 3146,
+          "dependencyPreparedEdges": 127554,
+          "invalidationMilliseconds": 0,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 46,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 45,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 33571590,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NebulaLogger",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+      "backend": "wasm",
+      "selectedRustBackend": "wasm",
+      "requestedRustBackend": "wasm",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 245,
+      "sourceBytes": 2910320,
+      "projects": 2,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger/nebula-logger/managed-package"
+      ],
+      "setup": {
+        "moduleReadyMs": 54.829125,
+        "hostScanMs": 13.515833,
+        "sourceReadMs": 60.79729500000002,
+        "serviceConstructionMs": 0.15220899999999915,
+        "initializeMs": 205.219083,
+        "phases": {
+          "files": 1413,
+          "declarationsMs": 184,
+          "totalMs": 205,
+          "scanMs": 12.496125000000006,
+          "sourceReadMs": 60.79729500000002,
+          "typeScriptIndexMs": 26.564917000000037,
+          "rustIndexMs": 98.09279,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 5.610291000000018,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.9633750000001555,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.4765430000002766,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 69.22220900000013,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 24,
+          "milliseconds": 0.8494560000001457,
+          "sources": {
+            "unsupported": 23,
+            "rust": 1
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 5.202584000000002,
+        "rustBindingMs": 82.0942520000005,
+        "rustBindingCalls": 450,
+        "rustTypingMs": 27.24637699999988,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 24.4858370000004,
+        "rustLoweringMs": 0,
+        "rustDependencyPrepareMs": 0,
+        "rustInvalidationMs": 0,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 46,
+        "unsupportedRequests": 149,
+        "unsupportedFrequency": 0.33111111111111113,
+        "rustAdapterAndSerializationMs": 0.6492069999998193
+      },
+      "editing": {
+        "largestFile": "nebula-logger/core/tests/logger-engine/classes/Logger_Tests.cls",
+        "largestFileBytes": 681742,
+        "largeEditMs": 25.068583999999987,
+        "restoredLargeEditMs": 24.43070899999998,
+        "semanticEditMs": 31.490791999999942,
+        "semanticEditToQueryMs": 34.99845800000003,
+        "restoredSemanticEditMs": 32.90358400000002,
+        "firstBodyOnlyEditMs": 8.041417000000024,
+        "firstBodyOnlyEditToQueryMs": 10.609166999999957,
+        "semanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 2.2178339999999253,
+          "documentStoreMs": 5.799332999999933
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 2.326583000000028,
+          "documentStoreMs": 5.693624999999997
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.08575000000007549,
+        "sustainedTotalMs": 4.788212000000385,
+        "crossPackageFiles": [
+          "config/scratch-orgs/experience-cloud/classes/ChangePasswordController.cls",
+          "nebula-logger/managed-package/core/main/configuration/classes/LoggerInstallHandler.cls"
+        ],
+        "crossPackageMs": 1.8747079999999414,
+        "metadataMs": 2.7625830000000633,
+        "lifecycleMs": 6.653415999999993,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 40,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.1618750000000091,
+        "widthDeleteMs": 0.052541999999903055,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.09849999999994452,
+        "characterTypingTimes": [
+          0.1677079999999478,
+          0.09849999999994452,
+          0.09554200000002311
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 87621632,
+        "afterIndexBytes": 172081152,
+        "finalRssBytes": 207519744,
+        "peakRssBytes": 207519744,
+        "retainedRustCapacityBytes": 33571590,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "wasm",
+          "requested": "wasm",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 149,
+          "bindingCalls": 450,
+          "bindingMilliseconds": 82.0942520000005,
+          "updateMilliseconds": 201.12262200000004,
+          "typingMilliseconds": 27.24637699999988,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 24.4858370000004,
+          "loweringMilliseconds": 0,
+          "dependencyPrepareMilliseconds": 0,
+          "dependencyPreparedBodies": 3146,
+          "dependencyPreparedEdges": 127554,
+          "invalidationMilliseconds": 0,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 46,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 45,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 33571590,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NebulaLogger",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+      "backend": "wasm",
+      "selectedRustBackend": "wasm",
+      "requestedRustBackend": "wasm",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 245,
+      "sourceBytes": 2910320,
+      "projects": 2,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger/nebula-logger/managed-package"
+      ],
+      "setup": {
+        "moduleReadyMs": 56.397208,
+        "hostScanMs": 13.449374999999996,
+        "sourceReadMs": 60.958920999999876,
+        "serviceConstructionMs": 0.1547909999999888,
+        "initializeMs": 211.91316700000004,
+        "phases": {
+          "files": 1413,
+          "declarationsMs": 190,
+          "totalMs": 212,
+          "scanMs": 13.704125000000005,
+          "sourceReadMs": 60.958920999999876,
+          "typeScriptIndexMs": 27.863498000000007,
+          "rustIndexMs": 101.85312300000005,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 5.688455999999917,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 0.9683370000001332,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.4912889999998242,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 69.11187599999971,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 24,
+          "milliseconds": 0.8767890000003717,
+          "sources": {
+            "unsupported": 23,
+            "rust": 1
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 5.137624999999957,
+        "rustBindingMs": 82.01285299999802,
+        "rustBindingCalls": 450,
+        "rustTypingMs": 26.112167999999997,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 24.038499999999658,
+        "rustLoweringMs": 0,
+        "rustDependencyPrepareMs": 0,
+        "rustInvalidationMs": 0,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 46,
+        "unsupportedRequests": 149,
+        "unsupportedFrequency": 0.33111111111111113,
+        "rustAdapterAndSerializationMs": 0.6425390000010793
+      },
+      "editing": {
+        "largestFile": "nebula-logger/core/tests/logger-engine/classes/Logger_Tests.cls",
+        "largestFileBytes": 681742,
+        "largeEditMs": 25.013291000000095,
+        "restoredLargeEditMs": 23.53937499999995,
+        "semanticEditMs": 29.54595900000004,
+        "semanticEditToQueryMs": 32.686958000000004,
+        "restoredSemanticEditMs": 30.061959,
+        "firstBodyOnlyEditMs": 7.943041999999991,
+        "firstBodyOnlyEditToQueryMs": 10.622542000000067,
+        "semanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 1.9797499999999673,
+          "documentStoreMs": 5.435917000000018
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 1.9463329999999814,
+          "documentStoreMs": 5.472167000000013
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.08308399999998528,
+        "sustainedTotalMs": 4.637667999999735,
+        "crossPackageFiles": [
+          "config/scratch-orgs/experience-cloud/classes/ChangePasswordController.cls",
+          "nebula-logger/managed-package/core/main/configuration/classes/LoggerInstallHandler.cls"
+        ],
+        "crossPackageMs": 1.73599999999999,
+        "metadataMs": 2.570500000000038,
+        "lifecycleMs": 6.121791999999914,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 40,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.11470799999995052,
+        "widthDeleteMs": 0.04800000000000182,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.09162499999990814,
+        "characterTypingTimes": [
+          0.12149999999996908,
+          0.09162499999990814,
+          0.08762500000000273
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 87670784,
+        "afterIndexBytes": 176734208,
+        "finalRssBytes": 212434944,
+        "peakRssBytes": 212434944,
+        "retainedRustCapacityBytes": 33571590,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "wasm",
+          "requested": "wasm",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 149,
+          "bindingCalls": 450,
+          "bindingMilliseconds": 82.01285299999802,
+          "updateMilliseconds": 199.14954000000063,
+          "typingMilliseconds": 26.112167999999997,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 24.038499999999658,
+          "loweringMilliseconds": 0,
+          "dependencyPrepareMilliseconds": 0,
+          "dependencyPreparedBodies": 3146,
+          "dependencyPreparedEdges": 127554,
+          "invalidationMilliseconds": 0,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 46,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 45,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 33571590,
+          "duplicateApexIndexing": false
+        }
+      }
+    },
+    {
+      "formatVersion": 1,
+      "corpus": "NebulaLogger",
+      "corpusRoot": "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+      "backend": "wasm",
+      "selectedRustBackend": "wasm",
+      "requestedRustBackend": "wasm",
+      "rustFallbacks": [],
+      "platform": "darwin-arm64",
+      "node": "v24.22.1",
+      "files": 245,
+      "sourceBytes": 2910320,
+      "projects": 2,
+      "projectRoots": [
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger",
+        "/Users/trym.sebastian.hegrenes/Developer/GitHub/tatzeroko/worktrees/rust-intelligence-continuation/.corpora/NebulaLogger/nebula-logger/managed-package"
+      ],
+      "setup": {
+        "moduleReadyMs": 54.657542,
+        "hostScanMs": 13.671292000000001,
+        "sourceReadMs": 63.5057870000002,
+        "serviceConstructionMs": 0.1490000000000009,
+        "initializeMs": 208.865834,
+        "phases": {
+          "files": 1413,
+          "declarationsMs": 188,
+          "totalMs": 209,
+          "scanMs": 12.739249999999998,
+          "sourceReadMs": 63.5057870000002,
+          "typeScriptIndexMs": 27.145628999999886,
+          "rustIndexMs": 98.24137599999993,
+          "rustMetadataMs": 0
+        }
+      },
+      "requests": {
+        "definition": {
+          "calls": 96,
+          "milliseconds": 5.653128000000152,
+          "sources": {
+            "rust": 96
+          }
+        },
+        "hover": {
+          "calls": 32,
+          "milliseconds": 1.001419999999996,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "completion": {
+          "calls": 32,
+          "milliseconds": 1.4909989999999311,
+          "sources": {
+            "unsupported": 27,
+            "rust": 5
+          }
+        },
+        "references": {
+          "calls": 24,
+          "milliseconds": 68.94083099999989,
+          "sources": {
+            "rust": 24
+          }
+        },
+        "signatureHelp": {
+          "calls": 24,
+          "milliseconds": 0.8829579999998032,
+          "sources": {
+            "unsupported": 23,
+            "rust": 1
+          }
+        },
+        "warmRounds": 3,
+        "warmRequestMs": 5.216209000000049,
+        "rustBindingMs": 81.94283399999955,
+        "rustBindingCalls": 450,
+        "rustTypingMs": 27.412292999999863,
+        "rustTypingCalls": 11,
+        "rustDocumentStoreMs": 23.943088000000557,
+        "rustLoweringMs": 0,
+        "rustDependencyPrepareMs": 0,
+        "rustInvalidationMs": 0,
+        "rustDependencyRefreshMs": 0,
+        "rustRefreshedBodies": 46,
+        "unsupportedRequests": 149,
+        "unsupportedFrequency": 0.33111111111111113,
+        "rustAdapterAndSerializationMs": 0.6515840000004118
+      },
+      "editing": {
+        "largestFile": "nebula-logger/core/tests/logger-engine/classes/Logger_Tests.cls",
+        "largestFileBytes": 681742,
+        "largeEditMs": 24.850125000000048,
+        "restoredLargeEditMs": 23.85233400000004,
+        "semanticEditMs": 28.89129200000002,
+        "semanticEditToQueryMs": 33.2036250000001,
+        "restoredSemanticEditMs": 29.865374999999972,
+        "firstBodyOnlyEditMs": 8.02316600000006,
+        "firstBodyOnlyEditToQueryMs": 10.622667000000092,
+        "semanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 3.116749999999911,
+          "documentStoreMs": 5.540542000000073
+        },
+        "restoredSemanticRustPhases": {
+          "loweringMs": 0,
+          "dependencyPrepareMs": 0,
+          "dependencyPreparedBodies": 0,
+          "dependencyPreparedEdges": 0,
+          "invalidationMs": 0,
+          "dependencyRefreshMs": 0,
+          "refreshedBodies": 0,
+          "typingMs": 1.9377499999999372,
+          "documentStoreMs": 5.519042000000013
+        },
+        "sustainedEdits": 40,
+        "sustainedMedianMs": 0.0835420000000795,
+        "sustainedTotalMs": 4.651669999999854,
+        "crossPackageFiles": [
+          "config/scratch-orgs/experience-cloud/classes/ChangePasswordController.cls",
+          "nebula-logger/managed-package/core/main/configuration/classes/LoggerInstallHandler.cls"
+        ],
+        "crossPackageMs": 1.7264579999999796,
+        "metadataMs": 2.597167000000013,
+        "lifecycleMs": 6.433250000000044,
+        "deltaUpdates": 40,
+        "deltaAccepted": 40,
+        "deltaFallbacks": 0,
+        "deltaReusedBodies": 40,
+        "deltaLoweredBodies": 40,
+        "widthInsertMs": 0.1091670000000704,
+        "widthDeleteMs": 0.047000000000025466,
+        "widthDeltaUpdates": 2,
+        "widthDeltaAccepted": 2,
+        "widthDeltaFallbacks": 0,
+        "characterTypingMedianMs": 0.09112499999991996,
+        "characterTypingTimes": [
+          0.11924999999996544,
+          0.09112499999991996,
+          0.08779199999992215
+        ]
+      },
+      "memory": {
+        "beforeIndexBytes": 87588864,
+        "afterIndexBytes": 172179456,
+        "finalRssBytes": 207978496,
+        "peakRssBytes": 207978496,
+        "retainedRustCapacityBytes": 33571590,
+        "duplicateApexIndexing": false
+      },
+      "status": {
+        "final": {
+          "backend": "wasm",
+          "requested": "wasm",
+          "supported": [
+            "definition",
+            "references",
+            "source-hover",
+            "source-member-completion",
+            "signature-help",
+            "soql-resolution"
+          ],
+          "unsupportedRequests": 149,
+          "bindingCalls": 450,
+          "bindingMilliseconds": 81.94283399999955,
+          "updateMilliseconds": 195.11786900000072,
+          "typingMilliseconds": 27.412292999999863,
+          "typingCalls": 11,
+          "documentStoreMilliseconds": 23.943088000000557,
+          "loweringMilliseconds": 0,
+          "dependencyPrepareMilliseconds": 0,
+          "dependencyPreparedBodies": 3146,
+          "dependencyPreparedEdges": 127554,
+          "invalidationMilliseconds": 0,
+          "dependencyRefreshMilliseconds": 0,
+          "refreshedBodies": 46,
+          "deltaUpdates": 45,
+          "deltaAccepted": 45,
+          "deltaFallbacks": 0,
+          "deltaReusedBodies": 45,
+          "deltaLoweredBodies": 45,
+          "retainedCapacityBytes": 33571590,
+          "duplicateApexIndexing": false
+        }
+      }
+    }
+  ],
+  "summary": {
+    "initializeMs": {
+      "min": 205.219083,
+      "median": 209.884458,
+      "max": 211.91316700000004,
+      "p95": 211.66977540000005,
+      "standardDeviation": 2.2786301072257844,
+      "values": [
+        210.696209,
+        209.884458,
+        205.219083,
+        211.91316700000004,
+        208.865834
+      ]
+    },
+    "indexMs": {
+      "min": 205,
+      "median": 210,
+      "max": 212,
+      "p95": 211.8,
+      "standardDeviation": 2.416609194718914,
+      "values": [
+        211,
+        210,
+        205,
+        212,
+        209
+      ]
+    },
+    "warmRequestMs": {
+      "min": 5.110290999999961,
+      "median": 5.202584000000002,
+      "max": 5.383332999999993,
+      "p95": 5.349908200000004,
+      "standardDeviation": 0.09520283880138469,
+      "values": [
+        5.383332999999993,
+        5.110290999999961,
+        5.202584000000002,
+        5.137624999999957,
+        5.216209000000049
+      ]
+    },
+    "semanticEditMs": {
+      "min": 28.602792000000022,
+      "median": 29.54595900000004,
+      "max": 31.490791999999942,
+      "p95": 31.417566999999963,
+      "standardDeviation": 1.170570606837622,
+      "values": [
+        31.124667000000045,
+        28.602792000000022,
+        31.490791999999942,
+        29.54595900000004,
+        28.89129200000002
+      ]
+    },
+    "semanticEditToQueryMs": {
+      "min": 32.176458000000025,
+      "median": 33.2036250000001,
+      "max": 34.99845800000003,
+      "p95": 34.91818300000002,
+      "standardDeviation": 1.0903503808832402,
+      "values": [
+        34.597083,
+        32.176458000000025,
+        34.99845800000003,
+        32.686958000000004,
+        33.2036250000001
+      ]
+    },
+    "firstBodyOnlyEditMs": {
+      "min": 7.848541000000068,
+      "median": 7.955834000000095,
+      "max": 8.041417000000024,
+      "p95": 8.037766800000032,
+      "standardDeviation": 0.06829042311480377,
+      "values": [
+        7.848541000000068,
+        7.955834000000095,
+        8.041417000000024,
+        7.943041999999991,
+        8.02316600000006
+      ]
+    },
+    "firstBodyOnlyEditToQueryMs": {
+      "min": 10.490000000000009,
+      "median": 10.609166999999957,
+      "max": 10.622667000000092,
+      "p95": 10.622642000000088,
+      "standardDeviation": 0.05047172134574235,
+      "values": [
+        10.490000000000009,
+        10.56658399999992,
+        10.609166999999957,
+        10.622542000000067,
+        10.622667000000092
+      ]
+    },
+    "restoredSemanticEditMs": {
+      "min": 29.865374999999972,
+      "median": 30.59800000000007,
+      "max": 32.90358400000002,
+      "p95": 32.57461720000001,
+      "standardDeviation": 1.095442573594552,
+      "values": [
+        30.59800000000007,
+        31.258749999999964,
+        32.90358400000002,
+        30.061959,
+        29.865374999999972
+      ]
+    },
+    "sustainedMedianMs": {
+      "min": 0.08266600000001745,
+      "median": 0.08308399999998528,
+      "max": 0.08575000000007549,
+      "p95": 0.08530840000007629,
+      "standardDeviation": 0.0011022185627468256,
+      "values": [
+        0.08304199999997763,
+        0.08266600000001745,
+        0.08575000000007549,
+        0.08308399999998528,
+        0.0835420000000795
+      ]
+    },
+    "rustTypingMs": {
+      "min": 26.112167999999997,
+      "median": 27.183747999999923,
+      "max": 27.412292999999863,
+      "p95": 27.379109799999867,
+      "standardDeviation": 0.46374711132221574,
+      "values": [
+        27.183747999999923,
+        26.818623000000287,
+        27.24637699999988,
+        26.112167999999997,
+        27.412292999999863
+      ]
+    },
+    "rustDocumentStoreMs": {
+      "min": 23.853251,
+      "median": 24.038499999999658,
+      "max": 24.70686999999964,
+      "p95": 24.662663399999794,
+      "standardDeviation": 0.33190032413075027,
+      "values": [
+        24.70686999999964,
+        23.853251,
+        24.4858370000004,
+        24.038499999999658,
+        23.943088000000557
+      ]
+    },
+    "rustBindingMs": {
+      "min": 81.6815439999989,
+      "median": 82.01285299999802,
+      "max": 82.13767300000012,
+      "p95": 82.1289888000002,
+      "standardDeviation": 0.16078596895716885,
+      "values": [
+        82.13767300000012,
+        81.6815439999989,
+        82.0942520000005,
+        82.01285299999802,
+        81.94283399999955
+      ]
+    },
+    "rustLoweringMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "rustDependencyPrepareMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "rustInvalidationMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "rustDependencyRefreshMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticLoweringMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticDependencyPrepareMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticInvalidationMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticDependencyRefreshMs": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "p95": 0,
+      "standardDeviation": 0,
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "semanticTypingMs": {
+      "min": 1.9797499999999673,
+      "median": 2.2178339999999253,
+      "max": 3.116749999999911,
+      "p95": 2.956041799999934,
+      "standardDeviation": 0.3910501945036478,
+      "values": [
+        2.20154100000002,
+        2.313209000000029,
+        2.2178339999999253,
+        1.9797499999999673,
+        3.116749999999911
+      ]
+    },
+    "semanticDocumentStoreMs": {
+      "min": 5.435917000000018,
+      "median": 5.5903749999999945,
+      "max": 5.9382080000000315,
+      "p95": 5.910433000000012,
+      "standardDeviation": 0.18228581585300277,
+      "values": [
+        5.9382080000000315,
+        5.5903749999999945,
+        5.799332999999933,
+        5.435917000000018,
+        5.540542000000073
+      ]
+    },
+    "indexedRssBytes": {
+      "min": 172081152,
+      "median": 172244992,
+      "max": 176734208,
+      "p95": 175849472,
+      "standardDeviation": 1813654.7778765836,
+      "values": [
+        172310528,
+        172244992,
+        172081152,
+        176734208,
+        172179456
+      ]
+    },
+    "peakRssBytes": {
+      "min": 207519744,
+      "median": 207978496,
+      "max": 212434944,
+      "p95": 211655065.6,
+      "standardDeviation": 1852177.685322615,
+      "values": [
+        208535552,
+        207552512,
+        207519744,
+        212434944,
+        207978496
+      ]
+    },
+    "retainedRustCapacityBytes": {
+      "min": 33571590,
+      "median": 33571590,
+      "max": 33571590,
+      "p95": 33571590,
+      "standardDeviation": 0,
+      "values": [
+        33571590,
+        33571590,
+        33571590,
+        33571590,
+        33571590
+      ]
+    }
+  }
+}

@@ -342,6 +342,42 @@ const warmBindingAfter = status().rustSemantic;
 const warmBindingMs =
 	warmBindingAfter.bindingMilliseconds - warmBindingBefore.bindingMilliseconds;
 
+const typingFile =
+	sourceFiles.find(
+		(file) =>
+			!file.includes("/datasets/") && bodyEditOffset(texts.get(file)) >= 0,
+	) ??
+	sourceFiles.find((file) => bodyEditOffset(texts.get(file)) >= 0) ??
+	definitionSamples[0]?.file ??
+	sourceFiles[0];
+const typingText = texts.get(typingFile);
+const firstBodyOffset = bodyEditOffset(typingText);
+const firstBodyReplacement = String.fromCharCode(
+	((typingText.charCodeAt(firstBodyOffset) - 65 + 1) % 26) + 65,
+);
+const firstBodyEdited =
+	firstBodyOffset < 0
+		? typingText
+		: `${typingText.slice(0, firstBodyOffset)}${firstBodyReplacement}${typingText.slice(firstBodyOffset + 1)}`;
+const firstBodyOnlyStarted = performance.now();
+const firstBodyOnlyEditStarted = performance.now();
+documentEdit(service, typingFile, typingText, firstBodyEdited, 10);
+const firstBodyOnlyEditMs = performance.now() - firstBodyOnlyEditStarted;
+await service.idle();
+const bodyQuerySample =
+	definitionSamples.find((sample) => sample.file === typingFile) ??
+	definitionSamples[0];
+if (bodyQuerySample) {
+	service.definitions(
+		bodyQuerySample.file,
+		firstBodyEdited,
+		bodyQuerySample.offset,
+	);
+}
+const firstBodyOnlyEditToQueryMs = performance.now() - firstBodyOnlyStarted;
+service.documentChanged(typingFile, typingText, { version: 11 });
+await service.idle();
+
 const largestFile = sourceFiles.reduce((largest, file) =>
 	Buffer.byteLength(texts.get(file)) > Buffer.byteLength(texts.get(largest))
 		? file
@@ -350,36 +386,39 @@ const largestFile = sourceFiles.reduce((largest, file) =>
 const largestText = texts.get(largestFile);
 const largeEditText = `// benchmark large edit\n${largestText}`;
 const largeEditStarted = performance.now();
-service.documentChanged(largestFile, largeEditText, { version: 2 });
+service.documentChanged(largestFile, largeEditText, { version: 20 });
 const largeEditMs = performance.now() - largeEditStarted;
 await service.idle();
 const restoredLargeEditStarted = performance.now();
-service.documentChanged(largestFile, largestText, { version: 3 });
+service.documentChanged(largestFile, largestText, { version: 21 });
 const restoredLargeEditMs = performance.now() - restoredLargeEditStarted;
 await service.idle();
 const semanticEditText = `${largestText}\nclass RustBenchmarkAddedType {}`;
 const semanticBefore = status().rustSemantic;
+const semanticEditToQueryStarted = performance.now();
 const semanticEditStarted = performance.now();
-service.documentChanged(largestFile, semanticEditText, { version: 4 });
+service.documentChanged(largestFile, semanticEditText, { version: 30 });
 const semanticEditMs = performance.now() - semanticEditStarted;
-const semanticAfter = status().rustSemantic;
 await service.idle();
+const semanticAfter = status().rustSemantic;
+const semanticQuerySample =
+	definitionSamples.find((sample) => sample.file === largestFile) ??
+	definitionSamples[0];
+if (semanticQuerySample) {
+	service.definitions(
+		semanticQuerySample.file,
+		semanticEditText,
+		semanticQuerySample.offset,
+	);
+}
+const semanticEditToQueryMs = performance.now() - semanticEditToQueryStarted;
 const restoredSemanticEditStarted = performance.now();
 const restoredBefore = status().rustSemantic;
-service.documentChanged(largestFile, largestText, { version: 5 });
+service.documentChanged(largestFile, largestText, { version: 31 });
 const restoredSemanticEditMs = performance.now() - restoredSemanticEditStarted;
-const restoredAfter = status().rustSemantic;
 await service.idle();
+const restoredAfter = status().rustSemantic;
 
-const typingFile =
-	sourceFiles.find(
-		(file) =>
-			!file.includes("/datasets/") && bodyEditOffset(texts.get(file)) >= 0,
-	) ??
-	sourceFiles.find((file) => bodyEditOffset(texts.get(file)) >= 0) ??
-	definitionSamples[0]?.file ??
-	largestFile;
-const typingText = texts.get(typingFile);
 const sustainedEditTimes = [];
 const deltaBefore = status().rustSemantic;
 let sustainedText = typingText;
@@ -393,7 +432,7 @@ for (let edit = 0; edit < 40; edit += 1) {
 			? sustainedText
 			: `${sustainedText.slice(0, offset)}${replacement}${sustainedText.slice(offset + 1)}`;
 	const measurement = timed(() =>
-		documentEdit(service, typingFile, sustainedText, edited, 10 + edit),
+		documentEdit(service, typingFile, sustainedText, edited, 40 + edit),
 	);
 	sustainedEditTimes.push(measurement.milliseconds);
 	sustainedText = edited;
@@ -405,10 +444,10 @@ const widthBefore = status().rustSemantic;
 const widthOffset = Math.max(0, bodyEditOffset(sustainedText));
 const widthInsertText = `${sustainedText.slice(0, widthOffset)} ${sustainedText.slice(widthOffset)}`;
 const widthInsertStarted = performance.now();
-documentEdit(service, typingFile, sustainedText, widthInsertText, 60);
+documentEdit(service, typingFile, sustainedText, widthInsertText, 90);
 const widthInsertMs = performance.now() - widthInsertStarted;
 const widthDeleteStarted = performance.now();
-documentEdit(service, typingFile, widthInsertText, sustainedText, 61);
+documentEdit(service, typingFile, widthInsertText, sustainedText, 91);
 const widthDeleteMs = performance.now() - widthDeleteStarted;
 await service.idle();
 const widthAfter = status().rustSemantic;
@@ -419,7 +458,7 @@ const characterOffset = Math.max(0, bodyEditOffset(characterText));
 for (let index = 1; index <= 3; index += 1) {
 	const next = `${characterText.slice(0, characterOffset)}${"XYZ".slice(0, index)}${characterText.slice(characterOffset)}`;
 	const measurement = timed(() =>
-		documentEdit(service, typingFile, characterText, next, 70 + index),
+		documentEdit(service, typingFile, characterText, next, 100 + index),
 	);
 	characterTypingTimes.push(measurement.milliseconds);
 	characterText = next;
@@ -427,11 +466,11 @@ for (let index = 1; index <= 3; index += 1) {
 await service.idle();
 
 const lifecycleStarted = performance.now();
-service.documentChanged(typingFile, typingText, { version: 100 });
+service.documentChanged(typingFile, typingText, { version: 200 });
 await service.idle();
 service.documentClosed(typingFile);
 await service.idle();
-service.documentChanged(typingFile, typingText, { version: 101 });
+service.documentChanged(typingFile, typingText, { version: 201 });
 await service.idle();
 const lifecycleMs = performance.now() - lifecycleStarted;
 
@@ -518,7 +557,10 @@ const report = {
 		largeEditMs,
 		restoredLargeEditMs,
 		semanticEditMs,
+		semanticEditToQueryMs,
 		restoredSemanticEditMs,
+		firstBodyOnlyEditMs,
+		firstBodyOnlyEditToQueryMs,
 		semanticRustPhases: rustPhaseDelta(semanticBefore, semanticAfter),
 		restoredSemanticRustPhases: rustPhaseDelta(restoredBefore, restoredAfter),
 		sustainedEdits: sustainedEditTimes.length,

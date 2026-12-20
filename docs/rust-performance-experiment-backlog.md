@@ -182,6 +182,37 @@ NPSP edit changes declarations and still pays approximately 14.24 ms of
 preparation. The focused regression test proves the intended first body-only
 edit behavior and the subsequent declaration invalidation path.
 
+The follow-up sequence tests cover body edits followed by provider declaration
+changes, metadata updates, layout visibility add/remove, cross-project
+changes, and `index_files` replacement. Conservative preparation may
+over-invalidate on the first declaration edit after a partial graph because it
+installs name edges; the affected body is then refreshed with exact edges, and
+the next unrelated declaration edit no longer invalidates it. Fresh workspace
+resolution remains equivalent in each sequence.
+
+## 2026-12-20 checkpoint research
+
+The canonical integrated matrix now records explicit first body-only edits,
+structural edits, edit-to-query totals, interpolated p95, standard deviation,
+dependency phases, reuse counts, warm-query batches, retained capacity and
+process peak RSS. The remaining measured NPSP native first semantic edit cost
+is dominated by deferred dependency preparation: approximately 14.2 ms to
+visit 14,760 bodies and install 451,022 conservative edges; lowering is about
+1.3 ms and invalidation is below 0.2 ms. NebulaLogger remains more lowering
+bound after structural reuse.
+
+The next evidence gate is allocation/phase attribution inside
+`initialize_name_dependencies`: body-name cloning, per-body edge construction,
+sort/deduplication and reverse-set insertion. Compact posting storage is a
+conditional follow-up requiring memory, cache and mutation measurements.
+References are a separate query-side candidate because sampled reference
+requests dominate the warm request batch on NPSP.
+
+Rayon remains a cold-indexing experiment only after this attribution, with
+determinism, merge overhead, RSS and worker-count measurements. SIMD, new
+arenas and PGO remain deferred: no current profile identifies a byte-scanning
+or release-code hot loop, and release already uses LTO with one codegen unit.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus

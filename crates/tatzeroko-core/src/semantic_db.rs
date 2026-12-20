@@ -4199,6 +4199,212 @@ mod tests {
     }
 
     #[test]
+    fn partial_dependencies_replace_body_edges_before_later_declaration_edits() {
+        let client = "/consumer/app/Client.cls";
+        let old_provider = "/provider/core/Old.cls";
+        let new_provider = "/provider/core/New.cls";
+        let mut index = WorkspaceIndex::new(layout());
+        index.index_files([
+            (
+                client,
+                "class Client { void run() { Old.make(); Integer x = 1; } }",
+            ),
+            (old_provider, "class Old { void make() {} }"),
+            (new_provider, "class New { void make() {} }"),
+        ]);
+
+        let report = index.update_file(
+            client,
+            "class Client { void run() { New.make(); Integer x = 1; } }",
+        );
+        assert_eq!(report.metrics.dependency_prepare_micros, 0);
+
+        let old_change =
+            index.update_file(old_provider, "class Old { void make(Integer value) {} }");
+        assert!(
+            old_change
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+
+        let old_change_again =
+            index.update_file(old_provider, "class Old { void make(String value) {} }");
+        assert!(
+            old_change_again
+                .invalidated_bodies
+                .iter()
+                .all(|body| body.owner.file != client)
+        );
+
+        let new_change =
+            index.update_file(new_provider, "class New { void make(Integer value) {} }");
+        assert!(
+            new_change
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+    }
+
+    #[test]
+    fn partial_dependencies_prepare_before_metadata_changes() {
+        let file = "/consumer/app/MetadataUse.cls";
+        let mut index = WorkspaceIndex::new(layout());
+        index.index_files([(
+            file,
+            "class MetadataUse { void run() { Account.Id; Integer x = 1; } }",
+        )]);
+
+        let report = index.update_file(
+            file,
+            "class MetadataUse { void run() { Account.Name; Integer x = 1; } }",
+        );
+        assert_eq!(report.metrics.dependency_prepare_micros, 0);
+
+        let invalidated = index.update_metadata_object(MetadataObject {
+            child_relationships: Vec::new(),
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![MetadataField {
+                name: "Name".to_owned(),
+                metadata_type: Some("Text".to_owned()),
+                apex_type: Some("String".to_owned()),
+                reference_to: Vec::new(),
+                relationship_name: None,
+                file: "/consumer/objects/Account/fields/Name.field-meta.xml".to_owned(),
+                offset: 0,
+            }],
+        });
+        assert!(invalidated.iter().any(|body| body.owner.file == file));
+    }
+
+    #[test]
+    fn partial_dependencies_rebuild_after_layout_before_cross_project_edits() {
+        let client = "/consumer/app/Client.cls";
+        let provider = "/provider/core/Shared.cls";
+        let initial_layout = layout();
+        let mut index = WorkspaceIndex::new(initial_layout.clone());
+        index.index_files([
+            (
+                client,
+                "class Client { void run() { Shared.make(); Integer x = 1; } }",
+            ),
+            (provider, "class Shared { void make() {} }"),
+        ]);
+
+        let report = index.update_file(
+            client,
+            "class Client { void run() { Shared.make(); Integer x = 2; } }",
+        );
+        assert_eq!(report.metrics.dependency_prepare_micros, 0);
+
+        let invalidated = index.set_layout(initial_layout);
+        assert!(invalidated.iter().any(|body| body.owner.file == client));
+
+        let provider_change =
+            index.update_file(provider, "class Shared { void make(Integer value) {} }");
+        assert!(
+            provider_change
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+    }
+
+    #[test]
+    fn partial_dependencies_follow_cross_project_visibility_add_and_remove() {
+        let client = "/consumer/app/Client.cls";
+        let provider = "/provider/core/Shared.cls";
+        let mut without_dependency = layout();
+        without_dependency.projects[0].units[0].dependencies.clear();
+        let mut index = WorkspaceIndex::new(without_dependency.clone());
+        index.index_files([
+            (
+                client,
+                "class Client { void run() { Shared.make(); Integer x = 1; } }",
+            ),
+            (provider, "class Shared { void make() {} }"),
+        ]);
+        index.update_file(
+            client,
+            "class Client { void run() { Shared.make(); Integer x = 2; } }",
+        );
+
+        let with_dependency = layout();
+        let invalidated = index.set_layout(with_dependency.clone());
+        assert!(invalidated.iter().any(|body| body.owner.file == client));
+        assert_eq!(
+            index.resolve_type(client, None, "Shared")[0].visibility,
+            Visibility::Declared
+        );
+
+        let mut fresh = WorkspaceIndex::from_files(
+            with_dependency.clone(),
+            [
+                (
+                    client,
+                    "class Client { void run() { Shared.make(); Integer x = 2; } }",
+                ),
+                (provider, "class Shared { void make() {} }"),
+            ],
+        );
+        assert_eq!(
+            index.resolve_type(client, None, "Shared"),
+            fresh.resolve_type(client, None, "Shared")
+        );
+
+        let without_dependency_for_fresh = without_dependency.clone();
+        index.set_layout(without_dependency);
+        assert_eq!(
+            index.resolve_type(client, None, "Shared")[0].visibility,
+            Visibility::Undeclared
+        );
+        fresh = WorkspaceIndex::from_files(
+            without_dependency_for_fresh,
+            [
+                (
+                    client,
+                    "class Client { void run() { Shared.make(); Integer x = 2; } }",
+                ),
+                (provider, "class Shared { void make() {} }"),
+            ],
+        );
+        assert_eq!(
+            index.resolve_type(client, None, "Shared"),
+            fresh.resolve_type(client, None, "Shared")
+        );
+    }
+
+    #[test]
+    fn index_files_after_partial_dependencies_rebuilds_before_later_edits() {
+        let client = "/consumer/app/Client.cls";
+        let provider = "/provider/core/Shared.cls";
+        let mut index = WorkspaceIndex::new(layout());
+        index.index_files([
+            (
+                client,
+                "class Client { void run() { Shared.make(); Integer x = 1; } }",
+            ),
+            (provider, "class Shared { void make() {} }"),
+        ]);
+        index.update_file(
+            client,
+            "class Client { void run() { Shared.make(); Integer x = 2; } }",
+        );
+
+        index.index_files([("/consumer/app/Added.cls", "class Added { void run() {} }")]);
+        let update = index.update_file(provider, "class Shared { void make(Integer value) {} }");
+        assert!(
+            update
+                .invalidated_bodies
+                .iter()
+                .any(|body| body.owner.file == client)
+        );
+    }
+
+    #[test]
     fn position_only_edit_does_not_construct_deferred_dependencies() {
         let file = "/consumer/app/Client.cls";
         let mut index = WorkspaceIndex::new(layout());

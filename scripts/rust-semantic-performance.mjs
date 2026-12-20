@@ -45,6 +45,12 @@ const fields = [
 	["indexMs", (report) => report.setup.phases?.totalMs],
 	["warmRequestMs", (report) => report.requests.warmRequestMs],
 	["semanticEditMs", (report) => report.editing.semanticEditMs],
+	["semanticEditToQueryMs", (report) => report.editing.semanticEditToQueryMs],
+	["firstBodyOnlyEditMs", (report) => report.editing.firstBodyOnlyEditMs],
+	[
+		"firstBodyOnlyEditToQueryMs",
+		(report) => report.editing.firstBodyOnlyEditToQueryMs,
+	],
 	["restoredSemanticEditMs", (report) => report.editing.restoredSemanticEditMs],
 	["sustainedMedianMs", (report) => report.editing.sustainedMedianMs],
 	["rustTypingMs", (report) => report.requests.rustTypingMs],
@@ -100,6 +106,8 @@ const summary = Object.fromEntries(
 				min: Math.min(...values),
 				median: values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)],
 				max: Math.max(...values),
+				p95: percentile(values, 0.95),
+				standardDeviation: standardDeviation(values),
 				values,
 			},
 		];
@@ -125,3 +133,21 @@ const outputPath = path.join(
 mkdirSync(path.dirname(outputPath), { recursive: true });
 writeFileSync(outputPath, `${JSON.stringify(output, null, 2)}\n`);
 console.log(JSON.stringify({ outputPath, summary }, null, 2));
+
+function percentile(values, percentileValue) {
+	const sorted = values.toSorted((a, b) => a - b);
+	if (sorted.length === 0) return null;
+	const index = (sorted.length - 1) * percentileValue;
+	const lower = Math.floor(index);
+	const upper = Math.ceil(index);
+	if (lower === upper) return sorted[lower];
+	return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower);
+}
+
+function standardDeviation(values) {
+	if (values.length === 0) return null;
+	const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+	return Math.sqrt(
+		values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length,
+	);
+}
