@@ -11,7 +11,7 @@ implementation.
 | Same answers | Native/WASM conformance, pinned corpus tests, operation and edit differentials, and the current differential artifact | **Pass for the accepted scope** |
 | Unfinished code | Malformed signature, malformed edit, stale-version and incremental tests; broader damaged-operation sampling remains limited | **Partial** |
 | Lifecycle | Native/WASM dispose tests and `lifecycle-stress.mjs`; 211 language-server tests; cancellation, stale-state, fallback and crash/restart recovery | **Pass locally; cross-platform lifecycle remains CI evidence** |
-| Platforms | Packaged macOS universal, darwin-arm64 native, WASM and missing-addon fallback suites pass; `vsix-targets.yml` defines Linux, Windows and macOS jobs | **Partial: CI evidence required** |
+| Platforms | Packaged macOS universal, darwin-arm64 native, WASM and missing-addon fallback suites pass; Linux and Windows target editor jobs pass on the final candidate | **Pass for verified platforms** |
 | Failure | Backend load fallback, injected Rust update failure, disk-index recovery and observable unsupported answers are tested | **Pass for tested failures** |
 | Resources | 60 fresh-process trials across four pinned corpora and three backends; proposed budgets evaluated against current HEAD TypeScript | **Fail: native and WASM exceed proposed budgets** |
 | Robustness | Malformed-source tests plus current-HEAD fuzz runs for lexers, facts and reparsing | **Pass for the existing parser fuzz scope** |
@@ -73,11 +73,21 @@ darwin-arm64, VS Code `1.151.1`:
 
 The local package was built from `cab0b8f` with version `0.3.2`. The universal
 and darwin-arm64 package manifests and checksums are generated beside the local
-artifacts and are not release artifacts. The current-HEAD Linux and Windows
-matrix is recorded by GitHub Actions run `50674485039`, which passed Linux x64,
-Linux ARM64, Windows x64 and Windows ARM64 editor installation jobs. Its
-verified source was `50eef38`; the later `6e6781c` and subsequent
-documentation-only changes do not alter packaged production code.
+artifacts and are not release artifacts. The final candidate was verified by
+GitHub Actions run
+[`50675677199`](https://github.com/tatzeroko/tatzeroko/actions/runs/50675677199)
+at `0ad055c`. Linux x64 (`156370523046`), Linux ARM64 (`156370523024`),
+Windows x64 (`156370523032`) and Windows ARM64 (`156370523027`) editor jobs
+all passed.
+
+The target VSIX hashes were:
+
+```text
+linux-arm64  40cce91cb0d6833fb2e3ba696294b4d779e5087ef891e636d51be38b42a7416c
+linux-x64    c9f2153433e56fc1abdfcddddd13b8aa2c5fb6c68cab8303e507221928952758
+win32-arm64  31a0aefac47cc47c4b7a975ea3a65dbc4f29ccf073c138d2b0ce7e221afa018
+win32-x64    4b639bef10f43453dcd33d1edebfab44f8eea0cbf5034527e3b658dcb863e0b7
+```
 
 ## Focused production acceptance assessment
 
