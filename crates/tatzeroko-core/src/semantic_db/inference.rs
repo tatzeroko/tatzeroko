@@ -1336,8 +1336,10 @@ impl WorkspaceIndex {
                     origin: None,
                 });
             }
-            if let Some(value_type) = self
-                .receiver_spelling(body, receiver)
+            if let Some(value_type) = receiver_type
+                .as_ref()
+                .map(|value| value.written.clone())
+                .or_else(|| self.receiver_spelling(body, receiver))
                 .and_then(|receiver| platform_call_type(&receiver, member_name, children.len() - 1))
             {
                 return Some(InferredType {
@@ -2061,7 +2063,7 @@ mod overload_tests {
             let body = index
                 .body_keys()
                 .into_iter()
-                .find(|body| body.name == method)
+                .find(|body| body.name.eq_ignore_ascii_case(method))
                 .unwrap();
             assert_eq!(
                 index.infer_expression_type(&body, source.find(spelling).unwrap() as u32),
@@ -2099,7 +2101,7 @@ mod overload_tests {
             let body = index
                 .body_keys()
                 .into_iter()
-                .find(|body| body.name == method)
+                .find(|body| body.name.eq_ignore_ascii_case(method))
                 .unwrap();
             assert_eq!(
                 index.infer_expression_type(&body, source.find(spelling).unwrap() as u32),
@@ -2136,7 +2138,7 @@ mod overload_tests {
             let body = index
                 .body_keys()
                 .into_iter()
-                .find(|body| body.name == method)
+                .find(|body| body.name.eq_ignore_ascii_case(method))
                 .unwrap();
             let method_source = source
                 .find(&format!("{method}("))

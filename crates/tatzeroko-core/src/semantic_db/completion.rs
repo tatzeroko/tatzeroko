@@ -1,7 +1,7 @@
 //! Conservative metadata-backed completion over inline SOQL.
 
 use crate::positions::{CompletionSyntax, position_syntax};
-use crate::semantic::{BodyHir, BodyKey, BodyPositions, MemberKind};
+use crate::semantic::{BodyHir, BodyKey, BodyLocal, BodyPositions, MemberKind};
 use crate::semantic_db::WorkspaceIndex;
 use crate::syntax::Document;
 use crate::syntax::kinds::SyntaxKind;
@@ -299,7 +299,7 @@ impl WorkspaceIndex {
             return None;
         }
 
-        let question = body_name_question_at(hir, positions, offset);
+        let question = completion_name_question_at(hir, positions, offset);
         let order = question
             .and_then(|question| hir.names.get(question).map(|name| name.order))
             .unwrap_or(u32::MAX);
@@ -314,6 +314,9 @@ impl WorkspaceIndex {
                     break;
                 };
                 for local in &scope_data.locals {
+                    if !is_completion_local(hir, local) || local.order >= order {
+                        continue;
+                    }
                     let Some(label) = hir.symbol_text(local.name) else {
                         continue;
                     };
@@ -329,7 +332,7 @@ impl WorkspaceIndex {
         } else {
             for scope_data in &hir.scopes {
                 for local in &scope_data.locals {
-                    if local.order >= order {
+                    if !is_completion_local(hir, local) || local.order >= order {
                         continue;
                     }
                     let Some(label) = hir.symbol_text(local.name) else {
@@ -378,6 +381,9 @@ impl WorkspaceIndex {
         }
 
         for indexed in self.types.iter().flatten() {
+            if syntax.is_in_bind {
+                continue;
+            }
             if self
                 .resolve_type(
                     file,
@@ -591,7 +597,11 @@ fn text_at_utf16(document: &Document, range: (u32, u32)) -> Option<&str> {
     text_at(document, range)
 }
 
-fn body_name_question_at(hir: &BodyHir, positions: &BodyPositions, offset: u32) -> Option<usize> {
+fn completion_name_question_at(
+    hir: &BodyHir,
+    positions: &BodyPositions,
+    offset: u32,
+) -> Option<usize> {
     hir.names
         .iter()
         .zip(&positions.name_offsets)
@@ -601,6 +611,19 @@ fn body_name_question_at(hir: &BodyHir, positions: &BodyPositions, offset: u32) 
             let end = start.checked_add(u32::try_from(spelling.len()).ok()?)?;
             (start <= offset && offset <= end).then_some(question)
         })
+}
+
+fn is_completion_local(hir: &BodyHir, local: &BodyLocal) -> bool {
+    let Some(value_type) = local
+        .value_type
+        .and_then(|value_type| hir.symbol_text(value_type))
+    else {
+        return true;
+    };
+    let value_type = value_type.to_ascii_lowercase();
+    !value_type.starts_with("list")
+        && !value_type.starts_with("set")
+        && !value_type.starts_with("map")
 }
 
 fn starts_expression(hir: &BodyHir, positions: &BodyPositions, offset: u32) -> bool {

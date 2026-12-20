@@ -626,8 +626,14 @@ mod tests {
         // rooted at either of its possible targets.
         assert_eq!(index.child_relationship("Account", "What"), None);
         assert_eq!(index.child_relationship("Opportunity", "What"), None);
-        assert!(index.child_relationship_names("Account").is_empty());
-        assert!(index.child_relationship_names("Opportunity").is_empty());
+        assert_eq!(
+            index.child_relationship_names("Account"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            index.child_relationship_names("Opportunity"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
