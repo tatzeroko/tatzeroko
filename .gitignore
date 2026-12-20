@@ -161,6 +161,7 @@ dist
 /artifacts/language-server-*.json
 /artifacts/language-server-*.time
 /artifacts/performance/
+/artifacts/profiles/
 # and their copy in the extension, made by its esbuild.mjs
 /packages/tatzeroko-vscode/artifacts/
 
