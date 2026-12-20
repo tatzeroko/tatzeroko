@@ -533,6 +533,72 @@ general CPU-count robustness: an owned pool policy that avoids
 FactsExtractor/semantic oversubscription, and a body-work estimate that
 distinguishes many trivial bodies from fewer complex ones.
 
+#### Adaptive lowering prototype
+
+A cheap adaptive prototype summed each body's existing syntax-tree token span
+and enabled parallel lowering only when the fixed body-count threshold and a
+2,048-token work threshold were both met. It avoided scheduling for the
+16-body fixture, but it did not beat the fixed threshold consistently:
+
+| Fixture | Fixed edit | Adaptive edit | Fixed lowering | Adaptive lowering |
+|---|---:|---:|---:|---:|
+| 16 simple bodies | 0.13 ms | 0.12 ms | 0.035 ms | 0.035 ms |
+| 64 simple bodies | 0.41 ms | 0.44 ms | 0.170 ms | 0.178 ms |
+| 64 complex bodies | 0.64 ms | 0.63 ms | 0.294 ms | 0.294 ms |
+| 256 complex bodies | 1.96 ms | 2.01 ms | 0.894 ms | 0.898 ms |
+
+On the real four-worker corpora, fixed→adaptive medians were NPSP
+**438→437 ms** cold index and **40.46→42.00 ms** edit-to-query; NebulaLogger
+was **147→151 ms** and **22.28→23.64 ms**. The token-span estimate is cheap,
+but it did not meet the latency gate and was reverted. The fixed threshold of
+32 remains the bounded production behavior.
+
+### Concurrency architecture consolidation
+
+The review confirmed three separate concurrency regimes:
+
+1. E3/E4 use Rayon’s process-global pool.
+2. `FactsExtractor` owns a private Rayon pool and explicitly joins its spawned
+   threads on `dispose`/`Drop`.
+3. Multiple workspaces or extractors can therefore create competing pools.
+
+No worker count was hard-coded from the current machine, and the established
+FactsExtractor lifecycle was preserved. Existing stress passed 40 process and
+worker-mode dispose/collect/teardown cycles, but it does not prove semantic
+pool shutdown: a semantic workspace has no explicit dispose owner, and the
+global Rayon pool has no environment-level join hook. Nested E3/E4 work stays
+inside Rayon’s existing pool rather than creating a second semantic pool, but
+FactsExtractor plus semantic indexing can still oversubscribe.
+
+The safe consolidation design is a shared native compute runtime owned at the
+Node environment boundary, with one bounded pool, active-operation tracking,
+two-phase shutdown and explicit sharing between FactsExtractor and semantic
+workspaces. Core should receive an execution context rather than own a
+process-global singleton. This was not landed in this batch because it changes
+native construction and disposal APIs; the required concurrent extractor plus
+semantic-indexing stress and shutdown-race tests do not yet exist. WASM
+remains serial and outside this runtime.
+
+### NPSP typing and dependency preparation
+
+The latest five-trial four-worker NPSP native cohort measured:
+
+| Phase | Median |
+|---|---:|
+| Cold index | 433 ms |
+| Semantic edit-to-query | 42.02 ms |
+| Typing/publication phase | 16.42 ms |
+| Dependency preparation | 15.83 ms |
+| Body lowering | 0.958 ms |
+| Invalidation | 0.038 ms |
+
+This confirms that typing/publication and per-body dependency preparation are
+larger remaining targets than lowering or invalidation. No typing cache or
+dependency representation change was landed: publication boundaries and
+byte-identical declarations need dedicated instrumentation first. The next
+bounded probe should separate Rust typing, project declaration generation,
+serialization and host publication, then measure a project-fingerprint cache.
+
 ### E9 evidence: native LTO/codegen-unit matrix
 
 Using the pinned Rust 1.100.1 toolchain and isolated Cargo target
