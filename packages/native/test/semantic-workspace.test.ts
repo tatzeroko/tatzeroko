@@ -928,4 +928,50 @@ describe.each<BackendKind>([
 			workspace.dispose();
 		}
 	});
+
+	it("completes fields through SOQL parent relationship paths", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"class Query { void run() { [SELECT Owner.Na FROM Account]; } }";
+		try {
+			workspace.updateFile(path, source);
+			workspace.updateMetadataObject({
+				name: "Account",
+				fields: [
+					{
+						name: "OwnerId",
+						metadataType: "Lookup",
+						referenceTo: ["User"],
+						relationshipName: "Owner",
+						file: "/schema/Account/OwnerId.xml",
+						offset: 1,
+					},
+				],
+			});
+			workspace.updateMetadataObject({
+				name: "User",
+				fields: [
+					{
+						name: "Name",
+						metadataType: "Text",
+						referenceTo: [],
+						file: "/schema/User/Name.xml",
+						offset: 2,
+					},
+				],
+			});
+
+			const offset = source.indexOf("Na") + 2;
+			expect(workspace.completionAt(path, source, offset)).toEqual({
+				context: "soql-field",
+				replace: [offset - 2, offset],
+				items: [{ label: "Name", kind: "field" }],
+				unresolved: undefined,
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
 });

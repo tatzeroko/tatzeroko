@@ -5828,6 +5828,50 @@ mod tests {
     }
 
     #[test]
+    fn soql_metadata_completion_walks_parent_relationship_paths() {
+        let mut index = WorkspaceIndex::new(layout());
+        index.update_metadata_object(MetadataObject {
+            name: "Account".to_owned(),
+            file: None,
+            offset: None,
+            child_relationships: Vec::new(),
+            fields: vec![MetadataField {
+                name: "OwnerId".to_owned(),
+                metadata_type: Some("Lookup".to_owned()),
+                apex_type: None,
+                reference_to: vec!["User".to_owned()],
+                relationship_name: Some("Owner".to_owned()),
+                file: "/schema/Account/OwnerId.xml".to_owned(),
+                offset: 1,
+            }],
+        });
+        index.update_metadata_object(MetadataObject {
+            name: "User".to_owned(),
+            file: None,
+            offset: None,
+            child_relationships: Vec::new(),
+            fields: vec![MetadataField {
+                name: "Name".to_owned(),
+                metadata_type: Some("Text".to_owned()),
+                apex_type: None,
+                reference_to: Vec::new(),
+                relationship_name: None,
+                file: "/schema/User/Name.xml".to_owned(),
+                offset: 2,
+            }],
+        });
+
+        let source = "class Query { void run() { [SELECT Owner.Na FROM Account]; } }";
+        let offset = source.find("Na").unwrap() as u32 + 2;
+        let fields = index
+            .completion_at("/consumer/app/Query.cls", source, offset)
+            .unwrap();
+
+        assert_eq!(fields.items[0].label, "Name");
+        assert_eq!(fields.unresolved, None);
+    }
+
+    #[test]
     fn body_name_query_returns_declared_members_without_guessing_receivers() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Queries.cls";

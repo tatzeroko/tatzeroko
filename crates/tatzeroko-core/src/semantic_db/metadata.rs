@@ -147,6 +147,19 @@ impl MetadataIndex {
         Some(names)
     }
 
+    /// Resolve parent relationships in a SOQL field path to the object at its
+    /// end. A polymorphic or otherwise unknown relationship is deliberately
+    /// unresolved rather than guessed.
+    pub(super) fn relationship_path_object(&self, object: &str, path: &[&str]) -> Option<String> {
+        let mut current = object.to_owned();
+        for name in path {
+            let field = self.field(&current, name)?;
+            Self::target(field)?.clone_into(&mut current);
+            self.object(&current)?;
+        }
+        Some(current)
+    }
+
     pub(super) fn child_relationship_names(&self, parent: &str) -> Vec<String> {
         let mut names: Vec<_> = self
             .objects

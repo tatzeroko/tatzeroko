@@ -29,6 +29,10 @@ pub struct CompletionResult {
 }
 
 impl WorkspaceIndex {
+    // This dispatch keeps all SOQL completion contexts together; the
+    // relationship-path branch is intentionally explicit to preserve
+    // conservative unresolved behavior.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn metadata_completion_at(
         &self,
         file: &str,
@@ -103,7 +107,36 @@ impl WorkspaceIndex {
                         child_object.unwrap_or(relationship),
                     ));
                 } else {
-                    relationship
+                    let replace_start = document.utf16.to_byte(replace.0) as usize;
+                    let replace_end = document.utf16.to_byte(replace.1) as usize;
+                    let bytes = document.text.as_bytes();
+                    let mut path_start = replace_start;
+                    while path_start > 0
+                        && (is_word(bytes[path_start - 1]) || bytes[path_start - 1] == b'.')
+                    {
+                        path_start -= 1;
+                    }
+                    let path = document.text.get(path_start..replace_end)?;
+                    let segments: Vec<_> = path
+                        .trim_start_matches('.')
+                        .split('.')
+                        .filter(|segment| !segment.is_empty())
+                        .collect();
+                    if segments.len() < 2 {
+                        relationship
+                    } else {
+                        let steps = &segments[..segments.len() - 1];
+                        let target = self
+                            .metadata_for_file(file)
+                            .relationship_path_object(relationship, steps);
+                        return Some(field_result(
+                            replace,
+                            target.as_deref().and_then(|object| {
+                                self.metadata_for_file(file).field_names(object)
+                            }),
+                            segments.last().copied().unwrap_or(relationship),
+                        ));
+                    }
                 };
                 Some(field_result(
                     replace,
