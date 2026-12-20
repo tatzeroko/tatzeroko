@@ -179,10 +179,8 @@ impl MetadataIndex {
             })
             .chain(self.objects.values().flat_map(|object| {
                 object.fields.iter().filter_map(|field| {
-                    field
-                        .reference_to
-                        .iter()
-                        .any(|target| target.eq_ignore_ascii_case(parent))
+                    Self::target(field)
+                        .is_some_and(|target| target.eq_ignore_ascii_case(parent))
                         .then(|| field.relationship_name.clone())
                         .flatten()
                 })
@@ -348,10 +346,8 @@ impl MetadataIndex {
 
         let mut matches = self.objects.values().flat_map(|object| {
             object.fields.iter().filter_map(move |field| {
-                let targets_parent = field
-                    .reference_to
-                    .iter()
-                    .any(|target| target.eq_ignore_ascii_case(parent));
+                let targets_parent =
+                    Self::target(field).is_some_and(|target| target.eq_ignore_ascii_case(parent));
                 let name_matches = field
                     .relationship_name
                     .as_deref()
@@ -608,6 +604,30 @@ mod tests {
         assert_eq!(index.field_type("Account", "Multi__r").as_deref(), None);
         assert_eq!(index.field_type("Account", "Plain__r").as_deref(), None);
         assert_eq!(index.field_type("Account", "Ghost__r").as_deref(), None);
+    }
+
+    #[test]
+    fn polymorphic_lookups_never_create_child_relationships() {
+        let mut index = MetadataIndex::default();
+        index.update(MetadataObject {
+            name: "Event".to_owned(),
+            file: None,
+            offset: None,
+            fields: vec![field(
+                "WhatId",
+                "/schema/Event/WhatId.xml",
+                &["Account", "Opportunity"],
+                "What",
+            )],
+            child_relationships: Vec::new(),
+        });
+
+        // `What` is a polymorphic parent lookup, not a child relationship
+        // rooted at either of its possible targets.
+        assert_eq!(index.child_relationship("Account", "What"), None);
+        assert_eq!(index.child_relationship("Opportunity", "What"), None);
+        assert!(index.child_relationship_names("Account").is_empty());
+        assert!(index.child_relationship_names("Opportunity").is_empty());
     }
 
     #[test]
