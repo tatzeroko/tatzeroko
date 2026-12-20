@@ -6,7 +6,7 @@ use rayon::ThreadPool;
 struct State {
     closed: bool,
     active: usize,
-    pool: Option<ThreadPool>,
+    pool: Option<Arc<ThreadPool>>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -25,7 +25,7 @@ impl RuntimeInner {
         if let Some(threads) = threads.filter(|threads| *threads > 0) {
             builder = builder.num_threads(threads as usize);
         }
-        let pool = builder
+        let pool = match builder
             .spawn_handler(|thread| {
                 let handle = std::thread::Builder::new()
                     .name(format!("tatzeroko-runtime-{}", thread.index()))
@@ -34,7 +34,15 @@ impl RuntimeInner {
                 Ok(())
             })
             .build()
-            .map_err(|error| Error::new(Status::GenericFailure, error.to_string()))?;
+        {
+            Ok(pool) => Arc::new(pool),
+            Err(error) => {
+                for thread in handles {
+                    let _ = thread.join();
+                }
+                return Err(Error::new(Status::GenericFailure, error.to_string()));
+            }
+        };
         let count = pool.current_num_threads() as u32;
         Ok(Arc::new(Self {
             state: Mutex::new(State {
@@ -60,16 +68,19 @@ impl RuntimeInner {
     }
 
     pub(crate) fn run<R>(&self, operation: impl FnOnce() -> R) -> Result<R> {
-        let mut state = self.state.lock().expect("runtime state poisoned");
-        if state.closed {
-            return Err(Error::new(
-                Status::GenericFailure,
-                "the compute runtime is disposed",
-            ));
-        }
-        state.active += 1;
-        let pool = state.pool.as_ref().expect("open runtime has a pool");
+        let pool = {
+            let mut state = self.state.lock().expect("runtime state poisoned");
+            if state.closed {
+                return Err(Error::new(
+                    Status::GenericFailure,
+                    "the compute runtime is disposed",
+                ));
+            }
+            state.active += 1;
+            Arc::clone(state.pool.as_ref().expect("open runtime has a pool"))
+        };
         let result = pool.install(operation);
+        let mut state = self.state.lock().expect("runtime state poisoned");
         state.active -= 1;
         if state.active == 0 {
             self.drained.notify_all();

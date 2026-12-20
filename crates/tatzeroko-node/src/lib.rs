@@ -1420,7 +1420,11 @@ impl SemanticWorkspace {
     /// The shared runtime remains available to its other children.
     #[napi]
     pub fn dispose(&mut self) {
+        if self.disposed {
+            return;
+        }
         self.disposed = true;
+        self.index = WorkspaceIndex::new(WorkspaceLayout { projects: vec![] });
     }
 
     /// Replaces the initially empty project layout with host-scanned data.
@@ -1437,8 +1441,9 @@ impl SemanticWorkspace {
         self.ensure_live()?;
         let input: WorkspaceLayoutInput = serde_json::from_str(&layout_json)
             .map_err(|error| Error::from_reason(format!("invalid workspace layout: {error}")))?;
-        self.index.set_layout(input.into());
-        Ok(())
+        self.runtime.run(|| {
+            self.index.set_layout(input.into());
+        })
     }
 
     /// Replaces or adds one Apex source file.
@@ -1561,9 +1566,11 @@ impl SemanticWorkspace {
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
-    pub fn dependency_stats(&self) -> JsDependencyStats {
-        let stats = self.index.dependency_stats();
-        JsDependencyStats {
+    pub fn dependency_stats(&self) -> Result<JsDependencyStats> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            let stats = self.index.dependency_stats();
+            JsDependencyStats {
             bodies: stats.bodies as u32,
             edges: stats.edges as u32,
             reverse_entries: stats.reverse_entries as u32,
@@ -1578,23 +1585,29 @@ impl SemanticWorkspace {
             body_dependency_capacity: stats.body_dependency_capacity as f64,
             body_dependency_min: stats.body_dependency_min as u32,
             body_dependency_max: stats.body_dependency_max as u32,
-        }
+            }
+        })
     }
 
     /// Replaces one Salesforce object from host-provided metadata facts.
     #[napi]
-    pub fn update_metadata_object(&mut self, object: JsMetadataObject) -> u32 {
-        self.index
-            .update_metadata_object(metadata_object(object))
-            .len() as u32
+    pub fn update_metadata_object(&mut self, object: JsMetadataObject) -> Result<u32> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .update_metadata_object(metadata_object(object))
+                .len() as u32
+        })
     }
 
     /// Removes one host-provided Salesforce object.
     #[napi]
     // napi-rs converts the JavaScript string into an owned `String`.
     #[allow(clippy::needless_pass_by_value)]
-    pub fn remove_metadata_object(&mut self, name: String) -> u32 {
-        self.index.remove_metadata_object(&name).len() as u32
+    pub fn remove_metadata_object(&mut self, name: String) -> Result<u32> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| self.index.remove_metadata_object(&name).len() as u32)
     }
 
     /// Atomically replaces one project's metadata snapshot.
@@ -1604,39 +1617,57 @@ impl SemanticWorkspace {
         &mut self,
         project_root: String,
         snapshot: JsMetadataSnapshot,
-    ) -> u32 {
-        self.index
-            .replace_metadata_snapshot(&project_root, metadata_snapshot(snapshot))
-            .len() as u32
+    ) -> Result<u32> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .replace_metadata_snapshot(&project_root, metadata_snapshot(snapshot))
+                .len() as u32
+        })
     }
 
     /// Removes one project's metadata snapshot.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn remove_metadata_snapshot(&mut self, project_root: String) -> u32 {
-        self.index.remove_metadata_snapshot(&project_root).len() as u32
+    pub fn remove_metadata_snapshot(&mut self, project_root: String) -> Result<u32> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| self.index.remove_metadata_snapshot(&project_root).len() as u32)
     }
 
     /// Infers an expression type at a UTF-16 offset, when known.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn infer_expression_type(&self, path: String, offset: u32) -> Option<String> {
-        self.index
-            .infer_expression_type_at(&path, offset)
-            .map(|value_type| value_type.written)
+    pub fn infer_expression_type(
+        &self,
+        path: String,
+        offset: u32,
+    ) -> Result<Option<String>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .infer_expression_type_at(&path, offset)
+                .map(|value_type| value_type.written)
+        })
     }
 
     /// Returns an ephemeral projection of Apex methods importable by a project.
     #[napi(js_name = "importableMethods")]
     #[must_use]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn importable_methods(&self, project_root: String) -> Vec<JsImportableMethod> {
-        self.index
-            .importable_methods(&project_root)
-            .into_iter()
-            .map(js_importable_method)
-            .collect()
+    pub fn importable_methods(
+        &self,
+        project_root: String,
+    ) -> Result<Vec<JsImportableMethod>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .importable_methods(&project_root)
+                .into_iter()
+                .map(js_importable_method)
+                .collect()
+        })
     }
 
     /// Resolves declaration types as an ephemeral host-facing projection.
@@ -1647,12 +1678,15 @@ impl SemanticWorkspace {
         &self,
         path: String,
         reference: String,
-    ) -> Vec<JsResolvedDeclarationType> {
-        self.index
-            .resolve_declaration_types(&path, &reference)
-            .into_iter()
-            .map(js_resolved_declaration_type)
-            .collect()
+    ) -> Result<Vec<JsResolvedDeclarationType>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .resolve_declaration_types(&path, &reference)
+                .into_iter()
+                .map(js_resolved_declaration_type)
+                .collect()
+        })
     }
 
     /// Approximate bytes retained by indexed Rust-owned collections.
@@ -1660,16 +1694,19 @@ impl SemanticWorkspace {
     #[must_use]
     // Exact below 2^53 bytes.
     #[allow(clippy::cast_precision_loss)]
-    pub fn estimated_owned_capacity_bytes(&self) -> f64 {
-        self.index.estimated_owned_capacity_bytes() as f64
+    pub fn estimated_owned_capacity_bytes(&self) -> Result<f64> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| self.index.estimated_owned_capacity_bytes() as f64)
     }
 
     /// Retained Rust-owned capacity attributed by semantic subsystem.
     #[napi]
     #[must_use]
-    pub fn estimated_owned_capacity_breakdown(&self) -> JsWorkspaceMemoryBreakdown {
-        let memory = self.index.estimated_owned_capacity_breakdown();
-        js_workspace_memory_breakdown(memory)
+    pub fn estimated_owned_capacity_breakdown(&self) -> Result<JsWorkspaceMemoryBreakdown> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| js_workspace_memory_breakdown(self.index.estimated_owned_capacity_breakdown()))
     }
 
     /// Resolves source signature help using indexed semantics and current text.
@@ -1681,10 +1718,13 @@ impl SemanticWorkspace {
         path: String,
         text: String,
         offset: u32,
-    ) -> Option<JsSignatureHelp> {
-        self.index
-            .signature_help_at(&path, &text, offset)
-            .map(js_signature_help)
+    ) -> Result<Option<JsSignatureHelp>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .signature_help_at(&path, &text, offset)
+                .map(js_signature_help)
+        })
     }
 
     /// Finds metadata-backed completion items at an inline SOQL position.
@@ -1696,28 +1736,41 @@ impl SemanticWorkspace {
         path: String,
         text: String,
         offset: u32,
-    ) -> Option<JsCompletionResult> {
-        self.index
-            .completion_at(&path, &text, offset)
-            .map(js_completion)
+    ) -> Result<Option<JsCompletionResult>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .completion_at(&path, &text, offset)
+                .map(js_completion)
+        })
     }
 
     /// Finds source-symbol hover at a uniquely resolved name.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn source_hover_at(&self, path: String, offset: u32) -> Option<JsSourceHover> {
-        self.index
-            .source_hover_at(&path, offset)
-            .map(js_source_hover)
+    pub fn source_hover_at(
+        &self,
+        path: String,
+        offset: u32,
+    ) -> Result<Option<JsSourceHover>> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| self.index.source_hover_at(&path, offset).map(js_source_hover))
     }
 
     /// Finds a unique source definition at a UTF-16 offset.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn definition_at(&self, path: String, offset: u32) -> Option<JsDefinitionLocation> {
-        self.index.definition_at(&path, offset).map(js_definition)
+    pub fn definition_at(
+        &self,
+        path: String,
+        offset: u32,
+    ) -> Result<Option<JsDefinitionLocation>> {
+        self.ensure_live()?;
+        self.runtime
+            .run(|| self.index.definition_at(&path, offset).map(js_definition))
     }
 
     /// Finds source references to a uniquely resolved name.
@@ -1729,20 +1782,26 @@ impl SemanticWorkspace {
         path: String,
         offset: u32,
         include_declaration: bool,
-    ) -> Option<Vec<JsReferenceLocation>> {
-        self.index
-            .references_at(&path, offset, include_declaration)
-            .map(|references| references.into_iter().map(js_reference).collect())
+    ) -> Result<Option<Vec<JsReferenceLocation>>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            self.index
+                .references_at(&path, offset, include_declaration)
+                .map(|references| references.into_iter().map(js_reference).collect())
+        })
     }
 
     /// Resolves a parsed SOQL place against the shared host-fed metadata index.
     #[napi]
     #[must_use]
-    pub fn resolve_soql_place(&self, place: JsSoqlPlace) -> Option<JsSoqlResolution> {
-        let answer = self.index.resolve_soql_place(&core_soql_place(place)?)?;
-        Some(JsSoqlResolution {
-            definition: answer.definition.map(js_definition),
-            hover: answer.hover,
+    pub fn resolve_soql_place(&self, place: JsSoqlPlace) -> Result<Option<JsSoqlResolution>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            let answer = self.index.resolve_soql_place(&core_soql_place(place)?)?;
+            Some(JsSoqlResolution {
+                definition: answer.definition.map(js_definition),
+                hover: answer.hover,
+            })
         })
     }
 
@@ -1753,13 +1812,16 @@ impl SemanticWorkspace {
         &self,
         file: String,
         place: JsSoqlPlace,
-    ) -> Option<JsSoqlResolution> {
-        let answer = self
-            .index
-            .resolve_soql_place_at(&file, &core_soql_place(place)?)?;
-        Some(JsSoqlResolution {
-            definition: answer.definition.map(js_definition),
-            hover: answer.hover,
+    ) -> Result<Option<JsSoqlResolution>> {
+        self.ensure_live()?;
+        self.runtime.run(|| {
+            let answer = self
+                .index
+                .resolve_soql_place_at(&file, &core_soql_place(place)?)?;
+            Some(JsSoqlResolution {
+                definition: answer.definition.map(js_definition),
+                hover: answer.hover,
+            })
         })
     }
 }

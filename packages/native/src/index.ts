@@ -1150,24 +1150,49 @@ export function loadBackend(
 		kind,
 		createRuntime() {
 			let disposed = false;
+			const children = new Set<() => void>();
 			return {
 				kind,
 				threads: 1,
 				activeOperations: 0,
 				dispose: () => {
 					disposed = true;
+					for (const dispose of children) {
+						dispose();
+					}
+					children.clear();
 				},
 				createFactsExtractor: () => {
 					if (disposed) {
 						throw new Error("the compute runtime is disposed");
 					}
-					return this.createFactsExtractor();
+					const child = this.createFactsExtractor();
+					let childDisposed = false;
+					const dispose = () => {
+						if (!childDisposed) {
+							childDisposed = true;
+							child.dispose();
+							children.delete(dispose);
+						}
+					};
+					children.add(dispose);
+					return { ...child, dispose };
 				},
 				createSemanticWorkspace: (root, layout) => {
 					if (disposed) {
 						throw new Error("the compute runtime is disposed");
 					}
-					return this.createSemanticWorkspace(root, layout);
+					const child = this.createSemanticWorkspace(root, layout);
+					let childDisposed = false;
+					const dispose = () => {
+						if (!childDisposed) {
+							childDisposed = true;
+							child.dispose();
+							children.delete(dispose);
+						}
+					};
+					children.add(dispose);
+					return { ...child, dispose };
 				},
 			};
 		},

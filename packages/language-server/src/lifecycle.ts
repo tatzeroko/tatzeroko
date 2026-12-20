@@ -1,4 +1,5 @@
 import { normalizePath } from "@tatzeroko/core";
+import type { ComputeRuntime } from "@tatzeroko/native";
 import {
 	DidChangeWatchedFilesNotification,
 	FileChangeType,
@@ -142,16 +143,24 @@ const decorateInitialize = ({
 
 		const roots = workspaceRoots(params, options);
 		state.salesforceRoot = roots[0] && normalizePath(roots[0]);
-		const rustSemantic = options.rustSemanticBackend
+		let rustSemantic = options.rustSemanticBackend
 			? loadRustSemanticBackend(
 					options.rustSemanticBackend,
 					options.nativeArtifacts,
 				)
 			: undefined;
-		const rustSemanticRuntime =
-			rustSemantic && !rustSemantic.failure
-				? rustSemantic.createRuntime()
-				: undefined;
+		let rustSemanticRuntime: ComputeRuntime | undefined;
+		if (rustSemantic && !rustSemantic.failure && rustSemantic.createRuntime) {
+			try {
+				rustSemanticRuntime = rustSemantic.createRuntime();
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				rustSemantic = {
+					...rustSemantic,
+					failure: `cannot create Rust compute runtime: ${reason}`,
+				};
+			}
+		}
 		state.service = createWorkspaceService({
 			roots,
 			onTypings: (projects) => {

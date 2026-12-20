@@ -20,7 +20,7 @@ export type RustSemanticBackend = {
 	readonly requested: RustSemanticBackendKind;
 	readonly fallbacks?: ReadonlyArray<RustSemanticFallback>;
 	readonly failure?: string;
-	readonly createRuntime: (threads?: number) => ComputeRuntime;
+	readonly createRuntime?: (threads?: number) => ComputeRuntime;
 	readonly createWorkspace: (
 		root: string,
 		layout: NativeWorkspaceLayout,
@@ -52,7 +52,12 @@ export const loadRustSemanticBackend: LoadRustSemanticBackend = (
 				name: build,
 				requested: kind,
 				...(fallbacks.length > 0 ? { fallbacks } : {}),
-				createRuntime: (threads) => backend.createRuntime(threads),
+				...(backend.createRuntime
+					? {
+							createRuntime: (threads?: number) =>
+								backend.createRuntime(threads),
+						}
+					: {}),
 				createWorkspace: (root, layout, runtime) =>
 					backend.createSemanticWorkspace(root, layout, runtime),
 			};
