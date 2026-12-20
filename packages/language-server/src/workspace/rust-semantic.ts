@@ -141,6 +141,14 @@ export const updateRustFile = (
 			result.report.dependencySortDedupMicros / 1000;
 		semantic.dependencyReverseInsertMilliseconds +=
 			result.report.dependencyReverseInsertMicros / 1000;
+		semantic.dependencyClearMilliseconds +=
+			result.report.dependencyClearMicros / 1000;
+		semantic.dependencyPathStagingMilliseconds +=
+			result.report.dependencyPathStagingMicros / 1000;
+		semantic.dependencyStateInsertMilliseconds +=
+			result.report.dependencyStateInsertMicros / 1000;
+		semantic.dependencyCountMilliseconds +=
+			result.report.dependencyCountMicros / 1000;
 		semantic.invalidationMilliseconds +=
 			result.report.invalidationMicros / 1000;
 		semantic.dependencyRefreshMilliseconds +=

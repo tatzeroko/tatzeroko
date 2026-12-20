@@ -340,6 +340,51 @@ posting representation is not yet justified without attributing the remaining
 clear/setup work and proving an exact-refresh design. No postings or Rayon
 change was retained from this measurement.
 
+The follow-up split measured, in the same instrumented native cohort, medians
+of **0.004 ms** clearing, **0.064 ms** path staging, **0.034 ms** forward-state
+insertion, and **0.123 ms** final counting. The named phases totaled about
+**5.90 ms** against **17.05 ms** preparation, leaving **11.14 ms** in
+per-body iteration, hash-map lookup/key cloning and timing overhead. These
+figures must not be added across independent medians; per-trial residuals were
+**10.41–11.61 ms**. The extra per-body timers also raised total preparation
+relative to the uninstrumented 14.58 ms cohort, so this attribution is a
+diagnostic result, not a performance result. It identifies the next target as
+per-body iteration and dependency-key map work rather than `clear`, path
+staging, or final counting.
+
+## Experimental backlog: E1–E9
+
+These are isolated research tracks. Each candidate must use equivalent
+five-trial native/WASM workloads where applicable, compare fresh and
+incremental answers, and be reverted if it is neutral, incorrect, or
+regressive.
+
+| ID | Experiment | Concrete prototype | Current decision |
+|---|---|---|---|
+| E1 | Arena allocation | Measure transient allocation counts/bytes around lowering and dependency preparation; only then try a scoped scratch arena that never owns retained `BodyHir`. | Queued behind allocation evidence; workspace-lifetime arenas are out of scope because files must be removable. |
+| E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Next storage prototype after current phase attribution. |
+| E3 | Parallel file indexing | Under the native `parallel` feature, lower initially indexed files with Rayon, collect in input order, and merge into `WorkspaceIndex` serially. WASM remains serial. | Next concurrency prototype; acceptance requires deterministic IDs/snapshots and cold-index improvement. |
+| E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Designed; evaluate independently if file-level skew hides the benefit. |
+| E5 | Cache-friendly graph storage | Compare exact sorted postings against the current `HashSet` without changing invalidation membership or lifecycle semantics. | Queued; current residual attribution does not yet prove a graph redesign wins. |
+| E6 | Temporary buffer reuse | Reuse expression/statement traversal stacks per lowering invocation while keeping returned HIR vectors owned. | Rejected: native gains were below threshold and WASM regressed. |
+| E7 | SIMD scanning | Profile both lexers first; only test safe scanning changes if a scanner loop is a demonstrated end-to-end hotspot. | Blocked by absent hotspot evidence; no unsafe SIMD under the current safety policy. |
+| E8 | Boundary projections | Measure JSON/string cloning and WASM getter-copy payloads; compare a compact/batched projection while preserving a byte-equivalent host adapter. | Queued; WASM JSON/getter paths are the highest-value boundary target. |
+| E9 | Compiler optimization | Run isolated pinned release variants for LTO/codegen units on native and WASM; PGO requires a repository-pinned LLVM profile workflow. | LTO/codegen matrix is ready; PGO blocked until tooling is reproducible and pinned. |
+
+### E6 evidence
+
+The E6 scratch prototype reused only traversal stacks and passed all focused
+semantic tests. Five-trial integrated medians were:
+
+| Corpus/backend | Before | After | Result |
+|---|---:|---:|---|
+| NPSP native edit-to-query | 40.282 ms | 39.859 ms | Neutral |
+| NebulaLogger native edit-to-query | 25.617 ms | 25.436 ms | Neutral |
+| NPSP WASM edit-to-query | 77.301 ms | 79.916 ms | Rejected, regressive |
+
+Retained capacity and semantic snapshots were unchanged. The prototype was
+removed rather than retained for architectural reasons.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus

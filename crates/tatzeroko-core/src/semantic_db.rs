@@ -336,6 +336,14 @@ pub struct UpdateMetrics {
     pub dependency_sort_dedup_micros: u64,
     /// Time spent inserting reverse dependency postings.
     pub dependency_reverse_insert_micros: u64,
+    /// Time spent clearing prior dependency storage.
+    pub dependency_clear_micros: u64,
+    /// Time spent collecting file paths for preparation.
+    pub dependency_path_staging_micros: u64,
+    /// Time spent storing forward edges per body.
+    pub dependency_state_insert_micros: u64,
+    /// Time spent counting prepared bodies and edges.
+    pub dependency_count_micros: u64,
     /// Changed-name and invalidation traversal time.
     pub invalidation_micros: u64,
     /// Dependency edge refresh time.
@@ -2065,8 +2073,12 @@ impl WorkspaceIndex {
             dependency_edge_build_micros,
             dependency_sort_dedup_micros,
             dependency_reverse_insert_micros,
+            dependency_clear_micros,
+            dependency_path_staging_micros,
+            dependency_state_insert_micros,
+            dependency_count_micros,
         ) = if skip_dependency_prepare {
-            (0, 0, 0, 0, 0, 0)
+            (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         } else {
             self.prepare_name_dependencies()
         };
@@ -2144,6 +2156,10 @@ impl WorkspaceIndex {
                 dependency_edge_build_micros,
                 dependency_sort_dedup_micros,
                 dependency_reverse_insert_micros,
+                dependency_clear_micros,
+                dependency_path_staging_micros,
+                dependency_state_insert_micros,
+                dependency_count_micros,
                 invalidation_micros,
                 dependency_refresh_micros,
                 refreshed_bodies: refresh.len(),
@@ -2505,31 +2521,40 @@ impl WorkspaceIndex {
         self.dependency_state = DependencyState::Complete;
     }
 
-    fn prepare_name_dependencies(&mut self) -> (usize, usize, u64, u64, u64, u64) {
+    fn prepare_name_dependencies(
+        &mut self,
+    ) -> (usize, usize, u64, u64, u64, u64, u64, u64, u64, u64) {
         if matches!(
             self.dependency_state,
             DependencyState::Ready | DependencyState::Complete
         ) {
-            return (0, 0, 0, 0, 0, 0);
+            return (0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
         let counts = self.initialize_name_dependencies();
         self.dependency_state = DependencyState::Ready;
         counts
     }
 
-    fn initialize_name_dependencies(&mut self) -> (usize, usize, u64, u64, u64, u64) {
+    fn initialize_name_dependencies(
+        &mut self,
+    ) -> (usize, usize, u64, u64, u64, u64, u64, u64, u64, u64) {
         // Name edges are conservative but cheap. They make the first semantic
         // edit incremental; affected bodies are replaced with exact edges by
         // `refresh_dependencies` below.
+        let clear_started = PhaseTimer::start();
         self.dependencies.clear();
         for state in self.files.values_mut() {
             state.body_dependencies.clear();
         }
+        let clear_micros = clear_started.micros();
+        let path_staging_started = PhaseTimer::start();
         let paths: Vec<_> = self.files.keys().cloned().collect();
+        let path_staging_micros = path_staging_started.micros();
         let mut body_names_micros = 0;
         let mut edge_build_micros = 0;
         let mut sort_dedup_micros = 0;
         let mut reverse_insert_micros = 0;
+        let mut state_insert_micros = 0;
         for path in paths {
             let phase_started = PhaseTimer::start();
             let Some(mut body_names) = self
@@ -2560,9 +2585,11 @@ impl WorkspaceIndex {
                         .insert(body_id);
                 }
                 reverse_insert_micros += phase_started.micros();
+                let phase_started = PhaseTimer::start();
                 if let Some(state) = self.files.get_mut(&path) {
                     state.body_dependencies.insert(body_id, dependencies);
                 }
+                state_insert_micros += phase_started.micros();
             }
             let phase_started = PhaseTimer::start();
             if let Some(state) = self.files.get_mut(&path) {
@@ -2570,6 +2597,7 @@ impl WorkspaceIndex {
             }
             body_names_micros += phase_started.micros();
         }
+        let phase_started = PhaseTimer::start();
         let prepared_bodies = self
             .files
             .values()
@@ -2581,6 +2609,7 @@ impl WorkspaceIndex {
             .flat_map(|state| state.body_dependencies.values())
             .map(Vec::len)
             .sum();
+        let count_micros = phase_started.micros();
         (
             prepared_bodies,
             prepared_edges,
@@ -2588,6 +2617,10 @@ impl WorkspaceIndex {
             edge_build_micros,
             sort_dedup_micros,
             reverse_insert_micros,
+            clear_micros,
+            path_staging_micros,
+            state_insert_micros,
+            count_micros,
         )
     }
 

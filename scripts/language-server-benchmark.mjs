@@ -592,6 +592,10 @@ const report = {
 		rustDependencySortDedupMs: rustMetrics.dependencySortDedupMilliseconds,
 		rustDependencyReverseInsertMs:
 			rustMetrics.dependencyReverseInsertMilliseconds,
+		rustDependencyClearMs: rustMetrics.dependencyClearMilliseconds,
+		rustDependencyPathStagingMs: rustMetrics.dependencyPathStagingMilliseconds,
+		rustDependencyStateInsertMs: rustMetrics.dependencyStateInsertMilliseconds,
+		rustDependencyCountMs: rustMetrics.dependencyCountMilliseconds,
 		rustInvalidationMs: rustMetrics.invalidationMilliseconds,
 		rustDependencyRefreshMs: rustMetrics.dependencyRefreshMilliseconds,
 		rustRefreshedBodies: rustMetrics.refreshedBodies,

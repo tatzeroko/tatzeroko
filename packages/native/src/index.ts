@@ -566,6 +566,10 @@ export type SemanticUpdateReport = {
 	readonly dependencyEdgeBuildMicros: number;
 	readonly dependencySortDedupMicros: number;
 	readonly dependencyReverseInsertMicros: number;
+	readonly dependencyClearMicros: number;
+	readonly dependencyPathStagingMicros: number;
+	readonly dependencyStateInsertMicros: number;
+	readonly dependencyCountMicros: number;
 	readonly invalidationMicros: number;
 	readonly dependencyRefreshMicros: number;
 	readonly refreshedBodies: number;

@@ -123,6 +123,12 @@ const rustSemanticStatus = ({
 			runtime?.dependencySortDedupMilliseconds ?? 0,
 		dependencyReverseInsertMilliseconds:
 			runtime?.dependencyReverseInsertMilliseconds ?? 0,
+		dependencyClearMilliseconds: runtime?.dependencyClearMilliseconds ?? 0,
+		dependencyPathStagingMilliseconds:
+			runtime?.dependencyPathStagingMilliseconds ?? 0,
+		dependencyStateInsertMilliseconds:
+			runtime?.dependencyStateInsertMilliseconds ?? 0,
+		dependencyCountMilliseconds: runtime?.dependencyCountMilliseconds ?? 0,
 		invalidationMilliseconds: runtime?.invalidationMilliseconds ?? 0,
 		dependencyRefreshMilliseconds: runtime?.dependencyRefreshMilliseconds ?? 0,
 		refreshedBodies: runtime?.refreshedBodies ?? 0,

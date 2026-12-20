@@ -1062,6 +1062,14 @@ pub struct JsUpdateReport {
     pub dependency_sort_dedup_micros: u32,
     /// Time spent inserting reverse postings.
     pub dependency_reverse_insert_micros: u32,
+    /// Time spent clearing prior dependency storage.
+    pub dependency_clear_micros: u32,
+    /// Time spent collecting file paths for preparation.
+    pub dependency_path_staging_micros: u32,
+    /// Time spent storing forward edges per body.
+    pub dependency_state_insert_micros: u32,
+    /// Time spent counting prepared bodies and edges.
+    pub dependency_count_micros: u32,
     /// Invalidation traversal duration in microseconds.
     pub invalidation_micros: u32,
     /// Dependency refresh duration in microseconds.
@@ -1800,6 +1808,10 @@ fn js_update_report(report: UpdateReport) -> JsUpdateReport {
         dependency_edge_build_micros: report.metrics.dependency_edge_build_micros as u32,
         dependency_sort_dedup_micros: report.metrics.dependency_sort_dedup_micros as u32,
         dependency_reverse_insert_micros: report.metrics.dependency_reverse_insert_micros as u32,
+        dependency_clear_micros: report.metrics.dependency_clear_micros as u32,
+        dependency_path_staging_micros: report.metrics.dependency_path_staging_micros as u32,
+        dependency_state_insert_micros: report.metrics.dependency_state_insert_micros as u32,
+        dependency_count_micros: report.metrics.dependency_count_micros as u32,
         invalidation_micros: report.metrics.invalidation_micros as u32,
         dependency_refresh_micros: report.metrics.dependency_refresh_micros as u32,
         refreshed_bodies: report.metrics.refreshed_bodies as u32,
