@@ -670,16 +670,17 @@ impl WorkspaceIndex {
             let (_facts, declarations) = lower_declarations_from_tree(&path, text, tree, utf16);
             declarations
         } else if width_changed {
-            rebase_declaration_positions(text, utf16, &previous_positions, delta)
-                .map(|positions| LoweredDeclarations {
-                    items: previous_items.clone(),
-                    positions,
-                })
-                .unwrap_or_else(|| {
+            rebase_declaration_positions(text, utf16, &previous_positions, delta).map_or_else(
+                || {
                     let (_facts, declarations) =
                         lower_declarations_from_tree(&path, text, tree, utf16);
                     declarations
-                })
+                },
+                |positions| LoweredDeclarations {
+                    items: previous_items.clone(),
+                    positions,
+                },
+            )
         } else {
             LoweredDeclarations {
                 items: previous_items.clone(),
@@ -2505,34 +2506,35 @@ impl WorkspaceIndex {
         for state in self.files.values_mut() {
             state.body_dependencies.clear();
         }
-        let bodies: Vec<_> = self
-            .files
-            .values()
-            .flat_map(|file| {
-                file.body_names.iter().filter_map(|(body_id, names)| {
-                    self.body_keys
-                        .get(body_id.0)
-                        .cloned()
-                        .map(|body| (*body_id, body, names.clone()))
-                })
-            })
-            .collect();
-        for (body_id, body, names) in bodies {
-            let mut dependencies = Vec::with_capacity(names.len() * 2);
-            for name_id in names {
-                dependencies.push(DependencyKey::Name(name_id));
-                dependencies.push(DependencyKey::Metadata(name_id));
+        let paths: Vec<_> = self.files.keys().cloned().collect();
+        for path in paths {
+            let Some(mut body_names) = self
+                .files
+                .get_mut(&path)
+                .map(|state| std::mem::take(&mut state.body_names))
+            else {
+                continue;
+            };
+            for (body_id, names) in body_names.drain() {
+                let mut dependencies = Vec::with_capacity(names.len() * 2);
+                for name_id in names {
+                    dependencies.push(DependencyKey::Name(name_id));
+                    dependencies.push(DependencyKey::Metadata(name_id));
+                }
+                dependencies.sort_unstable();
+                dependencies.dedup();
+                for dependency in &dependencies {
+                    self.dependencies
+                        .entry(dependency.clone())
+                        .or_default()
+                        .insert(body_id);
+                }
+                if let Some(state) = self.files.get_mut(&path) {
+                    state.body_dependencies.insert(body_id, dependencies);
+                }
             }
-            dependencies.sort_unstable();
-            dependencies.dedup();
-            for dependency in &dependencies {
-                self.dependencies
-                    .entry(dependency.clone())
-                    .or_default()
-                    .insert(body_id);
-            }
-            if let Some(state) = self.files.get_mut(&body.owner.file) {
-                state.body_dependencies.insert(body_id, dependencies);
+            if let Some(state) = self.files.get_mut(&path) {
+                state.body_names = body_names;
             }
         }
         let prepared_bodies = self

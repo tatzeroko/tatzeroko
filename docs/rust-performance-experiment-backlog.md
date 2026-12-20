@@ -306,6 +306,26 @@ semantic snapshots match, including UTF-16 position shifts. The benchmark
 workload was extended to measure this edit shape directly; the existing
 large-prefix edit is not a substitute for it.
 
+## Accepted experiment: remove dependency-preparation staging allocations
+
+`initialize_name_dependencies` now drains each file's already-deduplicated
+`body_names` directly, builds the same sorted/deduplicated forward edges and
+reverse postings, then restores the name map. It no longer creates a
+workspace-wide staging vector, clones every body name list, or clones each
+body key merely to recover its owning file.
+
+The NPSP five-trial native median moved from **16.45 ms to 13.73 ms** for
+dependency preparation, with semantic edit-to-query moving from **43.97 ms to
+39.17 ms** in the same benchmark family. Logical retained Rust capacity moved
+from **153.10 MiB to 150.58 MiB**. WASM retained capacity moved from
+**126.84 MiB to 125.59 MiB**; its internal Rust phase timers remain zero, as
+designed. Existing invalidation counts and all semantic-db fresh/incremental
+tests remain unchanged.
+
+This is a representation/allocation win without changing posting semantics.
+Compact posting-list replacement and Rayon construction remain separate
+experiments.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus
