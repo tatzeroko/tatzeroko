@@ -149,7 +149,9 @@ export const createWorkspaceService = (
 				file,
 				text,
 				offset,
-				storedSoqlPlace(context, file, version, offset),
+				state.rustSemantic?.workspace
+					? undefined
+					: storedSoqlPlace(context, file, version, offset),
 			),
 		references: (file, text, offset, version, read) =>
 			references(
@@ -157,7 +159,9 @@ export const createWorkspaceService = (
 				file,
 				text,
 				offset,
-				storedSoqlPlace(context, file, version, offset),
+				state.rustSemantic?.workspace
+					? undefined
+					: storedSoqlPlace(context, file, version, offset),
 				read,
 			),
 		templateCompletion: (file, text, offset) =>
@@ -168,7 +172,9 @@ export const createWorkspaceService = (
 				file,
 				text,
 				offset,
-				storedPositionSyntax(context, file, version, offset),
+				state.rustSemantic?.workspace
+					? undefined
+					: storedPositionSyntax(context, file, version, offset),
 			),
 		signatureHelp: (file, text, offset, version) =>
 			signatureHelp(
@@ -176,7 +182,9 @@ export const createWorkspaceService = (
 				file,
 				text,
 				offset,
-				storedPositionSyntax(context, file, version, offset),
+				state.rustSemantic?.workspace
+					? undefined
+					: storedPositionSyntax(context, file, version, offset),
 			),
 		apexHover: (file, text, offset, version) =>
 			apexHover(
@@ -184,7 +192,9 @@ export const createWorkspaceService = (
 				file,
 				text,
 				offset,
-				storedSoqlPlace(context, file, version, offset),
+				state.rustSemantic?.workspace
+					? undefined
+					: storedSoqlPlace(context, file, version, offset),
 			),
 		templateHover: (file, text, offset) =>
 			templateHover(context, file, text, offset),

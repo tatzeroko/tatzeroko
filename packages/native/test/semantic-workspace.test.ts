@@ -667,6 +667,46 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("does not retain signatures across malformed edits", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Damaged.cls";
+		const complete =
+			"class Damaged { void work(Integer value) {} void run() { work(1); } }";
+		const malformed =
+			"class Damaged { void work(Integer value) {} void run() { work(1; ";
+		const completeOffset = complete.indexOf("work(1") + "work(".length;
+		const malformedOffset = malformed.indexOf("work(1") + "work(".length;
+		try {
+			workspace.updateFile(path, complete);
+			expect(
+				workspace.signatureHelp(path, complete, completeOffset)?.signatures,
+			).toHaveLength(1);
+
+			workspace.updateFile(path, malformed);
+			expect(workspace.signatureHelp(path, malformed, malformedOffset)).toBe(
+				undefined,
+			);
+
+			const fresh = backend.createSemanticWorkspace("/workspace");
+			try {
+				fresh.updateFile(path, malformed);
+				expect(
+					fresh.signatureHelp(path, malformed, malformedOffset),
+				).toBeUndefined();
+			} finally {
+				fresh.dispose();
+			}
+
+			workspace.updateFile(path, complete);
+			expect(
+				workspace.signatureHelp(path, complete, completeOffset)?.signatures,
+			).toHaveLength(1);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("provides constructor signatures from field initializers", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
@@ -822,6 +862,99 @@ describe.each<BackendKind>([
 			workspace.removeMetadataObject("User");
 			expect(workspace.inferExpressionType(path, fieldUse)).toBeUndefined();
 			expect(workspace.definitionAt(path, fieldUse)).toBeUndefined();
+		} finally {
+			workspace.dispose();
+		}
+	});
+
+	it("keeps polymorphic SOQL relationship paths unresolved", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const polymorphicPath = {
+			kind: "field" as const,
+			object: "Task",
+			path: ["What", "Name"],
+			segment: 1,
+		};
+		try {
+			workspace.updateMetadataObject({
+				name: "Task",
+				fields: [
+					{
+						name: "WhatId",
+						metadataType: "Lookup",
+						referenceTo: ["Account", "Opportunity"],
+						relationshipName: "What",
+						file: "/workspace/objects/Task/fields/WhatId.xml",
+						offset: 10,
+					},
+				],
+			});
+			workspace.updateMetadataObject({
+				name: "Account",
+				fields: [
+					{
+						name: "OwnerId",
+						metadataType: "Lookup",
+						referenceTo: ["User"],
+						relationshipName: "Owner",
+						file: "/workspace/objects/Account/fields/OwnerId.xml",
+						offset: 20,
+					},
+				],
+			});
+			workspace.updateMetadataObject({
+				name: "User",
+				fields: [
+					{
+						name: "Name",
+						metadataType: "Text",
+						apexType: "String",
+						referenceTo: [],
+						file: "/workspace/objects/User/fields/Name.xml",
+						offset: 30,
+					},
+				],
+			});
+
+			expect(workspace.resolveSoqlPlace(polymorphicPath)).toBeUndefined();
+			const source =
+				"class Query { void run() { [SELECT What.Na FROM Task]; } }";
+			workspace.updateFile("/workspace/classes/Query.cls", source);
+			const completion = workspace.completionAt(
+				"/workspace/classes/Query.cls",
+				source,
+				source.indexOf("What.Na") + "What.Na".length,
+			);
+			expect(completion?.items).toEqual([]);
+			expect(
+				workspace.resolveSoqlPlace({
+					kind: "field",
+					object: "Task",
+					path: ["What"],
+					segment: 0,
+				}),
+			).toEqual({
+				definition: {
+					file: "/workspace/objects/Task/fields/WhatId.xml",
+					offset: 10,
+				},
+				hover: "`Task.WhatId`: Lookup",
+			});
+			expect(
+				workspace.resolveSoqlPlace({
+					kind: "field",
+					object: "Account",
+					path: ["Owner", "Name"],
+					segment: 1,
+				}),
+			).toEqual({
+				definition: {
+					file: "/workspace/objects/User/fields/Name.xml",
+					offset: 30,
+				},
+				hover: "`User.Name`: Text",
+			});
 		} finally {
 			workspace.dispose();
 		}

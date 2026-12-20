@@ -86,7 +86,6 @@ pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Op
             | "isnotempty"
             | "isnumeric"
             | "iswhitespace"
-            | "starts with"
             | "startswith"
             | "startswithignorecase",
             0..=2,
@@ -168,9 +167,42 @@ pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Op
         ("decimal", "setscale" | "striptrailingzeros" | "divide", 1..=2) => "Decimal",
         ("blob", "size", 0) => "Integer",
         ("blob", "tostring" | "topdf", 0) => "String",
+        ("sobjectfield", "getdescribe", 0) => "Schema.DescribeFieldResult",
         _ => return None,
     };
     Some(TypeRef {
         written: written.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::call_type;
+
+    #[test]
+    fn resolves_curated_platform_returns_case_insensitively() {
+        assert_eq!(
+            call_type("System", "getCpuTime", 0).map(|value| value.written),
+            Some("Integer".to_owned())
+        );
+        assert_eq!(
+            call_type("Schema.SObjectField", "getDescribe", 0).map(|value| value.written),
+            Some("Schema.DescribeFieldResult".to_owned())
+        );
+        assert_eq!(
+            call_type("String", "startsWith", 1).map(|value| value.written),
+            Some("Boolean".to_owned())
+        );
+        assert_eq!(
+            call_type("DateTime", "date", 0).map(|value| value.written),
+            Some("Date".to_owned())
+        );
+    }
+
+    #[test]
+    fn rejects_curated_platform_calls_with_wrong_arity() {
+        assert_eq!(call_type("String", "length", 1), None);
+        assert_eq!(call_type("Integer", "format", 1), None);
+        assert_eq!(call_type("DateTime", "hour", 1), None);
+    }
 }

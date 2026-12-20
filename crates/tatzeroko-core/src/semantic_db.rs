@@ -3740,6 +3740,42 @@ mod tests {
     }
 
     #[test]
+    fn malformed_call_updates_do_not_retain_stale_signature_help() {
+        let file = "/consumer/app/Damaged.cls";
+        let complete = "class Damaged { void work(Integer value) {} void run() { work(1); } }";
+        let malformed = "class Damaged { void work(Integer value) {} void run() { work(1; ";
+        let offset = malformed.find("work(1").unwrap() as u32 + "work(".len() as u32;
+        let mut incremental = WorkspaceIndex::from_files(layout(), [(file, complete)]);
+
+        assert!(
+            incremental
+                .signature_help_at(
+                    file,
+                    complete,
+                    complete.find("work(1").unwrap() as u32 + "work(".len() as u32,
+                )
+                .is_some()
+        );
+
+        incremental.update_file(file, malformed);
+        assert_eq!(incremental.signature_help_at(file, malformed, offset), None);
+
+        let fresh = WorkspaceIndex::from_files(layout(), [(file, malformed)]);
+        assert_eq!(fresh.signature_help_at(file, malformed, offset), None);
+
+        incremental.update_file(file, complete);
+        assert!(
+            incremental
+                .signature_help_at(
+                    file,
+                    complete,
+                    complete.find("work(1").unwrap() as u32 + "work(".len() as u32,
+                )
+                .is_some()
+        );
+    }
+
+    #[test]
     fn initial_parallel_indexing_is_deterministic_after_serial_merge() {
         let files = [
             (
@@ -5684,6 +5720,97 @@ mod tests {
             })
             .unwrap();
         assert!(relationship.hover.unwrap().contains("Contact"));
+    }
+
+    #[test]
+    fn polymorphic_soql_paths_remain_unresolved_without_a_unique_target() {
+        let mut index = WorkspaceIndex::new(layout());
+        for (name, fields) in [
+            (
+                "Task",
+                vec![MetadataField {
+                    name: "WhatId".to_owned(),
+                    metadata_type: Some("Lookup".to_owned()),
+                    apex_type: None,
+                    reference_to: vec!["Account".to_owned(), "Opportunity".to_owned()],
+                    relationship_name: Some("What".to_owned()),
+                    file: "/schema/Task/WhatId.xml".to_owned(),
+                    offset: 10,
+                }],
+            ),
+            (
+                "Account",
+                vec![MetadataField {
+                    name: "OwnerId".to_owned(),
+                    metadata_type: Some("Lookup".to_owned()),
+                    apex_type: None,
+                    reference_to: vec!["User".to_owned()],
+                    relationship_name: Some("Owner".to_owned()),
+                    file: "/schema/Account/OwnerId.xml".to_owned(),
+                    offset: 20,
+                }],
+            ),
+            (
+                "User",
+                vec![MetadataField {
+                    name: "Name".to_owned(),
+                    metadata_type: Some("Text".to_owned()),
+                    apex_type: Some("String".to_owned()),
+                    reference_to: Vec::new(),
+                    relationship_name: None,
+                    file: "/schema/User/Name.xml".to_owned(),
+                    offset: 30,
+                }],
+            ),
+        ] {
+            index.update_metadata_object(MetadataObject {
+                name: name.to_owned(),
+                file: None,
+                offset: None,
+                fields,
+                child_relationships: Vec::new(),
+            });
+        }
+
+        assert!(
+            index
+                .resolve_soql_place(&SoqlPlace::Field {
+                    object: "Task".to_owned(),
+                    path: vec!["What".to_owned(), "Name".to_owned()],
+                    segment: 1,
+                    parent: None,
+                })
+                .is_none()
+        );
+        assert!(
+            index
+                .resolve_soql_place(&SoqlPlace::Field {
+                    object: "Task".to_owned(),
+                    path: vec!["What".to_owned()],
+                    segment: 0,
+                    parent: None,
+                })
+                .is_some()
+        );
+        assert!(
+            index
+                .resolve_soql_place(&SoqlPlace::Field {
+                    object: "Account".to_owned(),
+                    path: vec!["Owner".to_owned(), "Name".to_owned()],
+                    segment: 1,
+                    parent: None,
+                })
+                .is_some()
+        );
+        let completion = index.completion_at(
+            "/workspace/Query.cls",
+            "class Query { void run() { [SELECT What.Na FROM Task]; } }",
+            "class Query { void run() { [SELECT What.Na FROM Task]; } }"
+                .find("What.Na")
+                .unwrap() as u32
+                + "What.Na".len() as u32,
+        );
+        assert!(completion.is_some_and(|completion| completion.items.is_empty()));
     }
 
     #[test]
