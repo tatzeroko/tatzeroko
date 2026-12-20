@@ -379,6 +379,16 @@ struct JsDependencyStats {
     edges: u32,
     reverse_entries: u32,
     memory_bytes: usize,
+    body_name_vectors: usize,
+    body_name_items: usize,
+    body_name_capacity: usize,
+    body_name_min: usize,
+    body_name_max: usize,
+    body_dependency_vectors: usize,
+    body_dependency_items: usize,
+    body_dependency_capacity: usize,
+    body_dependency_min: usize,
+    body_dependency_max: usize,
 }
 
 #[derive(Deserialize)]
@@ -1417,6 +1427,16 @@ impl SemanticWorkspace {
             edges: stats.edges as u32,
             reverse_entries: stats.reverse_entries as u32,
             memory_bytes: stats.memory_bytes,
+            body_name_vectors: stats.body_name_vectors,
+            body_name_items: stats.body_name_items,
+            body_name_capacity: stats.body_name_capacity,
+            body_name_min: stats.body_name_min,
+            body_name_max: stats.body_name_max,
+            body_dependency_vectors: stats.body_dependency_vectors,
+            body_dependency_items: stats.body_dependency_items,
+            body_dependency_capacity: stats.body_dependency_capacity,
+            body_dependency_min: stats.body_dependency_min,
+            body_dependency_max: stats.body_dependency_max,
         })
         .map_err(|error| JsError::new(&error.to_string()))
     }

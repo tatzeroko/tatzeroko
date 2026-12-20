@@ -1158,6 +1158,26 @@ pub struct JsDependencyStats {
     pub reverse_entries: u32,
     /// Estimated retained graph capacity.
     pub memory_bytes: f64,
+    /// Number of retained body-name vectors.
+    pub body_name_vectors: u32,
+    /// Total entries in retained body-name vectors.
+    pub body_name_items: u32,
+    /// Retained capacity of body-name vectors.
+    pub body_name_capacity: f64,
+    /// Smallest retained body-name vector length.
+    pub body_name_min: u32,
+    /// Largest retained body-name vector length.
+    pub body_name_max: u32,
+    /// Number of retained body-dependency vectors.
+    pub body_dependency_vectors: u32,
+    /// Total entries in retained body-dependency vectors.
+    pub body_dependency_items: u32,
+    /// Retained capacity of body-dependency vectors.
+    pub body_dependency_capacity: f64,
+    /// Smallest retained body-dependency vector length.
+    pub body_dependency_min: u32,
+    /// Largest retained body-dependency vector length.
+    pub body_dependency_max: u32,
 }
 
 /// Retained Rust-owned capacity attributed by semantic subsystem.
@@ -1469,6 +1489,16 @@ impl SemanticWorkspace {
             edges: stats.edges as u32,
             reverse_entries: stats.reverse_entries as u32,
             memory_bytes: stats.memory_bytes as f64,
+            body_name_vectors: stats.body_name_vectors as u32,
+            body_name_items: stats.body_name_items as u32,
+            body_name_capacity: stats.body_name_capacity as f64,
+            body_name_min: stats.body_name_min as u32,
+            body_name_max: stats.body_name_max as u32,
+            body_dependency_vectors: stats.body_dependency_vectors as u32,
+            body_dependency_items: stats.body_dependency_items as u32,
+            body_dependency_capacity: stats.body_dependency_capacity as f64,
+            body_dependency_min: stats.body_dependency_min as u32,
+            body_dependency_max: stats.body_dependency_max as u32,
         }
     }
 

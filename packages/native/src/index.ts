@@ -595,6 +595,16 @@ export type DependencyStats = {
 	readonly edges: number;
 	readonly reverseEntries: number;
 	readonly memoryBytes: number;
+	readonly bodyNameVectors: number;
+	readonly bodyNameItems: number;
+	readonly bodyNameCapacity: number;
+	readonly bodyNameMin: number;
+	readonly bodyNameMax: number;
+	readonly bodyDependencyVectors: number;
+	readonly bodyDependencyItems: number;
+	readonly bodyDependencyCapacity: number;
+	readonly bodyDependencyMin: number;
+	readonly bodyDependencyMax: number;
 };
 
 /** Retained Rust-owned capacity attributed by semantic subsystem. */

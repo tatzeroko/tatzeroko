@@ -362,7 +362,7 @@ regressive.
 | ID | Experiment | Concrete prototype | Current decision |
 |---|---|---|---|
 | E1 | Arena allocation | Measure transient allocation counts/bytes around lowering and dependency preparation; only then try a scoped scratch arena that never owns retained `BodyHir`. | Queued behind allocation evidence; workspace-lifetime arenas are out of scope because files must be removable. |
-| E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Next storage prototype after current phase attribution. |
+| E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Measurement completed below; inline storage is not yet justified without percentile buckets. |
 | E3 | Parallel file indexing | Under the native `parallel` feature, lower initially indexed files with Rayon, collect in input order, and merge into `WorkspaceIndex` serially. WASM remains serial. | Accepted below; deterministic IDs/snapshots and cold-index improvement passed. |
 | E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Rejected below: lowering improved, but integrated cold-index gain stayed below the gate. |
 | E5 | Cache-friendly graph storage | Compare exact sorted postings against the current `HashSet` without changing invalidation membership or lifecycle semantics. | Queued; current residual attribution does not yet prove a graph redesign wins. |
@@ -449,6 +449,25 @@ The native compiler experiment is therefore **neutral/rejected**. No compiler
 flags changed in production. A matching WASM variant matrix and PGO remain
 blocked until the repository has a pinned, reproducible profile workflow;
 native results cannot be generalized to WASM.
+
+### E2 evidence: retained per-body vector sizes
+
+The native and WASM `dependencyStats()` projections now report vector counts,
+item totals, retained capacities, and extrema. A direct initial-index
+measurement was followed by one semantic edit to force dependency preparation.
+The source corpus and backend produced identical vector counts and lengths.
+
+| Corpus | Backend | Body-name vectors | Name items / capacity | Name min–max | Dependency vectors | Dependency items / capacity | Dependency min–max |
+|---|---|---:|---:|---:|---:|---:|---:|
+| NPSP | native/WASM | 14,760 | 225,511 / 318,844 | 0–219 | 14,761 | 450,767 / 452,328 | 0–438 |
+| NebulaLogger | native/WASM | 3,146 | 63,777 / 95,500 | 0–194 | 3,147 | 127,554 / 127,554 | 0–388 |
+
+Average body-name vectors contain **15.3/20.3** entries and retain
+**21.6/30.4** slots on NPSP/NebulaLogger. Prepared dependency vectors average
+**30.5/40.5** entries and retain **30.6/40.5** slots. The broad maxima and the
+lack of percentile buckets do not justify choosing an inline bound yet; the
+next E2 step is to add bucketed percentiles before changing the representation.
+No storage representation was changed in this measurement phase.
 
 ## Completed experiment: compact resolved type dependency keys
 

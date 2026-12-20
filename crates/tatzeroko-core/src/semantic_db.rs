@@ -405,6 +405,26 @@ pub struct DependencyStats {
     pub reverse_entries: usize,
     /// Estimated retained capacity for the graph.
     pub memory_bytes: usize,
+    /// Number of retained body-name vectors.
+    pub body_name_vectors: usize,
+    /// Total entries in retained body-name vectors.
+    pub body_name_items: usize,
+    /// Retained capacity of body-name vectors.
+    pub body_name_capacity: usize,
+    /// Smallest retained body-name vector length.
+    pub body_name_min: usize,
+    /// Largest retained body-name vector length.
+    pub body_name_max: usize,
+    /// Number of retained body-dependency vectors.
+    pub body_dependency_vectors: usize,
+    /// Total entries in retained body-dependency vectors.
+    pub body_dependency_items: usize,
+    /// Retained capacity of body-dependency vectors.
+    pub body_dependency_capacity: usize,
+    /// Smallest retained body-dependency vector length.
+    pub body_dependency_min: usize,
+    /// Largest retained body-dependency vector length.
+    pub body_dependency_max: usize,
 }
 
 #[derive(Debug, Default)]
@@ -1964,6 +1984,23 @@ impl WorkspaceIndex {
     /// Returns graph sizes without exposing dependency identity internals.
     #[must_use]
     pub fn dependency_stats(&self) -> DependencyStats {
+        let (body_name_vectors, body_name_items, body_name_capacity, body_name_min, body_name_max) =
+            vector_summary(
+                self.files
+                    .values()
+                    .flat_map(|file| file.body_names.values()),
+            );
+        let (
+            body_dependency_vectors,
+            body_dependency_items,
+            body_dependency_capacity,
+            body_dependency_min,
+            body_dependency_max,
+        ) = vector_summary(
+            self.files
+                .values()
+                .flat_map(|file| file.body_dependencies.values()),
+        );
         DependencyStats {
             bodies: self
                 .files
@@ -1978,6 +2015,16 @@ impl WorkspaceIndex {
                 .sum(),
             reverse_entries: self.dependencies.values().map(HashSet::len).sum(),
             memory_bytes: dependency_capacity(self),
+            body_name_vectors,
+            body_name_items,
+            body_name_capacity,
+            body_name_min,
+            body_name_max,
+            body_dependency_vectors,
+            body_dependency_items,
+            body_dependency_capacity,
+            body_dependency_min,
+            body_dependency_max,
         }
     }
 
@@ -3294,6 +3341,28 @@ fn index_capacity(index: &WorkspaceIndex) -> usize {
                 .sum::<usize>();
     }
     bytes
+}
+
+fn vector_summary<'a, T>(
+    vectors: impl Iterator<Item = &'a Vec<T>>,
+) -> (usize, usize, usize, usize, usize)
+where
+    T: 'a,
+{
+    let mut count = 0;
+    let mut items = 0;
+    let mut capacity = 0;
+    let mut min = usize::MAX;
+    let mut max = 0;
+    for vector in vectors {
+        count += 1;
+        items += vector.len();
+        capacity += vector.capacity();
+        min = min.min(vector.len());
+        max = max.max(vector.len());
+    }
+    let min = if count == 0 { 0 } else { min };
+    (count, items, capacity, min, max)
 }
 
 fn dependency_capacity(index: &WorkspaceIndex) -> usize {
