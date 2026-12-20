@@ -597,13 +597,16 @@ impl WorkspaceIndex {
         &mut self,
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Vec<(String, Facts)> {
+        let files: Vec<_> = files
+            .into_iter()
+            .map(|(path, text)| (normalize_path(path), text))
+            .collect();
         let mut indexed_facts = Vec::new();
         if matches!(
             self.dependency_state,
             DependencyState::Ready | DependencyState::Partial | DependencyState::Complete
         ) {
             for (path, text) in files {
-                let path = normalize_path(path);
                 let (facts, lowered) = lower_file_with_facts(&path, text);
                 indexed_facts.push((path.clone(), facts));
                 self.replace_file(&path, Some(lowered));
@@ -611,9 +614,28 @@ impl WorkspaceIndex {
             return indexed_facts;
         }
 
-        for (path, text) in files {
-            let path = normalize_path(path);
-            let (facts, lowered) = lower_file_with_facts(&path, text);
+        #[cfg(feature = "parallel")]
+        let lowered_files: Vec<_> = {
+            use rayon::prelude::*;
+
+            files
+                .par_iter()
+                .map(|(path, text)| {
+                    let (facts, lowered) = lower_file_with_facts(path, text);
+                    (path.clone(), facts, lowered)
+                })
+                .collect()
+        };
+        #[cfg(not(feature = "parallel"))]
+        let lowered_files: Vec<_> = files
+            .into_iter()
+            .map(|(path, text)| {
+                let (facts, lowered) = lower_file_with_facts(&path, text);
+                (path, facts, lowered)
+            })
+            .collect();
+
+        for (path, facts, lowered) in lowered_files {
             indexed_facts.push((path.clone(), facts));
             if let Some(old) = self.files.remove(&path) {
                 self.remove_file_state(&old);
@@ -3596,6 +3618,20 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn initial_parallel_indexing_is_deterministic_after_serial_merge() {
+        let files = [
+            ("/consumer/app/Client.cls", "class Client { void run() { Shared.make(); } }"),
+            ("/provider/core/Shared.cls", "class Shared { static void make() {} }"),
+            ("/consumer/app/Other.cls", "class Other { void run() { Integer value = 1; } }"),
+        ];
+        let first = WorkspaceIndex::from_files(layout(), files.iter().copied());
+        let second = WorkspaceIndex::from_files(layout(), files.iter().copied());
+
+        assert_eq!(first.snapshot(), second.snapshot());
+        assert_eq!(first.dependency_stats(), second.dependency_stats());
     }
 
     #[test]

@@ -363,7 +363,7 @@ regressive.
 |---|---|---|---|
 | E1 | Arena allocation | Measure transient allocation counts/bytes around lowering and dependency preparation; only then try a scoped scratch arena that never owns retained `BodyHir`. | Queued behind allocation evidence; workspace-lifetime arenas are out of scope because files must be removable. |
 | E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Next storage prototype after current phase attribution. |
-| E3 | Parallel file indexing | Under the native `parallel` feature, lower initially indexed files with Rayon, collect in input order, and merge into `WorkspaceIndex` serially. WASM remains serial. | Next concurrency prototype; acceptance requires deterministic IDs/snapshots and cold-index improvement. |
+| E3 | Parallel file indexing | Under the native `parallel` feature, lower initially indexed files with Rayon, collect in input order, and merge into `WorkspaceIndex` serially. WASM remains serial. | Accepted below; deterministic IDs/snapshots and cold-index improvement passed. |
 | E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Designed; evaluate independently if file-level skew hides the benefit. |
 | E5 | Cache-friendly graph storage | Compare exact sorted postings against the current `HashSet` without changing invalidation membership or lifecycle semantics. | Queued; current residual attribution does not yet prove a graph redesign wins. |
 | E6 | Temporary buffer reuse | Reuse expression/statement traversal stacks per lowering invocation while keeping returned HIR vectors owned. | Rejected: native gains were below threshold and WASM regressed. |
@@ -384,6 +384,32 @@ semantic tests. Five-trial integrated medians were:
 
 Retained capacity and semantic snapshots were unchanged. The prototype was
 removed rather than retained for architectural reasons.
+
+### E3 evidence: deterministic native file lowering
+
+The native `parallel` feature now lowers deferred initial-index files with
+Rayon, collects results in input order, and performs all interner, ID, index
+and dependency-state mutation serially. The WASM build does not enable the
+feature and remains the serial control.
+
+Against the same instrumented serial baseline, five-trial medians were:
+
+| Corpus/backend | Cold index before | Cold index after | Peak RSS before | Peak RSS after |
+|---|---:|---:|---:|---:|
+| NPSP native | 546 ms | 424 ms | 470.6 MiB | 477.2 MiB |
+| NebulaLogger native | 162 ms | 142 ms | 203.8 MiB | 210.1 MiB |
+
+The native improvements are approximately **22%** and **12%**. RSS increases
+were approximately **1.4%** and **3.1%**, below the 5% gate. Semantic
+edit-to-query remained within the baseline range: NPSP **40.28→40.38 ms** and
+NebulaLogger **25.62→25.66 ms**. The WASM serial control remained
+non-regressive within its high variance.
+
+Repeated parallel builds have identical semantic snapshots and dependency
+statistics after the serial merge. The dedicated determinism test passes with
+the `parallel` feature, all 184 Rust unit tests pass with it, and the native
+conformance suite passes. This is retained as a cold-index-only optimization;
+incremental replacement paths are unchanged.
 
 ## Completed experiment: compact resolved type dependency keys
 
