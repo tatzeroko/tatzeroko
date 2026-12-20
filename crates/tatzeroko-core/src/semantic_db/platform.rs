@@ -42,10 +42,17 @@ pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Op
         ("encodingutil", "base64encode" | "urlencode", 1..=2) => "String",
         ("encodingutil", "base64decode", 1) => "Blob",
         ("id", "valueof", 1) => "Id",
+        ("id", "to15", 0) => "String",
         ("integer", "valueof", 1) => "Integer",
+        ("integer", "format", 0) => "String",
         ("long", "valueof", 1) => "Long",
+        ("long", "intvalue", 0) => "Integer",
+        ("long", "format", 0) => "String",
         ("double", "valueof", 1) => "Double",
+        ("double", "intvalue", 0) => "Integer",
+        ("double", "format", 0) => "String",
         ("decimal", "valueof", 1) => "Decimal",
+        ("decimal", "scale" | "precision", 0) => "Integer",
         ("date", "today", 0) => "Date",
         ("date", "newinstance" | "valueof" | "parse", 1..=3) => "Date",
         ("datetime", "now", 0) => "Datetime",
@@ -105,6 +112,27 @@ pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Op
             | "uncapitalize",
             0..=3,
         ) => "String",
+        (
+            "string",
+            "abbreviate" | "center" | "deletewhitespace" | "difference" | "escapecsv"
+            | "escapehtml4" | "escapejava" | "escapesinglequotes" | "escapexml" | "join"
+            | "leftpad" | "mid" | "normalizespace" | "remove" | "removeend" | "removestart"
+            | "repeat" | "reverse" | "rightpad" | "striphtmltags" | "swapcase" | "unescapehtml4",
+            0..=3,
+        ) => "String",
+        (
+            "string",
+            "charat"
+            | "codepointat"
+            | "compareto"
+            | "countmatches"
+            | "getlevenshteindistance"
+            | "hashcode"
+            | "indexof"
+            | "indexofignorecase"
+            | "lastindexof",
+            0..=3,
+        ) => "Integer",
         ("string", "split" | "splitbycharactertype", 0..=2) => "List<String>",
         ("date", "adddays" | "addmonths" | "addyears" | "tostartofmonth" | "tostartofweek", 1) => {
             "Date"
@@ -125,6 +153,12 @@ pub(super) fn call_type(receiver: &str, name: &str, argument_count: usize) -> Op
         ("datetime", "date" | "dategmt", 0) => "Date",
         ("datetime", "time" | "timegmt", 0) => "Time",
         ("datetime", "gettime", 0) => "Long",
+        (
+            "datetime",
+            "day" | "daygmt" | "hour" | "hourgmt" | "minute" | "minutegmt" | "month" | "monthgmt"
+            | "second" | "millisecond" | "year" | "yeargmt",
+            0,
+        ) => "Integer",
         ("datetime", "format" | "formatgmt" | "formatlong", 0..=1) => "String",
         ("datetime", "issameday", 1) => "Boolean",
         ("decimal", "intvalue", 0) => "Integer",

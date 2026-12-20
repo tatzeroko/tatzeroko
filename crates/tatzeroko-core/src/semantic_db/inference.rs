@@ -2112,6 +2112,47 @@ mod overload_tests {
     }
 
     #[test]
+    fn platform_conversion_and_string_calls_propagate_types() {
+        let file = "/workspace/PlatformConversions.cls";
+        let source = "class PlatformConversions { String integerText(Integer value) { return value.format(); } String longText(Long value) { return value.format(); } String doubleText(Double value) { return value.format(); } Integer decimalScale(Decimal value) { return value.scale(); } String shortId(Id value) { return value.to15(); } String escaped(String value) { return value.escapeHtml4(); } Integer character(String value) { return value.charAt(0); } Integer hour(Datetime value) { return value.hour(); } }";
+        let mut index = WorkspaceIndex::new(WorkspaceLayout {
+            projects: vec![ProjectSpec {
+                root: "/workspace".to_owned(),
+                ..ProjectSpec::default()
+            }],
+        });
+        index.update_file(file, source);
+
+        for (method, spelling, expected) in [
+            ("integerText", "value.format", "String"),
+            ("longText", "value.format", "String"),
+            ("doubleText", "value.format", "String"),
+            ("decimalScale", "value.scale", "Integer"),
+            ("shortId", "value.to15", "String"),
+            ("escaped", "value.escapeHtml4", "String"),
+            ("character", "value.charAt", "Integer"),
+            ("hour", "value.hour", "Integer"),
+        ] {
+            let body = index
+                .body_keys()
+                .into_iter()
+                .find(|body| body.name == method)
+                .unwrap();
+            let method_source = source
+                .find(&format!("{method}("))
+                .and_then(|start| source[start..].find(spelling).map(|offset| start + offset))
+                .unwrap();
+            assert_eq!(
+                index.infer_expression_type(&body, method_source as u32),
+                Some(TypeRef {
+                    written: expected.to_owned(),
+                }),
+                "{method} should retain its platform return type"
+            );
+        }
+    }
+
+    #[test]
     fn explicit_casts_preserve_qualified_source_type_names() {
         let file = "/workspace/Casts.cls";
         let source = "class Outer { interface Inner {} } class Casts { Outer.Inner cast(Object value) { return (Outer.Inner) value; } }";
