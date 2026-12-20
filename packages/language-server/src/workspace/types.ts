@@ -168,6 +168,10 @@ export type ServiceStatus = IndexState & {
 		readonly dependencyPrepareMilliseconds: number;
 		readonly dependencyPreparedBodies: number;
 		readonly dependencyPreparedEdges: number;
+		readonly dependencyBodyNamesMilliseconds: number;
+		readonly dependencyEdgeBuildMilliseconds: number;
+		readonly dependencySortDedupMilliseconds: number;
+		readonly dependencyReverseInsertMilliseconds: number;
 		readonly invalidationMilliseconds: number;
 		readonly dependencyRefreshMilliseconds: number;
 		readonly refreshedBodies: number;
@@ -375,6 +379,10 @@ export type WorkspaceState = {
 		dependencyPrepareMilliseconds: number;
 		dependencyPreparedBodies: number;
 		dependencyPreparedEdges: number;
+		dependencyBodyNamesMilliseconds: number;
+		dependencyEdgeBuildMilliseconds: number;
+		dependencySortDedupMilliseconds: number;
+		dependencyReverseInsertMilliseconds: number;
 		invalidationMilliseconds: number;
 		dependencyRefreshMilliseconds: number;
 		refreshedBodies: number;

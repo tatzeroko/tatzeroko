@@ -326,6 +326,20 @@ This is a representation/allocation win without changing posting semantics.
 Compact posting-list replacement and Rayon construction remain separate
 experiments.
 
+## Dependency preparation phase attribution
+
+The update report now attributes dependency preparation to body-name map
+take/restore, edge construction, per-body sort/deduplication, and reverse
+posting insertion. A fresh five-trial NPSP native run reported medians of
+**0 ms**, **0.266 ms**, **0.263 ms**, and **3.851 ms** for those phases,
+respectively, against **14.579 ms** total preparation. The first phase is
+below the microsecond timer resolution at this corpus size; WASM intentionally
+reports zero for Rust timers. Reverse insertion is the largest named phase,
+but it is only about one quarter of total preparation, so replacing the
+posting representation is not yet justified without attributing the remaining
+clear/setup work and proving an exact-refresh design. No postings or Rayon
+change was retained from this measurement.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus

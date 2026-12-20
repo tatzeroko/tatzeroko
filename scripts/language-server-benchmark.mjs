@@ -587,6 +587,11 @@ const report = {
 		rustDocumentStoreMs: rustMetrics.documentStoreMilliseconds,
 		rustLoweringMs: rustMetrics.loweringMilliseconds,
 		rustDependencyPrepareMs: rustMetrics.dependencyPrepareMilliseconds,
+		rustDependencyBodyNamesMs: rustMetrics.dependencyBodyNamesMilliseconds,
+		rustDependencyEdgeBuildMs: rustMetrics.dependencyEdgeBuildMilliseconds,
+		rustDependencySortDedupMs: rustMetrics.dependencySortDedupMilliseconds,
+		rustDependencyReverseInsertMs:
+			rustMetrics.dependencyReverseInsertMilliseconds,
 		rustInvalidationMs: rustMetrics.invalidationMilliseconds,
 		rustDependencyRefreshMs: rustMetrics.dependencyRefreshMilliseconds,
 		rustRefreshedBodies: rustMetrics.refreshedBodies,

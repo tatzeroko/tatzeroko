@@ -115,6 +115,14 @@ const rustSemanticStatus = ({
 		dependencyPrepareMilliseconds: runtime?.dependencyPrepareMilliseconds ?? 0,
 		dependencyPreparedBodies: runtime?.dependencyPreparedBodies ?? 0,
 		dependencyPreparedEdges: runtime?.dependencyPreparedEdges ?? 0,
+		dependencyBodyNamesMilliseconds:
+			runtime?.dependencyBodyNamesMilliseconds ?? 0,
+		dependencyEdgeBuildMilliseconds:
+			runtime?.dependencyEdgeBuildMilliseconds ?? 0,
+		dependencySortDedupMilliseconds:
+			runtime?.dependencySortDedupMilliseconds ?? 0,
+		dependencyReverseInsertMilliseconds:
+			runtime?.dependencyReverseInsertMilliseconds ?? 0,
 		invalidationMilliseconds: runtime?.invalidationMilliseconds ?? 0,
 		dependencyRefreshMilliseconds: runtime?.dependencyRefreshMilliseconds ?? 0,
 		refreshedBodies: runtime?.refreshedBodies ?? 0,
