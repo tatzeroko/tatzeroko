@@ -20,7 +20,9 @@ or WebAssembly workspace:
 
 `packages/language-server/src/workspace/queries.ts` is the adapter boundary. It
 converts Rust results to LSP/core shapes, but does not recompute the Apex
-answer. `packages/language-server/src/workspace/rust-semantic.ts` owns binding
+answer. Its LWC reference adapter uses Rust method identities and the
+TypeScript-owned LWC index, rather than invoking the legacy Apex resolver.
+`packages/language-server/src/workspace/rust-semantic.ts` owns binding
 lifetime, updates, metadata snapshots and failure accounting.
 
 ## TypeScript-owned host responsibilities

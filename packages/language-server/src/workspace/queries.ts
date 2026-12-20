@@ -59,12 +59,15 @@ export const references = async (
 		const references = callRust(context.state, (workspace) =>
 			workspace.referencesAt(file, offset, true),
 		);
-		return (
+		const sourceReferences =
 			references?.map(({ length, ...location }) => ({
 				...location,
 				length,
-			})) ?? []
-		);
+			})) ?? [];
+		return [
+			...sourceReferences,
+			...rustApexLwcUses(context.state, file, offset),
+		];
 	}
 	const report = await context.state.workspace.references(
 		file,
@@ -74,6 +77,55 @@ export const references = async (
 		soql,
 	);
 	return report.references;
+};
+
+/**
+ * Keeps LWC cross-language references in the TypeScript host while taking the
+ * Apex method identity and importable modules from Rust. This avoids invoking
+ * the legacy Apex reference resolver just to discover module imports.
+ */
+const rustApexLwcUses = (
+	state: WorkspaceState,
+	file: string,
+	offset: number,
+): ReadonlyArray<Span> => {
+	const rustWorkspace = state.rustSemantic?.workspace;
+	if (!rustWorkspace) {
+		return [];
+	}
+	const definition = callRust(state, (workspace) =>
+		workspace.definitionAt(file, offset),
+	);
+	const targetFile = definition?.file ?? normalizePath(file);
+	const targetOffset = definition?.offset;
+	const isTargetMethod = (
+		owner: { readonly file: string },
+		method: { readonly name: string; readonly offset: number },
+	): boolean =>
+		owner.file === targetFile &&
+		(targetOffset === undefined
+			? method.offset <= offset && offset <= method.offset + method.name.length
+			: method.offset === targetOffset);
+
+	const modulesByProject = new Map<string, Set<string>>();
+	for (const project of state.workspace.model.projects) {
+		const modules = new Set(
+			(
+				callRust(state, (workspace) =>
+					workspace.importableMethods(project.root),
+				) ?? []
+			)
+				.filter(({ owner, method }) => isTargetMethod(owner, method))
+				.map(({ module }) => module.toLowerCase()),
+		);
+		if (modules.size > 0) {
+			modulesByProject.set(project.root, modules);
+		}
+	}
+	return state.workspace.lwc.uses(
+		(module, project) =>
+			modulesByProject.get(project.root)?.has(module.toLowerCase()) === true,
+	);
 };
 
 export const signatureHelp = (

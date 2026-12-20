@@ -190,6 +190,50 @@ describe.each<RustSemanticBackendKind>([
 		expect(typings.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
 	});
 
+	it("uses Rust Apex identities for LWC method references", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-lwc-refs-"));
+		write("sfdx-project.json", '{"packageDirectories":[{"path":"src"}]}');
+		const apexFile = "src/classes/Ctrl.cls";
+		const apex =
+			"public class Ctrl { @AuraEnabled public static String find(Integer id) { return ''; } }";
+		write(apexFile, apex);
+		const useFile = "src/classes/Use.cls";
+		const use = "public class Use { String run() { return Ctrl.find(1); } }";
+		write(useFile, use);
+		write(
+			"src/lwc/btn/btn.js",
+			"import find from '@salesforce/apex/Ctrl.find';\nexport { find };",
+		);
+		const backend = loadRustSemanticBackend(kind, ARTIFACTS);
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+			rustSemantic: backend,
+		});
+		await service.initialize();
+
+		const references = await service.references(
+			at(useFile),
+			use,
+			use.indexOf("find"),
+		);
+		expect(references).toContainEqual({
+			file: at("src/lwc/btn/btn.js"),
+			offset: "import find from '".length,
+			length: "@salesforce/apex/Ctrl.find".length,
+		});
+		const declarationReferences = await service.references(
+			at(apexFile),
+			apex,
+			apex.indexOf("find"),
+		);
+		expect(declarationReferences).toContainEqual({
+			file: at("src/lwc/btn/btn.js"),
+			offset: "import find from '".length,
+			length: "@salesforce/apex/Ctrl.find".length,
+		});
+	});
+
 	it("keeps complete generated typings byte-identical to TypeScript", async () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-typing-parity-"));
 		write(
