@@ -1,8 +1,10 @@
 //! Conservative metadata-backed completion over inline SOQL.
 
 use crate::positions::{CompletionSyntax, position_syntax};
+use crate::semantic::{BodyHir, BodyKey, BodyPositions, MemberKind};
 use crate::semantic_db::WorkspaceIndex;
 use crate::syntax::Document;
+use crate::syntax::kinds::SyntaxKind;
 
 /// One metadata completion candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,12 +173,20 @@ impl WorkspaceIndex {
             return None;
         }
         let replace = word_range(&document, offset);
-        let syntax = position_syntax(&document, offset);
+        let syntax = position_syntax(&document, document.utf16.to_byte(offset));
         if let Some(result) = self.apex_type_completion(&file, &document, offset, replace, &syntax)
         {
             return Some(result);
         }
         if let Some(result) = self.constructor_field_completion(&file, &document, replace, &syntax)
+        {
+            return Some(result);
+        }
+        if matches!(
+            syntax.completion,
+            CompletionSyntax::Statement | CompletionSyntax::Argument
+        ) && let Some(result) =
+            self.apex_name_completion(&file, &document, offset, replace, &syntax)
         {
             return Some(result);
         }
@@ -251,6 +261,201 @@ impl WorkspaceIndex {
         None
     }
 
+    #[allow(clippy::too_many_lines)]
+    fn apex_name_completion(
+        &self,
+        file: &str,
+        document: &Document,
+        offset: u32,
+        replace: (u32, u32),
+        syntax: &crate::positions::PositionSyntax,
+    ) -> Option<CompletionResult> {
+        let state = self.files.get(file)?;
+        let before = document
+            .text
+            .get(..document.utf16.to_byte(offset) as usize)?;
+        let previous = before
+            .as_bytes()
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, byte)| !byte.is_ascii_whitespace())
+            .map(|(_, byte)| *byte);
+        if previous == Some(b'.') {
+            return None;
+        }
+
+        let body = state.bodies.bodies.iter().find_map(|(body, hir)| {
+            let positions = state.bodies.positions.get(body)?;
+            (positions.range.0 <= offset && offset <= positions.range.1)
+                .then_some((body, hir, positions))
+        })?;
+        let (body, hir, positions) = body;
+        if before.trim_end().ends_with("new") {
+            let word = text_at_utf16(document, replace)?.to_ascii_lowercase();
+            return self.apex_type_result(file, replace, &word);
+        }
+        if !starts_expression(hir, positions, replace.0) {
+            return None;
+        }
+
+        let question = body_name_question_at(hir, positions, offset);
+        let order = question
+            .and_then(|question| hir.names.get(question).map(|name| name.order))
+            .unwrap_or(u32::MAX);
+        let scope = question.and_then(|question| hir.names.get(question).map(|name| name.scope));
+        let mut seen = std::collections::HashSet::new();
+        let mut items = Vec::new();
+
+        if let Some(scope) = scope {
+            let mut current = Some(scope);
+            while let Some(scope_id) = current {
+                let Some(scope_data) = hir.scopes.get(scope_id as usize) else {
+                    break;
+                };
+                for local in &scope_data.locals {
+                    let Some(label) = hir.symbol_text(local.name) else {
+                        continue;
+                    };
+                    if seen.insert(label.to_ascii_lowercase()) {
+                        items.push(CompletionItem {
+                            label: label.to_owned(),
+                            kind: "variable",
+                        });
+                    }
+                }
+                current = scope_data.parent;
+            }
+        } else {
+            for scope_data in &hir.scopes {
+                for local in &scope_data.locals {
+                    if local.order >= order {
+                        continue;
+                    }
+                    let Some(label) = hir.symbol_text(local.name) else {
+                        continue;
+                    };
+                    if seen.insert(label.to_ascii_lowercase()) {
+                        items.push(CompletionItem {
+                            label: label.to_owned(),
+                            kind: "variable",
+                        });
+                    }
+                }
+            }
+        }
+
+        let is_static = self.completion_body_is_static(body);
+        for current in std::iter::once(body.owner.clone()).chain(self.ancestors(&body.owner).types)
+        {
+            let Some(id) = self.type_id(&current) else {
+                continue;
+            };
+            let Some(item) = self.type_item(id) else {
+                continue;
+            };
+            for member in &item.members {
+                let member_is_static = member.modifiers.iter().any(|modifier| modifier == "static")
+                    || member.key.kind == MemberKind::EnumValue;
+                if member.key.kind == MemberKind::Constructor
+                    || (is_static && !member_is_static)
+                    || !self.member_accessible_from(
+                        &body.owner,
+                        &super::MemberResolution {
+                            owner: current.clone(),
+                            member: member.clone(),
+                        },
+                    )
+                    || !seen.insert(member.name.to_ascii_lowercase())
+                {
+                    continue;
+                }
+                items.push(CompletionItem {
+                    label: member.name.clone(),
+                    kind: completion_kind(member.key.kind),
+                });
+            }
+        }
+
+        for indexed in self.types.iter().flatten() {
+            if self
+                .resolve_type(
+                    file,
+                    Some(&body.owner),
+                    &indexed.item.key.qualified_name.join("."),
+                )
+                .is_empty()
+                || !seen.insert(indexed.item.name.to_ascii_lowercase())
+            {
+                continue;
+            }
+            items.push(CompletionItem {
+                label: indexed.item.name.clone(),
+                kind: "type",
+            });
+        }
+        items.sort_by(|left, right| left.label.cmp(&right.label));
+        (!items.is_empty()).then_some(CompletionResult {
+            context: if syntax.is_in_bind {
+                "bind"
+            } else {
+                "apex-name"
+            },
+            replace_offset: replace.0,
+            replace_length: replace.1.saturating_sub(replace.0),
+            items,
+            unresolved: None,
+        })
+    }
+
+    fn apex_type_result(
+        &self,
+        file: &str,
+        replace: (u32, u32),
+        prefix: &str,
+    ) -> Option<CompletionResult> {
+        let mut seen = std::collections::HashSet::new();
+        let mut items = Vec::new();
+        for indexed in self.types.iter().flatten() {
+            if !indexed.item.name.to_ascii_lowercase().starts_with(prefix)
+                || self
+                    .resolve_type(file, None, &indexed.item.key.qualified_name.join("."))
+                    .is_empty()
+                || !seen.insert(indexed.item.name.to_ascii_lowercase())
+            {
+                continue;
+            }
+            items.push(CompletionItem {
+                label: indexed.item.name.clone(),
+                kind: "type",
+            });
+        }
+        items.sort_by(|left, right| left.label.cmp(&right.label));
+        (!items.is_empty()).then_some(CompletionResult {
+            context: "apex-type",
+            replace_offset: replace.0,
+            replace_length: replace.1.saturating_sub(replace.0),
+            items,
+            unresolved: None,
+        })
+    }
+
+    fn completion_body_is_static(&self, body: &BodyKey) -> bool {
+        self.type_id(&body.owner)
+            .and_then(|id| self.type_item(id))
+            .and_then(|owner| {
+                owner
+                    .members
+                    .iter()
+                    .filter(|member| {
+                        member.key.kind == MemberKind::Method
+                            && member.name.eq_ignore_ascii_case(&body.name)
+                    })
+                    .nth(body.ordinal as usize)
+            })
+            .is_some_and(|member| member.modifiers.iter().any(|modifier| modifier == "static"))
+    }
+
     fn apex_type_completion(
         &self,
         file: &str,
@@ -275,7 +480,7 @@ impl WorkspaceIndex {
         if !after_new || syntax.completion.kind() != "statement" {
             return None;
         }
-        let prefix = text_at(document, replace)?.to_ascii_lowercase();
+        let prefix = text_at_utf16(document, replace)?.to_ascii_lowercase();
         let mut seen = std::collections::HashSet::new();
         let mut items = Vec::new();
         for indexed in self.types.iter().flatten() {
@@ -377,7 +582,59 @@ fn word_range(document: &Document, offset: u32) -> (u32, u32) {
 }
 
 fn text_at(document: &Document, range: (u32, u32)) -> Option<&str> {
-    document.text.get(range.0 as usize..range.1 as usize)
+    let start = document.utf16.to_byte(range.0) as usize;
+    let end = document.utf16.to_byte(range.1) as usize;
+    document.text.get(start..end)
+}
+
+fn text_at_utf16(document: &Document, range: (u32, u32)) -> Option<&str> {
+    text_at(document, range)
+}
+
+fn body_name_question_at(hir: &BodyHir, positions: &BodyPositions, offset: u32) -> Option<usize> {
+    hir.names
+        .iter()
+        .zip(&positions.name_offsets)
+        .enumerate()
+        .find_map(|(question, (name_use, &start))| {
+            let spelling = hir.symbol_text(name_use.name)?;
+            let end = start.checked_add(u32::try_from(spelling.len()).ok()?)?;
+            (start <= offset && offset <= end).then_some(question)
+        })
+}
+
+fn starts_expression(hir: &BodyHir, positions: &BodyPositions, offset: u32) -> bool {
+    let Some(index) = positions
+        .token_offsets
+        .iter()
+        .rposition(|start| *start < offset)
+    else {
+        return true;
+    };
+    let Some(token) = hir.tokens.get(index) else {
+        return true;
+    };
+    if token.kind == SyntaxKind::IDENT {
+        return hir.symbol_text(token.text).is_some_and(|word| {
+            matches!(
+                word.to_ascii_lowercase().as_str(),
+                "return" | "throw" | "else" | "do"
+            )
+        });
+    }
+    !matches!(
+        token.kind,
+        SyntaxKind::NUMBER | SyntaxKind::STRING | SyntaxKind::R_PAREN | SyntaxKind::R_BRACK
+    )
+}
+
+fn completion_kind(kind: MemberKind) -> &'static str {
+    match kind {
+        MemberKind::Field | MemberKind::Property => "field",
+        MemberKind::EnumValue => "enum",
+        MemberKind::Constructor => "constructor",
+        MemberKind::Method => "method",
+    }
 }
 
 fn is_word(byte: u8) -> bool {

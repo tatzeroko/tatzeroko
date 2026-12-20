@@ -231,6 +231,42 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("completes expression names and binds from the Rust HIR", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source =
+			"// 😀\nclass Query { Integer limitTo; void run() { Integer count = 1; " +
+			"List<Account> rows = [SELECT Id FROM Account WHERE Name = :cou]; return co; } }";
+		try {
+			workspace.updateFile(path, source);
+			const bindOffset = source.indexOf(":cou") + ":cou".length;
+			expect(workspace.completionAt(path, source, bindOffset)).toEqual({
+				context: "bind",
+				replace: [bindOffset - 3, bindOffset],
+				items: [
+					{ label: "count", kind: "variable" },
+					{ label: "limitTo", kind: "field" },
+					{ label: "run", kind: "method" },
+				],
+			});
+
+			const nameOffset = source.indexOf("co;") + 2;
+			expect(workspace.completionAt(path, source, nameOffset)).toEqual({
+				context: "apex-name",
+				replace: [nameOffset - 2, nameOffset],
+				items: [
+					{ label: "Query", kind: "type" },
+					{ label: "count", kind: "variable" },
+					{ label: "limitTo", kind: "field" },
+					{ label: "run", kind: "method" },
+				],
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("completes Apex types after new through both bindings", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

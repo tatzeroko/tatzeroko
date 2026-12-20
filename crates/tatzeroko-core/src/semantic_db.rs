@@ -5926,6 +5926,33 @@ mod tests {
     }
 
     #[test]
+    fn completion_lists_expression_names_from_hir() {
+        let mut index = WorkspaceIndex::new(layout());
+        let file = "/consumer/app/Query.cls";
+        let source =
+            "class Query { Integer limitTo; void run() { Integer count = 1; return co; } }";
+        index.update_file(file, source);
+        let offset = source.find("co;").unwrap() as u32 + 2;
+
+        let result = index.completion_at(file, source, offset).unwrap();
+        assert_eq!(result.context, "apex-name");
+        assert_eq!(result.replace_offset, offset - 2);
+        assert_eq!(
+            result
+                .items
+                .iter()
+                .map(|item| (item.label.as_str(), item.kind))
+                .collect::<Vec<_>>(),
+            vec![
+                ("Query", "type"),
+                ("count", "variable"),
+                ("limitTo", "field"),
+                ("run", "method"),
+            ]
+        );
+    }
+
+    #[test]
     fn definition_query_navigates_visible_locals_parameters_and_unique_members() {
         let mut index = WorkspaceIndex::new(layout());
         let file = "/consumer/app/Queries.cls";
