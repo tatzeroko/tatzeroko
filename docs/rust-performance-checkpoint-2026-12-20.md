@@ -39,6 +39,32 @@ selected workload’s body-only sequence accepts its same-width deltas without
 fallback. WASM internal phase clocks remain zero by design, so its wall-clock
 columns are the valid comparison.
 
+## Integrated first-body latency comparison
+
+This comparison uses the first post-fix five-process cohort, before diagnostic
+phase snapshots were added. Each cell is `median/p95` in milliseconds. The
+left value is the previous canonical checkpoint; the right value is the
+current post-fix result. TypeScript is the current integrated control.
+
+| Corpus | Backend | Body edit | Body edit → query |
+| --- | --- | ---: | ---: |
+| NPSP | TypeScript | 0.577/0.593 → 0.603/0.610 | 15.772/16.285 → 16.380/16.835 |
+| NPSP | Native | 15.379/16.664 → 0.683/0.770 | 38.652/41.498 → 24.200/26.686 |
+| NPSP | WASM | 26.452/26.491 → 2.359/2.435 | 57.762/58.971 → 28.270/28.959 |
+| NebulaLogger | TypeScript | 0.443/0.475 → 0.429/0.608 | 3.667/4.316 → 3.602/3.978 |
+| NebulaLogger | Native | 4.096/4.163 → 0.412/0.418 | 6.351/6.431 → 2.751/2.814 |
+| NebulaLogger | WASM | 7.956/8.038 → 1.862/1.915 | 10.609/10.623 → 4.460/4.564 |
+| fflib-apex-common | TypeScript | 0.992/1.017 → 0.978/1.114 | 1.347/1.372 → 1.991/2.139 |
+| fflib-apex-common | Native | 1.715/1.730 → 1.752/1.881 | 1.935/2.002 → 1.991/2.139 |
+| fflib-apex-common | WASM | 4.137/4.646 → 4.189/4.280 | 4.396/4.952 → 4.453/4.563 |
+| apex-recipes | TypeScript | 0.470/0.499 → 0.465/0.485 | 1.477/1.512 → 1.402/1.465 |
+| apex-recipes | Native | 1.259/1.399 → 0.534/0.542 | 2.414/2.790 → 1.735/1.749 |
+| apex-recipes | WASM | 3.414/3.440 → 2.058/2.127 | 4.877/4.890 → 3.432/3.532 |
+
+Native and WASM independently show removal of the initial preparation spike.
+The fflib native body-edit change is within run-to-run variance and is not
+claimed as a universal speedup.
+
 ## Mixed sequence costs
 
 | Corpus | Backend | Cross-project | Metadata sequence | Lifecycle sequence |

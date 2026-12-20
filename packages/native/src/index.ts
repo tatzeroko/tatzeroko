@@ -392,6 +392,8 @@ export type SemanticWorkspace = {
 	): ReadonlyArray<ResolvedDeclarationType>;
 	/** Rust-owned retained capacity estimate, excluding allocator overhead. */
 	estimatedOwnedCapacityBytes(): number;
+	/** Rust-owned retained capacity attributed by semantic subsystem. */
+	estimatedOwnedCapacityBreakdown(): WorkspaceMemoryBreakdown;
 	/** Accessible source signatures at a call in current source text. */
 	signatureHelp(
 		path: string,
@@ -580,6 +582,20 @@ export type DependencyStats = {
 	readonly edges: number;
 	readonly reverseEntries: number;
 	readonly memoryBytes: number;
+};
+
+/** Retained Rust-owned capacity attributed by semantic subsystem. */
+export type WorkspaceMemoryBreakdown = {
+	readonly retainedSyntaxTreeBytes: number;
+	readonly bodyHirBytes: number;
+	readonly internedNameBytes: number;
+	readonly semanticIdentityBytes: number;
+	readonly indexBytes: number;
+	readonly sourcePositionBytes: number;
+	readonly metadataBytes: number;
+	readonly dependencyBytes: number;
+	readonly cachedResultBytes: number;
+	readonly totalBytes: number;
 };
 
 /** SOQL metadata hover and definition from the Rust workspace database. */
@@ -774,6 +790,7 @@ type AddonExports = {
 			reference: string,
 		): ReadonlyArray<ResolvedDeclarationType>;
 		estimatedOwnedCapacityBytes(): number;
+		estimatedOwnedCapacityBreakdown(): JsWorkspaceMemoryBreakdown;
 		signatureHelp(
 			path: string,
 			text: string,
@@ -869,6 +886,7 @@ type WasmExports = {
 		importableMethods(projectRoot: string): string;
 		resolveDeclarationTypes(path: string, reference: string): string;
 		estimatedOwnedCapacityBytes(): number;
+		estimatedOwnedCapacityBreakdown(): string;
 		signatureHelp(
 			path: string,
 			text: string,
@@ -906,6 +924,7 @@ type JsSourceHover = {
 
 type JsUpdateReport = SemanticUpdateReport;
 type JsDependencyStats = DependencyStats;
+type JsWorkspaceMemoryBreakdown = WorkspaceMemoryBreakdown;
 
 /**
  * Loads one build from `artifacts`.
@@ -1012,6 +1031,8 @@ export function loadBackend(
 						workspace.resolveDeclarationTypes(path, reference),
 					estimatedOwnedCapacityBytes: () =>
 						workspace.estimatedOwnedCapacityBytes(),
+					estimatedOwnedCapacityBreakdown: () =>
+						workspace.estimatedOwnedCapacityBreakdown(),
 					signatureHelp: (path, text, offset) =>
 						workspace.signatureHelp(path, text, offset) ?? undefined,
 					definitionAt: (path, offset) =>
@@ -1198,6 +1219,10 @@ export function loadBackend(
 					) as ReadonlyArray<ResolvedDeclarationType>,
 				estimatedOwnedCapacityBytes: () =>
 					workspace.estimatedOwnedCapacityBytes(),
+				estimatedOwnedCapacityBreakdown: () =>
+					JSON.parse(
+						workspace.estimatedOwnedCapacityBreakdown(),
+					) as WorkspaceMemoryBreakdown,
 				signatureHelp: (path, text, offset) => {
 					const help = workspace.signatureHelp(path, text, offset);
 					return help === undefined

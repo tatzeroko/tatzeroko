@@ -20,6 +20,7 @@ const repositoryRoot = path.resolve(
 const corpus = process.argv[2];
 const requestedBackend = process.argv[3];
 const configuredCorpusRoot = process.argv[4];
+process.env.TATZEROKO_RUST_MEMORY_BREAKDOWN = "1";
 if (!corpus || !["typescript", "native", "wasm"].includes(requestedBackend)) {
 	throw new Error(
 		"usage: node scripts/language-server-benchmark.mjs " +
@@ -364,17 +365,22 @@ const firstBodyOnlyEditStarted = performance.now();
 const firstBodyBefore = status().rustSemantic;
 documentEdit(service, typingFile, typingText, firstBodyEdited, 10);
 const firstBodyOnlyEditMs = performance.now() - firstBodyOnlyEditStarted;
+const firstBodyIdleStarted = performance.now();
 await service.idle();
+const firstBodyIdleMs = performance.now() - firstBodyIdleStarted;
 const firstBodyAfter = status().rustSemantic;
 const bodyQuerySample =
 	definitionSamples.find((sample) => sample.file === typingFile) ??
 	definitionSamples[0];
+let firstBodyQueryMs = 0;
 if (bodyQuerySample) {
+	const firstBodyQueryStarted = performance.now();
 	service.definitions(
 		bodyQuerySample.file,
 		firstBodyEdited,
 		bodyQuerySample.offset,
 	);
+	firstBodyQueryMs = performance.now() - firstBodyQueryStarted;
 }
 const firstBodyOnlyEditToQueryMs = performance.now() - firstBodyOnlyStarted;
 service.documentChanged(typingFile, typingText, { version: 11 });
@@ -401,17 +407,22 @@ const semanticEditToQueryStarted = performance.now();
 const semanticEditStarted = performance.now();
 service.documentChanged(largestFile, semanticEditText, { version: 30 });
 const semanticEditMs = performance.now() - semanticEditStarted;
+const semanticIdleStarted = performance.now();
 await service.idle();
+const semanticIdleMs = performance.now() - semanticIdleStarted;
 const semanticAfter = status().rustSemantic;
 const semanticQuerySample =
 	definitionSamples.find((sample) => sample.file === largestFile) ??
 	definitionSamples[0];
+let semanticQueryMs = 0;
 if (semanticQuerySample) {
+	const semanticQueryStarted = performance.now();
 	service.definitions(
 		semanticQuerySample.file,
 		semanticEditText,
 		semanticQuerySample.offset,
 	);
+	semanticQueryMs = performance.now() - semanticQueryStarted;
 }
 const semanticEditToQueryMs = performance.now() - semanticEditToQueryStarted;
 const restoredSemanticEditStarted = performance.now();
@@ -560,9 +571,13 @@ const report = {
 		restoredLargeEditMs,
 		semanticEditMs,
 		semanticEditToQueryMs,
+		semanticIdleMs,
+		semanticQueryMs,
 		restoredSemanticEditMs,
 		firstBodyOnlyEditMs,
 		firstBodyOnlyEditToQueryMs,
+		firstBodyIdleMs,
+		firstBodyQueryMs,
 		firstBodyRustPhases: rustPhaseDelta(firstBodyBefore, firstBodyAfter),
 		semanticRustPhases: rustPhaseDelta(semanticBefore, semanticAfter),
 		restoredSemanticRustPhases: rustPhaseDelta(restoredBefore, restoredAfter),
@@ -607,6 +622,8 @@ const report = {
 		finalRssBytes: rssBytes(),
 		peakRssBytes: peakRssBytes(),
 		retainedRustCapacityBytes: rustMetrics.retainedCapacityBytes ?? null,
+		retainedRustCapacityBreakdown:
+			rustMetrics.retainedCapacityBreakdown ?? null,
 		duplicateApexIndexing: rustMetrics.duplicateApexIndexing,
 	},
 	status: {

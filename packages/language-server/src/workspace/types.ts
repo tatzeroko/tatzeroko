@@ -12,6 +12,7 @@ import type {
 	ApexDocuments,
 	OffsetChange,
 	SemanticWorkspace as RustSemanticWorkspace,
+	WorkspaceMemoryBreakdown,
 } from "@tatzeroko/native";
 import type { RustSemanticBackend } from "../rust-semantic-backend";
 
@@ -176,6 +177,7 @@ export type ServiceStatus = IndexState & {
 		readonly deltaReusedBodies: number;
 		readonly deltaLoweredBodies: number;
 		readonly retainedCapacityBytes?: number;
+		readonly retainedCapacityBreakdown?: WorkspaceMemoryBreakdown;
 		/** The TypeScript workspace remains indexed for declarations/LWC today. */
 		readonly duplicateApexIndexing: boolean;
 	};

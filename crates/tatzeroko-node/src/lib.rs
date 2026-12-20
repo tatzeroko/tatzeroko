@@ -15,6 +15,7 @@ use tatzeroko_core::semantic_db::{
     ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject, MetadataSnapshot,
     MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ReferenceLocation, ResolvedDeclarationType,
     SourceHover, UpdateKind, UpdateReport, WorkspaceIndex, WorkspaceLayout,
+    WorkspaceMemoryBreakdown,
 };
 use tatzeroko_core::syntax::incremental::SyntaxDelta;
 use tatzeroko_core::syntax::{Utf16Map, parse_tree};
@@ -1134,6 +1135,47 @@ pub struct JsDependencyStats {
     pub memory_bytes: f64,
 }
 
+/// Retained Rust-owned capacity attributed by semantic subsystem.
+#[napi(object)]
+pub struct JsWorkspaceMemoryBreakdown {
+    /// Retained syntax-tree capacity.
+    pub retained_syntax_tree_bytes: f64,
+    /// Retained body-HIR capacity.
+    pub body_hir_bytes: f64,
+    /// Retained interned-name capacity.
+    pub interned_name_bytes: f64,
+    /// Retained semantic-identity capacity.
+    pub semantic_identity_bytes: f64,
+    /// Retained index capacity.
+    pub index_bytes: f64,
+    /// Retained source-position capacity.
+    pub source_position_bytes: f64,
+    /// Retained metadata capacity.
+    pub metadata_bytes: f64,
+    /// Retained dependency-graph capacity.
+    pub dependency_bytes: f64,
+    /// Retained cached-result capacity.
+    pub cached_result_bytes: f64,
+    /// Total attributed retained capacity.
+    pub total_bytes: f64,
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn js_workspace_memory_breakdown(memory: WorkspaceMemoryBreakdown) -> JsWorkspaceMemoryBreakdown {
+    JsWorkspaceMemoryBreakdown {
+        retained_syntax_tree_bytes: memory.retained_syntax_tree_bytes as f64,
+        body_hir_bytes: memory.body_hir_bytes as f64,
+        interned_name_bytes: memory.interned_name_bytes as f64,
+        semantic_identity_bytes: memory.semantic_identity_bytes as f64,
+        index_bytes: memory.index_bytes as f64,
+        source_position_bytes: memory.source_position_bytes as f64,
+        metadata_bytes: memory.metadata_bytes as f64,
+        dependency_bytes: memory.dependency_bytes as f64,
+        cached_result_bytes: memory.cached_result_bytes as f64,
+        total_bytes: memory.total_bytes as f64,
+    }
+}
+
 /// A host-fed Salesforce metadata field.
 #[napi(object)]
 pub struct JsMetadataField {
@@ -1486,6 +1528,14 @@ impl SemanticWorkspace {
     #[allow(clippy::cast_precision_loss)]
     pub fn estimated_owned_capacity_bytes(&self) -> f64 {
         self.index.estimated_owned_capacity_bytes() as f64
+    }
+
+    /// Retained Rust-owned capacity attributed by semantic subsystem.
+    #[napi]
+    #[must_use]
+    pub fn estimated_owned_capacity_breakdown(&self) -> JsWorkspaceMemoryBreakdown {
+        let memory = self.index.estimated_owned_capacity_breakdown();
+        js_workspace_memory_breakdown(memory)
     }
 
     /// Resolves source signature help using indexed semantics and current text.

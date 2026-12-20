@@ -10,7 +10,7 @@ use tatzeroko_core::semantic::{MemberKind, TypeKind};
 use tatzeroko_core::semantic_db::{
     DependencySpec, ImportableMethod, MetadataChildRelationship, MetadataField, MetadataObject,
     MetadataSnapshot, MetadataSnapshotOrigin, PackageUnit, ProjectSpec, ResolvedDeclarationType,
-    UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout,
+    UpdateKind, Visibility, WorkspaceIndex, WorkspaceLayout, WorkspaceMemoryBreakdown,
 };
 use tatzeroko_core::syntax::incremental::SyntaxDelta;
 use tatzeroko_core::syntax::{Utf16Map, parse_tree};
@@ -22,6 +22,39 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 #[wasm_bindgen]
 pub struct LexedTokens {
     tokens: lexer::Tokens,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_field_names)]
+struct JsWorkspaceMemoryBreakdown {
+    retained_syntax_tree_bytes: usize,
+    body_hir_bytes: usize,
+    interned_name_bytes: usize,
+    semantic_identity_bytes: usize,
+    index_bytes: usize,
+    source_position_bytes: usize,
+    metadata_bytes: usize,
+    dependency_bytes: usize,
+    cached_result_bytes: usize,
+    total_bytes: usize,
+}
+
+impl From<WorkspaceMemoryBreakdown> for JsWorkspaceMemoryBreakdown {
+    fn from(memory: WorkspaceMemoryBreakdown) -> Self {
+        Self {
+            retained_syntax_tree_bytes: memory.retained_syntax_tree_bytes,
+            body_hir_bytes: memory.body_hir_bytes,
+            interned_name_bytes: memory.interned_name_bytes,
+            semantic_identity_bytes: memory.semantic_identity_bytes,
+            index_bytes: memory.index_bytes,
+            source_position_bytes: memory.source_position_bytes,
+            metadata_bytes: memory.metadata_bytes,
+            dependency_bytes: memory.dependency_bytes,
+            cached_result_bytes: memory.cached_result_bytes,
+            total_bytes: memory.total_bytes,
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -1397,6 +1430,20 @@ impl SemanticWorkspace {
     #[allow(clippy::cast_precision_loss)]
     pub fn estimated_owned_capacity_bytes(&self) -> f64 {
         self.index.estimated_owned_capacity_bytes() as f64
+    }
+
+    /// Retained Rust-owned capacity attributed by semantic subsystem.
+    #[wasm_bindgen(js_name = estimatedOwnedCapacityBreakdown)]
+    #[must_use]
+    ///
+    /// # Panics
+    ///
+    /// Panics only if the fixed memory-breakdown shape cannot be serialized.
+    pub fn estimated_owned_capacity_breakdown(&self) -> String {
+        serde_json::to_string(&JsWorkspaceMemoryBreakdown::from(
+            self.index.estimated_owned_capacity_breakdown(),
+        ))
+        .expect("memory breakdown serializes")
     }
 
     /// Resolves source signature help as serialized JSON.

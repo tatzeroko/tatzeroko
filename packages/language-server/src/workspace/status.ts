@@ -127,6 +127,12 @@ const rustSemanticStatus = ({
 			? {
 					retainedCapacityBytes:
 						runtime.workspace.estimatedOwnedCapacityBytes(),
+					...(process.env.TATZEROKO_RUST_MEMORY_BREAKDOWN === "1"
+						? {
+								retainedCapacityBreakdown:
+									runtime.workspace.estimatedOwnedCapacityBreakdown(),
+							}
+						: {}),
 				}
 			: {}),
 		duplicateApexIndexing:

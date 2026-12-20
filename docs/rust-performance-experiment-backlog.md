@@ -216,6 +216,33 @@ determinism, merge overhead, RSS and worker-count measurements. SIMD, new
 arenas and PGO remain deferred: no current profile identifies a byte-scanning
 or release-code hot loop, and release already uses LTO with one codegen unit.
 
+## Accepted experiment: subsystem retained-capacity attribution
+
+The existing core capacity accounting is exposed through both native and WASM
+bindings and recorded by the integrated benchmark only when
+`TATZEROKO_RUST_MEMORY_BREAKDOWN=1` is enabled. Normal language-server status
+requests do not walk every retained collection.
+
+The four-corpus native/WASM matrix is summarized in
+`artifacts/performance/rust-memory-breakdown-2026-12-20.json`. NPSP native's
+153.1 MiB logical retained capacity is attributed as:
+
+| Subsystem | Bytes | Share |
+|---|---:|---:|
+| Body HIR | 57,553,262 | 37.6% |
+| Source positions | 40,790,866 | 26.6% |
+| Semantic identities | 24,638,363 | 16.1% |
+| Dependencies | 16,176,240 | 10.6% |
+| Interned names | 9,640,237 | 6.3% |
+| Index containers | 4,299,746 | 2.8% |
+
+Syntax trees, metadata and cached results are zero in this estimate. The
+accounting excludes allocator metadata, hash-table control bytes, temporary
+allocations and the Node/WASM runtime, so it distinguishes logical retained
+capacity from process RSS but does not claim to explain all of the roughly
+455 MiB native peak RSS. Body HIR and source positions are the first storage
+targets; dependency postings are smaller and remain semantically sensitive.
+
 ## Completed experiment: compact resolved type dependency keys
 
 **Hypothesis:** exact dependency edges retained a full `TypeKey` (path plus
