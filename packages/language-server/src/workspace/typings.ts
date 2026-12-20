@@ -13,6 +13,7 @@ import type { WorkspaceContext } from "./types";
 
 const rustImportableMethods = (
 	state: WorkspaceContext["state"],
+	ownersByFile: Map<string, string>,
 ):
 	| ((project: SalesforceProject) => ReadonlyArray<TypingMethod>)
 	| undefined => {
@@ -21,38 +22,64 @@ const rustImportableMethods = (
 		return undefined;
 	}
 	return (project) =>
-		rustWorkspace.importableMethods(project.root).map((projected) => ({
-			module: projected.module,
-			file: projected.owner.file,
-			method: apexMember(projected.method),
-		}));
+		rustWorkspace.importableMethods(project.root).map((projected) => {
+			ownersByFile.set(
+				normalizePath(projected.owner.file),
+				projected.owner.name,
+			);
+			return {
+				module: projected.module,
+				file: projected.owner.file,
+				method: apexMember(projected.method),
+			};
+		});
 };
 
 const rustTypeResolver = (
 	state: WorkspaceContext["state"],
+	ownersByFile: ReadonlyMap<string, string>,
 ): ApexTypeResolver | undefined => {
 	const rustWorkspace = state.rustSemantic?.workspace;
 	if (!rustWorkspace) {
 		return undefined;
 	}
+	const types = new Map<string, ApexType>();
 	return (apexType, fromFile) => {
 		let resolved: ReturnType<typeof rustWorkspace.resolveDeclarationTypes>;
 		try {
-			resolved = rustWorkspace.resolveDeclarationTypes(
-				normalizePath(fromFile),
-				apexType,
-			);
+			const file = normalizePath(fromFile);
+			resolved = rustWorkspace.resolveDeclarationTypes(file, apexType);
+			if (resolved.length === 0 && !apexType.includes(".")) {
+				const owner =
+					ownersByFile.get(file) ??
+					file.slice(file.lastIndexOf("/") + 1).replace(/\.cls$/i, "");
+				if (owner) {
+					resolved = rustWorkspace.resolveDeclarationTypes(
+						file,
+						`${owner}.${apexType}`,
+					);
+				}
+			}
 		} catch {
 			return undefined;
 		}
 
-		return resolved.map(
-			(declaration): ApexTypeResolution => ({
+		return resolved.map((declaration): ApexTypeResolution => {
+			const key = `${declaration.declaration.file}:${declaration.declaration.qualifiedName.join(".")}`;
+			let type = types.get(key);
+			if (!type) {
+				type = toApexType(
+					declaration.declaration,
+					ownersByFile.get(normalizePath(declaration.declaration.file)),
+				);
+				types.set(key, type);
+			}
+			return {
 				file: declaration.declaration.file,
-				type: toApexType(declaration.declaration),
+				type,
 				visibility: declaration.visibility,
-			}),
-		);
+			};
+		});
 	};
 };
 
@@ -77,12 +104,15 @@ const apexMember = (member: DeclarationMember): ApexMember => ({
 		: {}),
 });
 
-const toApexType = (declaration: DeclarationType): ApexType => ({
+const toApexType = (
+	declaration: DeclarationType,
+	ownerName?: string,
+): ApexType => ({
 	kind: declaration.kind,
 	name: declaration.name,
 	outer:
 		declaration.qualifiedName.length > 1
-			? declaration.qualifiedName.at(-2)
+			? (ownerName ?? declaration.qualifiedName.at(-2))
 			: undefined,
 	modifiers: declaration.modifiers,
 	annotations: [],
@@ -106,8 +136,9 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 	if (state.rustSemantic) {
 		state.rustSemantic.typingCalls += 1;
 	}
-	const apexMethods = rustImportableMethods(state);
-	const apexTypeResolver = rustTypeResolver(state);
+	const ownersByFile = new Map<string, string>();
+	const apexMethods = rustImportableMethods(state, ownersByFile);
+	const apexTypeResolver = rustTypeResolver(state, ownersByFile);
 	const projects = model.projects.map((project) =>
 		generateTypings(
 			{

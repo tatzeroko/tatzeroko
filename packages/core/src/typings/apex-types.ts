@@ -92,7 +92,7 @@ export type Shape = {
 export class ApexTypeMapper {
 	/** By shape name; undefined while a shape's members are still being mapped. */
 	private readonly shapes = new Map<string, Shape | undefined>();
-	private readonly names = new Map<ApexType, string>();
+	private readonly names = new Map<string, string>();
 	/**
 	 * Objects' shapes by asking project (undefined outside every project) and
 	 * then by lower-case object name. A shape's fields depend on which
@@ -270,7 +270,8 @@ export class ApexTypeMapper {
 	 * is a union of its value names; interfaces and the like are `any`.
 	 */
 	private classShape({ type, file }: ApexTypeResolution): string {
-		const known = this.names.get(type);
+		const identity = `${file}\0${type.outer ? `${type.outer}.` : ""}${type.name}`;
+		const known = this.names.get(identity);
 		if (known) {
 			return `_.${known}`;
 		}
@@ -289,7 +290,7 @@ export class ApexTypeMapper {
 		const name = this.reserve(
 			[type.outer, type.name].filter(Boolean).join("_"),
 		);
-		this.names.set(type, name);
+		this.names.set(identity, name);
 		const fields = new Map<string, ShapeField>();
 		// Inherited properties are serialised too; the subclass one wins.
 		const seen = new Set<ApexType>();

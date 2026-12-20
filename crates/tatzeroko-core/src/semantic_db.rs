@@ -1528,23 +1528,53 @@ impl WorkspaceIndex {
     ) -> Option<Vec<ReferenceLocation>> {
         let file = normalize_path(file);
         let state = self.files.get(&file)?;
-        let (target_body, target_question) = state.bodies.bodies.keys().find_map(|body| {
+        let body_target = state.bodies.bodies.keys().find_map(|body| {
             let hir = state.bodies.bodies.get(body)?;
             let positions = state.bodies.positions.get(body)?;
             body_name_question_at(hir, positions, offset).map(|question| (body.clone(), question))
-        })?;
-        let target_hir = self.body_hir(&target_body)?;
-        let target_name = target_hir.symbol_text(target_hir.names.get(target_question)?.name)?;
+        });
+        let (target_body, target_question, declaration_target) =
+            if let Some((body, question)) = body_target {
+                (Some(body), Some(question), None)
+            } else {
+                let declaration = self.definition_at(&file, offset)?;
+                let type_key = self.files.iter().find_map(|(candidate_file, candidate)| {
+                    candidate
+                        .declaration_positions
+                        .types
+                        .iter()
+                        .find_map(|(key, candidate_offset)| {
+                            (*candidate_offset == declaration.offset
+                                && normalize_path(candidate_file) == declaration.file)
+                                .then(|| key.clone())
+                        })
+                })?;
+                (None, None, Some(type_key))
+            };
+        let target_name = if let Some(body) = &target_body {
+            let hir = self.body_hir(body)?;
+            hir.symbol_text(hir.names.get(target_question?)?.name)?
+                .to_owned()
+        } else {
+            declaration_target
+                .as_ref()?
+                .qualified_name
+                .last()?
+                .clone()
+        };
         if !target_name.is_ascii() {
             return None;
         }
         let name_width = u32::try_from(target_name.len()).ok()?;
-        let target_local = self.resolve_local(&target_body, target_question);
-        let target_resolution = if target_local.is_none() {
-            Some(self.resolve_body_name(&target_body, target_question))
-        } else {
-            None
-        };
+        let target_local = target_body
+            .as_ref()
+            .zip(target_question)
+            .and_then(|(body, question)| self.resolve_local(body, question));
+        let target_resolution = target_body
+            .as_ref()
+            .zip(target_question)
+            .filter(|_| target_local.is_none())
+            .map(|(body, question)| self.resolve_body_name(body, question));
         let declaration = self.definition_at(&file, offset)?;
         let mut references = Vec::new();
 
@@ -1554,18 +1584,23 @@ impl WorkspaceIndex {
                     continue;
                 };
                 for (question, name_use) in hir.names.iter().enumerate() {
-                    if hir.symbol_text(name_use.name) != Some(target_name) {
+                    if hir.symbol_text(name_use.name) != Some(target_name.as_str()) {
                         continue;
                     }
                     let resolves_to_target = if let Some(target) = &target_local {
                         self.resolve_local(body, question).as_ref() == Some(target)
                     } else {
                         match (
-                            target_resolution.as_ref()?,
+                            target_resolution.as_ref(),
+                            declaration_target.as_ref(),
                             self.resolve_body_name(body, question),
                         ) {
+                            (None, Some(target), BodyNameResolution::Types(candidates)) => {
+                                candidates.iter().any(|candidate| &candidate.key == target)
+                            }
                             (
-                                BodyNameResolution::Members(targets),
+                                Some(BodyNameResolution::Members(targets)),
+                                None,
                                 BodyNameResolution::Members(candidates),
                             ) => {
                                 targets.len() == 1
@@ -1574,7 +1609,8 @@ impl WorkspaceIndex {
                                     && targets[0].member.key == candidates[0].member.key
                             }
                             (
-                                BodyNameResolution::Types(targets),
+                                Some(BodyNameResolution::Types(targets)),
+                                None,
                                 BodyNameResolution::Types(candidates),
                             ) => {
                                 targets.len() == 1
