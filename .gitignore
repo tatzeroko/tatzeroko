@@ -160,6 +160,7 @@ dist
 /artifacts/rust-semantic-benchmark-*.time
 /artifacts/language-server-*.json
 /artifacts/language-server-*.time
+/artifacts/performance/
 # and their copy in the extension, made by its esbuild.mjs
 /packages/tatzeroko-vscode/artifacts/
 

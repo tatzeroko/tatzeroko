@@ -177,10 +177,13 @@ only the changed body's exact dependencies, and records a `Partial` dependency
 state. The next declaration or metadata mutation prepares the full graph
 before invalidation; layout changes force preparation as well.
 
-This does not change the canonical declaration-edit matrix because its selected
-NPSP edit changes declarations and still pays approximately 14.24 ms of
-preparation. The focused regression test proves the intended first body-only
-edit behavior and the subsequent declaration invalidation path.
+The integrated host sequence initially called `set_layout` before loading any
+files, which left the empty workspace in `LayoutDirty` and made its first
+body-only edit pay global preparation. The core now preserves `Deferred` when
+an empty deferred workspace receives its initial layout. Populated layout
+changes still become `LayoutDirty`, so declaration, metadata, visibility and
+cross-project invalidation remain conservative. The focused regression tests
+prove both paths.
 
 The follow-up sequence tests cover body edits followed by provider declaration
 changes, metadata updates, layout visibility add/remove, cross-project

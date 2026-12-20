@@ -959,7 +959,9 @@ impl WorkspaceIndex {
     /// Replaces project configuration; all body answers must be reconsidered.
     pub fn set_layout(&mut self, layout: WorkspaceLayout) -> Vec<BodyKey> {
         self.layout = normalize_layout(layout);
-        self.dependency_state = DependencyState::LayoutDirty;
+        if !(self.files.is_empty() && self.dependency_state == DependencyState::Deferred) {
+            self.dependency_state = DependencyState::LayoutDirty;
+        }
         let mut bodies: Vec<_> = self
             .files
             .values()
@@ -4196,6 +4198,30 @@ mod tests {
                 .iter()
                 .any(|body| body.owner.file == client)
         );
+    }
+
+    #[test]
+    fn initial_layout_does_not_dirty_an_empty_workspace() {
+        let client = "/consumer/app/Client.cls";
+        let provider = "/provider/core/Shared.cls";
+        let mut index = WorkspaceIndex::new(layout());
+
+        assert!(index.set_layout(layout()).is_empty());
+        index.index_files([
+            (
+                client,
+                "class Client { void run() { Shared.make(); Integer x = 1; } }",
+            ),
+            (provider, "class Shared { void make() {} }"),
+        ]);
+
+        let report = index.update_file(
+            client,
+            "class Client { void run() { Shared.make(); Integer x = 2; } }",
+        );
+        assert_eq!(report.metrics.dependency_prepare_micros, 0);
+        assert_eq!(report.metrics.dependency_prepared_bodies, 0);
+        assert_eq!(report.metrics.dependency_prepared_edges, 0);
     }
 
     #[test]

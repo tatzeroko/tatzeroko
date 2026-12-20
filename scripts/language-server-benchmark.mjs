@@ -361,9 +361,11 @@ const firstBodyEdited =
 		: `${typingText.slice(0, firstBodyOffset)}${firstBodyReplacement}${typingText.slice(firstBodyOffset + 1)}`;
 const firstBodyOnlyStarted = performance.now();
 const firstBodyOnlyEditStarted = performance.now();
+const firstBodyBefore = status().rustSemantic;
 documentEdit(service, typingFile, typingText, firstBodyEdited, 10);
 const firstBodyOnlyEditMs = performance.now() - firstBodyOnlyEditStarted;
 await service.idle();
+const firstBodyAfter = status().rustSemantic;
 const bodyQuerySample =
 	definitionSamples.find((sample) => sample.file === typingFile) ??
 	definitionSamples[0];
@@ -561,6 +563,7 @@ const report = {
 		restoredSemanticEditMs,
 		firstBodyOnlyEditMs,
 		firstBodyOnlyEditToQueryMs,
+		firstBodyRustPhases: rustPhaseDelta(firstBodyBefore, firstBodyAfter),
 		semanticRustPhases: rustPhaseDelta(semanticBefore, semanticAfter),
 		restoredSemanticRustPhases: rustPhaseDelta(restoredBefore, restoredAfter),
 		sustainedEdits: sustainedEditTimes.length,
