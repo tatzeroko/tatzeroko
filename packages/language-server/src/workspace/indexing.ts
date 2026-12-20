@@ -274,6 +274,11 @@ export const updateFiles = (
 	const rustFacts = updateRustFiles(context.state, files);
 	const apexFileCount = files.filter(([file]) => isApexFile(file)).length;
 	if (rustFacts && rustFacts.length === apexFileCount) {
+		for (const [file] of files) {
+			if (isApexFile(file)) {
+				context.state.rustApexFiles.add(file);
+			}
+		}
 		const hostStarted = performance.now();
 		workspace.updateAllNonApex(files);
 		context.state.indexingMetrics.typeScriptIndexMs +=
@@ -396,6 +401,7 @@ export const refreshFile = async (
 	if (text === undefined) {
 		state.workspace.remove(file);
 		removeRustFile(state, file);
+		state.rustApexFiles.delete(file);
 	} else {
 		updateFiles(context, state.workspace, [[file, text]]);
 	}

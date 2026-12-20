@@ -181,6 +181,11 @@ export const changeWorkspaceFolders = async (
 			state.workspace.remove(file);
 		}
 	}
+	for (const file of [...state.rustApexFiles]) {
+		if (!isBelowRoots(state.roots, file)) {
+			state.rustApexFiles.delete(file);
+		}
+	}
 	for (const file of state.openDocuments.keys()) {
 		if (!isBelowRoots(state.roots, file)) {
 			forgetOpenDocument(context, file);

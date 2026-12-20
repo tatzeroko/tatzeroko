@@ -45,6 +45,7 @@ export const createWorkspaceService = (
 			workspace: new SemanticWorkspace(),
 			openDocuments: new Map(),
 			openDocumentVersions: new Map(),
+			rustApexFiles: new Set(),
 			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),
 			publishedJson: "",

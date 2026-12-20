@@ -62,7 +62,7 @@ const apexMember = (member: DeclarationMember): ApexMember => ({
 	type: member.type ?? "",
 	params: member.params,
 	modifiers: member.modifiers,
-	annotations: member.annotations,
+	annotations: member.annotations.map(({ name, args }) => ({ name, args })),
 	offset: member.offset,
 	...(member.exposed
 		? {

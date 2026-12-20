@@ -311,6 +311,39 @@ describe.each<RustSemanticBackendKind>([
 		reference.dispose();
 	});
 
+	it("keeps virtual Apex return shapes equivalent", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-virtual-types-"));
+		write("sfdx-project.json", '{"packageDirectories":[{"path":"src"}]}');
+		write(
+			"src/classes/Ctrl.cls",
+			`public virtual class Base {
+	@AuraEnabled public String baseName;
+}
+public class Child extends Base {
+	@AuraEnabled public String childName;
+}
+public class Ctrl {
+	@AuraEnabled public static Child find() { return null; }
+}`,
+		);
+
+		const baseline: ReadonlyArray<unknown>[] = [];
+		const reference = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => baseline.push(projects),
+		});
+		await reference.initialize();
+		const projected: ReadonlyArray<unknown>[] = [];
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: (projects) => projected.push(projects),
+			rustSemantic: loadRustSemanticBackend(kind, ARTIFACTS),
+		});
+		await service.initialize();
+		reference.dispose();
+		expect(projected.at(-1)).toEqual(baseline.at(-1));
+	});
+
 	it("keeps malformed edits and workspace additions observable without TypeScript fallback", async () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-ls-"));
 		for (const [file, text] of Object.entries(SOURCE)) {

@@ -11,10 +11,12 @@ import {
 	serializeSchemaGeneration,
 	serializeSchemaPointer,
 } from "@tatzeroko/core";
+import { ARTIFACTS } from "@tatzeroko/native";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CompletionItem, Hover, Range } from "vscode-languageserver/node";
 import { createConnectedSchemas, digest } from "../src/connected";
 import type { ReadCacheFile } from "../src/connected/schema-reader";
+import { loadRustSemanticBackend } from "../src/rust-semantic-backend";
 import { createWorkspaceService } from "../src/workspace";
 import { type ProtocolSession, startProtocolSession } from "./protocol";
 
@@ -584,6 +586,51 @@ describe("connected schemas in the workspace service", () => {
 			expect(labels()).toBeUndefined();
 			service.dispose();
 		} finally {
+			fs.rmSync(base, { recursive: true, force: true });
+		}
+	});
+
+	it.each([
+		"native",
+		"wasm",
+	] as const)("adds and removes bound org fields in Rust completion (%s)", async (kind) => {
+		const base = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-connected-"));
+		const service = createWorkspaceService({
+			roots: [base],
+			onTypings: () => {},
+			rustSemantic: loadRustSemanticBackend(kind, ARTIFACTS),
+		});
+		try {
+			fs.mkdirSync(path.join(base, "src/classes"), { recursive: true });
+			fs.writeFileSync(
+				path.join(base, "sfdx-project.json"),
+				'{"packageDirectories":[{"path":"src"}]}',
+			);
+			const probe = path.join(base, "src/classes/Probe.cls");
+			fs.writeFileSync(probe, "public class Probe {}");
+			await service.initialize();
+
+			bindAlias("dev", ORG_A);
+			commit(ORG_A, 1, "OrgOnly__c");
+			const connected = createConnectedSchemas();
+			const text =
+				"public class Probe { void m() { [SELECT Org FROM Order__c]; } }";
+			const labels = () =>
+				service
+					.apexCompletion(probe, text, text.indexOf("Org") + 3)
+					?.items.map(({ label }) => label);
+
+			service.documentChanged(probe, text, 1);
+			await service.idle();
+			service.setSchemaSnapshots(
+				await connected.refresh(cache, [{ project: base, alias: "dev" }]),
+			);
+			expect(labels()).toContain("OrgOnly__c");
+
+			service.setSchemaSnapshots(new Map([[base, undefined]]));
+			expect(labels()).not.toContain("OrgOnly__c");
+		} finally {
+			await service.dispose();
 			fs.rmSync(base, { recursive: true, force: true });
 		}
 	});

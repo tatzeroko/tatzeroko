@@ -177,7 +177,10 @@ export const createStatus = ({
 			problems: project.problems,
 			dependencies: dependenciesOf(model, project),
 		})),
-		files: countBy(state.workspace.paths(), fileCategoryOf),
+		files: countBy(
+			new Set([...state.workspace.paths(), ...state.rustApexFiles]),
+			fileCategoryOf,
+		),
 		named: countBy(named.all(), ({ kind }) => kind),
 		modules: moduleCount,
 		...(state.lastScan ? { lastScan: state.lastScan } : {}),

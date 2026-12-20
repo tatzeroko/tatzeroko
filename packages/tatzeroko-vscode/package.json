@@ -107,9 +107,9 @@
 						"Rust native semantic queries; where the addon cannot load, WebAssembly is tried.",
 						"Rust WebAssembly semantic queries."
 					],
-					"default": "typescript",
+					"default": "native",
 					"scope": "window",
-					"markdownDescription": "Experimental. Selects the Rust language-server semantic backend for supported Apex definition, references, hover, completion and signature-help requests. Rust answers are not silently replaced with TypeScript answers: unsupported or unresolved requests remain unanswered and are counted in **Tatzeroko: Show Status**. The TypeScript backend remains the production default. Reload the window after changing this."
+					"markdownDescription": "Internal migration-branch default. Selects the Rust language-server semantic backend for supported Apex definition, references, hover, completion and signature-help requests. Native is preferred and falls back to WebAssembly when it cannot load. Rust answers are not silently replaced with fabricated TypeScript answers: unsupported or unresolved requests remain unanswered and are counted in **Tatzeroko: Show Status**. TypeScript remains selectable as the reference and fallback backend. Public release acceptance remains subject to the migration gates. Reload the window after changing this."
 				},
 				"tatzeroko.experimental.orgBindings": {
 					"type": "object",

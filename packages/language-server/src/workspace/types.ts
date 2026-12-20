@@ -342,6 +342,8 @@ export type WorkspaceState = {
 	readonly openDocuments: Map<string, string>;
 	/** Latest accepted editor version for each unsaved document. */
 	readonly openDocumentVersions: Map<string, number>;
+	/** Apex paths owned by the Rust semantic workspace for status and lifecycle. */
+	readonly rustApexFiles: Set<string>;
 	/** Org schema snapshots by project root, applied to every workspace built. */
 	readonly schemaSnapshots: Map<string, SchemaSnapshot>;
 	/**
