@@ -364,7 +364,7 @@ regressive.
 | E1 | Arena allocation | Measure transient allocation counts/bytes around lowering and dependency preparation; only then try a scoped scratch arena that never owns retained `BodyHir`. | Queued behind allocation evidence; workspace-lifetime arenas are out of scope because files must be removable. |
 | E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Next storage prototype after current phase attribution. |
 | E3 | Parallel file indexing | Under the native `parallel` feature, lower initially indexed files with Rayon, collect in input order, and merge into `WorkspaceIndex` serially. WASM remains serial. | Accepted below; deterministic IDs/snapshots and cold-index improvement passed. |
-| E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Designed; evaluate independently if file-level skew hides the benefit. |
+| E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Rejected below: lowering improved, but integrated cold-index gain stayed below the gate. |
 | E5 | Cache-friendly graph storage | Compare exact sorted postings against the current `HashSet` without changing invalidation membership or lifecycle semantics. | Queued; current residual attribution does not yet prove a graph redesign wins. |
 | E6 | Temporary buffer reuse | Reuse expression/statement traversal stacks per lowering invocation while keeping returned HIR vectors owned. | Rejected: native gains were below threshold and WASM regressed. |
 | E7 | SIMD scanning | Profile both lexers first; only test safe scanning changes if a scanner loop is a demonstrated end-to-end hotspot. | Blocked by absent hotspot evidence; no unsafe SIMD under the current safety policy. |
@@ -410,6 +410,24 @@ statistics after the serial merge. The dedicated determinism test passes with
 the `parallel` feature, all 184 Rust unit tests pass with it, and the native
 conformance suite passes. This is retained as a cold-index-only optimization;
 incremental replacement paths are unchanged.
+
+### E4 evidence: parallel independent body lowering
+
+The prototype built stable method/constructor jobs, lowered them with Rayon,
+and inserted results serially in source order. It preserved focused semantic
+tests and deterministic snapshots, but did not meet the integrated acceptance
+gate:
+
+| Corpus/backend | Cold index with E3 | Cold index with E4 | Semantic lowering with E3 | Semantic lowering with E4 |
+|---|---:|---:|---:|---:|
+| NPSP native | 424 ms | 429 ms | 1.433 ms | 0.875 ms |
+| NebulaLogger native | 142 ms | 137 ms | 10.165 ms | 5.113 ms |
+
+The lowering phase improved substantially, but total indexing improved only
+about **3.5%** on NebulaLogger and regressed about **1%** on NPSP; edit-to-query
+was unchanged. Peak RSS remained within the 5% bound, but the end-to-end
+improvement gate was not met. The prototype was reverted. This leaves E4 as a
+useful microbenchmark result, not a production change.
 
 ## Completed experiment: compact resolved type dependency keys
 

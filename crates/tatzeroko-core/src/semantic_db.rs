@@ -3623,9 +3623,18 @@ mod tests {
     #[test]
     fn initial_parallel_indexing_is_deterministic_after_serial_merge() {
         let files = [
-            ("/consumer/app/Client.cls", "class Client { void run() { Shared.make(); } }"),
-            ("/provider/core/Shared.cls", "class Shared { static void make() {} }"),
-            ("/consumer/app/Other.cls", "class Other { void run() { Integer value = 1; } }"),
+            (
+                "/consumer/app/Client.cls",
+                "class Client { void run() { Shared.make(); } }",
+            ),
+            (
+                "/provider/core/Shared.cls",
+                "class Shared { static void make() {} }",
+            ),
+            (
+                "/consumer/app/Other.cls",
+                "class Other { void run() { Integer value = 1; } }",
+            ),
         ];
         let first = WorkspaceIndex::from_files(layout(), files.iter().copied());
         let second = WorkspaceIndex::from_files(layout(), files.iter().copied());
