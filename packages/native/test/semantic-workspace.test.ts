@@ -620,6 +620,31 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("excludes instance methods from static signature help", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/StaticSignatures.cls";
+		const source =
+			"class Use { " +
+			"public static void run() { work( ); } " +
+			"public void work(Integer value) {} " +
+			"public static void work(String value) {} " +
+			"}";
+		try {
+			workspace.updateFile(path, source);
+			const help = workspace.signatureHelp(
+				path,
+				source,
+				source.indexOf("( )") + 2,
+			);
+			expect(help?.signatures.map(({ label }) => label)).toEqual([
+				"void work(String value)",
+			]);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves nested static receivers and constructed source types", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");

@@ -3690,6 +3690,31 @@ mod tests {
     }
 
     #[test]
+    fn signature_help_excludes_instance_methods_from_static_bodies() {
+        let file = "/consumer/app/StaticSignatures.cls";
+        let source = concat!(
+            "class Use { ",
+            "public static void run() { work( ); } ",
+            "public void work(Integer value) {} ",
+            "public static void work(String value) {} ",
+            "}"
+        );
+        let index = WorkspaceIndex::from_files(layout(), [(file, source)]);
+
+        let help = index
+            .signature_help_at(file, source, source.find("( )").unwrap() as u32 + 2)
+            .expect("the static overload should provide signature help");
+
+        assert_eq!(
+            help.signatures
+                .iter()
+                .map(|signature| signature.label.as_str())
+                .collect::<Vec<_>>(),
+            ["void work(String value)"]
+        );
+    }
+
+    #[test]
     fn initial_parallel_indexing_is_deterministic_after_serial_merge() {
         let files = [
             (
