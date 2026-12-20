@@ -697,6 +697,7 @@ fn lower_bodies_from(
 ) -> LoweredBodies {
     let mut lowered = LoweredBodies::default();
     let body_nodes = declaration_bodies_by_offset(tree, utf16);
+    let mut jobs = Vec::new();
 
     for (type_index, ty) in source.types.iter().enumerate() {
         let Some(declaration) = declarations.items.types.get(type_index) else {
@@ -724,30 +725,70 @@ fn lower_bodies_from(
             let Some(&body_node) = body_nodes.get(&member.offset) else {
                 continue;
             };
-            let Some((hir, positions)) = lower_block(text, tree, utf16, body_node) else {
-                continue;
-            };
             let kind = match member_key.kind {
                 MemberKind::Method => BodyKind::Method,
                 MemberKind::Constructor => BodyKind::Constructor,
                 _ => continue,
             };
-            insert_body(
-                &mut lowered,
+            jobs.push((
                 BodyKey {
                     owner: member_key.owner,
                     kind,
                     name: member_key.name,
                     ordinal: member_key.ordinal,
                 },
-                hir,
-                positions,
-            );
+                body_node,
+            ));
         }
+    }
+
+    let lowered_jobs = lower_body_jobs(text, tree, utf16, &jobs);
+    for (key, hir, positions) in lowered_jobs {
+        insert_body(&mut lowered, key, hir, positions);
     }
 
     lower_additional_bodies(text, tree, utf16, declarations, &mut lowered);
     lowered
+}
+
+fn lower_body_jobs(
+    text: &str,
+    tree: &Tree,
+    utf16: &Utf16Map,
+    jobs: &[(BodyKey, NodeId)],
+) -> Vec<(BodyKey, BodyHir, BodyPositions)> {
+    #[cfg(feature = "parallel")]
+    if let Some(threshold) = configured_body_parallel_threshold()
+        && jobs.len() >= threshold
+    {
+        use rayon::prelude::*;
+
+        return jobs
+            .par_iter()
+            .filter_map(|(key, body_node)| {
+                lower_block(text, tree, utf16, *body_node)
+                    .map(|(hir, positions)| (key.clone(), hir, positions))
+            })
+            .collect();
+    }
+
+    jobs.iter()
+        .filter_map(|(key, body_node)| {
+            lower_block(text, tree, utf16, *body_node)
+                .map(|(hir, positions)| (key.clone(), hir, positions))
+        })
+        .collect()
+}
+
+#[cfg(feature = "parallel")]
+fn configured_body_parallel_threshold() -> Option<usize> {
+    const DEFAULT_THRESHOLD: usize = 32;
+
+    std::env::var("TATZEROKO_PARALLEL_BODY_THRESHOLD")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|threshold| *threshold > 0)
+        .or(Some(DEFAULT_THRESHOLD))
 }
 
 fn declaration_bodies_by_offset(tree: &Tree, utf16: &Utf16Map) -> HashMap<u32, NodeId> {

@@ -49,6 +49,28 @@ The repository has no local `v0.3.2` tag or release worktree, so a direct
 released-v0.3.2 comparison is not claimed; it remains a required follow-up
 using the same harness and corpus revision.
 
+### Refreshed integrated matrix
+
+After the E3/E4 changes, the integrated benchmark produced this current
+one-process-per-cell snapshot. Native uses the accepted four-worker pool and
+the threshold-32 body-lowering default; this table is a refreshed matrix, not
+a replacement for five-trial acceptance evidence.
+
+| Corpus | Backend | Initialize | Edit-to-query | Peak RSS | Retained Rust capacity |
+|---|---|---:|---:|---:|---:|
+| NPSP | TypeScript | 598.7 ms | 20.05 ms | 341.7 MiB | — |
+| NPSP | native | 437.4 ms | 39.69 ms | 450.5 MiB | 143.6 MiB |
+| NPSP | WASM | 930.6 ms | 74.18 ms | 499.5 MiB | 119.8 MiB |
+| NebulaLogger | TypeScript | 283.5 ms | 12.35 ms | 190.6 MiB | — |
+| NebulaLogger | native | 279.0 ms | 21.14 ms | 196.8 MiB | 37.1 MiB |
+| NebulaLogger | WASM | 335.3 ms | 44.24 ms | 202.9 MiB | 31.8 MiB |
+| fflib-apex-common | TypeScript | 27.6 ms | 1.48 ms | 113.4 MiB | — |
+| fflib-apex-common | native | 9.1 ms | 2.01 ms | 99.4 MiB | 7.0 MiB |
+| fflib-apex-common | WASM | 41.7 ms | 5.92 ms | 118.0 MiB | 5.6 MiB |
+| apex-recipes | TypeScript | 84.9 ms | 1.74 ms | 121.3 MiB | — |
+| apex-recipes | native | 26.2 ms | 2.30 ms | 101.9 MiB | 7.2 MiB |
+| apex-recipes | WASM | 83.1 ms | 5.50 ms | 121.5 MiB | 5.9 MiB |
+
 ## Prioritized experiments
 
 | Priority | Hypothesis | Measurement | Correctness constraint | Decision |
@@ -362,9 +384,9 @@ regressive.
 | ID | Experiment | Concrete prototype | Current decision |
 |---|---|---|---|
 | E1 | Arena allocation | Measure transient allocation counts/bytes around lowering and dependency preparation; only then try a scoped scratch arena that never owns retained `BodyHir`. | Queued behind allocation evidence; workspace-lifetime arenas are out of scope because files must be removable. |
-| E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Measurement completed below; inline storage is not yet justified without percentile buckets. |
+| E2 | Compact collections | First measure `body_names` and `body_dependencies` length/capacity distributions, then test a bounded inline representation for short per-body vectors. Reverse postings remain a separate exact-membership experiment. | Flat-slab prototypes rejected below; current `Vec` representation retained. |
 | E3 | Parallel file indexing | Under the native `parallel` feature, lower initially indexed files with Rayon, collect in input order, and merge into `WorkspaceIndex` serially. WASM remains serial. | Accepted below; deterministic IDs/snapshots and cold-index improvement passed. |
-| E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Rejected below: lowering improved, but integrated cold-index gain stayed below the gate. |
+| E4 | Parallel body lowering | Parallelize only ordinary method/constructor jobs with stable source-order merge; keep initializers, triggers, declarations and mutations serial. | Accepted below with a native threshold of 32 ordinary bodies; WASM remains serial. |
 | E5 | Cache-friendly graph storage | Compare exact sorted postings against the current `HashSet` without changing invalidation membership or lifecycle semantics. | Queued; current residual attribution does not yet prove a graph redesign wins. |
 | E6 | Temporary buffer reuse | Reuse expression/statement traversal stacks per lowering invocation while keeping returned HIR vectors owned. | Rejected: native gains were below threshold and WASM regressed. |
 | E7 | SIMD scanning | Profile both lexers first; only test safe scanning changes if a scanner loop is a demonstrated end-to-end hotspot. | Blocked by absent hotspot evidence; no unsafe SIMD under the current safety policy. |
@@ -411,12 +433,28 @@ the `parallel` feature, all 184 Rust unit tests pass with it, and the native
 conformance suite passes. This is retained as a cold-index-only optimization;
 incremental replacement paths are unchanged.
 
+The worker-count follow-up used the process-wide Rayon limit and five fresh
+trials per point. Four workers were the useful plateau; eight workers added
+RSS without improving the large corpora:
+
+| Corpus | 1 worker | 2 workers | 4 workers | 8 workers | Peak RSS at 4 workers |
+|---|---:|---:|---:|---:|---:|
+| NPSP cold index | 614 ms | 470 ms | 434 ms | 445 ms | 449.4 MiB |
+| NebulaLogger cold index | 207 ms | 168 ms | 154 ms | 161 ms | 194.3 MiB |
+| fflib-apex-common cold index | 16 ms | 13 ms | 11 ms | 10 ms | 99.5 MiB |
+| apex-recipes cold index | 50 ms | 35 ms | 34 ms | 35 ms | 102.1 MiB |
+
+NPSP edit-to-query at 1/2/4/8 workers was 44.35/39.83/40.07/45.57 ms;
+NebulaLogger was 29.51/28.65/28.17/28.62 ms. Retained Rust capacity was
+unchanged at the displayed precision. Four workers is retained as the
+measurement recommendation; the existing default pool behavior is unchanged.
+
 ### E4 evidence: parallel independent body lowering
 
-The prototype built stable method/constructor jobs, lowered them with Rayon,
-and inserted results serially in source order. It preserved focused semantic
-tests and deterministic snapshots, but did not meet the integrated acceptance
-gate:
+The first prototype built stable method/constructor jobs, lowered them with
+Rayon, and inserted results serially in source order. It preserved focused
+semantic tests and deterministic snapshots, but did not meet the integrated
+acceptance gate:
 
 | Corpus/backend | Cold index with E3 | Cold index with E4 | Semantic lowering with E3 | Semantic lowering with E4 |
 |---|---:|---:|---:|---:|
@@ -426,8 +464,31 @@ gate:
 The lowering phase improved substantially, but total indexing improved only
 about **3.5%** on NebulaLogger and regressed about **1%** on NPSP; edit-to-query
 was unchanged. Peak RSS remained within the 5% bound, but the end-to-end
-improvement gate was not met. The prototype was reverted. This leaves E4 as a
-useful microbenchmark result, not a production change.
+improvement gate was not met. That unthresholded prototype was reverted.
+
+The retry retained the same stable merge but schedules only when a file has at
+least 32 ordinary method/constructor bodies. Five-trial native medians, with
+the four-worker E3 control, were:
+
+| Corpus | Cold index control→threshold 32 | Edit-to-query control→threshold 32 | Lowering control→threshold 32 | Peak RSS at threshold 32 |
+|---|---:|---:|---:|---:|
+| NPSP | 434→430 ms | 40.07→39.29 ms | 1.438→0.872 ms | 450.3 MiB |
+| NebulaLogger | 154→138 ms | 28.17→21.59 ms | 10.726→6.065 ms | 194.9 MiB |
+| fflib-apex-common | 11→9 ms | 2.61→1.95 ms | 0.710→0.483 ms | 99.2 MiB |
+| apex-recipes | 34→27 ms | 2.95→2.32 ms | 0.427→0.293 ms | 101.6 MiB |
+
+The small-corpus lowering medians were unchanged at the displayed precision;
+their cold-index and edit-path results improved or remained within noise. The
+threshold sweep did not show a better common setting: NPSP/NebulaLogger
+thresholds 16/32/64 produced cold-index medians of 430/430/440 and
+142/138/141 ms respectively with four workers. The maximum RSS difference was
+below 1% against the corresponding control. The default is therefore 32, with
+`TATZEROKO_PARALLEL_BODY_THRESHOLD` retained as a measurement override.
+
+The accepted implementation leaves initializers, accessors, triggers,
+declarations and syntax-delta selection serial, and is compiled only for the
+native `parallel` feature. Deterministic snapshots, semantic tests, native
+conformance and the serial WASM path remain passing.
 
 ### E9 evidence: native LTO/codegen-unit matrix
 
@@ -465,9 +526,25 @@ The source corpus and backend produced identical vector counts and lengths.
 Average body-name vectors contain **15.3/20.3** entries and retain
 **21.6/30.4** slots on NPSP/NebulaLogger. Prepared dependency vectors average
 **30.5/40.5** entries and retain **30.6/40.5** slots. The broad maxima and the
-lack of percentile buckets do not justify choosing an inline bound yet; the
-next E2 step is to add bucketed percentiles before changing the representation.
-No storage representation was changed in this measurement phase.
+lack of percentile buckets did not justify choosing an inline bound. The
+preferred flat per-file `body_names` slab was nevertheless tested as a bounded
+prototype, followed by a `shrink_to_fit` variant. Both preserved deterministic
+snapshots, reverse memberships, native/WASM conformance and query results, but
+failed the retained-capacity gate:
+
+| Variant | NPSP cold index | NebulaLogger cold index | NPSP retained | NebulaLogger retained |
+|---|---:|---:|---:|---:|
+| Existing `HashMap<BodyId, Vec<NameId>>` | 450 ms | 153 ms | 150.6 MiB | 38.9 MiB |
+| Flat slab | 421 ms | 144 ms | 152.8 MiB | 39.3 MiB |
+| Flat slab + shrink | 433 ms | 147 ms | 152.1 MiB | 39.0 MiB |
+
+These are five-trial native medians on the same fresh-process harness; the
+small-corpus results were neutral within measurement noise. The slab reduced
+the number of per-body value allocations conceptually, but file-level slab and
+span capacities outweighed that saving in the retained estimate. Exact
+allocator counts were not available in the integrated Node harness, so vector
+counts and retained capacities are the allocation proxy. The slab prototypes
+were reverted and the original `Vec` storage remains.
 
 ## Completed experiment: compact resolved type dependency keys
 
