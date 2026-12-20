@@ -8,6 +8,7 @@ mod runtime;
 use napi::bindgen_prelude::{Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
+use runtime::RuntimeInner;
 use serde::Deserialize;
 use tatzeroko_core::positions::soql::SoqlPlace;
 use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
@@ -22,7 +23,6 @@ use tatzeroko_core::semantic_db::{
 use tatzeroko_core::syntax::incremental::SyntaxDelta;
 use tatzeroko_core::syntax::{Utf16Map, parse_tree};
 use tatzeroko_core::{batch, documents, facts, lexer};
-use runtime::RuntimeInner;
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
 /// without copying, and `docs` as triples.
@@ -221,6 +221,11 @@ pub struct ComputeRuntime {
 
 #[napi]
 impl ComputeRuntime {
+    /// Creates a runtime with the requested worker count.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a worker cannot be started.
     #[napi(constructor)]
     pub fn new(threads: Option<u32>) -> Result<Self> {
         Ok(Self {
@@ -228,12 +233,16 @@ impl ComputeRuntime {
         })
     }
 
+    /// Number of workers owned by this runtime.
     #[napi(getter)]
+    #[must_use]
     pub fn threads(&self) -> u32 {
         self.inner.threads()
     }
 
+    /// Number of operations currently admitted to the runtime.
     #[napi(getter, js_name = "activeOperations")]
+    #[must_use]
     pub fn active_operations(&self) -> u32 {
         self.inner.active()
     }
@@ -244,7 +253,9 @@ impl ComputeRuntime {
         self.inner.shutdown();
     }
 
+    /// Creates a facts extractor using this runtime.
     #[napi(js_name = "createFactsExtractor")]
+    #[must_use]
     pub fn create_facts_extractor(&self) -> FactsExtractor {
         FactsExtractor {
             runtime: self.inner.clone(),
@@ -253,7 +264,9 @@ impl ComputeRuntime {
         }
     }
 
+    /// Creates a semantic workspace using this runtime.
     #[napi(js_name = "createSemanticWorkspace")]
+    #[must_use]
     pub fn create_semantic_workspace(&self, root: String) -> SemanticWorkspace {
         SemanticWorkspace::with_runtime(root, self.inner.clone())
     }
@@ -346,9 +359,7 @@ impl FactsExtractor {
             ));
         }
         let references: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let encoded = self
-            .runtime
-            .run(|| batch::extract_encoded(&references))?;
+        let encoded = self.runtime.run(|| batch::extract_encoded(&references))?;
         Ok(EncodedFacts {
             text: encoded.text,
             lengths: Uint32Array::new(encoded.lengths),
@@ -1379,16 +1390,14 @@ fn metadata_snapshot(snapshot: JsMetadataSnapshot) -> MetadataSnapshot {
 }
 
 #[napi]
+#[allow(clippy::missing_errors_doc, clippy::double_must_use)]
 impl SemanticWorkspace {
     /// Creates an index scoped to one Salesforce project root.
     #[napi(constructor)]
     #[must_use]
     #[allow(clippy::needless_pass_by_value)]
     pub fn new(root: String) -> Result<Self> {
-        Ok(Self::with_runtime(
-            root,
-            RuntimeInner::new(None)?,
-        ))
+        Ok(Self::with_runtime(root, RuntimeInner::new(None)?))
     }
 
     fn with_runtime(root: String, runtime: std::sync::Arc<RuntimeInner>) -> Self {
@@ -1516,9 +1525,10 @@ impl SemanticWorkspace {
         let tree = parse_tree(&text);
         let utf16 = Utf16Map::new(&text);
         self.runtime.run(|| {
-            js_update_report(self.index.update_file_with_syntax_delta(
-                &path, &text, &tree, &utf16, delta,
-            ))
+            js_update_report(
+                self.index
+                    .update_file_with_syntax_delta(&path, &text, &tree, &utf16, delta),
+            )
         })
     }
 
@@ -1571,20 +1581,20 @@ impl SemanticWorkspace {
         self.runtime.run(|| {
             let stats = self.index.dependency_stats();
             JsDependencyStats {
-            bodies: stats.bodies as u32,
-            edges: stats.edges as u32,
-            reverse_entries: stats.reverse_entries as u32,
-            memory_bytes: stats.memory_bytes as f64,
-            body_name_vectors: stats.body_name_vectors as u32,
-            body_name_items: stats.body_name_items as u32,
-            body_name_capacity: stats.body_name_capacity as f64,
-            body_name_min: stats.body_name_min as u32,
-            body_name_max: stats.body_name_max as u32,
-            body_dependency_vectors: stats.body_dependency_vectors as u32,
-            body_dependency_items: stats.body_dependency_items as u32,
-            body_dependency_capacity: stats.body_dependency_capacity as f64,
-            body_dependency_min: stats.body_dependency_min as u32,
-            body_dependency_max: stats.body_dependency_max as u32,
+                bodies: stats.bodies as u32,
+                edges: stats.edges as u32,
+                reverse_entries: stats.reverse_entries as u32,
+                memory_bytes: stats.memory_bytes as f64,
+                body_name_vectors: stats.body_name_vectors as u32,
+                body_name_items: stats.body_name_items as u32,
+                body_name_capacity: stats.body_name_capacity as f64,
+                body_name_min: stats.body_name_min as u32,
+                body_name_max: stats.body_name_max as u32,
+                body_dependency_vectors: stats.body_dependency_vectors as u32,
+                body_dependency_items: stats.body_dependency_items as u32,
+                body_dependency_capacity: stats.body_dependency_capacity as f64,
+                body_dependency_min: stats.body_dependency_min as u32,
+                body_dependency_max: stats.body_dependency_max as u32,
             }
         })
     }
@@ -1639,11 +1649,7 @@ impl SemanticWorkspace {
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn infer_expression_type(
-        &self,
-        path: String,
-        offset: u32,
-    ) -> Result<Option<String>> {
+    pub fn infer_expression_type(&self, path: String, offset: u32) -> Result<Option<String>> {
         self.ensure_live()?;
         self.runtime.run(|| {
             self.index
@@ -1656,10 +1662,7 @@ impl SemanticWorkspace {
     #[napi(js_name = "importableMethods")]
     #[must_use]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn importable_methods(
-        &self,
-        project_root: String,
-    ) -> Result<Vec<JsImportableMethod>> {
+    pub fn importable_methods(&self, project_root: String) -> Result<Vec<JsImportableMethod>> {
         self.ensure_live()?;
         self.runtime.run(|| {
             self.index
@@ -1749,25 +1752,20 @@ impl SemanticWorkspace {
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn source_hover_at(
-        &self,
-        path: String,
-        offset: u32,
-    ) -> Result<Option<JsSourceHover>> {
+    pub fn source_hover_at(&self, path: String, offset: u32) -> Result<Option<JsSourceHover>> {
         self.ensure_live()?;
-        self.runtime
-            .run(|| self.index.source_hover_at(&path, offset).map(js_source_hover))
+        self.runtime.run(|| {
+            self.index
+                .source_hover_at(&path, offset)
+                .map(js_source_hover)
+        })
     }
 
     /// Finds a unique source definition at a UTF-16 offset.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn definition_at(
-        &self,
-        path: String,
-        offset: u32,
-    ) -> Result<Option<JsDefinitionLocation>> {
+    pub fn definition_at(&self, path: String, offset: u32) -> Result<Option<JsDefinitionLocation>> {
         self.ensure_live()?;
         self.runtime
             .run(|| self.index.definition_at(&path, offset).map(js_definition))

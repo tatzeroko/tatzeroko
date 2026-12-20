@@ -1151,6 +1151,28 @@ export function loadBackend(
 		createRuntime() {
 			let disposed = false;
 			const children = new Set<() => void>();
+			const guardChild = <T extends object>(
+				child: T,
+				isDisposed: () => boolean,
+				dispose: () => void,
+			): T =>
+				new Proxy(child, {
+					get(target, property, receiver) {
+						if (property === "dispose") {
+							return dispose;
+						}
+						const value = Reflect.get(target, property, receiver);
+						if (typeof value !== "function") {
+							return value;
+						}
+						return (...args: ReadonlyArray<unknown>) => {
+							if (isDisposed()) {
+								throw new Error("the compute runtime is disposed");
+							}
+							return value.apply(target, args);
+						};
+					},
+				});
 			return {
 				kind,
 				threads: 1,
@@ -1176,7 +1198,7 @@ export function loadBackend(
 						}
 					};
 					children.add(dispose);
-					return { ...child, dispose };
+					return guardChild(child, () => disposed || childDisposed, dispose);
 				},
 				createSemanticWorkspace: (root, layout) => {
 					if (disposed) {
@@ -1192,7 +1214,7 @@ export function loadBackend(
 						}
 					};
 					children.add(dispose);
-					return { ...child, dispose };
+					return guardChild(child, () => disposed || childDisposed, dispose);
 				},
 			};
 		},

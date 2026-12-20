@@ -15,7 +15,7 @@ import { Worker } from "node:worker_threads";
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const DEFAULT_ROUNDS = 40;
-/** Extractors and stores each round makes, each extractor with its own threads. */
+/** Extractors and stores each round makes. */
 const OBJECTS_PER_ROUND = 8;
 const THREADS_PER_EXTRACTOR = 2;
 const SAMPLE = `public class Sample {
@@ -37,11 +37,17 @@ function exercise(release, objects = "both") {
 	const { loadBackend } = require("../dist/index.js");
 	const backend = loadBackend("native");
 	let kept = [];
+	const runtimes = [];
 	for (let n = 0; n < OBJECTS_PER_ROUND; n++) {
 		if (objects !== "documents") {
-			const extractor = backend.createFactsExtractor(THREADS_PER_EXTRACTOR);
+			const runtime = backend.createRuntime(THREADS_PER_EXTRACTOR);
+			const extractor = runtime.createFactsExtractor();
+			const workspace = runtime.createSemanticWorkspace("/workspace");
 			extractor.extract([SAMPLE, SAMPLE]);
+			workspace.updateFile(`/workspace/Sample${n}.cls`, SAMPLE);
+			runtimes.push(runtime);
 			kept.push(extractor);
+			kept.push(workspace);
 		}
 		if (objects !== "extractors" && backend.createDocuments) {
 			const documents = backend.createDocuments();
@@ -53,6 +59,9 @@ function exercise(release, objects = "both") {
 	if (release === "dispose") {
 		for (const object of kept) {
 			object.dispose();
+		}
+		for (const runtime of runtimes) {
+			runtime.dispose();
 		}
 	} else if (release === "collect") {
 		kept = [];

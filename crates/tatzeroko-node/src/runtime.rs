@@ -61,13 +61,10 @@ impl RuntimeInner {
     }
 
     pub(crate) fn active(&self) -> u32 {
-        self.state
-            .lock()
-            .expect("runtime state poisoned")
-            .active as u32
+        self.state.lock().expect("runtime state poisoned").active as u32
     }
 
-    pub(crate) fn run<R>(&self, operation: impl FnOnce() -> R) -> Result<R> {
+    pub(crate) fn run<R: Send>(&self, operation: impl FnOnce() -> R + Send) -> Result<R> {
         let pool = {
             let mut state = self.state.lock().expect("runtime state poisoned");
             if state.closed {
@@ -110,5 +107,63 @@ impl RuntimeInner {
 impl Drop for RuntimeInner {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RuntimeInner;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn admits_concurrent_operations_and_drains_before_shutdown() {
+        let runtime = RuntimeInner::new(Some(2)).expect("runtime");
+        let entered = Arc::new(Barrier::new(3));
+        let release = Arc::new(Barrier::new(3));
+        let first_runtime = Arc::clone(&runtime);
+        let first_entered = Arc::clone(&entered);
+        let first_release = Arc::clone(&release);
+        let first = thread::spawn(move || {
+            first_runtime
+                .run(|| {
+                    first_entered.wait();
+                    first_release.wait();
+                    1
+                })
+                .expect("first operation")
+        });
+        let second_runtime = Arc::clone(&runtime);
+        let second_entered = Arc::clone(&entered);
+        let second_release = Arc::clone(&release);
+        let second = thread::spawn(move || {
+            second_runtime
+                .run(|| {
+                    second_entered.wait();
+                    second_release.wait();
+                    2
+                })
+                .expect("second operation")
+        });
+
+        entered.wait();
+        for _ in 0..100 {
+            if runtime.active() == 2 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(runtime.active(), 2);
+
+        let shutdown_runtime = Arc::clone(&runtime);
+        let shutdown = thread::spawn(move || shutdown_runtime.shutdown());
+        release.wait();
+
+        assert_eq!(first.join().expect("first thread"), 1);
+        assert_eq!(second.join().expect("second thread"), 2);
+        shutdown.join().expect("shutdown thread");
+        assert_eq!(runtime.active(), 0);
+        assert!(runtime.run(|| ()).is_err());
     }
 }
