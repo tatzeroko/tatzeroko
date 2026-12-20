@@ -1065,7 +1065,8 @@ pub struct JsCompletionItem {
 /// Completion at an inline SOQL or source-member position.
 #[napi(object)]
 pub struct JsCompletionResult {
-    /// `soql-object`, `soql-field`, `source-member` or `apex-type`.
+    /// `soql-object`, `soql-field`, `source-member`, `apex-type` or
+    /// `constructor-field`.
     pub context: String,
     /// UTF-16 replacement start.
     pub replace_offset: u32,

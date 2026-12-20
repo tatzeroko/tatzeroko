@@ -220,13 +220,17 @@ impl WorkspaceIndex {
     fn body_is_static(&self, body: &super::BodyKey) -> bool {
         self.type_id(&body.owner)
             .and_then(|id| self.type_item(id))
-            .is_some_and(|owner| {
-                owner.members.iter().any(|member| {
-                    member.key.kind == MemberKind::Method
-                        && member.name.eq_ignore_ascii_case(&body.name)
-                        && member.modifiers.iter().any(|modifier| modifier == "static")
-                })
+            .and_then(|owner| {
+                owner
+                    .members
+                    .iter()
+                    .filter(|member| {
+                        member.key.kind == MemberKind::Method
+                            && member.name.eq_ignore_ascii_case(&body.name)
+                    })
+                    .nth(body.ordinal as usize)
             })
+            .is_some_and(|member| member.modifiers.iter().any(|modifier| modifier == "static"))
     }
 
     fn constructor_candidates(

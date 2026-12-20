@@ -559,7 +559,8 @@ export type CompletionResult = {
 		| "soql-object"
 		| "soql-field"
 		| "source-member"
-		| "apex-type";
+		| "apex-type"
+		| "constructor-field";
 	readonly replace: TextRange;
 	readonly items: ReadonlyArray<CompletionItem>;
 	readonly unresolved?: string;
@@ -966,7 +967,12 @@ type WasmExports = {
 };
 
 type JsCompletionResult = {
-	context: "soql-object" | "soql-field" | "source-member" | "apex-type";
+	context:
+		| "soql-object"
+		| "soql-field"
+		| "source-member"
+		| "apex-type"
+		| "constructor-field";
 	replaceOffset: number;
 	replaceLength: number;
 	items: ReadonlyArray<CompletionItem>;

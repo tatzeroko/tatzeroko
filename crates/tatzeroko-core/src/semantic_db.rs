@@ -3715,6 +3715,31 @@ mod tests {
     }
 
     #[test]
+    fn signature_help_keeps_instance_overload_in_instance_body() {
+        let file = "/consumer/app/Overloads.cls";
+        let source = concat!(
+            "class Overloads { ",
+            "static void work(String value) {} ",
+            "void work(Integer value) { work(1); } ",
+            "}"
+        );
+        let index = WorkspaceIndex::from_files(layout(), [(file, source)]);
+        let offset = source.find("work(1").unwrap() as u32 + "work(".len() as u32;
+
+        let help = index
+            .signature_help_at(file, source, offset)
+            .expect("instance overload should remain available");
+
+        assert_eq!(
+            help.signatures
+                .iter()
+                .map(|signature| signature.label.as_str())
+                .collect::<Vec<_>>(),
+            ["void work(String value)", "void work(Integer value)"]
+        );
+    }
+
+    #[test]
     fn initial_parallel_indexing_is_deterministic_after_serial_merge() {
         let files = [
             (

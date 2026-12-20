@@ -117,15 +117,25 @@ impl WorkspaceIndex {
                         path_start -= 1;
                     }
                     let path = document.text.get(path_start..replace_end)?;
+                    let trailing_dot = path.trim_end().ends_with('.');
                     let segments: Vec<_> = path
                         .trim_start_matches('.')
                         .split('.')
                         .filter(|segment| !segment.is_empty())
                         .collect();
-                    if segments.len() < 2 {
+                    if segments.is_empty() || (!trailing_dot && segments.len() < 2) {
                         relationship
                     } else {
-                        let steps = &segments[..segments.len() - 1];
+                        let steps = if trailing_dot {
+                            &segments[..]
+                        } else {
+                            &segments[..segments.len() - 1]
+                        };
+                        let candidate = if trailing_dot {
+                            ""
+                        } else {
+                            segments.last().copied().unwrap_or(relationship)
+                        };
                         let target = self
                             .metadata_for_file(file)
                             .relationship_path_object(relationship, steps);
@@ -134,7 +144,7 @@ impl WorkspaceIndex {
                             target.as_deref().and_then(|object| {
                                 self.metadata_for_file(file).field_names(object)
                             }),
-                            segments.last().copied().unwrap_or(relationship),
+                            candidate,
                         ));
                     }
                 };
@@ -163,6 +173,10 @@ impl WorkspaceIndex {
         let replace = word_range(&document, offset);
         let syntax = position_syntax(&document, offset);
         if let Some(result) = self.apex_type_completion(&file, &document, offset, replace, &syntax)
+        {
+            return Some(result);
+        }
+        if let Some(result) = self.constructor_field_completion(&file, &document, replace, &syntax)
         {
             return Some(result);
         }
@@ -284,6 +298,44 @@ impl WorkspaceIndex {
             replace_offset: replace.0,
             replace_length: replace.1.saturating_sub(replace.0),
             items,
+            unresolved: None,
+        })
+    }
+
+    fn constructor_field_completion(
+        &self,
+        file: &str,
+        document: &Document,
+        replace: (u32, u32),
+        syntax: &crate::positions::PositionSyntax,
+    ) -> Option<CompletionResult> {
+        let call = syntax.call.as_ref()?;
+        if !call.is_new || syntax.completion.kind() != "argument" {
+            return None;
+        }
+        let type_name = text_at(document, call.type_range?)?;
+        if type_name.is_empty() || !self.resolve_type(file, None, type_name).is_empty() {
+            return None;
+        }
+        let before = document
+            .text
+            .get(..document.utf16.to_byte(replace.0) as usize)?
+            .trim_end();
+        if !matches!(before.as_bytes().last(), Some(b'(' | b',')) {
+            return None;
+        }
+        let fields = self.metadata_for_file(file).field_names(type_name)?;
+        Some(CompletionResult {
+            context: "constructor-field",
+            replace_offset: replace.0,
+            replace_length: replace.1.saturating_sub(replace.0),
+            items: fields
+                .into_iter()
+                .map(|label| CompletionItem {
+                    label,
+                    kind: "field",
+                })
+                .collect(),
             unresolved: None,
         })
     }

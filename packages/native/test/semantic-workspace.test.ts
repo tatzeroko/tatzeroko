@@ -251,6 +251,37 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("completes metadata fields in SObject constructors", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/Query.cls";
+		const source = "class Query { void run() { new Account(Na); } }";
+		try {
+			workspace.updateFile(path, source);
+			workspace.updateMetadataObject({
+				name: "Account",
+				fields: [
+					{
+						name: "Name",
+						metadataType: "Text",
+						referenceTo: [],
+						file: "/schema/Account/Name.xml",
+						offset: 1,
+					},
+				],
+			});
+			const offset = source.indexOf("Na") + 2;
+			expect(workspace.completionAt(path, source, offset)).toEqual({
+				context: "constructor-field",
+				replace: [offset - 2, offset],
+				items: [{ label: "Name", kind: "field" }],
+				unresolved: undefined,
+			});
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves enum values as static members of enum receivers", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
@@ -645,6 +676,31 @@ describe.each<BackendKind>([
 		}
 	});
 
+	it("keeps instance overloads in instance signature context", () => {
+		const backend = loadBackend(kind, artifacts);
+		const workspace = backend.createSemanticWorkspace("/workspace");
+		const path = "/workspace/classes/InstanceSignatures.cls";
+		const source =
+			"class Use { " +
+			"static void work(String value) {} " +
+			"void work(Integer value) { work(1); } " +
+			"}";
+		try {
+			workspace.updateFile(path, source);
+			const help = workspace.signatureHelp(
+				path,
+				source,
+				source.indexOf("work(1") + "work(".length,
+			);
+			expect(help?.signatures.map(({ label }) => label)).toEqual([
+				"void work(String value)",
+				"void work(Integer value)",
+			]);
+		} finally {
+			workspace.dispose();
+		}
+	});
+
 	it("resolves nested static receivers and constructed source types", () => {
 		const backend = loadBackend(kind, artifacts);
 		const workspace = backend.createSemanticWorkspace("/workspace");
@@ -967,6 +1023,15 @@ describe.each<BackendKind>([
 			expect(workspace.completionAt(path, source, offset)).toEqual({
 				context: "soql-field",
 				replace: [offset - 2, offset],
+				items: [{ label: "Name", kind: "field" }],
+				unresolved: undefined,
+			});
+			const dotSource =
+				"class Query { void run() { [SELECT Owner. FROM Account]; } }";
+			const dotOffset = dotSource.indexOf("Owner.") + "Owner.".length;
+			expect(workspace.completionAt(path, dotSource, dotOffset)).toEqual({
+				context: "soql-field",
+				replace: [dotOffset, dotOffset],
 				items: [{ label: "Name", kind: "field" }],
 				unresolved: undefined,
 			});
