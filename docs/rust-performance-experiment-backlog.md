@@ -58,18 +58,18 @@ a replacement for five-trial acceptance evidence.
 
 | Corpus | Backend | Initialize | Edit-to-query | Peak RSS | Retained Rust capacity |
 |---|---|---:|---:|---:|---:|
-| NPSP | TypeScript | 635.0 ms | 20.64 ms | 341.9 MiB | — |
-| NPSP | native | 595.4 ms | 45.96 ms | 459.3 MiB | 143.6 MiB |
-| NPSP | WASM | 930.3 ms | 83.00 ms | 487.6 MiB | 119.8 MiB |
-| NebulaLogger | TypeScript | 178.3 ms | 12.31 ms | 184.6 MiB | — |
-| NebulaLogger | native | 152.8 ms | 22.10 ms | 205.8 MiB | 37.1 MiB |
-| NebulaLogger | WASM | 215.8 ms | 39.91 ms | 196.6 MiB | 31.8 MiB |
-| fflib-apex-common | TypeScript | 16.6 ms | 1.01 ms | 112.8 MiB | — |
-| fflib-apex-common | native | 9.8 ms | 2.71 ms | 101.8 MiB | 7.0 MiB |
-| fflib-apex-common | WASM | 30.9 ms | 3.95 ms | 114.7 MiB | 5.6 MiB |
-| apex-recipes | TypeScript | 40.1 ms | 1.27 ms | 121.3 MiB | — |
-| apex-recipes | native | 32.1 ms | 2.67 ms | 103.7 MiB | 7.2 MiB |
-| apex-recipes | WASM | 51.8 ms | 4.23 ms | 117.3 MiB | 5.9 MiB |
+| NPSP | TypeScript | 594.8 ms | 20.04 ms | 342.7 MiB | — |
+| NPSP | native | 591.4 ms | 45.93 ms | 456.6 MiB | 143.6 MiB |
+| NPSP | WASM | 914.3 ms | 77.93 ms | 434.6 MiB | 119.8 MiB |
+| NebulaLogger | TypeScript | 184.1 ms | 12.41 ms | 184.0 MiB | — |
+| NebulaLogger | native | 155.5 ms | 22.79 ms | 201.4 MiB | 37.0 MiB |
+| NebulaLogger | WASM | 212.6 ms | 39.96 ms | 197.5 MiB | 31.8 MiB |
+| fflib-apex-common | TypeScript | 19.3 ms | 1.10 ms | 111.4 MiB | — |
+| fflib-apex-common | native | 9.9 ms | 2.47 ms | 102.0 MiB | 7.0 MiB |
+| fflib-apex-common | WASM | 30.7 ms | 3.81 ms | 114.9 MiB | 5.6 MiB |
+| apex-recipes | TypeScript | 63.2 ms | 1.38 ms | 121.9 MiB | — |
+| apex-recipes | native | 30.2 ms | 2.91 ms | 103.2 MiB | 7.2 MiB |
+| apex-recipes | WASM | 52.6 ms | 4.20 ms | 116.1 MiB | 5.9 MiB |
 
 ## Prioritized experiments
 
