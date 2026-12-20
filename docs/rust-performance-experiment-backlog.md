@@ -58,18 +58,18 @@ a replacement for five-trial acceptance evidence.
 
 | Corpus | Backend | Initialize | Edit-to-query | Peak RSS | Retained Rust capacity |
 |---|---|---:|---:|---:|---:|
-| NPSP | TypeScript | 598.7 ms | 20.05 ms | 341.7 MiB | — |
-| NPSP | native | 437.4 ms | 39.69 ms | 450.5 MiB | 143.6 MiB |
-| NPSP | WASM | 930.6 ms | 74.18 ms | 499.5 MiB | 119.8 MiB |
-| NebulaLogger | TypeScript | 283.5 ms | 12.35 ms | 190.6 MiB | — |
-| NebulaLogger | native | 279.0 ms | 21.14 ms | 196.8 MiB | 37.1 MiB |
-| NebulaLogger | WASM | 335.3 ms | 44.24 ms | 202.9 MiB | 31.8 MiB |
-| fflib-apex-common | TypeScript | 27.6 ms | 1.48 ms | 113.4 MiB | — |
-| fflib-apex-common | native | 9.1 ms | 2.01 ms | 99.4 MiB | 7.0 MiB |
-| fflib-apex-common | WASM | 41.7 ms | 5.92 ms | 118.0 MiB | 5.6 MiB |
-| apex-recipes | TypeScript | 84.9 ms | 1.74 ms | 121.3 MiB | — |
-| apex-recipes | native | 26.2 ms | 2.30 ms | 101.9 MiB | 7.2 MiB |
-| apex-recipes | WASM | 83.1 ms | 5.50 ms | 121.5 MiB | 5.9 MiB |
+| NPSP | TypeScript | 635.0 ms | 20.64 ms | 341.9 MiB | — |
+| NPSP | native | 595.4 ms | 45.96 ms | 459.3 MiB | 143.6 MiB |
+| NPSP | WASM | 930.3 ms | 83.00 ms | 487.6 MiB | 119.8 MiB |
+| NebulaLogger | TypeScript | 178.3 ms | 12.31 ms | 184.6 MiB | — |
+| NebulaLogger | native | 152.8 ms | 22.10 ms | 205.8 MiB | 37.1 MiB |
+| NebulaLogger | WASM | 215.8 ms | 39.91 ms | 196.6 MiB | 31.8 MiB |
+| fflib-apex-common | TypeScript | 16.6 ms | 1.01 ms | 112.8 MiB | — |
+| fflib-apex-common | native | 9.8 ms | 2.71 ms | 101.8 MiB | 7.0 MiB |
+| fflib-apex-common | WASM | 30.9 ms | 3.95 ms | 114.7 MiB | 5.6 MiB |
+| apex-recipes | TypeScript | 40.1 ms | 1.27 ms | 121.3 MiB | — |
+| apex-recipes | native | 32.1 ms | 2.67 ms | 103.7 MiB | 7.2 MiB |
+| apex-recipes | WASM | 51.8 ms | 4.23 ms | 117.3 MiB | 5.9 MiB |
 
 ## Prioritized experiments
 
@@ -490,6 +490,49 @@ declarations and syntax-delta selection serial, and is compiled only for the
 native `parallel` feature. Deterministic snapshots, semantic tests, native
 conformance and the serial WASM path remain passing.
 
+#### E3/E4 robustness audit
+
+The accepted E3 implementation is retained, not merely measured: native
+initial indexing uses Rayon and the serial merge preserves the deterministic
+IDs and snapshots. However, the recommendation of four workers is not a
+production pool-size setting. The current code uses Rayon’s process-global
+pool, whose default is one worker per logical CPU; `RAYON_NUM_THREADS` was used
+only for the experiment. The pool is not owned by a `WorkspaceIndex`, so it
+does not have an explicit semantic-workspace shutdown hook. This leaves a
+potential oversubscription case when the Node `FactsExtractor` pool and the
+semantic pool are active together. The addon lifecycle stress suite completed
+40 dispose, collect and teardown cycles for both process and worker modes
+without a crash, but that does not prove the global pool’s lifetime is bounded.
+
+The threshold robustness matrix used one synthetic file per case, five fresh
+native trials, and 1/2/4/8 Rayon workers. “Simple” bodies return one
+expression; “complex” bodies include a loop, conditional and several
+statements:
+
+| Fixture | Bodies | Complexity | Threshold 32 at 1/2/4/8 workers: cold index | Threshold 32 at 1/2/4/8 workers: edit |
+|---|---:|---|---:|---:|
+| small | 16 | simple | 2.0/2.0/2.0/2.0 ms | 0.13/0.14/0.13/0.13 ms |
+| medium-simple | 64 | simple | 2.0/2.0/2.0/2.0 ms | 0.39/0.42/0.43/0.48 ms |
+| medium-complex | 64 | complex | 2.0/2.0/3.0/3.0 ms | 0.72/0.71/0.69/0.76 ms |
+| large-complex | 256 | complex | 4.0/4.0/4.0/4.0 ms | 2.31/2.16/1.97/2.01 ms |
+
+The 256-body complex fixture benefits from parallel lowering, while 64
+trivial/medium fixtures do not; RSS rose by at most about 1 MiB in these small
+fixtures. Real-corpus threshold sweeps at four workers also had no universal
+winner: NPSP cold-index medians at thresholds 32/64/128/256 were
+440/434/435/429 ms, while NebulaLogger was 139/141/138/141 ms. The threshold
+of 32 is therefore a measured corpus optimization, not a robust complexity
+model. Fewer than 32 bodies and body complexity below the large-file regime
+remain serial by design. The native/WASM feature split is correct and the
+WASM threshold environment variable has no effect, but no targeted WASM
+thread-initialization test exists because the build has no `parallel` feature.
+
+This audit retains E3 and the current bounded E4 implementation for the
+existing native workload, while recording two follow-ups before claiming
+general CPU-count robustness: an owned pool policy that avoids
+FactsExtractor/semantic oversubscription, and a body-work estimate that
+distinguishes many trivial bodies from fewer complex ones.
+
 ### E9 evidence: native LTO/codegen-unit matrix
 
 Using the pinned Rust 1.100.1 toolchain and isolated Cargo target
@@ -545,6 +588,64 @@ span capacities outweighed that saving in the retained estimate. Exact
 allocator counts were not available in the integrated Node harness, so vector
 counts and retained capacities are the allocation proxy. The slab prototypes
 were reverted and the original `Vec` storage remains.
+
+## E1/E5/E6/E7 follow-up batch
+
+### E1: bounded arena allocation
+
+E1 was kept diagnostic rather than introducing a workspace-lifetime arena.
+The existing phase instrumentation separates lowering, dependency preparation,
+body-name staging, edge construction, sorting/deduplication, reverse insertion
+and retained capacity. On the five-trial native control, dependency
+preparation was **15.09 ms** on NPSP and **3.85 ms** on NebulaLogger; the
+retained semantic capacities were **143.6 MiB** and **37.0 MiB**. These numbers
+identify dependency preparation as a target, but do not attribute enough work
+to transient HIR allocation to justify an arena. Long-lived HIR remains owned
+by `FileState`; an arena would risk retaining removed-file state.
+
+No arena prototype was retained. The next E1 gate, if allocation counters are
+added to a benchmark-only probe, is to show transient allocation bytes and
+reallocations independently of retained HIR before attempting worker-local
+scratch reuse. This avoids confusing an allocation-count win with a semantic
+database memory win.
+
+### E5: cache-friendly reverse postings
+
+A bounded prototype replaced each reverse `HashSet<BodyId>` with a sorted
+`Vec<BodyId>`, leaving dependency keys, lifecycle states and invalidation
+membership unchanged. It passed the focused semantic suite and clippy, but
+failed the latency gate because ordered insertion/removal costs exceeded the
+iteration locality benefit:
+
+| Corpus | Cold index baseline→sorted | Edit-to-query baseline→sorted | Dependency preparation baseline→sorted | Retained capacity baseline→sorted |
+|---|---:|---:|---:|---:|
+| NPSP | 420→453 ms | 40.16→62.05 ms | 15.09→37.11 ms | 143.6→143.3 MiB |
+| NebulaLogger | 139→139 ms | 21.11→25.73 ms | 3.85→6.40 ms | 37.0→37.0 MiB |
+| fflib-apex-common | 9→9 ms | 2.33→2.45 ms | 0.69→0.79 ms | 7.0→6.9 MiB |
+| apex-recipes | 28→27 ms | 2.50→2.72 ms | 0.89→1.06 ms | 7.2→7.2 MiB |
+
+All values are five-trial native medians from fresh processes. The sorted
+prototype was reverted. This rejects a broad contiguous reverse-posting
+replacement; no dense bitset or outer-map redesign is justified by the
+measured result.
+
+### E6: allocation reuse
+
+E6 remains rejected. The prior worker-local traversal-stack reuse prototype
+was neutral on native edit-to-query, regressed WASM, and did not change
+retained capacity. E1 found no new allocation attribution that would justify
+reopening it. Reusing retained HIR vectors or sharing scratch across Rayon
+jobs remains out of scope because it would complicate file removal and
+parallel ownership.
+
+### E7: safe SIMD
+
+E7 remains blocked. The lexer and UTF-16 paths have candidate scan loops, but
+no current CPU profile establishes that they dominate the measured native or
+WASM semantic workloads. The project denies unsafe code, so no target-specific
+intrinsics were added. A future E7 attempt requires a profile-backed safe
+formulation with portable fallback and conformance cases for Unicode,
+unterminated strings/comments, delimiters at EOF and malformed input.
 
 ## Completed experiment: compact resolved type dependency keys
 
