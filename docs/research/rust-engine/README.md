@@ -8,6 +8,8 @@ settings and scripts that no longer exist, and call the TypeScript engine the de
 Both engines, and the scripts that compared them, are in the tag `rust-dual-engine-c15a5e9`.
 `pnpm baseline:compare --base rust-dual-engine-c15a5e9` compares its answers with the working tree's.
 
+The raw recordings the notes cite are in a tag: see [evidence](evidence.md).
+
 | Notes | About |
 |---|---|
 | `initial-plan`, `initial-todo`, `intelligence-engine-plan`, `migration-roadmap` | The plans, in order |

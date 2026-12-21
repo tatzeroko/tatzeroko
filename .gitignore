@@ -147,6 +147,9 @@ dist
 # VSIX builds of scripts/package-vsix.mjs
 /vsix/
 
+# What benchmarks and comparisons record: summarise it in docs, do not commit it
+/artifacts/
+
 # Public projects cloned by scripts/core-baseline.mjs and scripts/accuracy.mjs
 /.corpora/
 
@@ -156,13 +159,6 @@ dist
 # Rust bindings built by packages/native/scripts/build-rust.mjs
 /packages/native/artifacts/
 /packages/language-server/artifacts/
-/artifacts/rust-semantic-differential.json
-/artifacts/rust-semantic-benchmark-*.json
-/artifacts/rust-semantic-benchmark-*.time
-/artifacts/language-server-*.json
-/artifacts/language-server-*.time
-/artifacts/performance/
-/artifacts/profiles/
 # and their copy in the extension, made by its esbuild.mjs
 /packages/tatzeroko-vscode/artifacts/
 
