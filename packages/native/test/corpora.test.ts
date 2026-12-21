@@ -7,7 +7,7 @@ import { loadBackend } from "../src";
  * Both builds against each other on every Apex file of whole projects: the
  * folder TATZEROKO_CORPORA names, such as the corpora
  * `scripts/core-baseline.mjs` clones. `test:corpora` runs this file alone;
- * without the folder it fails. `scripts/reference-differential.mjs` compares
+ * without the folder it fails. `scripts/compare-core.mjs` compares
  * them with the engine they replaced.
  */
 const corpora = process.env.TATZEROKO_CORPORA;

@@ -9,6 +9,8 @@
 //! The text must be the one last indexed for the file, whose declared types
 //! and members the index holds by offset.
 
+#[cfg(test)]
+mod accuracy;
 mod calls;
 mod scopes;
 #[cfg(test)]

@@ -1,37 +1,34 @@
-// What core answers on fixed inputs, to compare two builds of it.
+// What core and its Apex engine answer on fixed inputs, to compare two
+// revisions of them, or two builds of the engine.
 //
-//   node scripts/core-baseline.mjs record <core dist/index.js> <out folder> [corpora folder]
+//   node scripts/core-baseline.mjs record <checkout> <out folder> [corpora folder]
 //   node scripts/core-baseline.mjs compare <out folder A> <out folder B> [--expect <section>,...]
-//   node scripts/core-baseline.mjs time <core dist/index.js> <runs> [corpora folder]
+//   node scripts/core-baseline.mjs time <checkout> <runs> [corpora folder]
 //
-// `record` writes one JSON-lines file per corpus: the scan, Apex facts, the
-// resolution of every Apex identifier, definitions and hovers at sampled
-// positions, references from a sample of names, LWC, link and named indexes,
-// template answers, generated typings and their source maps, the answers on
-// truncated copies of files (half-typed source), and the signals of
-// incremental updates. A small in-memory corpus adds SObject describe files,
-// which the public projects do not contain. Paths are written relative to the
-// corpus. Long answers are hashed per file, so `compare` names the files that
-// differ; record again with TZ_BASELINE_FULL=1 to see the answers themselves.
-// `run.json` names the Node version, the core build and each corpus commit;
+// <checkout> is a worktree of this repository with packages/core built, and
+// from the Rust engine on packages/native too (`build:rust`, then `build`).
+// TATZEROKO_BUILD=wasm asks its WebAssembly build. A checkout from before the
+// Rust engine, up to the tag rust-dual-engine-c15a5e9, is asked through the
+// TypeScript engine core had then: `pnpm baseline:compare --base
+// rust-dual-engine-c15a5e9` compares with it.
+//
+// `record` writes one JSON-lines file per corpus: the scan, Apex facts,
+// definitions, hovers, completion and signature help at sampled positions,
+// references from a sample of names, LWC, link and named indexes, template
+// answers, generated typings and their source maps, the answers on truncated
+// copies of files (half-typed source), and the answers after incremental
+// updates. A small in-memory corpus adds SObject describe files, which the
+// public projects do not contain. Paths are written relative to the corpus.
+// Long answers are hashed per file, so `compare` names the files that differ;
+// record again with TZ_BASELINE_FULL=1 to see the answers themselves.
+// `run.json` names the Node version, the build and each corpus commit;
 // `compare` reports a difference in them but does not fail on it. It fails on
 // any record that differs, except in the sections named by `--expect`, which
 // a change means to alter; those are listed as expected.
 //
-// `time` reports the median of each phase over the runs (loading, Apex facts,
-// resolving every identifier, typings and the sampled reference questions),
-// for builds that change executable code. Run two builds alternately on an
-// idle machine.
-//
-// With TATZEROKO_APEX_FACTS=native or wasm, `record` and `time` extract Apex
-// facts through that Rust build of packages/native, in batches as the
-// language server does; build it first (`pnpm -C packages/native build:rust
-// && pnpm -C packages/native build`). Compare such a recording with one
-// without the variable to check that the build answers every question alike.
-//
-// To compare against an earlier commit, build it in a separate worktree
-// (`git worktree add <dir> <commit> && pnpm -C <dir> install && pnpm -C <dir>
-// -F @tatzeroko/core build`) and pass its packages/core/dist/index.js.
+// `time` reports the median of each phase over the runs (loading, names,
+// typings and the sampled reference questions). Run two builds alternately on
+// an idle machine.
 //
 // The corpora are the test fixture of the VS Code extension and public
 // projects pinned like those of accuracy.mjs, cloned into the corpora folder
@@ -55,24 +52,47 @@ const repositoryRoot = path.resolve(
 	"..",
 );
 
-/** Apex files given to the Rust build at once, as the language server reads them. */
-const APEX_FACTS_BATCH = 32;
 /** Threads of the native build, as the language server uses at most. */
-const APEX_FACTS_THREADS = 4;
+const ENGINE_THREADS = 4;
 
-/** The Rust build TATZEROKO_APEX_FACTS names, or undefined for TypeScript. */
-function apexFactsExtractor() {
-	const kind = process.env.TATZEROKO_APEX_FACTS;
-	if (kind === undefined || kind === "" || kind === "typescript") {
-		return undefined;
+/**
+ * Core of a checkout and how to make a workspace over its Apex engine:
+ * `apexFacts` gives the facts of a text without what only one engine keeps.
+ */
+function openCore(checkout) {
+	const require = createRequire(import.meta.url);
+	const folder = path.resolve(checkout);
+	const core = require(path.join(folder, "packages/core/dist/index.js"));
+	if (core.extractApexFacts) {
+		return {
+			core,
+			engine: "typescript",
+			createWorkspace: () => new core.SemanticWorkspace(),
+			apexFacts: (text) =>
+				core
+					.extractApexFacts(text, new core.SymbolPool())
+					.types.map((type) => ({
+						...type,
+						members: type.members.map(
+							({ exposed: _exposed, ...member }) => member,
+						),
+					})),
+		};
 	}
-	const native = createRequire(import.meta.url)(
-		path.join(repositoryRoot, "packages/native/dist/index.js"),
-	);
-	const extractor = native
-		.loadBackend(kind)
-		.createFactsExtractor(APEX_FACTS_THREADS);
-	return (texts) => extractor.extract(texts);
+	const engine = process.env.TATZEROKO_BUILD === "wasm" ? "wasm" : "native";
+	const backend = require(
+		path.join(folder, "packages/native/dist/index.js"),
+	).loadBackend(engine);
+	const runtime = backend.createRuntime(ENGINE_THREADS);
+	return {
+		core,
+		engine,
+		createWorkspace: () =>
+			new core.HostWorkspace((schema) =>
+				runtime.createSemanticWorkspace(schema),
+			),
+		apexFacts: (text) => backend.extractFacts(text).types,
+	};
 }
 
 const FIXTURE = {
@@ -123,8 +143,8 @@ const TRUNCATED_FILES_PER_KIND = 20;
 const REFERENCE_QUERIES_FROM_OTHER_FILES = 60;
 const SOURCE_MAP_POSITIONS_PER_FILE = 200;
 
-/** `Kind.Ident` in packages/core/src/apex/lexer.ts, which core does not export. */
-const IDENTIFIER_KIND = 1;
+const COMPLETIONS_PER_APEX_FILE = 10;
+const SIGNATURES_PER_APEX_FILE = 10;
 
 const isFull = process.env.TZ_BASELINE_FULL === "1";
 
@@ -183,9 +203,9 @@ function checkout(folder, { name, repository, commit }) {
  * The server's order differs, and order decides which of two equal answers
  * wins, so the records describe this order only.
  */
-async function load(core, root) {
+async function load({ core, createWorkspace }, root) {
 	const scan = await core.scanWorkspace([root]);
-	const workspace = new core.SemanticWorkspace();
+	const workspace = createWorkspace();
 	workspace.setModel(scan.model);
 
 	const files = [
@@ -196,48 +216,28 @@ async function load(core, root) {
 	].sort();
 	const texts = new Map();
 	const updateSignals = [];
-	// With a Rust build, consecutive Apex files go to it in batches, each
-	// before any other file's update; `update` returns true for every Apex file.
-	const extract = apexFactsExtractor();
-	let pending = [];
-	const flush = () => {
-		if (pending.length > 0) {
-			workspace.updateAll(pending, extract);
-			pending = [];
-		}
-	};
 	for (const file of files) {
 		const text = core.isNamedByPath(file) ? "" : readFileSync(file, "utf8");
 		texts.set(file, text);
-		if (extract && core.isApexFile(file)) {
-			pending.push([file, text]);
-			updateSignals.push("1");
-			if (pending.length === APEX_FACTS_BATCH) {
-				flush();
-			}
-			continue;
-		}
-		flush();
 		updateSignals.push(workspace.update(file, text) ? "1" : "0");
 	}
-	flush();
 
 	return { scan, workspace, texts, updateSignals: updateSignals.join("") };
 }
 
-async function record(corePath, outFolder, corporaFolder) {
-	const core = createRequire(import.meta.url)(path.resolve(corePath));
+async function record(checkout, outFolder, corporaFolder) {
+	const opened = openCore(checkout);
 	mkdirSync(outFolder, { recursive: true });
 
 	const corpusList = corpora(corporaFolder);
 	writeFileSync(
 		path.join(outFolder, RUN_FILE),
-		`${JSON.stringify(runDescription(corePath), null, 2)}\n`,
+		`${JSON.stringify(runDescription(checkout, opened.engine), null, 2)}\n`,
 	);
 
 	for (const corpus of corpusList) {
 		const started = performance.now();
-		const lines = await recordCorpus(core, corpus.folder);
+		const lines = await recordCorpus(opened, corpus.folder);
 		writeFileSync(
 			path.join(outFolder, `${corpus.name}.jsonl`),
 			`${lines.join("\n")}\n`,
@@ -247,7 +247,7 @@ async function record(corePath, outFolder, corporaFolder) {
 		);
 	}
 
-	const describedLines = recordDescribed(core);
+	const describedLines = recordDescribed(opened);
 	writeFileSync(
 		path.join(outFolder, "described.jsonl"),
 		`${describedLines.join("\n")}\n`,
@@ -258,8 +258,8 @@ async function record(corePath, outFolder, corporaFolder) {
 const RUN_FILE = "run.json";
 
 /** What a record depends on besides the corpora's content. */
-function runDescription(corePath) {
-	const coreFolder = path.dirname(path.resolve(corePath));
+function runDescription(checkout, engine) {
+	const coreFolder = path.resolve(checkout, "packages/core/dist");
 	const coreFiles = [];
 	const collect = (folder) => {
 		for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -282,14 +282,15 @@ function runDescription(corePath) {
 	return {
 		node: process.version,
 		core: coreHash.digest("hex").slice(0, 24),
-		apexFacts: process.env.TATZEROKO_APEX_FACTS || "typescript",
+		engine,
 		corpora: Object.fromEntries(
 			PUBLIC_CORPORA.map(({ name, commit }) => [name, commit]),
 		),
 	};
 }
 
-async function recordCorpus(core, root) {
+async function recordCorpus(opened, root) {
+	const { core } = opened;
 	const lines = [];
 	const relative = (value) => value.split(root).join("<root>");
 	const write = (section, key, value) => {
@@ -301,7 +302,7 @@ async function recordCorpus(core, root) {
 		);
 	};
 
-	const { scan, workspace, texts, updateSignals } = await load(core, root);
+	const { scan, workspace, texts, updateSignals } = await load(opened, root);
 	write("scan", "projects", scan.model.projects);
 	write("scan", "files", {
 		apex: sorted(scan.apexFiles),
@@ -310,20 +311,19 @@ async function recordCorpus(core, root) {
 		link: sorted(scan.linkFiles),
 	});
 	write("load", "update signals", updateSignals);
-	write("load", "declaration version", workspace.apex.declarationVersion);
 	write("load", "paths", sorted(workspace.paths()));
 
-	recordApex(core, workspace, scan, texts, write);
-	await recordReferences(core, workspace, scan, texts, write);
+	recordApex(opened, workspace, scan, texts, write);
+	await recordReferences(opened, workspace, scan, texts, write);
 	await recordOtherFiles(core, workspace, scan, texts, write);
-	recordTruncated(core, workspace, scan, texts, write);
+	recordTruncated(opened, workspace, scan, texts, write);
 	recordPaths(core, root, scan, write);
 
 	for (const project of scan.model.projects) {
 		const { model, apex, lwc, sobjects, named } = workspace;
 		const typings = core.expandTypings(
 			core.generateTypings(
-				{ model, index: apex, lwc, sobjects, named },
+				{ model, index: apex, apex, lwc, sobjects, named },
 				project,
 			),
 		);
@@ -342,94 +342,110 @@ async function recordCorpus(core, root) {
 	return lines;
 }
 
-function recordApex(core, workspace, scan, texts, write) {
+function recordApex({ apexFacts }, workspace, scan, texts, write) {
 	for (const file of sorted(scan.apexFiles)) {
 		const text = texts.get(file);
-		write("facts", file, core.extractApexFacts(text, new core.SymbolPool()));
-		write("index facts", file, workspace.apex.facts(file));
-		write(
-			"types in",
-			file,
-			workspace.apex
-				.typesIn(file)
-				.map(({ type, unit }) => [type.name, type.outer, unit?.packageName]),
-		);
-
-		const { tokens, identifiers, resolutions, memberAccesses } = resolveAll(
-			workspace,
-			file,
-			text,
-		);
-		write("resolve", file, resolutions);
-		write("member accesses", file, memberAccesses);
-
-		// Starts and ends: an offset touching the end of a name also finds it.
-		const definitionOffsets = spread(
-			identifiers,
-			DEFINITIONS_PER_APEX_FILE,
-		).flatMap((token) => [tokens.start[token], tokens.end[token]]);
-		write(
-			"definitions",
-			file,
-			definitionOffsets.map((offset) => [
-				offset,
-				workspace.definitions(file, text, offset),
-			]),
-		);
-		const hoverOffsets = spread(identifiers, HOVERS_PER_APEX_FILE).map(
-			(token) => tokens.start[token],
-		);
-		write(
-			"apex hover",
-			file,
-			hoverOffsets.map((offset) => [
-				offset,
-				workspace.apexHover(file, text, offset),
-			]),
+		write("facts", file, apexFacts(text));
+		recordApexAnswers(workspace, file, text, (section, value) =>
+			write(section, file, value),
 		);
 	}
 }
 
-/** Every identifier of a file resolved, as an unsaved text would be. */
-function resolveAll(workspace, file, text) {
-	const resolver = workspace.resolver(file, text);
-	const { tokens } = resolver;
-	const resolutions = [];
-	const identifiers = [];
-	for (let token = 0; token < tokens.count; token++) {
-		if (tokens.kind[token] !== IDENTIFIER_KIND) {
-			continue;
-		}
-		identifiers.push(token);
-		const result = resolver.resolveToken(token);
-		const undecided =
-			result.references.length === 0
-				? [
-						resolver.isUndecided(token, false),
-						resolver.isUndecided(token, true),
-					]
-				: [];
-		resolutions.push([token, describeResult(result), undecided]);
-	}
+/** Answers at positions spread over an Apex file's indexed text. */
+function recordApexAnswers(workspace, file, text, write) {
+	const code = blankLiterals(text);
+	const names = apexNames(code);
+	const ask = (offsets, question) =>
+		offsets.map((offset) => [
+			offset,
+			workspace[question](file, text, offset) ?? null,
+		]);
 
-	return {
-		tokens,
-		identifiers,
-		resolutions,
-		memberAccesses: [...resolver.memberAccesses()],
-	};
+	// Starts and ends: an offset touching the end of a name also finds it.
+	write(
+		"apex definitions",
+		ask(
+			spread(names, DEFINITIONS_PER_APEX_FILE).flatMap(({ start, end }) => [
+				start,
+				end,
+			]),
+			"definitions",
+		),
+	);
+	write(
+		"apex hover",
+		ask(
+			spread(names, HOVERS_PER_APEX_FILE).map(({ start }) => start),
+			"apexHover",
+		),
+	);
+	const afterDots = [...code.matchAll(/\w\.(?=[A-Za-z_])/g)].map(
+		({ index }) => index + 2,
+	);
+	write(
+		"apex completion",
+		ask(
+			[
+				...spread(afterDots, COMPLETIONS_PER_APEX_FILE),
+				...spread(names, COMPLETIONS_PER_APEX_FILE).map(({ end }) => end),
+			],
+			"apexCompletion",
+		).map(([offset, completion]) => [offset, describeCompletion(completion)]),
+	);
+	const calls = [...code.matchAll(/\w\(/g)].map(({ index }) => index + 2);
+	write(
+		"apex signature help",
+		ask(spread(calls, SIGNATURES_PER_APEX_FILE), "signatureHelp").map(
+			([offset, help]) => [offset, describeSignatures(help)],
+		),
+	);
+}
+
+/** A completion in one shape, whichever engine gave it. */
+function describeCompletion(completion) {
+	return (
+		completion && {
+			context: completion.context,
+			replace: completion.replace ?? {
+				offset: completion.replaceOffset,
+				length: completion.replaceLength,
+			},
+			unresolved: completion.unresolved,
+			items: completion.items
+				.map(({ label, kind, detail }) => [label, kind, detail ?? null])
+				.sort((left, right) => (String(left) < String(right) ? -1 : 1)),
+		}
+	);
+}
+
+/** Signature help in one shape, whichever engine gave it. */
+function describeSignatures(help) {
+	return (
+		help && {
+			active: [help.activeSignature, help.activeParameter],
+			signatures: help.signatures.map(
+				({ label, parameters, declared, file, offset }) => [
+					label,
+					parameters,
+					declared?.file ?? file,
+					declared?.offset ?? offset,
+				],
+			),
+		}
+	);
 }
 
 /**
  * References asked from a sample of declarations: Apex types and members, and
  * the start of each component script. Each is a file and a name's offset.
  */
-function referenceQueries(workspace, scan, texts) {
+function referenceQueries(apexFacts, scan, texts) {
 	const candidates = [];
 	for (const file of sorted(scan.apexFiles)) {
-		for (const type of workspace.apex.typesIn(file)) {
-			candidates.push([file, type.type.offset]);
-			for (const member of type.type.members) {
+		for (const type of apexFacts(texts.get(file))) {
+			candidates.push([file, type.offset]);
+			for (const member of type.members) {
 				candidates.push([file, member.offset]);
 			}
 		}
@@ -448,10 +464,16 @@ function referenceQueries(workspace, scan, texts) {
 	);
 }
 
-async function recordReferences(core, workspace, scan, texts, write) {
+async function recordReferences(
+	{ core, apexFacts },
+	workspace,
+	scan,
+	texts,
+	write,
+) {
 	const readText = async (file) =>
 		texts.get(file) ?? readFileSync(file, "utf8");
-	for (const [file, nameOffset] of referenceQueries(workspace, scan, texts)) {
+	for (const [file, nameOffset] of referenceQueries(apexFacts, scan, texts)) {
 		const report = await workspace.references(
 			file,
 			texts.get(file),
@@ -568,9 +590,9 @@ async function recordOtherFiles(core, workspace, scan, texts, write) {
 /**
  * Answers on copies of files cut at a third and two thirds, as while typing:
  * unbalanced brackets, unterminated strings and comments, half a template.
- * The copies are unsaved text; the index keeps the whole files.
+ * Apex copies are indexed as they are asked about, as an open document is.
  */
-function recordTruncated(core, workspace, scan, texts, write) {
+function recordTruncated({ core, apexFacts }, workspace, scan, texts, write) {
 	// Distinct cuts only, so that no key repeats; empty files have none.
 	const cuts = (text) =>
 		text.length < 3
@@ -582,19 +604,13 @@ function recordTruncated(core, workspace, scan, texts, write) {
 		for (const cut of cuts(text)) {
 			const truncated = text.slice(0, cut);
 			const key = `${file}@${cut}`;
-			write(
-				"truncated facts",
-				key,
-				core.extractApexFacts(truncated, new core.SymbolPool()),
+			write("truncated facts", key, apexFacts(truncated));
+			workspace.update(file, truncated);
+			recordApexAnswers(workspace, file, truncated, (section, value) =>
+				write(`truncated ${section}`, key, value),
 			);
-			const { resolutions, memberAccesses } = resolveAll(
-				workspace,
-				file,
-				truncated,
-			);
-			write("truncated resolve", key, resolutions);
-			write("truncated member accesses", key, memberAccesses);
 		}
+		workspace.update(file, text);
 	}
 
 	const otherFiles = sorted(
@@ -707,47 +723,36 @@ function recordSourceMaps(core, files, write) {
  */
 function recordIncremental(workspace, scan, texts, write) {
 	const files = spread(sorted(scan.apexFiles), INCREMENTAL_FILES);
-	const signals = [];
 	for (const file of files) {
 		const text = texts.get(file);
-		const before = workspace.apex.declarationVersion;
-		signals.push([
-			"body",
-			workspace.update(file, `${text}\n// baseline edit\n`),
-			workspace.apex.declarationVersion - before,
-		]);
-		signals.push([
-			"declaration",
-			workspace.update(
-				file,
+		const steps = [
+			["body", `${text}\n// baseline edit\n`],
+			[
+				"declaration",
 				`${text}\nclass BaselineAdded { void baselineMethod() {} }\n`,
-			),
-			workspace.apex.declarationVersion - before,
-		]);
-		signals.push([
-			"restore",
-			workspace.update(file, text),
-			workspace.apex.declarationVersion - before,
-		]);
+			],
+			["restore", text],
+		];
+		for (const [step, edited] of steps) {
+			workspace.update(file, edited);
+			recordApexAnswers(workspace, file, edited, (section, value) =>
+				write(`incremental ${section}`, `${file} ${step}`, value),
+			);
+		}
 	}
-	write("incremental", "edits", signals);
 
 	if (files.length > 0) {
 		const [file] = files;
 		const text = texts.get(file);
 		workspace.remove(file);
 		write("incremental", "after remove", {
-			version: workspace.apex.declarationVersion,
 			definitions: workspace.definitions(file, text, identifierAt(text, 0)),
 			paths: sorted(workspace.paths()).length,
 		});
-		write("incremental", "re-add", workspace.update(file, text));
-		const resolver = workspace.resolver(file, text);
-		const resolutions = [];
-		for (const token of resolver.memberAccesses()) {
-			resolutions.push(describeResult(resolver.resolveToken(token)));
-		}
-		write("incremental", "resolve after re-add", resolutions);
+		workspace.update(file, text);
+		recordApexAnswers(workspace, file, text, (section, value) =>
+			write(`incremental ${section}`, `${file} re-add`, value),
+		);
 	}
 }
 
@@ -828,7 +833,7 @@ function recordModelChanges(core, workspace, scan, texts, write) {
  * pinned projects contains, so they are written here, in the form of
  * packages/core/test/soql-described.test.ts.
  */
-function recordDescribed(core) {
+function recordDescribed({ core, createWorkspace }) {
 	const lines = [];
 	const write = (section, key, value) => {
 		lines.push(
@@ -875,7 +880,7 @@ function recordDescribed(core) {
 		].join("\n"),
 	};
 
-	const workspace = new core.SemanticWorkspace();
+	const workspace = createWorkspace();
 	const project = core.parseProject(
 		"/w/sfdx-project.json",
 		'{"packageDirectories":[{"path":"app"}]}',
@@ -897,11 +902,6 @@ function recordDescribed(core) {
 		);
 	}
 	write(
-		"resolve",
-		query,
-		resolveAll(workspace, query, files[query]).resolutions,
-	);
-	write(
 		"apex hover",
 		query,
 		identifierStarts(files[query]).map((offset) => [
@@ -912,7 +912,10 @@ function recordDescribed(core) {
 
 	const { model, apex, lwc, sobjects, named } = workspace;
 	const typings = core.expandTypings(
-		core.generateTypings({ model, index: apex, lwc, sobjects, named }, project),
+		core.generateTypings(
+			{ model, index: apex, apex, lwc, sobjects, named },
+			project,
+		),
 	);
 	for (const [file, content] of Object.entries(typings.files).sort()) {
 		write("typings", file, content);
@@ -929,56 +932,43 @@ function recordDescribed(core) {
 	return lines;
 }
 
-async function time(corePath, runs, corporaFolder) {
-	const core = createRequire(import.meta.url)(path.resolve(corePath));
+async function time(checkout, runs, corporaFolder) {
+	const opened = openCore(checkout);
+	const { core, apexFacts } = opened;
 	for (const corpus of corpora(corporaFolder)) {
-		const phases = {
-			load: [],
-			facts: [],
-			resolve: [],
-			typings: [],
-			references: [],
-		};
+		const phases = { load: [], names: [], typings: [], references: [] };
 		for (let run = 0; run < runs; run++) {
 			let started = performance.now();
-			const { scan, workspace, texts } = await load(core, corpus.folder);
+			const { scan, workspace, texts } = await load(opened, corpus.folder);
 			phases.load.push(performance.now() - started);
 
 			started = performance.now();
 			for (const file of scan.apexFiles) {
-				core.extractApexFacts(texts.get(file), new core.SymbolPool());
-			}
-			phases.facts.push(performance.now() - started);
-
-			started = performance.now();
-			for (const file of scan.apexFiles) {
-				const resolver = workspace.resolver(file, texts.get(file));
-				for (let token = 0; token < resolver.tokens.count; token++) {
-					if (resolver.tokens.kind[token] === IDENTIFIER_KIND) {
-						resolver.resolveToken(token);
-					}
+				const text = texts.get(file);
+				for (const { start } of spread(
+					apexNames(blankLiterals(text)),
+					DEFINITIONS_PER_APEX_FILE,
+				)) {
+					workspace.definitions(file, text, start);
 				}
 			}
-			phases.resolve.push(performance.now() - started);
+			phases.names.push(performance.now() - started);
 
 			started = performance.now();
 			for (const project of scan.model.projects) {
 				const { model, apex, lwc, sobjects, named } = workspace;
 				core.generateTypings(
-					{ model, index: apex, lwc, sobjects, named },
+					{ model, index: apex, apex, lwc, sobjects, named },
 					project,
 				);
 			}
 			phases.typings.push(performance.now() - started);
 
+			const queries = referenceQueries(apexFacts, scan, texts);
 			started = performance.now();
 			const readText = async (file) =>
 				texts.get(file) ?? readFileSync(file, "utf8");
-			for (const [file, nameOffset] of referenceQueries(
-				workspace,
-				scan,
-				texts,
-			)) {
+			for (const [file, nameOffset] of queries) {
 				await workspace.references(file, texts.get(file), nameOffset, readText);
 			}
 			phases.references.push(performance.now() - started);
@@ -1005,7 +995,7 @@ function compare(folderA, folderB, expectedSections = new Set()) {
 			: {};
 	const runA = runOf(folderA);
 	const runB = runOf(folderB);
-	for (const field of ["node", "core", "corpora"]) {
+	for (const field of ["node", "core", "engine", "corpora"]) {
 		if (stringify(runA[field]) !== stringify(runB[field])) {
 			console.log(
 				`note: ${field} differs: ${stringify(runA[field])} vs ${stringify(runB[field])}`,
@@ -1086,41 +1076,22 @@ function keyOf(line) {
 	return `${section} ${key}`;
 }
 
-function describeResult({ references, receiver }) {
-	return {
-		receiver,
-		references: references.map((reference) => {
-			switch (reference.kind) {
-				case "type":
-					return [
-						"type",
-						describeType(reference.target),
-						reference.target.visibility,
-					];
-				case "member":
-					return [
-						"member",
-						describeType(reference.owner),
-						reference.member.name,
-						reference.member.offset,
-						describeType(reference.via),
-						reference.via.visibility,
-					];
-				case "sobjectField":
-					return ["sobjectField", reference.object, reference.field];
-				default:
-					return ["variable", reference.offset, reference.use];
-			}
-		}),
-	};
-}
+/** Apex with comments and strings blanked, every offset kept. */
+const blankLiterals = (text) =>
+	text.replace(
+		/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\.|[^'\\\n])*'?/g,
+		(literal) => literal.replace(/[^\n]/g, " "),
+	);
 
-const describeType = ({ file, type }) => [
-	file,
-	type.outer,
-	type.name,
-	type.offset,
-];
+/** Words that name nothing in Apex, so asking about them says little. */
+const KEYWORDS =
+	/^(public|private|protected|global|static|final|class|interface|enum|void|new|return|if|else|for|while|do|try|catch|finally|throw|null|true|false|this|with|without|sharing|extends|implements|virtual|override|abstract|instanceof|select|from|where|and|or|not|limit|order|by|in|get|set|insert|update|delete|upsert)$/i;
+
+/** The names in Apex whose comments and strings are blanked. */
+const apexNames = (code) =>
+	[...code.matchAll(/[A-Za-z_]\w*/g)]
+		.filter(([name]) => !KEYWORDS.test(name))
+		.map(({ 0: name, index }) => ({ start: index, end: index + name.length }));
 
 /** At most `count` items, spread evenly over the list, in order. */
 function spread(items, count) {
@@ -1204,7 +1175,7 @@ if (command === "record") {
 	await time(args[0], Number(args[1] ?? 5), args[2] ?? ".corpora");
 } else {
 	console.error(
-		"usage: record <core> <out> [corpora] | compare <a> <b> [--expect <section>,...] | time <core> <runs> [corpora]",
+		"usage: record <checkout> <out> [corpora] | compare <a> <b> [--expect <section>,...] | time <checkout> <runs> [corpora]",
 	);
 	process.exit(2);
 }

@@ -1,4 +1,4 @@
-// Records what core answers on `main` (or another revision) and on the working
+// Records what core and its Apex engine answer on `main` (or another revision) and on the working
 // tree, and compares them with core-baseline.mjs:
 //
 //   pnpm baseline:compare [--base <revision>] [--expect <section>,...]
@@ -6,10 +6,11 @@
 //
 // The base is built in a temporary worktree outside the repository, which is
 // removed afterwards; the working tree, uncommitted changes included, is built
-// in place. Fails when a record differs outside the `--expect` sections; see
+// in place, Rust included. `--base rust-dual-engine-c15a5e9` compares with the
+// TypeScript engine, which that tag still has. Fails when a record differs outside the `--expect` sections; see
 // docs/benchmarking.md for when to run it and how to read the result.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,14 +43,20 @@ const recordEnv = values.full
 	? { ...process.env, TZ_BASELINE_FULL: "1" }
 	: process.env;
 
-/** Builds core in a checkout; a stale output could outlive a moved module. */
-const buildCore = (checkout) => {
+/**
+ * Builds core in a checkout, and the Rust engine where core has no other. A
+ * stale output could outlive a moved module.
+ */
+const build = (checkout) => {
 	rmSync(path.join(checkout, "packages/core/dist"), {
 		recursive: true,
 		force: true,
 	});
 	run("pnpm", ["--filter", "@tatzeroko/core", "build"], checkout);
-	return path.join(checkout, "packages/core/dist/index.js");
+	if (existsSync(path.join(checkout, "packages/core/src/apex/engine.ts"))) {
+		run("pnpm", ["--filter", "@tatzeroko/native", "build:rust"], checkout);
+		run("pnpm", ["--filter", "@tatzeroko/native", "build"], checkout);
+	}
 };
 
 const base = execFileSync(
@@ -78,20 +85,20 @@ try {
 		["install", "--frozen-lockfile", "--prefer-offline"],
 		baseCheckout,
 	);
-	const baseCore = buildCore(baseCheckout);
-	const headCore = buildCore(repositoryRoot);
+	build(baseCheckout);
+	build(repositoryRoot);
 
 	const baseOut = path.join(scratch, "base-answers");
 	const headOut = path.join(scratch, "working-tree-answers");
 	run(
 		"node",
-		[baseline, "record", baseCore, baseOut, corpora],
+		[baseline, "record", baseCheckout, baseOut, corpora],
 		repositoryRoot,
 		recordEnv,
 	);
 	run(
 		"node",
-		[baseline, "record", headCore, headOut, corpora],
+		[baseline, "record", repositoryRoot, headOut, corpora],
 		repositoryRoot,
 		recordEnv,
 	);
