@@ -1,19 +1,49 @@
 // Speed and memory of the language server's workspace service on pinned
-// public projects, for each build of the Apex engine.
+// public projects, and whether they meet the budgets in docs/benchmarking.md.
 //
-//   node scripts/language-server-benchmark.mjs [--runs 5] [--corpora .corpora] [--reference <checkout>] [corpus...]
+//   node scripts/language-server-benchmark.mjs [options] [corpus...]
 //
-// Prints a table and writes artifacts/language-server-benchmark.json. Every
-// sample is a fresh process, and they run one at a time, the engines in turn,
-// so that peak memory is one engine's and a busy moment spreads over all.
-// Needs an idle machine, core, native and language-server built, and the
-// corpora that `pnpm baseline:compare` or accuracy.mjs cloned.
+//   --reference <checkout>   also measure the TypeScript engine of a built
+//                            checkout, up to the tag rust-dual-engine-c15a5e9.
+//                            The budgets are relative to it.
+//   --checkout <checkout>    measure the native and WebAssembly builds of this
+//                            checkout instead of this repository's
+//   --engine <label>=<typescript|native|wasm>@<checkout>
+//                            measure this engine too; repeatable. With one or
+//                            more and no --checkout, only the named ones and
+//                            --reference are measured.
+//   --runs 10                full sessions per engine
+//   --starts 30              more fresh processes that stop at the first edit
+//   --mode session|soak|heavy   what to run; session is what the budgets need,
+//                            soak repeats a loop and samples memory, heavy
+//                            asks many questions in the largest file
+//   --cycles 60              soak: cycles of 20 iterations before the rescans
+//   --corpora .corpora       folder of the corpora
+//   --out <file>             default artifacts/language-server-benchmark.json
+//   --accept                 judge the run by the budgets, exit 1 on a failure
 //
-// `--reference` names a built checkout to measure too. One from before the
-// Rust engine, up to the tag rust-dual-engine-c15a5e9, runs the TypeScript
-// engine, which the budgets in docs/benchmarking.md are relative to.
+//   node scripts/language-server-benchmark.mjs --check <file>... [--baseline <label>]
+//
+// `--check` judges recorded results without measuring. Several files are read
+// as one: a session or heavy recording replaces an earlier one of the same
+// corpus and engine, and soaks add up, so that a rerun can confirm growth.
+//
+// Every sample is a fresh process, and they run one at a time, the engines in
+// turn, so that peak memory is one engine's and a busy moment spreads over
+// all. A plan made once per corpus names every edit and question, so all
+// engines are asked the same. Needs an idle machine, the checkouts built, and
+// the corpora that `pnpm baseline:compare` or accuracy.mjs cloned.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -22,42 +52,67 @@ import { parseArgs } from "node:util";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const CORPORA = ["NPSP", "NebulaLogger", "fflib-apex-common", "apex-recipes"];
+const BASELINE = "typescript";
 const BYTES_PER_MEBIBYTE = 1048576;
+
 const SUSTAINED_EDITS = 40;
-const WARM_FILES = 40;
-const WARM_POSITIONS_PER_FILE = 6;
-const REFERENCE_QUESTIONS = 24;
-const MEASURES = {
-	initializeMs: "cold init",
-	firstEditMs: "first edit",
-	firstEditToQueryMs: "first edit→query",
-	sustainedEditMs: "sustained edit",
-	sustainedEditToQueryMs: "sustained edit→query",
-	structuralEditMs: "structural edit",
-	structuralEditToQueryMs: "structural edit→query",
-	publishMs: "publish after structural",
-	definitionMs: "definition p50",
-	definitionP95Ms: "definition p95",
-	hoverP95Ms: "hover p95",
-	completionP95Ms: "completion p95",
-	signatureHelpP95Ms: "signature help p95",
-	referencesP95Ms: "references p95",
-	peakMiB: "peak RSS MiB",
-	retainedMiB: "retained RSS MiB",
-	engineMiB: "engine MiB",
+const STRUCTURAL_EDITS = 30;
+const TYPED_STATEMENTS = 4;
+const QUESTION_FILES = 40;
+/** Per file and kind: places the planning engine answered, and did not. */
+const ANSWERED_PER_FILE = 6;
+const UNANSWERED_PER_FILE = 2;
+const QUESTIONS_IN_LARGEST = 60;
+const REFERENCE_QUESTIONS = 48;
+/** Fewer answered places than this give no p95: all places are judged then. */
+const LEAST_ANSWERED = 20;
+/** Places tried for each one asked: hovers only answer on object fields. */
+const CANDIDATES = {
+	definition: 4,
+	hover: 40,
+	completion: 4,
+	"signature help": 4,
 };
+const COMMON_NAMES = 12;
+const BURST_PLACES = 1500;
+const SOAK_FILES = 20;
+
+/** The accepted requirements of 2026-12-21, docs/benchmarking.md. */
+const LIMITS = {
+	coldRatio: 1.2,
+	warmRatio: 1.2,
+	warmMilliseconds: 0.5,
+	editMilliseconds: 100,
+	editRatio: 2,
+	peakRatio: 1.25,
+};
+
+/** Each question's method on the service, and where it is asked. */
+const QUESTIONS = {
+	definition: ["definitions", /\b[A-Za-z_]\w*/g, 0],
+	hover: ["apexHover", /\b[A-Za-z_]\w*/g, 0],
+	completion: ["apexCompletion", /\w\.(?=[A-Za-z_])/g, 2],
+	"signature help": ["signatureHelp", /\w\(/g, 2],
+	references: ["references"],
+};
+const EDITS = ["first", "sustained", "structural", "typed completion"];
 
 /** The value below which a share of the samples lie. */
 const quantile = (samples, share) => {
-	const sorted = [...samples].sort((left, right) => left - right);
+	const sorted = Float64Array.from(samples).sort();
 	return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
 };
 const median = (samples) => quantile(samples, 0.5);
+const p95 = (samples) => quantile(samples, 0.95);
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 
-const timed = (action) => {
+/** Milliseconds an action took, to the microsecond, and its result. */
+const timed = async (action) => {
 	const started = performance.now();
-	action();
-	return performance.now() - started;
+	const pending = action();
+	// Awaiting a synchronous answer would add a turn of the event loop.
+	const result = pending instanceof Promise ? await pending : pending;
+	return [Number((performance.now() - started).toFixed(3)), result];
 };
 
 /** At most `count` items at even distances. */
@@ -75,35 +130,176 @@ const bodyOffset = (text) => {
 	return method ? method.index + method[0].length : -1;
 };
 
-const insert = (text, offset, added) =>
-	text.slice(0, offset) + added + text.slice(offset);
+const digest = (value) =>
+	createHash("sha1").update(JSON.stringify(value)).digest("hex").slice(0, 8);
 
-/** One run of one engine on one corpus, in this process. */
-async function measure(checkout, engine, corpus) {
+/** What an answer says, without the form an engine gives it in. */
+const contentOf = (answer) =>
+	(answer?.items ?? answer?.signatures)?.map(({ label }) => label) ??
+	answer ??
+	null;
+
+/** How many items an answer holds; 0 for none. */
+const sizeOf = (answer) => {
+	if (answer === undefined || answer === null) {
+		return 0;
+	}
+	if (Array.isArray(answer) || typeof answer === "string") {
+		return answer.length;
+	}
+	return answer.items?.length ?? answer.signatures?.length ?? 1;
+};
+
+// ---------------------------------------------------------------------------
+// One engine in this process
+
+/** The options that run a checkout's service on one engine, and its parts. */
+function loadEngine(checkout, build) {
 	const require = createRequire(import.meta.url);
 	const server = require(
 		path.join(checkout, "packages/language-server/dist/index.js"),
 	);
-	let apex;
-	if (engine !== "typescript") {
-		const { ARTIFACTS } = require(
-			path.join(checkout, "packages/native/dist/index.js"),
-		);
-		apex = server.loadApexBackend(engine, ARTIFACTS);
-		if ("failure" in apex || apex.fallbacks.length > 0) {
-			throw new Error(`build:rust has not built the ${engine} engine`);
+	if (build === "typescript") {
+		// Without a backend option every checkout that has a TypeScript engine
+		// runs it; one that has none would answer nothing.
+		if (server.loadApexBackend) {
+			throw new Error(`${checkout} has no TypeScript engine`);
 		}
+		return { server, options: {}, loadMs: 0 };
 	}
-	const service = server.createWorkspaceService({
+
+	const { ARTIFACTS } = require(
+		path.join(checkout, "packages/native/dist/index.js"),
+	);
+	const engine = { server };
+	// wasm-bindgen keeps its instance private, and with it the linear memory.
+	const { Instance } = WebAssembly;
+	WebAssembly.Instance = class extends Instance {
+		constructor(...parameters) {
+			super(...parameters);
+			engine.linearMemory = this.exports.memory;
+		}
+	};
+	const started = performance.now();
+	let runtime;
+	let backends;
+	if (server.loadApexBackend) {
+		const apex = server.loadApexBackend(build, ARTIFACTS);
+		runtime = apex.runtime;
+		backends = [apex];
+		engine.options = { apex };
+	} else {
+		// Before the consolidation, as its lifecycle.ts started the service.
+		const rustSemantic = server.loadRustSemanticBackend(build, ARTIFACTS);
+		runtime = rustSemantic.createRuntime();
+		const apexFacts = server.loadApexFactsBackend(
+			build,
+			ARTIFACTS,
+			undefined,
+			runtime,
+		);
+		backends = [rustSemantic, apexFacts];
+		engine.options = { rustSemantic, rustSemanticRuntime: runtime, apexFacts };
+	}
+	engine.loadMs = performance.now() - started;
+	WebAssembly.Instance = Instance;
+	if (
+		backends.some(({ failure, fallbacks }) => failure || fallbacks?.length > 0)
+	) {
+		throw new Error(`build:rust has not built the ${build} engine`);
+	}
+	engine.threads = runtime.threads;
+
+	const create = runtime.createSemanticWorkspace;
+	runtime.createSemanticWorkspace = (...parameters) => {
+		engine.workspace = create(...parameters);
+		return engine.workspace;
+	};
+	return engine;
+}
+
+/** A service over a corpus, indexed, with the time that took. */
+async function startService({ checkout, build, corpus }) {
+	const engine = loadEngine(checkout, build);
+	const service = engine.server.createWorkspaceService({
 		roots: [corpus],
 		onTypings: () => {},
-		...(apex ? { apex } : {}),
+		...engine.options,
 	});
 	const started = performance.now();
 	await service.initialize();
 	await service.idle();
-	const result = { initializeMs: performance.now() - started };
+	const initializeMs = performance.now() - started;
+	return {
+		engine,
+		service,
+		result: {
+			engineLoadMs: engine.loadMs,
+			initializeMs,
+			threads: engine.threads ?? 0,
+			startPeakMiB: peakMiB(),
+		},
+	};
+}
 
+const peakMiB = () =>
+	(process.resourceUsage().maxRSS * 1024) / BYTES_PER_MEBIBYTE;
+
+/** Fails when an engine stopped, as its questions then have no answer. */
+function assertRunning(service, build) {
+	const status = service.status();
+	const failure =
+		status.apexEngine?.failure ??
+		status.rustSemantic?.failure ??
+		status.apexFacts?.failure;
+	if (failure) {
+		throw new Error(failure);
+	}
+	process.report.excludeNetwork = true;
+	const isRustLoaded = process.report
+		.getReport()
+		.sharedObjects.some((file) => /tatzeroko\.[\w-]+\.node$/.test(file));
+	if (isRustLoaded !== (build === "native")) {
+		throw new Error(`the ${build} engine ran, addon loaded: ${isRustLoaded}`);
+	}
+}
+
+/** The open document of a session, edited as an editor would. */
+function openDocument(service, file, original) {
+	let text = original;
+	let version = 1;
+	service.documentChanged(file, text, { version });
+	return {
+		get text() {
+			return text;
+		},
+		/** Replaces `[start, end)`. */
+		edit(start, end, added) {
+			text = text.slice(0, start) + added + text.slice(end);
+			version++;
+			service.documentChanged(file, text, {
+				version,
+				changes: [{ range: [start, end], text: added }],
+			});
+		},
+		reset() {
+			text = original;
+			version++;
+			service.documentChanged(file, text, { version });
+		},
+	};
+}
+
+// ---------------------------------------------------------------------------
+// The plan: every edit and question, chosen once per corpus
+
+/**
+ * Chooses the files, edits and questions for a corpus with one engine, which
+ * also says which places have an answer. Files are relative to the corpus.
+ */
+async function makePlan(job) {
+	const { corpus } = job;
+	const { service } = await startService(job);
 	const files = execFileSync("git", ["ls-files", "*.cls"], {
 		cwd: corpus,
 		encoding: "utf8",
@@ -112,201 +308,1227 @@ async function measure(checkout, engine, corpus) {
 		.split("\n")
 		.filter(
 			(file) => file !== "" && service.projectRootOf(path.join(corpus, file)),
-		)
-		.map((file) => path.join(corpus, file));
+		);
 	const texts = new Map(
-		files.map((file) => [file, readFileSync(file, "utf8")]),
+		files.map((file) => [file, readFileSync(path.join(corpus, file), "utf8")]),
 	);
+	const ask = (kind, file, offset, text = texts.get(file)) =>
+		service[QUESTIONS[kind][0]](path.join(corpus, file), text, offset);
+
+	/** Places of a kind in a file: `[kind, file, offset, is answered]`. */
+	const placesIn = (kind, file, answeredCount, unansweredCount) => {
+		const [, pattern, after] = QUESTIONS[kind];
+		const all = spread(
+			[...texts.get(file).matchAll(pattern)],
+			(answeredCount + unansweredCount) * CANDIDATES[kind],
+		).map(({ index }) => {
+			const offset = index + after;
+			return [kind, file, offset, sizeOf(ask(kind, file, offset)) > 0];
+		});
+		const answered = spread(
+			all.filter(([, , , isAnswered]) => isAnswered),
+			answeredCount,
+		);
+		const unanswered = all.filter(([, , , isAnswered]) => !isAnswered);
+		return [
+			...answered,
+			...spread(
+				unanswered,
+				answered.length > 0 ? unansweredCount : answeredCount,
+			),
+		];
+	};
+	const KINDS = ["definition", "hover", "completion", "signature help"];
 
 	// The largest file with a method: the slowest to edit.
-	const [file] = files
-		.filter((candidate) => bodyOffset(texts.get(candidate)) >= 0)
+	const [edited] = files
+		.filter((file) => bodyOffset(texts.get(file)) >= 0)
 		.sort((left, right) => texts.get(right).length - texts.get(left).length);
-	let text = texts.get(file);
-	let version = 1;
-	service.documentChanged(file, text, { version });
-	await service.idle();
-
-	const edit = (offset, added) => {
-		text = insert(text, offset, added);
-		version++;
-		service.documentChanged(file, text, {
-			version,
-			changes: [{ range: [offset, offset], text: added }],
-		});
-	};
+	const text = texts.get(edited);
 	const at = bodyOffset(text);
-	const query = () =>
-		service.definitions(
-			file,
-			text,
-			text.indexOf("(", at + SUSTAINED_EDITS) - 1,
-		);
-	/** An edit, and the time until a question about the new text is answered. */
-	const editThenQuery = (offset, added) => {
-		const edited = timed(() => edit(offset, added));
-		return [edited, edited + timed(query)];
-	};
-
-	[result.firstEditMs, result.firstEditToQueryMs] = editThenQuery(at, " ");
-	const sustained = Array.from({ length: SUSTAINED_EDITS }, () =>
-		editThenQuery(at, " "),
-	);
-	result.sustainedEditMs = median(sustained.map(([edited]) => edited));
-	result.sustainedEditToQueryMs = median(sustained.map(([, total]) => total));
-	await service.idle();
-	[result.structuralEditMs, result.structuralEditToQueryMs] = editThenQuery(
-		text.lastIndexOf("}"),
-		"\n\tpublic void addedByBenchmark(Account changed) {}\n",
-	);
-	const publishing = performance.now();
-	await service.idle();
-	result.publishMs = performance.now() - publishing;
-
-	await measureQueries(service, spread(files, WARM_FILES), texts, file, result);
-
-	if (service.status().apexEngine?.failure) {
-		throw new Error(service.status().apexEngine.failure);
+	const afterEdit = [...text.slice(at).matchAll(/\b\w+(?=\()/g)]
+		.map(({ index }) => at + index)
+		.find((offset) => sizeOf(ask("definition", edited, offset)) > 0);
+	if (afterEdit === undefined) {
+		throw new Error(`no definition to ask for in ${edited}`);
 	}
-	result.peakMiB = (process.resourceUsage().maxRSS * 1024) / BYTES_PER_MEBIBYTE;
-	global.gc();
-	global.gc();
-	result.retainedMiB = process.memoryUsage().rss / BYTES_PER_MEBIBYTE;
-	result.engineMiB = service.status().apexEngine?.memoryMB;
+
+	// Statements of the file, typed again at the start of its first method.
+	const statements = spread(
+		[
+			...new Set(
+				text
+					.match(/^\s+[\w.]+\.\w+\([^\n]*;$/gm)
+					?.map((line) => line.trim())
+					.filter((line) => line.length <= 80),
+			),
+		],
+		60,
+	)
+		.map((statement) => {
+			const typed = text.slice(0, at) + statement + text.slice(at);
+			const dot = at + statement.indexOf(".") + 1;
+			return [sizeOf(ask("completion", edited, dot, typed)) > 0, statement];
+		})
+		.sort(([left], [right]) => Number(right) - Number(left))
+		.slice(0, TYPED_STATEMENTS)
+		.map(([, statement]) => statement);
+
+	const others = spread(files, QUESTION_FILES).filter(
+		(file) => file !== edited,
+	);
+	const methods = [];
+	for (const [file, offset] of spread(
+		files.flatMap((file) =>
+			[...texts.get(file).matchAll(/\b\w+(?=\s*\([^()]*\)\s*\{)/g)].map(
+				({ index }) => [file, index],
+			),
+		),
+		REFERENCE_QUESTIONS * 6,
+	)) {
+		const found = await ask("references", file, offset);
+		methods.push(["references", file, offset, found.length > 0]);
+	}
+
+	// The names written most often that are declared in the corpus.
+	const counts = new Map();
+	for (const [file, content] of texts) {
+		for (const { 0: word, index } of content.matchAll(/\b[A-Za-z_]\w*/g)) {
+			const name = word.toLowerCase();
+			const entry = counts.get(name) ?? { name, count: 0, places: [] };
+			entry.count++;
+			if (entry.places.length < 20) {
+				entry.places.push([file, index]);
+			}
+			counts.set(name, entry);
+		}
+	}
+	const common = [];
+	for (const { name, count, places } of [...counts.values()]
+		.sort((left, right) => right.count - left.count)
+		.slice(0, 1000)) {
+		const place = places.find(
+			([file, offset]) => sizeOf(ask("definition", file, offset)) > 0,
+		);
+		if (place && common.length < COMMON_NAMES) {
+			common.push({ name, count, file: place[0], offset: place[1] });
+		}
+	}
+
+	// Names a review found expensive to search: in the file that spells them
+	// most, and in the edited one.
+	const named = [];
+	for (const name of ["id", "name"]) {
+		const pattern = new RegExp(`\\b${name}\\b`, "gi");
+		const [busiest] = files
+			.map((file) => [file, texts.get(file).match(pattern)?.length ?? 0])
+			.sort((left, right) => right[1] - left[1]);
+		for (const [file, count] of [
+			busiest,
+			[edited, text.match(pattern)?.length ?? 0],
+		]) {
+			const offset = texts.get(file).search(pattern);
+			if (offset >= 0) {
+				named.push({ name, file, count, offset });
+			}
+		}
+	}
+	// A method many classes override, where NPSP has one.
+	const runnable = files.find((file) => file.endsWith("/TDTM_Runnable.cls"));
+	const runAt = runnable ? texts.get(runnable).search(/\brun\s*\(/) : -1;
+	if (runAt >= 0) {
+		named.push({ name: "TDTM_Runnable.run", file: runnable, offset: runAt });
+	}
+	// The largest other file with a query, which questions parse again.
+	const [queried] = files
+		.filter((file) => file !== edited && /\bselect\b/i.test(texts.get(file)))
+		.sort((left, right) => texts.get(right).length - texts.get(left).length);
+
+	const plan = {
+		files: files.length,
+		named,
+		queried,
+		queriedBurst: queried
+			? spread(
+					[...texts.get(queried).matchAll(/\b[A-Za-z_]\w*/g)].map(
+						({ index }) => index,
+					),
+					BURST_PLACES,
+				)
+			: [],
+		edited,
+		editedLength: text.length,
+		at,
+		afterEdit,
+		statements,
+		questions: others.flatMap((file) =>
+			KINDS.flatMap((kind) =>
+				placesIn(kind, file, ANSWERED_PER_FILE, UNANSWERED_PER_FILE),
+			),
+		),
+		inLargest: KINDS.flatMap((kind) =>
+			placesIn(kind, edited, QUESTIONS_IN_LARGEST, 0),
+		),
+		references: spread(
+			methods.filter(([, , , isAnswered]) => isAnswered),
+			REFERENCE_QUESTIONS,
+		),
+		common,
+		burst: spread(
+			[...text.matchAll(/\b[A-Za-z_]\w*/g)].map(({ index }) => index),
+			BURST_PLACES,
+		),
+		soakFiles: spread(
+			others.filter((file) => bodyOffset(texts.get(file)) >= 0),
+			SOAK_FILES,
+		),
+	};
+	await service.dispose();
+	return plan;
+}
+
+// ---------------------------------------------------------------------------
+// What a sample does
+
+/** Times each question of a list; `answers` counts and digests them. */
+async function askAll({ service, corpus, texts }, questions, answers) {
+	const samples = {};
+	for (const [kind, file, offset] of questions) {
+		const [method] = QUESTIONS[kind];
+		if (!service[method]) {
+			continue;
+		}
+		const [elapsed, answer] = await timed(() =>
+			service[method](path.join(corpus, file), texts(file), offset),
+		);
+		samples[kind] ??= [];
+		samples[kind].push(elapsed);
+		if (answers) {
+			answers.asked[kind] = (answers.asked[kind] ?? 0) + 1;
+			answers.answered[kind] =
+				(answers.answered[kind] ?? 0) + (sizeOf(answer) > 0 ? 1 : 0);
+			answers.digests[kind] ??= [];
+			answers.digests[kind].push(digest(contentOf(answer)));
+		}
+	}
+	return samples;
+}
+
+/** Reads the corpus's files once each. */
+const textReader = (corpus) => {
+	const texts = new Map();
+	return (file) => {
+		if (!texts.has(file)) {
+			texts.set(file, readFileSync(path.join(corpus, file), "utf8"));
+		}
+		return texts.get(file);
+	};
+};
+
+/**
+ * A fresh start up to the first edit; with `isWhole`, a session: sustained,
+ * structural and typed edits, each followed by a question, then warm
+ * questions about files nobody is editing and about the largest one.
+ */
+async function measureSession(job, plan, isWhole) {
+	const { corpus, build } = job;
+	const texts = textReader(corpus);
+	const text = texts(plan.edited);
+	const file = path.join(corpus, plan.edited);
+	const { engine, service, result } = await startService(job);
+
+	const document = openDocument(service, file, text);
+	await service.idle();
+	let answered = 0;
+	/** The time from an edit until a question about the new text is answered. */
+	const editThenAsk = async (start, end, added, kind, offset) => {
+		const [elapsed, answer] = await timed(() => {
+			document.edit(start, end, added);
+			return service[QUESTIONS[kind][0]](file, document.text, offset);
+		});
+		answered += sizeOf(answer) > 0 ? 1 : 0;
+		return elapsed;
+	};
+	const edits = {
+		first: [
+			await editThenAsk(
+				plan.at,
+				plan.at,
+				" ",
+				"definition",
+				plan.afterEdit + 1,
+			),
+		],
+	};
+	result.edits = edits;
+	if (!isWhole) {
+		result.editsAnswered = { first: answered };
+		assertRunning(service, build);
+		await service.dispose();
+		return result;
+	}
+	result.editsAnswered = { first: answered };
+
+	const collect = async (name, action) => {
+		answered = 0;
+		edits[name] = [];
+		await action(edits[name]);
+		result.editsAnswered[name] = answered;
+	};
+	await collect("sustained", async (samples) => {
+		for (let count = 2; count <= SUSTAINED_EDITS + 1; count++) {
+			samples.push(
+				await editThenAsk(
+					plan.at,
+					plan.at,
+					" ",
+					"definition",
+					plan.afterEdit + count,
+				),
+			);
+		}
+	});
+	await service.idle();
+	const shifted = plan.afterEdit + SUSTAINED_EDITS + 1;
+	await collect("structural", async (samples) => {
+		for (let count = 0; count < STRUCTURAL_EDITS; count += 2) {
+			const added = `\n\tpublic void addedByBenchmark${count}(Account changed) {}\n`;
+			const end = document.text.lastIndexOf("}");
+			samples.push(await editThenAsk(end, end, added, "definition", shifted));
+			await service.idle();
+			samples.push(
+				await editThenAsk(end, end + added.length, "", "definition", shifted),
+			);
+			await service.idle();
+		}
+	});
+	if (service.apexCompletion) {
+		await collect("typed completion", async (samples) => {
+			for (const statement of plan.statements) {
+				for (let index = 0; index < statement.length; index++) {
+					const offset = plan.at + index;
+					samples.push(
+						await editThenAsk(
+							offset,
+							offset,
+							statement[index],
+							"completion",
+							offset + 1,
+						),
+					);
+				}
+				document.edit(plan.at, plan.at + statement.length, "");
+			}
+		});
+	}
+	document.reset();
+	await service.idle();
+
+	const asking = { service, corpus, texts };
+	const mixed = [...plan.questions, ...plan.references];
+	result.answers = { asked: {}, answered: {}, digests: {} };
+	result.answersInLargest = { asked: {}, answered: {}, digests: {} };
+	result.firstAsked = await askAll(asking, mixed, result.answers);
+	result.warm = await askAll(asking, mixed);
+	await askAll(asking, plan.inLargest, result.answersInLargest);
+	result.warmInLargest = await askAll(asking, plan.inLargest);
+
+	assertRunning(service, build);
+	result.peakMiB = peakMiB();
+	Object.assign(result, await memoryNow(engine));
 	await service.dispose();
 	return result;
 }
 
-/** Questions about files nobody is editing, each asked once to warm up. */
-async function measureQueries(service, files, texts, edited, result) {
-	const places = files
-		.filter((file) => file !== edited)
-		.flatMap((file) => {
-			const text = texts.get(file);
-			return [
-				["definitions", /\b[A-Za-z_]\w*/g, 0],
-				["apexHover", /\b[A-Za-z_]\w*/g, 0],
-				["apexCompletion", /\w\.(?=[A-Za-z_])/g, 2],
-				["signatureHelp", /\w\(/g, 2],
-			].flatMap(([question, pattern, after]) =>
-				spread([...text.matchAll(pattern)], WARM_POSITIONS_PER_FILE).map(
-					({ index }) => [question, file, text, index + after],
-				),
-			);
+/** Memory after forced collections. */
+async function memoryNow(engine) {
+	for (let turn = 0; turn < 3; turn++) {
+		global.gc();
+		// Finalizers, which free the addon's objects, run between turns.
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+	const { rss, heapUsed, external } = process.memoryUsage();
+	const inMiB = (bytes) => Number((bytes / BYTES_PER_MEBIBYTE).toFixed(3));
+	const memory = {
+		rssMiB: inMiB(rss),
+		heapMiB: inMiB(heapUsed),
+		externalMiB: inMiB(external),
+	};
+	// Only the consolidated engine reports its own memory.
+	if (typeof engine.workspace?.memory === "function") {
+		const bytes = Object.values(engine.workspace.memory()).filter(
+			(value) => typeof value === "number",
+		);
+		memory.engineMiB = inMiB(sum(bytes));
+	}
+	if (engine.linearMemory) {
+		memory.linearMiB = inMiB(engine.linearMemory.buffer.byteLength);
+	}
+	return memory;
+}
+
+/**
+ * Repeats what a working day does, on a copy of the corpus: opens a file,
+ * edits it with names never seen before, asks, closes it, and changes,
+ * removes and restores it on disk. A cycle visits every file once and ends in
+ * the state it began in; its memory is sampled then. First `cycles` without a
+ * rescan, which starts a new engine, then half as many with one each.
+ */
+async function measureSoak(job, plan) {
+	const copy = realpathSync(
+		mkdtempSync(path.join(os.tmpdir(), "tatzeroko-soak-")),
+	);
+	try {
+		cpSync(job.corpus, copy, {
+			recursive: true,
+			filter: (source) => path.basename(source) !== ".git",
 		});
-	const samples = {};
-	for (const isWarm of [false, true]) {
-		for (const [question, ...place] of places) {
-			const elapsed = timed(() => service[question](...place));
-			if (isWarm) {
-				samples[question] ??= [];
-				samples[question].push(elapsed);
+		const { engine, service } = await startService({ ...job, corpus: copy });
+		const texts = textReader(copy);
+		const manifest = path.join(copy, "sfdx-project.json");
+		const manifestText = readFileSync(manifest, "utf8");
+		const phases = { steady: [], rescans: [] };
+		let iteration = 0;
+
+		const iterate = async (relative) => {
+			iteration++;
+			const file = path.join(copy, relative);
+			const text = texts(relative);
+			const at = bodyOffset(text);
+			const document = openDocument(service, file, text);
+			const typed = `Integer typed${iteration} = 1;`;
+			for (let index = 0; index < typed.length; index++) {
+				document.edit(at + index, at + index, typed[index]);
+				service.apexCompletion?.(file, document.text, at + index + 1);
+			}
+			const end = document.text.lastIndexOf("}");
+			document.edit(
+				end,
+				end,
+				`\n\tpublic void added${iteration}(Account changed) {}\n`,
+			);
+			service.definitions(file, document.text, at);
+			await service.idle();
+			document.reset();
+			await askAll(
+				{ service, corpus: copy, texts },
+				plan.questions.filter(([, questioned]) => questioned === relative),
+			);
+			await askAll({ service, corpus: copy, texts }, [
+				plan.references[iteration % plan.references.length],
+			]);
+			service.documentClosed(file);
+			await service.idle();
+
+			writeFileSync(file, text.replace(/\}\s*$/, `// saved ${iteration}\n}\n`));
+			service.filesChanged([file]);
+			await service.idle();
+			rmSync(file);
+			service.filesChanged([file]);
+			await service.idle();
+			writeFileSync(file, text);
+			service.filesChanged([file]);
+			await service.idle();
+		};
+		for (const [phase, cycles] of [
+			["steady", job.cycles],
+			["rescans", Math.ceil(job.cycles / 2)],
+		]) {
+			for (let cycle = 0; cycle < cycles; cycle++) {
+				for (const file of plan.soakFiles) {
+					await iterate(file);
+				}
+				if (phase === "rescans") {
+					writeFileSync(manifest, `${manifestText}${" ".repeat(cycle % 2)}`);
+					service.filesChanged([manifest]);
+					await service.idle();
+				}
+				phases[phase].push(await memoryNow(engine));
+			}
+		}
+		assertRunning(service, job.build);
+		await service.dispose();
+		return { iterations: iteration, phases };
+	} finally {
+		rmSync(copy, { recursive: true, force: true });
+	}
+}
+
+/**
+ * Many questions at once, in the largest file and about the most common
+ * names. Samples keep the plan's order, so that a slow place can be named.
+ */
+async function measureHeavy(job, plan) {
+	const { corpus } = job;
+	const texts = textReader(corpus);
+	const text = texts(plan.edited);
+	const file = path.join(corpus, plan.edited);
+	const { service, result } = await startService(job);
+	const document = openDocument(service, file, text);
+	await service.idle();
+
+	const common = { samples: [], found: [] };
+	for (const isRepeat of [false, true]) {
+		for (const { file: place, offset } of plan.common) {
+			const [elapsed, answer] = await timed(() =>
+				service.references(path.join(corpus, place), texts(place), offset),
+			);
+			if (isRepeat) {
+				common.samples.push(elapsed);
+				common.found.push(answer.length);
 			}
 		}
 	}
-	result.definitionMs = median(samples.definitions);
-	result.definitionP95Ms = quantile(samples.definitions, 0.95);
-	result.hoverP95Ms = quantile(samples.apexHover, 0.95);
-	result.completionP95Ms = quantile(samples.apexCompletion, 0.95);
-	result.signatureHelpP95Ms = quantile(samples.signatureHelp, 0.95);
 
-	const references = [];
-	const methods = files.flatMap((file) => {
-		const text = texts.get(file);
-		const method = /\b\w+(?=\s*\([^()]*\)\s*\{)/.exec(text);
-		return method ? [[file, text, method.index]] : [];
-	});
-	for (const place of spread(methods, REFERENCE_QUESTIONS)) {
-		const started = performance.now();
-		await service.references(...place);
-		references.push(performance.now() - started);
+	const named = [];
+	for (const { file: place, offset } of plan.named ?? []) {
+		const [elapsed, answer] = await timed(() =>
+			service.references(path.join(corpus, place), texts(place), offset),
+		);
+		named.push([elapsed, answer.length]);
 	}
-	result.referencesP95Ms = quantile(references, 0.95);
+	const queriedHovers = [];
+	if (plan.queried) {
+		const queried = path.join(corpus, plan.queried);
+		for (const offset of plan.queriedBurst) {
+			const [elapsed] = await timed(() =>
+				service.apexHover(queried, texts(plan.queried), offset),
+			);
+			queriedHovers.push(elapsed);
+		}
+	}
+
+	const burst = {};
+	for (const kind of ["hover", "definition"]) {
+		burst[kind] = [];
+		for (const offset of plan.burst) {
+			const [elapsed] = await timed(() =>
+				service[QUESTIONS[kind][0]](file, text, offset),
+			);
+			burst[kind].push(elapsed);
+		}
+	}
+
+	const typed = { completion: [], references: [], referencesToId: [] };
+	const id = plan.named?.find(
+		({ name, file: place }) => name === "id" && place === plan.edited,
+	);
+	for (const statement of plan.statements) {
+		for (let index = 0; index < statement.length; index++) {
+			const offset = plan.at + index;
+			const [completing] = await timed(() => {
+				document.edit(offset, offset, statement[index]);
+				return service.apexCompletion?.(file, document.text, offset + 1);
+			});
+			typed.completion.push(completing);
+			if (index % 5 === 0) {
+				// The method the edit question asks about, moved by the typing.
+				const [elapsed] = await timed(() =>
+					service.references(file, document.text, plan.afterEdit + index + 1),
+				);
+				typed.references.push(elapsed);
+			}
+			if (id && index % 5 === 2) {
+				// Typed text lies before it, so it moved with the typing.
+				const offset = id.offset + (id.offset >= plan.at ? index + 1 : 0);
+				const [elapsed] = await timed(() =>
+					service.references(file, document.text, offset),
+				);
+				typed.referencesToId.push(elapsed);
+			}
+		}
+		document.edit(plan.at, plan.at + statement.length, "");
+	}
+	assertRunning(service, job.build);
+	await service.dispose();
+	return { ...result, common, named, queriedHovers, burst, typed };
 }
 
-/** Every engine on every corpus, `runs` times, each in its own process. */
-function runAll({ runs, corporaFolder, reference, corpora }) {
-	const engines = [
-		...(reference ? [["typescript", path.resolve(reference)]] : []),
-		["native", repositoryRoot],
-		["wasm", repositoryRoot],
-	];
+// ---------------------------------------------------------------------------
+// Running
+
+/** Runs one job in a fresh process and reads what it prints. */
+const runJob = (job) => {
+	const output = execFileSync(
+		process.execPath,
+		[
+			"--expose-gc",
+			fileURLToPath(import.meta.url),
+			"--sample",
+			JSON.stringify(job),
+		],
+		{
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "inherit"],
+			maxBuffer: 1 << 28,
+		},
+	);
+	return JSON.parse(output.trim().split("\n").at(-1));
+};
+
+const revisionOf = (checkout) => {
+	const git = (...parameters) =>
+		execFileSync("git", ["-C", checkout, ...parameters], {
+			encoding: "utf8",
+		}).trim();
+	const isDirty = git("status", "--porcelain", "--untracked-files=no") !== "";
+	return `${git("rev-parse", "--short", "HEAD")}${isDirty ? " with changes" : ""}`;
+};
+
+/** Every engine on every corpus, each sample in its own process. */
+function runAll({
+	engines,
+	mode,
+	runs,
+	starts,
+	cycles,
+	corporaFolder,
+	corpora,
+}) {
 	const report = {
+		recorded: new Date().toISOString(),
 		platform: `${process.platform}-${process.arch}`,
-		cpu: os.cpus()[0]?.model,
+		cpu: `${os.cpus()[0]?.model}, ${os.cpus().length} cores`,
 		node: process.version,
-		runs,
+		mode,
+		engines: Object.fromEntries(
+			engines.map(({ label, build, checkout }) => [
+				label,
+				{ build, revision: revisionOf(checkout) },
+			]),
+		),
 		corpora: {},
 	};
-	for (const corpus of corpora) {
-		const samples = Object.fromEntries(engines.map(([name]) => [name, []]));
-		for (let run = 0; run < runs; run++) {
-			for (const [engine, checkout] of engines) {
-				const output = execFileSync(
-					process.execPath,
-					[
-						"--expose-gc",
-						fileURLToPath(import.meta.url),
-						"--sample",
-						checkout,
-						engine,
-						path.resolve(corporaFolder, corpus),
-					],
-					{ encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+	for (const name of corpora) {
+		const corpus = path.resolve(corporaFolder, name);
+		const temporary = mkdtempSync(path.join(os.tmpdir(), "tatzeroko-plan-"));
+		const planFile = path.join(temporary, "plan.json");
+		try {
+			// The first engine plans: the TypeScript one when there is a reference.
+			const plan = runJob({ ...engines[0], corpus, kind: "plan" });
+			writeFileSync(planFile, JSON.stringify(plan));
+			const results = { plan, load: [os.loadavg()[0]] };
+			const collect = (section, kind, count) => {
+				results[section] = Object.fromEntries(
+					engines.map(({ label }) => [label, []]),
 				);
-				samples[engine].push(JSON.parse(output.trim().split("\n").at(-1)));
+				for (let run = 0; run < count; run++) {
+					// Another engine goes first each time.
+					for (let turn = 0; turn < engines.length; turn++) {
+						const engine = engines[(run + turn) % engines.length];
+						results[section][engine.label].push(
+							runJob({ ...engine, corpus, kind, planFile, cycles }),
+						);
+					}
+				}
+			};
+			if (mode === "session") {
+				collect("sessions", "session", runs);
+				collect("starts", "start", starts);
+				keepFirstDigests(results.sessions);
+			} else {
+				collect(mode, mode, runs);
 			}
+			results.load.push(os.loadavg()[0]);
+			report.corpora[name] = results;
+		} finally {
+			rmSync(temporary, { recursive: true, force: true });
 		}
-		report.corpora[corpus] = samples;
-		printTable(corpus, samples);
 	}
-	const output = path.join(
-		repositoryRoot,
-		"artifacts/language-server-benchmark.json",
-	);
-	mkdirSync(path.dirname(output), { recursive: true });
-	writeFileSync(output, `${JSON.stringify(report, null, "\t")}\n`);
-	console.log(`\nWrote ${path.relative(process.cwd(), output)}`);
+	return report;
 }
 
-/** Median and highest sample of each measure, a row per measure. */
-function printTable(corpus, samples) {
-	const engines = Object.keys(samples);
-	console.log(`\n### ${corpus}\n`);
-	console.log(`| Median (highest) | ${engines.join(" | ")} |`);
-	console.log(`| --- |${" ---: |".repeat(engines.length)}`);
-	for (const [measure, label] of Object.entries(MEASURES)) {
-		const cells = engines.map((engine) => {
-			const values = samples[engine]
-				.map((sample) => sample[measure])
-				.filter((value) => value !== undefined && value !== null);
-			if (values.length === 0) {
-				return "—";
+/** Digests of every answer are only worth keeping once per engine. */
+const keepFirstDigests = (sessions) => {
+	for (const results of Object.values(sessions)) {
+		for (const { answers, answersInLargest } of results.slice(1)) {
+			delete answers.digests;
+			delete answersInLargest.digests;
+		}
+	}
+};
+
+// ---------------------------------------------------------------------------
+// Judging recorded results
+
+/** Reads several recordings as one; see the top of the file. */
+function mergeReports(reports) {
+	const merged = { ...reports[0], corpora: {}, engines: {} };
+	for (const { corpora, engines } of reports) {
+		Object.assign(merged.engines, engines);
+		for (const [name, results] of Object.entries(corpora)) {
+			merged.corpora[name] ??= {};
+			const target = merged.corpora[name];
+			for (const [section, value] of Object.entries(results)) {
+				if (section === "soak") {
+					target.soak ??= {};
+					for (const [label, soaks] of Object.entries(value)) {
+						target.soak[label] = [...(target.soak[label] ?? []), ...soaks];
+					}
+				} else if (["sessions", "starts", "heavy"].includes(section)) {
+					target[section] = { ...target[section], ...value };
+				} else {
+					target[section] = value;
+				}
 			}
-			const show = (value) => value.toFixed(value < 10 ? 2 : 0);
-			return `${show(median(values))} (${show(Math.max(...values))})`;
-		});
-		console.log(`| ${label} | ${cells.join(" | ")} |`);
+		}
+	}
+	return merged;
+}
+
+/** A small seeded generator, so that a check gives the same intervals twice. */
+const createRandom = (seed) => {
+	let state = seed;
+	return () => {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		return state / 4294967296;
+	};
+};
+
+/**
+ * A 95% interval of a ratio of two statistics, by resampling whole processes:
+ * samples of one process are not independent of each other.
+ */
+function ratioInterval(statistic, measured, baseline) {
+	const random = createRandom(1);
+	const resample = (processes) =>
+		statistic(
+			processes.flatMap(
+				() => processes[Math.floor(random() * processes.length)],
+			),
+		);
+	const ratios = Array.from(
+		{ length: 400 },
+		() => resample(measured) / resample(baseline),
+	);
+	return [quantile(ratios, 0.025), quantile(ratios, 0.975)];
+}
+
+/**
+ * Whether a memory series still climbs. The first quarter is warm-up. The
+ * rest is cut in thirds; it climbs when the last third's median is above the
+ * first's by more than 2% and 0.5 MiB (RSS: 1 MiB), and at least a quarter of
+ * that rise came after the middle third, so a series that levels off does not.
+ */
+function isClimbing(series, metric) {
+	const settled = series.slice(Math.ceil(series.length / 4));
+	const third = Math.floor(settled.length / 3);
+	const [first, middle, last] = [
+		settled.slice(0, third),
+		settled.slice(third, 2 * third),
+		settled.slice(2 * third),
+	].map(median);
+	const rise = last - first;
+	const floor = Math.max(metric === "rssMiB" ? 1 : 0.5, first * 0.02);
+	return {
+		first,
+		last,
+		perCycle: rise / (2 * third),
+		isClimbing: rise > floor && last - middle > rise / 4,
+	};
+}
+
+/** Every memory metric of every phase of one engine's soaks. */
+const judgeSoaks = (soaks) =>
+	["steady", "rescans"].flatMap((phase) =>
+		["rssMiB", "heapMiB", "externalMiB", "engineMiB", "linearMiB"].flatMap(
+			(metric) => {
+				const runs = soaks
+					.map(({ phases }) => phases[phase].map((sample) => sample[metric]))
+					.filter((series) => series[0] !== undefined)
+					.map((series) => isClimbing(series, metric));
+				return runs.length > 0 ? [{ phase, metric, runs }] : [];
+			},
+		),
+	);
+
+/**
+ * Compares every engine of a report with the baseline. Pure: reads only the
+ * report. A row with `isBinding` decides; the others show another reading of
+ * the same requirement. What was not measured does not pass.
+ */
+function judge(report, baselineLabel) {
+	const rows = [];
+	for (const [corpus, results] of Object.entries(report.corpora)) {
+		const labels = Object.keys(results.sessions ?? results.soak ?? {}).filter(
+			(label) => label !== baselineLabel,
+		);
+		for (const label of labels) {
+			const add = (requirement, measure, row) =>
+				rows.push({ corpus, label, requirement, measure, ...row });
+			/** One statistic of samples grouped by process, against the baseline. */
+			const compare = (
+				requirement,
+				measure,
+				statistic,
+				read,
+				limitOf,
+				isBinding = true,
+			) => {
+				const [measured, baseline] = [label, baselineLabel].map((engine) =>
+					read(engine).filter((samples) => samples?.length > 0),
+				);
+				if (measured.length === 0 || baseline.length === 0) {
+					add(requirement, measure, { isBinding, isMissing: true });
+					return;
+				}
+				const value = statistic(measured.flat());
+				const reference = statistic(baseline.flat());
+				const limit = limitOf(reference);
+				add(requirement, measure, {
+					isBinding,
+					value,
+					reference,
+					ratio: value / reference,
+					interval: ratioInterval(statistic, measured, baseline),
+					limit,
+					samples: measured.flat().length,
+					isPassing: value <= limit,
+				});
+			};
+			const sessions = (engine) => results.sessions?.[engine] ?? [];
+			const processes = (engine) => [
+				...sessions(engine),
+				...(results.starts?.[engine] ?? []),
+			];
+			const times = (ratio) => (reference) => reference * ratio;
+
+			const cold = times(LIMITS.coldRatio);
+			compare(
+				"Cold initialization",
+				"engine load and index, median",
+				median,
+				(engine) =>
+					processes(engine).map(({ engineLoadMs, initializeMs }) => [
+						engineLoadMs + initializeMs,
+					]),
+				cold,
+			);
+			for (const [measure, statistic] of [
+				["index only, median", median],
+				["index only, p95", p95],
+			]) {
+				compare(
+					"Cold initialization",
+					measure,
+					statistic,
+					(engine) =>
+						processes(engine).map(({ initializeMs }) => [initializeMs]),
+					cold,
+					false,
+				);
+			}
+
+			const warm = (reference) =>
+				Math.max(
+					reference * LIMITS.warmRatio,
+					reference + LIMITS.warmMilliseconds,
+				);
+			const kinds = Object.keys(QUESTIONS);
+			const planned = [
+				...(results.plan?.questions ?? []),
+				...(results.plan?.references ?? []),
+			];
+			for (const kind of kinds) {
+				const places = planned.filter(([asked]) => asked === kind);
+				const isAnswered = ([, , , answered]) => answered;
+				const isJudgedAnswered =
+					places.filter(isAnswered).length >= LEAST_ANSWERED;
+				compare(
+					"Warm query p95",
+					isJudgedAnswered ? `${kind}, answered` : `${kind}, few answered`,
+					p95,
+					(engine) =>
+						sessions(engine).map(({ warm }) =>
+							warm[kind]?.filter(
+								(_, index) => !isJudgedAnswered || isAnswered(places[index]),
+							),
+						),
+					warm,
+				);
+				if (kind !== "references") {
+					compare(
+						"Warm query p95",
+						`${kind}, largest file`,
+						p95,
+						(engine) =>
+							sessions(engine).map(({ warmInLargest }) => warmInLargest[kind]),
+						warm,
+					);
+				}
+				compare(
+					"Warm query p95",
+					`${kind}, unanswered too`,
+					p95,
+					(engine) => sessions(engine).map(({ warm }) => warm[kind]),
+					warm,
+					false,
+				);
+				compare(
+					"Warm query p95",
+					`${kind}, asked the first time`,
+					p95,
+					(engine) =>
+						sessions(engine).map(({ firstAsked }) => firstAsked[kind]),
+					warm,
+					false,
+				);
+			}
+			compare(
+				"Warm query p95",
+				"all kinds pooled",
+				p95,
+				(engine) =>
+					sessions(engine).map(({ warm }) => Object.values(warm).flat()),
+				warm,
+				false,
+			);
+
+			const edit = (reference) =>
+				Math.min(LIMITS.editMilliseconds, reference * LIMITS.editRatio);
+			for (const kind of EDITS) {
+				compare(
+					"Edit-to-query p95",
+					kind,
+					p95,
+					(engine) => processes(engine).map(({ edits }) => edits[kind]),
+					edit,
+				);
+			}
+			compare(
+				"Edit-to-query p95",
+				"all edits pooled",
+				p95,
+				(engine) =>
+					sessions(engine).map(({ edits }) => Object.values(edits).flat()),
+				edit,
+				false,
+			);
+
+			const peak = times(LIMITS.peakRatio);
+			compare(
+				"Peak RSS",
+				"whole session, median",
+				median,
+				(engine) => sessions(engine).map(({ peakMiB }) => [peakMiB]),
+				peak,
+			);
+			compare(
+				"Peak RSS",
+				"whole session, highest",
+				(samples) => Math.max(...samples),
+				(engine) => sessions(engine).map(({ peakMiB }) => [peakMiB]),
+				peak,
+				false,
+			);
+			compare(
+				"Peak RSS",
+				"after indexing, median",
+				median,
+				(engine) => processes(engine).map(({ startPeakMiB }) => [startPeakMiB]),
+				peak,
+				false,
+			);
+
+			const soaks = judgeSoaks(results.soak?.[label] ?? []);
+			if (soaks.length === 0) {
+				add("Memory growth", "soak", { isBinding: true, isMissing: true });
+			}
+			for (const { phase, metric, runs } of soaks) {
+				// One climbing run is a suspicion that a second one must refute.
+				const isPassing =
+					runs.filter((run) => run.isClimbing).length <
+					(runs.length > 1 ? 2 : 1);
+				add("Memory growth", `${metric}, ${phase}`, {
+					isBinding: true,
+					value: runs.at(-1).last,
+					reference: runs.at(-1).first,
+					ratio: runs.at(-1).last / runs.at(-1).first,
+					runs,
+					isPassing,
+				});
+			}
+		}
+	}
+	return rows;
+}
+
+const show = (value) =>
+	value === undefined ? "—" : value.toFixed(value < 10 ? 3 : 1);
+
+/** Prints the judgement; true when every binding row passed. */
+function printJudgement(report, baselineLabel) {
+	const rows = judge(report, baselineLabel);
+	const verdictOf = ({ isMissing, isPassing }) => {
+		if (isMissing) {
+			return "NOT MEASURED";
+		}
+		return isPassing ? "pass" : "FAIL";
+	};
+	for (const isBinding of [true, false]) {
+		console.log(
+			isBinding
+				? `\n## Budgets, against ${baselineLabel}\n`
+				: "\n## Other readings, which do not decide\n",
+		);
+		console.log(
+			"| Corpus | Engine | Requirement | Measure | Value | Baseline | Ratio (95%) | Limit | Verdict |",
+		);
+		console.log("|---|---|---|---|---:|---:|---:|---:|---|");
+		for (const row of rows.filter((entry) => entry.isBinding === isBinding)) {
+			const interval = row.interval
+				? ` (${row.interval.map((bound) => bound.toFixed(2)).join("–")})`
+				: "";
+			console.log(
+				`| ${row.corpus} | ${row.label} | ${row.requirement} | ${row.measure} | ${show(row.value)} | ${show(row.reference)} | ${row.ratio === undefined ? "—" : row.ratio.toFixed(2)}${interval} | ${show(row.limit)} | ${verdictOf(row)} |`,
+			);
+		}
+	}
+	const failures = rows.filter((row) => row.isBinding && !row.isPassing);
+	console.log(
+		`\n${failures.length === 0 ? "Every budget is met." : `${failures.length} binding measures fail or were not measured.`}`,
+	);
+	return failures.length === 0;
+}
+
+/** What each engine measured, a row per measure. */
+function printTables(report) {
+	for (const [corpus, results] of Object.entries(report.corpora)) {
+		const labels = Object.keys(
+			results.sessions ?? results.heavy ?? results.soak,
+		);
+		console.log(
+			`\n### ${corpus} (load ${results.load.map((load) => load.toFixed(1)).join(" → ")})\n`,
+		);
+		const print = (title, read) =>
+			console.log(
+				`| ${title} | ${labels
+					.map((label) => {
+						const values = read(label)?.filter((value) => value !== undefined);
+						return values?.length > 0
+							? `${show(median(values))} / ${show(p95(values))} / ${show(Math.max(...values))}`
+							: "—";
+					})
+					.join(" | ")} |`,
+			);
+		console.log(`| p50 / p95 / highest | ${labels.join(" | ")} |`);
+		console.log(`|---|${"---:|".repeat(labels.length)}`);
+		if (results.sessions) {
+			const all = (label) => [
+				...results.sessions[label],
+				...results.starts[label],
+			];
+			for (const measure of ["engineLoadMs", "initializeMs", "startPeakMiB"]) {
+				print(measure, (label) => all(label).map((run) => run[measure]));
+			}
+			for (const kind of EDITS) {
+				print(`${kind} edit`, (label) =>
+					all(label).flatMap(({ edits }) => edits[kind] ?? []),
+				);
+			}
+			for (const section of ["warm", "warmInLargest"]) {
+				for (const kind of Object.keys(QUESTIONS)) {
+					print(`${section} ${kind}`, (label) =>
+						results.sessions[label].flatMap((run) => run[section][kind] ?? []),
+					);
+				}
+			}
+			for (const measure of ["peakMiB", "rssMiB", "heapMiB", "engineMiB"]) {
+				print(measure, (label) =>
+					results.sessions[label].map((run) => run[measure]),
+				);
+			}
+			printAnswers(results, labels);
+		}
+		if (results.heavy) {
+			printHeavy(results, labels, print);
+		}
+		if (results.soak) {
+			for (const label of labels) {
+				for (const { phase, metric, runs } of judgeSoaks(results.soak[label])) {
+					console.log(
+						`| ${label} ${phase} ${metric} | ${runs
+							.map(
+								(run) =>
+									`${show(run.first)} → ${show(run.last)}, ${(run.perCycle * 1024).toFixed(1)} KiB a cycle${run.isClimbing ? ", CLIMBS" : ""}`,
+							)
+							.join("; ")} |`,
+					);
+				}
+			}
+		}
 	}
 }
+
+/** How many questions had an answer, and how many differ from the first engine's. */
+function printAnswers({ sessions }, labels) {
+	const [reference] = labels;
+	for (const section of ["answers", "answersInLargest"]) {
+		for (const kind of Object.keys(QUESTIONS)) {
+			const cells = labels.map((label) => {
+				const { asked, answered, digests } = sessions[label][0][section];
+				if (!asked[kind]) {
+					return "—";
+				}
+				const other = sessions[reference][0][section].digests[kind];
+				const different = digests[kind].filter(
+					(answer, index) => answer !== other?.[index],
+				).length;
+				return `${answered[kind]} of ${asked[kind]}, ${different} differ`;
+			});
+			console.log(`| ${section}: ${kind} | ${cells.join(" | ")} |`);
+		}
+	}
+	console.log(
+		`| edits answered | ${labels.map((label) => Object.values(sessions[label][0].editsAnswered).join(", ")).join(" | ")} |`,
+	);
+}
+
+/** The query-heavy workloads, and the slowest place by its median over runs. */
+function printHeavy({ heavy, plan }, labels, print) {
+	const slowest = (label, read) => {
+		const runs = heavy[label].map(read);
+		const medians = runs[0].map((_, index) =>
+			median(runs.map((run) => run[index])),
+		);
+		const index = medians.indexOf(Math.max(...medians));
+		return [medians[index], index];
+	};
+	const workloads = [
+		["references to common names", ({ common }) => common.samples],
+		["burst of hovers", ({ burst }) => burst.hover],
+		["burst of definitions", ({ burst }) => burst.definition],
+		["completion per keystroke", ({ typed }) => typed.completion],
+		["references while typing", ({ typed }) => typed.references],
+		["references to Id while typing", ({ typed }) => typed.referencesToId],
+		[`hovers in ${plan.queried}`, ({ queriedHovers }) => queriedHovers],
+	];
+	for (const [title, read] of workloads) {
+		print(title, (label) => heavy[label].flatMap(read));
+		console.log(
+			`| — total; slowest question | ${labels
+				.map((label) => {
+					const [elapsed, index] = slowest(label, read);
+					return `${show(median(heavy[label].map((run) => sum(read(run)))))}; ${show(elapsed)} (#${index})`;
+				})
+				.join(" | ")} |`,
+		);
+	}
+	for (const [index, { name, file, count }] of (plan.named ?? []).entries()) {
+		console.log(
+			`| references to ${name} in ${file}${count ? `, ${count} times` : ""} | ${labels
+				.map((label) => {
+					const runs = heavy[label].map(({ named }) => named[index]);
+					return `${show(median(runs.map(([elapsed]) => elapsed)))}, ${runs[0][1]} found`;
+				})
+				.join(" | ")} |`,
+		);
+	}
+	for (const [index, { name, count }] of plan.common.entries()) {
+		console.log(
+			`| ${name}, written ${count} times | ${labels
+				.map(
+					(label) =>
+						`${show(median(heavy[label].map(({ common }) => common.samples[index])))}, ${heavy[label][0].common.found[index]} found`,
+				)
+				.join(" | ")} |`,
+		);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The command line
 
 const { values: options, positionals } = parseArgs({
 	allowPositionals: true,
 	options: {
-		runs: { type: "string", default: "5" },
+		runs: { type: "string", default: "10" },
+		starts: { type: "string", default: "30" },
+		cycles: { type: "string", default: "60" },
+		mode: { type: "string", default: "session" },
 		corpora: { type: "string", default: path.join(repositoryRoot, ".corpora") },
 		reference: { type: "string" },
+		checkout: { type: "string" },
+		engine: { type: "string", multiple: true, default: [] },
+		out: {
+			type: "string",
+			default: path.join(
+				repositoryRoot,
+				"artifacts/language-server-benchmark.json",
+			),
+		},
+		accept: { type: "boolean", default: false },
+		check: { type: "boolean", default: false },
+		baseline: { type: "string", default: BASELINE },
 		sample: { type: "boolean", default: false },
 	},
 });
+
 if (options.sample) {
-	const [checkout, engine, corpus] = positionals;
-	console.log(JSON.stringify(await measure(checkout, engine, corpus)));
+	const job = JSON.parse(positionals[0]);
+	const plan = job.planFile && JSON.parse(readFileSync(job.planFile, "utf8"));
+	const measures = {
+		plan: () => makePlan(job),
+		session: () => measureSession(job, plan, true),
+		start: () => measureSession(job, plan, false),
+		soak: () => measureSoak(job, plan),
+		heavy: () => measureHeavy(job, plan),
+	};
+	console.log(JSON.stringify(await measures[job.kind]()));
+} else if (options.check) {
+	const report = mergeReports(
+		positionals.map((file) => JSON.parse(readFileSync(file, "utf8"))),
+	);
+	if (!printJudgement(report, options.baseline)) {
+		process.exitCode = 1;
+	}
 } else {
-	runAll({
+	if (!["session", "soak", "heavy"].includes(options.mode)) {
+		throw new Error(`unknown mode ${options.mode}`);
+	}
+	const named = options.engine.map((engine) => {
+		const [, label, build, checkout] =
+			/^([^=]+)=(typescript|native|wasm)@(.+)$/.exec(engine) ?? [];
+		if (!checkout) {
+			throw new Error(`--engine takes label=build@checkout, not ${engine}`);
+		}
+		return { label, build, checkout: path.resolve(checkout) };
+	});
+	const checkout =
+		options.checkout ?? (named.length === 0 ? repositoryRoot : undefined);
+	const engines = [
+		...(options.reference
+			? [
+					{
+						label: BASELINE,
+						build: "typescript",
+						checkout: path.resolve(options.reference),
+					},
+				]
+			: []),
+		...named,
+		...(checkout
+			? ["native", "wasm"].map((build) => ({
+					label: build,
+					build,
+					checkout: path.resolve(checkout),
+				}))
+			: []),
+	];
+	const report = runAll({
+		engines,
+		mode: options.mode,
 		runs: Number(options.runs),
+		starts: Number(options.starts),
+		cycles: Number(options.cycles),
 		corporaFolder: options.corpora,
-		reference: options.reference,
 		corpora: positionals.length > 0 ? positionals : CORPORA,
 	});
+	mkdirSync(path.dirname(options.out), { recursive: true });
+	writeFileSync(options.out, `${JSON.stringify(report)}\n`);
+	printTables(report);
+	console.log(`\nWrote ${path.relative(process.cwd(), options.out)}`);
+	if (options.accept && !printJudgement(report, options.baseline)) {
+		process.exitCode = 1;
+	}
 }

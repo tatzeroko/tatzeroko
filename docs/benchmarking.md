@@ -74,13 +74,13 @@ Every record names its section, which is what `--expect` takes; a name no record
 recording of the native one. They must be `same`.
 
 Against the TypeScript engine (2026-12-21), the default samples are `same`: 64,798 records. Samples three to six times
-denser found five records that differ, each looked at:
+denser found five records that differ, each looked at (the last is answered alike since e214e82):
 - **Signature help in a static method (3):** the TypeScript engine also listed instance overloads, which cannot be
   called there. The Rust engine leaves them out.
 - **Completion in an annotation's argument, `@InvocableVariable(required=f` (1):** the TypeScript engine offered class
   names, which do not belong there. The Rust engine offers nothing.
-- **Anonymous Apex in a `.cls` file (1):** outside any type the Rust engine offers no completion, and the TypeScript
-  engine did. Such a file does not compile as a class.
+- **Anonymous Apex in a `.cls` file:** the Rust engine now completes statements there too, and the dense sampling no
+  longer differs at that place.
 
 ## Measuring speed and memory
 
@@ -99,45 +99,257 @@ typings and sampled references. The TypeScript 7 overlay is not covered yet (#67
 ### The language server
 
 ```sh
-pnpm benchmark --runs 5 --reference <checkout of rust-dual-engine-c15a5e9, built>
+pnpm benchmark --reference <checkout of rust-dual-engine-c15a5e9, built> --accept
+pnpm benchmark --reference <c15a5e9> --checkout <another built checkout> NPSP
+pnpm benchmark --reference <c15a5e9> --engine v0.3.2=typescript@<checkout> --engine pre-native=native@<checkout>
+pnpm benchmark --mode soak --cycles 200 --reference <c15a5e9> fflib-apex-common
+pnpm benchmark --mode heavy --runs 3 --reference <c15a5e9>
+node scripts/language-server-benchmark.mjs --check <recording.json>... [--baseline v0.3.2]
 ```
 
-It runs the workspace service of each engine in turn, every sample in a fresh process, one at a time. Leave the machine
-alone meanwhile. Without `--reference` it measures native and WebAssembly only.
+It runs the workspace service of each engine in turn, every sample in a fresh process, one at a time, and another
+engine first each round. Leave the machine alone meanwhile. Without `--reference` it measures native and WebAssembly
+only. `--checkout` measures another built checkout's builds; `--engine label=build@checkout` adds any engine. A
+checkout before the consolidation (up to 3c18f02) runs as its server did: the Rust semantic backend, its compute
+runtime and the Apex facts backend on the same build. A checkout with no Rust engine, such as the tag
+rust-dual-engine-c15a5e9 or v0.3.2, runs TypeScript for facts and questions; the script checks that no addon was
+loaded then.
 
-An edit goes to the largest file with a method. "Edit→query" is the edit and one definition asked right after it.
+The first engine makes a plan per corpus that every engine follows, so all are asked the same places:
+
+- **Session:** index, open the largest file with a method, then edit it. First edit: one space and a definition. Sustained:
+  40 spaces, each followed by a definition. Structural: 15 methods added and removed at the end, each followed by a
+  definition. Typed completion: four statements of the file typed again character by character, each followed by
+  completion. Then warm questions: each asked once, then timed, about 39 other files (six answered and two
+  unanswered places per kind and file, 48 answered references) and 60 places per kind in the largest file.
+- **Start:** a fresh process up to the first edit, for more samples of cold initialization and the first edit.
+- **Soak:** on a copy of the corpus, 20 files in turn: open, type a statement and add a method with names never seen
+  before, ask, close, then change, delete and restore the file on disk. A cycle visits all 20 and ends where it began;
+  memory is sampled after it, after three forced collections. First `--cycles` cycles without a rescan, then half as
+  many with one each (the manifest changes).
+- **Heavy:** references to the most common names, references to `Id` and `name` where they are written most, and to
+  `TDTM_Runnable.run` (NPSP); hover and definition at 1,500 places of the largest file; hovers in the largest other
+  file with a query; completion after each typed character, with references to the edited method and to `Id` in
+  between.
+
+Each session records how many questions had an answer and digests of the answers, so that the table shows when
+engines answer differently. `--check` judges recordings without measuring; `--accept` judges the run just made.
+Both print every requirement and exit 1 when one fails or was not measured.
 
 ### Budgets
 
-Relative to the TypeScript engine, for each build and every corpus. They were set before the TypeScript engine was
-removed, and are not relaxed by its removal:
-- edit→query at most twice as long;
-- peak memory at most 25% higher;
-- cold initialization and warm queries not notably slower. No figure for these was ever written down; one is needed
-  before a release is judged against them.
+Accepted 2026-12-21. Relative to the TypeScript engine of rust-dual-engine-c15a5e9, for native and WebAssembly
+separately, on each of NPSP, NebulaLogger, fflib-apex-common and apex-recipes:
 
-### Baseline of 2026-12-21
+- **Cold initialization:** maximum 20% regression.
+- **Warm semantic query p95:** maximum regression of 20% or 0.5 ms absolute, whichever permits more.
+- **Edit-to-query p95:** below 100 ms and maximum 2x baseline.
+- **Peak RSS:** maximum 25% regression.
+- **No reproducible unbounded memory growth.**
 
-Apple M5 Pro, Node 24.22.1, medians of 5 processes; milliseconds, and MiB for memory. TS is the TypeScript engine.
+How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
+
+- **Cold initialization:** loading the engine (WebAssembly compiles its module) plus indexing, median of all
+  processes. Shown too: indexing alone, median and p95.
+- **Warm query p95:** per kind (definition, hover, completion, signature help, references), not pooled, over the
+  places the baseline answered; over all places when fewer than 20 were answered (hovers answer only on object
+  fields). The largest file is its own class, as an editor asks most about the file it has open. Shown too: answered
+  and unanswered places together, the first time each is asked, and every kind pooled.
+- **Edit-to-query p95:** per edit kind (first, sustained, structural, typed completion), from the edit until the
+  answer. Shown too: all kinds pooled.
+- **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
+  highest session, and the peak after indexing.
+- **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is
+  above that of its first by more than 2% and 0.5 MiB (1 MiB for RSS), and a quarter of that rise came after the middle
+  third. Climbing in a run, and again in a rerun, fails. RSS, the JavaScript heap, external memory, the engine's own
+  count (`memory()`) and WebAssembly's linear memory are sampled.
+
+### Results of 2026-12-21
+
+Apple M5 Pro (18 cores), macOS, Node 24.22.1; Rust 1.100.1, release with LTO and one codegen unit, wasm-bindgen
+0.2.130. The native build parses on four threads, WebAssembly on one. Corpora at the commits
+`pnpm baseline:compare` pins. Each sample was taken under a lock shared with the other jobs of this machine, at load
+averages of 2.5 to 7 with 85% or more of the processors idle.
+
+The engines:
+
+| Name | Revision | What runs |
+|---|---|---|
+| TS, the baseline | c15a5e9, tag rust-dual-engine-c15a5e9 | `createWorkspaceService` without an `apexFacts` or `rustSemantic` option: TypeScript extracts facts and answers questions. |
+| v0.3.2 | 0409576, the released language server | TypeScript. Its package does not export the service: `src/workspace` was bundled with esbuild, as its build does, and no code changed. It has no completion or signature help. |
+| Pre-consolidation | 3c18f02 | Its default: the Rust semantic backend with its runtime (18 threads, one per processor), and the Apex facts backend on the same build. Its language server does not pass `tsc`; it was bundled with esbuild alone. |
+| Consolidated | 7eb900e, tag rust-single-engine-7eb900e | `loadApexBackend`, native or WebAssembly. |
+
+#### Against the TypeScript engine
+
+Run 1: 10 sessions and 30 starts per engine. Run 2: 6 sessions and 20 starts. Run 3 repeated the borderline
+results: NPSP with 10 sessions and 5 starts, fflib with 4 sessions and 60 starts. The value is run 1's; the ratio's
+interval comes from resampling whole processes. Each cell shows the binding measure closest to its limit. Times in
+milliseconds, memory in MiB.
+
+| Corpus | Build | Cold init | Warm p95, 39 files | Warm p95, largest file | Edit-to-query p95 | Peak RSS |
+|---|---|---|---|---|---|---|
+| NPSP | native | pass: 342 vs 471, 0.73 | pass: references 6.7 vs 9.2, definition 0.48 vs 0.20 (limit 0.70) | **FAIL**, by about 5%: hover 0.547, limit 0.523. Run 2 passed (0.516, limit 0.520); run 3 failed (0.555, limit 0.521) | pass: structural 1.61 vs 2.16, 0.75 | pass: 317 vs 349, 0.91 |
+| NPSP | wasm | pass: 446 vs 471, 0.95 | **FAIL**: definition 0.81 vs 0.20, limit 0.70 (4.0x; run 2 4.2x) | **FAIL** all four kinds: 0.91 to 0.99 vs 0.02 to 0.11, limits 0.52 to 0.61 | pass: first 5.0 vs 4.3, 1.18 | pass: 334 vs 349, 0.96 |
+| NebulaLogger | native | pass: 121 vs 150, 0.80 | pass | **FAIL** all four kinds: 3.9 to 4.2 vs 0.03 to 0.87; worst ratio hover 131x | pass: structural 8.7 vs 7.3, 1.19 | pass: 202 vs 335, 0.60 |
+| NebulaLogger | wasm | pass: 154 vs 150, 1.02 | pass | **FAIL** all four kinds: 5.4 to 6.1; hover 181x | pass: structural 12.8 vs 7.3, 1.75 | pass: 215 vs 335, 0.64 |
+| fflib-apex-common | native | pass: 6.2 vs 15, 0.41 | pass | pass: worst 0.25, limit 0.53 | pass: structural 0.64 vs 0.59, 1.08 | pass: 84 vs 119, 0.70 |
+| fflib-apex-common | wasm | pass: 17.6 vs 15.1, 1.16 (run 2 1.17) | pass | pass: hover 0.42, limit 0.53 | pass, borderline: first 2.74 vs 1.44, 1.90 (interval 1.66–2.04; run 2 1.88). Run 3, 60 starts: 1.84 | pass: 116 vs 119, 0.97 |
+| apex-recipes | native | pass: 30 vs 39, 0.77 | pass | pass | pass: structural 0.35 vs 0.40, 0.87 | pass: 84 vs 112, 0.75 |
+| apex-recipes | wasm | pass: 44.5 vs 39.0, 1.14 | pass | pass | pass: first 3.38 vs 1.90, 1.78 | pass: 117 vs 112, 1.05 |
+
+Memory growth, for both builds: **FAIL** on fflib without rescans, reproduced; climbing once on apex-recipes, not
+repeated; not measured on NPSP and NebulaLogger. With a rescan each cycle, both pass. See below.
+
+Every edit-to-query p95 is below 100 ms; the highest is 16 ms (WebAssembly, NebulaLogger, first edit). The other
+readings change no verdict, with one exception: on apex-recipes the first asking of references with WebAssembly is
+1.31 times the baseline, past its limit.
+
+Main measures of run 1 (p95 unless marked):
 
 | | NPSP: TS | native | wasm | NebulaLogger: TS | native | wasm | fflib: TS | native | wasm | apex-recipes: TS | native | wasm |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Cold initialization | 486 | 355 | 449 | 148 | 118 | 150 | 15 | 5.4 | 16 | 39 | 29 | 40 |
-| First edit→query | 4.3 | 1.4 | 4.7 | 9.2 | 6.8 | 14 | 1.3 | 0.69 | **2.7** | 1.7 | 0.45 | 2.8 |
-| Sustained edit→query | 1.6 | 0.82 | 1.5 | 6.8 | 6.0 | 8.8 | 0.46 | 0.40 | 0.78 | 0.32 | 0.21 | 0.41 |
-| Structural edit→query | 2.0 | 1.1 | 2.0 | 6.8 | 7.8 | 12 | 0.49 | 0.66 | **1.03** | 0.32 | 0.29 | 0.55 |
-| Definition, p95 | 0.16 | 0.30 | 0.47 | 0.05 | 0.08 | 0.12 | 0.09 | 0.18 | 0.29 | 0.03 | 0.08 | 0.12 |
-| Completion, p95 | 0.19 | 0.23 | 0.41 | 0.08 | 0.11 | 0.18 | 0.11 | 0.17 | 0.28 | 0.05 | 0.06 | 0.10 |
-| References, p95 | 15 | 14 | 19 | 1.3 | 1.3 | 1.5 | 1.6 | 1.1 | 1.7 | 0.96 | 0.72 | 1.3 |
-| Peak memory | 351 | 264 | 281 | 218 | 148 | 174 | 120 | 79 | 116 | 107 | 81 | 117 |
-| Memory kept | 349 | 260 | 269 | 214 | 137 | 162 | 120 | 80 | 116 | 107 | 81 | 117 |
+| Cold initialization, median | 471 | 342 | 446 | 150 | 121 | 154 | 15 | 6.2 | 18 | 39 | 30 | 44 |
+| First edit-to-query | 4.3 | 1.5 | 5.0 | 9.1 | 7.6 | 15 | 1.4 | 0.68 | 2.7 | 1.9 | 0.55 | 3.4 |
+| Sustained edit-to-query | 2.1 | 1.0 | 1.7 | 7.6 | 6.7 | 9.9 | 0.68 | 0.52 | 0.97 | 0.48 | 0.26 | 0.50 |
+| Structural edit-to-query | 2.2 | 1.6 | 2.4 | 7.3 | 8.7 | 13 | 0.59 | 0.64 | 1.0 | 0.40 | 0.35 | 0.59 |
+| Typed completion | 2.7 | 1.8 | 3.1 | 8.3 | 9.4 | 14 | 0.80 | 0.54 | 0.99 | 0.48 | 0.37 | 0.66 |
+| Definition | 0.20 | 0.48 | 0.81 | 0.06 | 0.10 | 0.17 | 0.10 | 0.20 | 0.30 | 0.04 | 0.08 | 0.13 |
+| Hover | 0.08 | 0.10 | 0.17 | 0.04 | 0.07 | 0.11 | 0.07 | 0.16 | 0.26 | 0.03 | 0.07 | 0.12 |
+| Completion | 0.20 | 0.28 | 0.48 | 0.11 | 0.20 | 0.27 | 0.17 | 0.21 | 0.35 | 0.08 | 0.08 | 0.12 |
+| Signature help | 0.19 | 0.24 | 0.45 | 0.08 | 0.10 | 0.18 | 0.11 | 0.19 | 0.29 | 0.07 | 0.07 | 0.12 |
+| References | 9.2 | 6.7 | 8.6 | 32 | 15 | 31 | 1.8 | 1.3 | 1.8 | 1.6 | 1.3 | 1.7 |
+| Definition, largest file | 0.04 | 0.54 | 0.94 | 0.34 | 4.1 | 5.7 | 0.04 | 0.24 | 0.41 | 0.02 | 0.13 | 0.22 |
+| Hover, largest file | 0.02 | 0.55 | 0.94 | 0.03 | 3.9 | 5.4 | 0.03 | 0.25 | 0.42 | 0.01 | 0.12 | 0.21 |
+| Completion, largest file | 0.11 | 0.55 | 0.99 | 0.87 | 4.2 | 6.1 | 0.16 | 0.24 | 0.45 | 0.05 | 0.13 | 0.23 |
+| Signature help, largest file | 0.06 | 0.51 | 0.91 | 0.14 | 4.0 | 5.5 | 0.07 | 0.21 | 0.38 | 0.03 | 0.12 | 0.22 |
+| Peak RSS, median | 349 | 317 | 334 | 335 | 202 | 215 | 119 | 84 | 116 | 112 | 84 | 117 |
+| RSS kept, median | 344 | 299 | 308 | 308 | 175 | 192 | 119 | 84 | 116 | 111 | 84 | 117 |
 
-- **Memory:** both builds are within budget. Native peaks 24–34% lower than TypeScript.
-- **Cold initialization:** native is faster on every corpus, and WebAssembly within 4%.
-- **Edit→query:** native is within budget. **WebAssembly is not, on fflib**: 2.1 times at both medians in bold, about
-  1.5 ms and 0.5 ms more.
-- **Warm queries:** **both builds are slower for a single lookup.** The 95th percentile of a definition is 1.4 to 2.3
-  times TypeScript's for native and 2.3 to 3.8 times for WebAssembly, all under 0.5 ms. The Rust engine lexes the file
-  for each question, where the TypeScript engine kept tokens.
+The largest files: NPSP `ADDR_Addresses_TEST.cls` (132 KB), NebulaLogger `Logger_Tests.cls` (682 KB),
+fflib `fflib_SObjectUnitOfWorkTest.cls` (47 KB). Every engine answered the same number of questions. The answers were the same
+(digests of definitions, references, hover text, and the labels of completions and signatures), except 7 of 48
+references on NebulaLogger, whose lists differ between TypeScript and Rust in content or order (not examined).
 
-The last two are open release blockers, for a maintainer to judge.
+#### Against v0.3.2, and before the consolidation
+
+Run 2, p95 in milliseconds unless marked. n/c: not comparable. v0.3.2 has no Apex completion or signature help.
+Before the consolidation the engine left questions it did not support unanswered: on NPSP it answered 84 of the 103
+definitions the others answered and 1 of 48 references, and on fflib none of 48 references, so its warm questions
+are not comparable; its cold initialization, edits and memory are.
+
+| | NPSP: TS | v0.3.2 | pre native | pre wasm | native | wasm | NebulaLogger: TS | v0.3.2 | pre native | pre wasm | native | wasm |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Cold initialization, median | 476 | 402 | 10,503 | 20,672 | 348 | 443 | 154 | 140 | 452 | 797 | 124 | 155 |
+| First edit-to-query | 4.2 | 3.9 | 1.5 | 4.4 | 1.5 | 4.8 | 9.4 | 8.7 | 8.1 | 15 | 7.5 | 16 |
+| Sustained edit-to-query | 2.1 | 1.8 | 1.0 | 1.8 | 0.98 | 1.7 | 7.7 | 6.6 | 6.6 | 9.9 | 6.8 | 9.8 |
+| Structural edit-to-query | 2.1 | 2.0 | 14 | 25 | 1.6 | 2.4 | 7.4 | 6.9 | 14 | 30 | 8.9 | 13 |
+| Typed completion | 2.6 | n/c | 4.7 | 9.0 | 1.8 | 3.0 | 8.0 | n/c | 20 | 36 | 9.2 | 14 |
+| Definition | 0.19 | 0.20 | n/c | n/c | 0.46 | 0.80 | 0.06 | 0.11 | n/c | n/c | 0.10 | 0.16 |
+| Hover, largest file | 0.02 | 0.37 | n/c | n/c | 0.52 | 0.92 | 0.03 | 1.45 | n/c | n/c | 4.1 | 5.5 |
+| Definition, largest file | 0.03 | 0.31 | n/c | n/c | 0.51 | 0.93 | 0.34 | 2.1 | n/c | n/c | 4.1 | 5.6 |
+| References | 8.1 | 7.7 | n/c | n/c | 8.1 | 9.3 | 31 | 34 | n/c | n/c | 15 | 31 |
+| Peak RSS, median | 349 | 332 | 485 | 430 | 317 | 334 | 322 | 284 | 289 | 278 | 200 | 218 |
+
+| | fflib: TS | v0.3.2 | pre native | pre wasm | native | wasm | apex-recipes: TS | v0.3.2 | pre native | pre wasm | native | wasm |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Cold initialization, median | 15 | 12 | 11 | 33 | 6.2 | 18 | 37 | 25 | 39 | 68 | 29 | 42 |
+| First edit-to-query | 1.5 | 1.5 | 0.98 | 3.0 | 0.73 | 2.8 | 1.8 | 1.8 | 0.56 | 3.1 | 0.49 | 3.0 |
+| Structural edit-to-query | 0.72 | 0.56 | 1.5 | 3.1 | 0.62 | 1.0 | 0.39 | 0.36 | 6.7 | 9.3 | 0.35 | 0.58 |
+| Definition | 0.11 | 0.11 | n/c | n/c | 0.20 | 0.30 | 0.03 | 0.04 | n/c | n/c | 0.08 | 0.13 |
+| Hover, largest file | 0.03 | 0.26 | n/c | n/c | 0.25 | 0.43 | 0.01 | 0.07 | n/c | n/c | 0.12 | 0.21 |
+| Peak RSS, median | 120 | 110 | 94 | 108 | 84 | 116 | 110 | 101 | 101 | 114 | 84 | 117 |
+
+**The verdicts differ against v0.3.2.** v0.3.2 lexes the file for each question too, so in the largest file it is
+nearer the Rust engine: against it NPSP native passes, and NebulaLogger native fails by 2.0x (definition) and 2.8x
+(hover) instead of 12x and 131x. v0.3.2 indexes faster than the baseline, so against it **WebAssembly's cold
+initialization fails** on fflib (17.7 vs 12.2 ms, 1.45x) and apex-recipes (42.0 vs 25.4 ms, 1.66x), which pass
+against the baseline. WebAssembly's references on NPSP fail against v0.3.2 (9.3 vs 7.7 ms, 1.22x, interval
+1.03–2.14). Completion, signature help and typed completion cannot be judged against v0.3.2.
+
+The pre-consolidation engine on its default configuration fails the budgets on its own: NPSP took 10.5 s (native)
+and 20.7 s (WebAssembly) to initialize, 22 and 43 times the baseline, and native peaked at 485 MiB, 1.39 times.
+
+#### Memory growth
+
+Soaks on fflib-apex-common and apex-recipes, TypeScript, native and WebAssembly: 200 cycles (4,000 iterations)
+without a rescan, then 100 with one each. Then 400 and 200 cycles: twice on fflib (native and WebAssembly), once on
+apex-recipes (native and WebAssembly) and once on fflib for TypeScript.
+
+- **Without rescans, both builds fail.** On fflib the engine's own memory climbs by the rule in both 400-cycle runs,
+  identically: native 1.72 to 2.70 MiB, WebAssembly 1.21 to 1.76 MiB, and WebAssembly's linear memory 3.9 to 4.6
+  MiB. On apex-recipes the 400-cycle run climbs too (native 2.02 to 2.78 MiB, WebAssembly's linear memory 3.4 to 4.1
+  MiB) but was not run twice. Every 200-cycle run grows at the same rate, 2.8 to 5.0 KiB a cycle, and stays under the
+  rule's 0.5 MiB floor. The growth follows the names: a cycle types 40 names never seen before, about 125 bytes each,
+  which the engine keeps until a rescan. Resident memory climbs with it, in steps (native 109 to 132 MiB over 400
+  cycles).
+- **With a rescan each cycle, both builds pass:** the engine's memory stays at its value after indexing (1.32 MiB
+  native, 0.96 MiB WebAssembly on fflib), and resident memory levels off after two steps.
+- **The TypeScript engine:** its heap stays level (12.8 MiB over 400 cycles on fflib). Its resident memory doubled
+  in the first 50 cycles (105 to 243 MiB) and then climbed by the rule in the 400-cycle run, 242 to 251 MiB, with
+  heap and external memory level. Resident memory alone does not tell a leak here; the engines' own counts do.
+
+#### Query-heavy workloads
+
+Informative. Three processes per engine; times in milliseconds, p95 and highest, and the total of the workload.
+
+| | TS | native | wasm |
+|---|---|---|---|
+| NPSP, references to the 12 most common names: p95, total | 152, 647 | 124, 567 | 150, 704 |
+| NPSP, 1,500 hovers in `ADDR_Addresses_TEST.cls`: p95 / highest, total | 0.04 / 0.19, 27 | 0.55 / 0.84, 763 | 0.94 / 1.3, 1,298 |
+| NPSP, completion per keystroke: p95 / highest | 2.8 / 9.9 | 1.8 / 5.8 | 3.0 / 8.2 |
+| NPSP, references while typing: p95 / highest | 6.6 / 8.2 | 4.0 / 7.5 | 7.0 / 7.9 |
+| NPSP, references to `TDTM_Runnable.run` (7 found) | 17.6 | 16.1 | 21.9 |
+| NebulaLogger, references to the 12 most common names: p95, total | 30, 148 | 18, 115 | 26, 163 |
+| NebulaLogger, 1,500 hovers in `Logger_Tests.cls`: p95 / highest, total | 0.24 / 0.92, 205 | 4.4 / 5.3, 6,177 | 6.2 / 7.8, 8,653 |
+| NebulaLogger, completion per keystroke: p95 / highest | 8.8 / 13.5 | 8.9 / 12.7 | 13.3 / 18.2 |
+| NebulaLogger, references while typing: p95 / highest | 3.6 / 3.9 | 8.0 / 8.5 | 10.7 / 11.2 |
+| NebulaLogger, references to `Id` while typing: p95 | 0.17 | 4.4 | 6.2 |
+| NebulaLogger, hovers in `LogEntryEventBuilder_Tests.cls`: p95, total | 0.48, 643 | 1.4, 1,888 | 1.8, 2,587 |
+| fflib, references to common names: p95 | 5.5 | 3.4 | 6.8 |
+| fflib, 1,500 hovers in the largest file: p95, total | 0.04, 26 | 0.25, 352 | 0.43, 604 |
+| apex-recipes, 1,500 hovers in the largest file: p95, total | 0.02, 12 | 0.14, 176 | 0.22, 305 |
+
+- **References to common names:** native is faster than the baseline on every corpus, and WebAssembly within 10%
+  except on fflib (1.23x). The slowest single question is NPSP's `get`, written 5,240 times: 152 ms on the baseline, 120 native,
+  150 WebAssembly.
+- **A burst over one file:** the Rust engine costs the same at every place, as each question lexes the whole file.
+  1,500 hovers in NebulaLogger's largest file take 6.2 s native and 8.7 s WebAssembly, against 0.2 s.
+- **Typing:** completion per keystroke is within 1.5 times the baseline everywhere, with no question over 19 ms.
+  References while typing in NebulaLogger's largest file are 2.2 (native) and 3.0 (WebAssembly) times the baseline.
+- **References to `Id` and `name`:** none of the engines finds any (they are the platform's type and a field name);
+  the Rust engine still takes 4.3 to 6.5 ms to say so in `Logger_Tests.cls`, the baseline 0.02 to 0.3 ms.
+
+#### The cause of the failures
+
+Every warm-query failure is the cost of reading the file again for each question. A profile of hovers in
+`Logger_Tests.cls` (native, `sample`, 3 s) puts most of the main thread in three places:
+
+- a full parse (`syntax::sink::drive` with the tree builder, the syntax lexer, the parser): `query_place` in
+  `semantic_db/questions.rs` opens a `Document` of the whole text whenever the word `select` appears anywhere in it,
+  to ask whether the offset is inside a query;
+- lexing the file again for the resolver (`lexer::tokenize`, `Resolver::new`, `Source::new`);
+- converting the 682 KB string for the call (`String::Utf8Length` and UTF-8 encoding in V8).
+
+The same text with `select` spelled otherwise answers in 3.0 ms instead of 5.8 (WebAssembly) and 2.4 instead of 4.1
+(native). The smallest fix to try first: in `query_place`, look for `select` only between the offset and the nearest
+`[` before it, as `soql_place` does with `has_select_before`, so a file with a query elsewhere is not parsed. Then
+reuse the lexed source of a file between questions while its text is unchanged, which the open-document store
+already holds.
+
+The memory growth without rescans is the engine's interned names: names that no file mentions any more are not
+freed. The smallest fix to try: drop such names when a file's update leaves them unused, or rebuild the table once
+most of it is unused.
+
+#### Limits of this evidence
+
+- One machine, one operating system, one Node version. Resident memory on macOS includes pages the allocator has
+  freed but not returned.
+- Other agents shared the machine. A lock kept their measurements and editor tests out, not their other work; load
+  averages were 2.5 to 7 on 18 cores.
+- The workloads are a plan per corpus, not recorded editor sessions. The edit and the questions sit in one method of
+  the largest file; other files and kinds of edits may behave otherwise.
+- p95 of 30 to 40 first edits rests on the two highest samples. Borderline results were repeated, as shown.
+- Soaks ran on two small corpora; NPSP and NebulaLogger were not soaked. The rule's floor decides small trends: a
+  200-cycle run did not flag the growth that a 400-cycle run did.
+- Before the consolidation the engine answered fewer questions, so its warm-query times were not compared.
