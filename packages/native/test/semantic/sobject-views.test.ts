@@ -53,7 +53,10 @@ const THING = "/n/src/objects/Thing__c/fields/A__c.field-meta.xml";
 const ACCOUNT_DESCRIBE = "/a/.sfdx/tools/sobjects/standardObjects/Account.cls";
 
 function index() {
-	const sobjects = new SObjectIndex(model(), loadBackend(BUILD).extractFacts);
+	const sobjects = new SObjectIndex(
+		model(),
+		loadBackend(BUILD, process.env.TATZEROKO_ARTIFACTS).extractFacts,
+	);
 	sobjects.update(TOTAL, field("Total__c", "Currency"));
 	sobjects.update(SECRET, field("Secret__c"));
 	sobjects.update(THING, field("A__c"));

@@ -19,7 +19,7 @@ const statusWhenReady = async (): Promise<string> => {
 	return text;
 };
 
-suite("Apex facts without the addon", () => {
+suite("Apex without the addon", () => {
 	test("report that the native build is missing, and index with WebAssembly", async () => {
 		const extension = vscode.extensions.getExtension(
 			"tatzeroko.tatzeroko-vscode",
@@ -31,12 +31,12 @@ suite("Apex facts without the addon", () => {
 		assert.match(status, /Server: ready/);
 		assert.match(
 			status,
-			/Apex facts: wasm \(1 thread\) \(experimental\), in place of native/,
+			/Apex engine: wasm \(1 thread\), in place of native, \d+ MB/,
 		);
 		// Why, without the path the addon was looked for at.
 		assert.match(
 			status,
-			/^  Apex facts: native not loaded: missing: no build for [a-z0-9]+-[a-z0-9]+$/m,
+			/^  Apex engine: native not loaded: missing: no build for [a-z0-9]+-[a-z0-9]+$/m,
 		);
 		assert.doesNotMatch(status, /not loaded: .*[\\/]/);
 		assert.match(status, /Files: .*\d+ apex/);

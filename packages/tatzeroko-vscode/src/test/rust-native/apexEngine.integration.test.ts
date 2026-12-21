@@ -26,7 +26,7 @@ const typeAt = async (
 	}
 };
 
-suite("Apex facts from the Rust build", () => {
+suite("Apex from the native engine", () => {
 	test("index the workspace through the addon the language server loads", async () => {
 		const extension = vscode.extensions.getExtension(
 			"tatzeroko.tatzeroko-vscode",
@@ -36,11 +36,8 @@ suite("Apex facts from the Rust build", () => {
 
 		const status = await statusWhenReady();
 		assert.match(status, /Server: ready/);
-		// Not "TypeScript, as native failed": the addon loaded and extracted.
-		assert.match(
-			status,
-			/Apex facts: native \(\d+ threads?\) \(experimental\)/,
-		);
+		// Not "in place of native": the addon loaded and indexed.
+		assert.match(status, /Apex engine: native \(\d+ threads?\), \d+ MB/);
 		assert.match(status, /Files: .*\d+ apex/);
 	});
 
@@ -142,8 +139,8 @@ suite("Apex facts from the Rust build", () => {
 			"Integer k = new ContactCaller().tally();\n\t\t",
 		);
 
-		// A member access mid-expression, where core's own reading of the
-		// text sees a statement and would offer every Apex name.
+		// A member access mid-expression, where a statement's start would
+		// offer every Apex name.
 		const after = "new ContactCaller().";
 		const offset = document.getText().indexOf(after) + after.length;
 		const list = await vscode.commands.executeCommand<vscode.CompletionList>(

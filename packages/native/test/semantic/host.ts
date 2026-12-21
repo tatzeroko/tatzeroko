@@ -5,7 +5,10 @@ import { type BackendKind, loadBackend } from "../../src";
 export const BUILD: BackendKind =
 	process.env.TATZEROKO_BUILD === "wasm" ? "wasm" : "native";
 
-const runtime = loadBackend(BUILD).createRuntime(1);
+const runtime = loadBackend(
+	BUILD,
+	process.env.TATZEROKO_ARTIFACTS,
+).createRuntime(1);
 
 /** An engine without objects, for questions that need no workspace. */
 export const createEngine = () =>

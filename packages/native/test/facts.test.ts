@@ -5,7 +5,7 @@ describe.each<BackendKind>([
 	"native",
 	"wasm",
 ])("facts of the %s build", (kind) => {
-	const facts = loadBackend(kind).extractFacts;
+	const facts = loadBackend(kind, process.env.TATZEROKO_ARTIFACTS).extractFacts;
 	const only = (text: string) => facts(text).types[0];
 	const summary = (text: string) =>
 		only(text).members.map((m) => `${m.kind} ${m.name}:${m.type}`);

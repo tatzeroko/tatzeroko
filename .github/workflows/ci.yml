@@ -83,6 +83,7 @@ jobs:
       # Same flags as the release workflows, so a stale lockfile fails here first.
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - uses: ./.github/actions/apex-engine
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
@@ -106,7 +107,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apex-engine
       - run: pnpm --filter @tatzeroko/core build
+      - run: pnpm --filter @tatzeroko/native build
       - run: node scripts/accuracy.mjs "$RUNNER_TEMP/corpora"
 
   # The npm packages on the oldest Node their `engines` allows, and on the
@@ -143,6 +146,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apex-engine
       - run: pnpm -r --filter "@tatzeroko/*" --if-present run build
       - name: Pack the npm packages
         run: |
@@ -152,8 +156,8 @@ jobs:
           done
       - run: node scripts/smoke-packages.mjs --tarballs "$RUNNER_TEMP/tarballs" --node "$NODE_UNDER_TEST"
 
-  # The Rust workspace: format, lints and Cargo's tests, which compare the
-  # lexer with recordings of core's (packages/native/conformance).
+  # The Rust workspace: format, lints and Cargo's tests, which compare
+  # its answers with recordings of the TypeScript engine it replaced.
   rust:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -169,8 +173,8 @@ jobs:
       - run: cargo clippy -p tatzeroko-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  # Both bindings, built and loaded on each system, against core's TypeScript:
-  # the conformance inputs, generated and damaged text; then in VS Code.
+  # Both bindings, built and loaded on each system: the conformance inputs,
+  # generated and damaged text, and core's workspace over each; then in VS Code.
   # Linux and Windows only: the macOS leg is macos-native.yml, dispatched by
   # hand, because macOS arm64 runners are capacity-constrained (decision 10).
   rust-bindings:
@@ -184,23 +188,17 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v6
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      # The version Cargo.lock pins for the wasm-bindgen crate.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen@0.2.130
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apex-engine
       - run: pnpm --filter @tatzeroko/core build
-      - run: pnpm --filter @tatzeroko/native build:rust
       - run: pnpm --filter @tatzeroko/native build
       - run: pnpm --filter @tatzeroko/native test:conformance
-      # Starts and ends the addon in processes and worker threads; an extractor
+      # Starts and ends the addon in processes and worker threads; a runtime
       # thread alive when a worker unloads the addon crashed Windows (0xC0000005).
       - run: node packages/native/scripts/lifecycle-stress.mjs
       # The extension's build copies the Rust builds in; the suite then checks
@@ -237,9 +235,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Without the Rust builds, as releases are packaged today; vsix-targets.yml
+      - uses: ./.github/actions/apex-engine
+      # The universal VSIX, which runs the WebAssembly build; vsix-targets.yml
       # packages and installs the per-platform VSIXs.
-      - run: node scripts/package-vsix.mjs --version 0.0.0 --no-rust --out vsix/tatzeroko-vscode.vsix
+      - run: node scripts/package-vsix.mjs --version 0.0.0 --out vsix/tatzeroko-vscode.vsix
       - uses: actions/upload-artifact@v4
         with:
           name: vsix

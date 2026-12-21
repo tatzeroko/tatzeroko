@@ -28,23 +28,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      # The version Cargo.lock pins for the wasm-bindgen crate.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen@0.2.130
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apex-engine
       - run: pnpm --filter @tatzeroko/core build
-      - run: pnpm --filter @tatzeroko/native build:rust
       - run: pnpm --filter @tatzeroko/native build
       - run: pnpm --filter @tatzeroko/native test:conformance
-      # Starts and ends the addon in processes and worker threads; an extractor
+      # Starts and ends the addon in processes and worker threads; a runtime
       # thread alive when a worker unloads the addon crashed Windows (0xC0000005).
       - run: node packages/native/scripts/lifecycle-stress.mjs
       # The extension's build copies the Rust builds in; the suite then checks

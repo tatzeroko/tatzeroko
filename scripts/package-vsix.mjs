@@ -9,12 +9,9 @@
 // --target makes a platform-specific VSIX (vsce's targets, as in TARGETS)
 // with that platform's Node-API addon from packages/native/artifacts, which
 // `build:rust` fills. Without it the VSIX is universal and has no addon: it
-// is what VS Code installs where no target matches, and there the
-// experimental native backend reports that it is missing and falls back to
-// the WebAssembly build, which every VSIX has. Build the artifacts first;
-// this script does not.
-// --no-rust leaves the Rust builds out altogether, as releases did before
-// them; it cannot be combined with --target.
+// is what VS Code installs where no target matches, and there the native
+// build is reported missing and the WebAssembly build, which every VSIX has,
+// reads Apex. Build the artifacts first; this script does not.
 //
 // Steps:
 //  1. pnpm build, then the extension's production bundle (unless --skip-build;
@@ -52,7 +49,6 @@ const { values } = parseArgs({
 		"skip-build": { type: "boolean", default: false },
 		"keep-folder": { type: "boolean", default: false },
 		target: { type: "string" },
-		"no-rust": { type: "boolean", default: false },
 	},
 });
 
@@ -71,11 +67,7 @@ const target = values.target;
 if (target !== undefined && !(target in TARGETS)) {
 	throw new Error(`--target must be one of ${Object.keys(TARGETS).join(", ")}`);
 }
-const withRust = !values["no-rust"];
-if (target !== undefined && !withRust) {
-	throw new Error("--target needs the Rust builds; leave out --no-rust");
-}
-/** The WebAssembly build's files, which every VSIX with Rust carries. */
+/** The WebAssembly build's files, which every VSIX carries. */
 const WASM_FILES = ["tatzeroko_wasm.js", "tatzeroko_wasm_bg.wasm"];
 const version = values.version;
 if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -175,10 +167,13 @@ try {
 	const built = path.join(repo, "packages", "native", "artifacts");
 	const shipped = path.join(copy, "artifacts");
 	rmSync(shipped, { recursive: true, force: true });
-	if (withRust) {
-		mkdirSync(path.join(shipped, "wasm"), { recursive: true });
-	}
-	for (const file of withRust ? WASM_FILES : []) {
+	// The server's own copy, for when it runs without the extension.
+	rmSync(
+		path.join(copy, "node_modules", "@tatzeroko/language-server/artifacts"),
+		{ recursive: true, force: true },
+	);
+	mkdirSync(path.join(shipped, "wasm"), { recursive: true });
+	for (const file of WASM_FILES) {
 		cpSync(path.join(built, "wasm", file), path.join(shipped, "wasm", file));
 	}
 	if (target) {
@@ -188,7 +183,7 @@ try {
 		);
 	}
 	const shippedArtifacts = [
-		...(withRust ? WASM_FILES.map((file) => `wasm/${file}`) : []),
+		...WASM_FILES.map((file) => `wasm/${file}`),
 		...(target ? [TARGETS[target]] : []),
 	];
 
@@ -222,7 +217,7 @@ try {
 		"node_modules/vscode-languageserver-textdocument/package.json",
 		"node_modules/@tatzeroko/typescript-plugin/package.json",
 		"node_modules/@tatzeroko/typescript-plugin/dist/index.js",
-		...(withRust ? WASM_FILES.map((file) => `artifacts/wasm/${file}`) : []),
+		...WASM_FILES.map((file) => `artifacts/wasm/${file}`),
 		...(target ? [`artifacts/${TARGETS[target]}`] : []),
 	];
 	const missing = required.filter((file) => !listing.includes(file));
@@ -249,21 +244,16 @@ try {
 		sha256,
 		version,
 		target: target ?? "universal",
-		rust: withRust,
-		...(withRust
-			? {
-					rustToolchain: /^channel\s*=\s*"([^"]+)"/m.exec(
-						readFileSync(path.join(repo, "rust-toolchain.toml"), "utf8"),
-					)?.[1],
-					cargoLock: sha256Of(path.join(repo, "Cargo.lock")),
-					artifacts: Object.fromEntries(
-						shippedArtifacts.map((file) => [
-							file,
-							sha256Of(path.join(shipped, file)),
-						]),
-					),
-				}
-			: {}),
+		rustToolchain: /^channel\s*=\s*"([^"]+)"/m.exec(
+			readFileSync(path.join(repo, "rust-toolchain.toml"), "utf8"),
+		)?.[1],
+		cargoLock: sha256Of(path.join(repo, "Cargo.lock")),
+		artifacts: Object.fromEntries(
+			shippedArtifacts.map((file) => [
+				file,
+				sha256Of(path.join(shipped, file)),
+			]),
+		),
 		revision,
 		dirty,
 		dependencies: installed,

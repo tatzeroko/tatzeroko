@@ -1,0 +1,19 @@
+name: Apex engine
+description: >-
+  Builds the Rust engine that reads Apex, for this runner and as WebAssembly,
+  into packages/native/artifacts. The language server has no other, so every
+  job that tests or packs it needs this before `pnpm build`. Needs pnpm's
+  install first.
+runs:
+  using: composite
+  steps:
+    # rustup installs the toolchain rust-toolchain.toml pins, with its components and targets.
+    - run: rustup toolchain install
+      shell: bash
+    - uses: Swatinem/rust-cache@v2
+    # The version Cargo.lock pins for the wasm-bindgen crate.
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-bindgen@0.2.130
+    - run: pnpm --filter @tatzeroko/native build:rust
+      shell: bash

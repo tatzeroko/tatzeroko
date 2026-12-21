@@ -13,14 +13,15 @@ For a downloaded artifact, use its actual filename and version below.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm package:vsix --version 0.0.0 --no-rust --out vsix/tatzeroko-vscode.vsix
+pnpm -C packages/native build:rust
+pnpm package:vsix --version 0.0.0 --out vsix/tatzeroko-vscode.vsix
 (cd vsix && shasum -a 256 -c tatzeroko-vscode.vsix.sha256)   # Linux: sha256sum -c
 ```
 
-The regular CI package omits the Rust builds. To test a platform package instead,
-use the matching release dry-run artifact or run `pnpm -C packages/native build:rust`
-with the [Rust prerequisites](architecture.md#rust-builds-experimental), then replace
-`--no-rust` with the matching target, for example `--target darwin-arm64` on Apple Silicon.
+`build:rust` needs the [Rust prerequisites](architecture.md#rust-builds). The regular CI
+package is this universal one, which runs the WebAssembly engine. To test a platform package
+instead, use the matching release dry-run artifact or add its target, for example
+`--target darwin-arm64` on Apple Silicon.
 
 `vsix/tatzeroko-vscode.vsix.json` records the revision and whether the tree
 had uncommitted changes (`"dirty"`).

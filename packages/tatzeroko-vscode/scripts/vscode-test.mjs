@@ -58,16 +58,15 @@ const SUITE_ARGUMENTS = {
 
 const SUITES = {
 	default: [],
-	// The Rust build extracting Apex facts (test-fixtures/user/rust-native),
-	// loaded by the language server from the extension's artifacts: run after
+	// The native Apex engine (test-fixtures/user/rust-native), loaded by the
+	// language server from the extension's artifacts: run after
 	// `pnpm -C packages/native build:rust`.
 	"rust-native": [],
 	// The WebAssembly build chosen (test-fixtures/user/rust-wasm): from this
 	// checkout after `build:rust`, or with --vsix as a VSIX ships it.
 	"rust-wasm": [],
 	// The same setting where the extension has no addon: the universal VSIX,
-	// or a build without one. The server reports it and indexes with
-	// TypeScript.
+	// or a build without one. The server reports it and runs WebAssembly.
 	"rust-fallback": [],
 	native: ["TypeScriptTeam.native-preview"],
 	coexistence: [
