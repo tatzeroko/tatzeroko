@@ -1,12 +1,9 @@
-import type { ApexIndex } from "../index/apex-index";
-import { type ApexReference, FileResolver } from "../index/infer";
-import { type SoqlAnswer, type SoqlPlace, soqlAt } from "../index/soql";
+import type { ApexLabelUse, ApexName } from "../apex/engine";
 import { type LwcImport, propertyOfAttribute } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
 import { parseLinkTarget } from "../metadata/link-target";
 import { metadataKind, metadataLinks } from "../metadata/links";
 import {
-	labelUsesInApex,
 	type NamedUse,
 	namedKindOf,
 	namedModule,
@@ -16,17 +13,13 @@ import { NamedIndex } from "../metadata/named-index";
 import {
 	isDescribeFile,
 	isSObjectFile,
-	type SObjectField,
 	type SObjectIndex,
 } from "../metadata/sobject-index";
-import {
-	APEX_MODULE,
-	importableMethods,
-	SCHEMA_MODULE,
-} from "../typings/generate";
+import { APEX_MODULE, SCHEMA_MODULE } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
 import { isApexFile, isLwcFile } from "../workspace/scan";
 import {
+	apexSymbol,
 	fieldSymbol,
 	namedSymbol,
 	objectSymbols,
@@ -38,28 +31,6 @@ import type { WorkspaceIndexes } from "./types";
 const MODULE_STRING_SEARCH_LIMIT = 200;
 
 /**
- * Resolves names in one Apex file's text, with SObject fields and types
- * answered from the workspace's objects.
- */
-export function createResolver(
-	{ apex, sobjects }: Pick<WorkspaceIndexes, "apex" | "sobjects">,
-	file: string,
-	text: string,
-): FileResolver {
-	return new FileResolver(
-		apex,
-		file,
-		text,
-		(object, field) =>
-			sobjects.fieldType(object.type, field, object.file) ??
-			// A field whose metadata gives no type, as a retrieved standard field
-			// often has none, is still that field: named, not typed.
-			(sobjects.field(object.type, field, object.file) ? "" : undefined),
-		(type) => sobjects.object(type.type, type.file) !== undefined,
-	);
-}
-
-/**
  * Declarations the name at an offset stands for, decided by the kind of
  * file: named metadata, a describe class, Apex, then files of a project
  * (markup names, metadata links, an object's own file, field metadata, test
@@ -67,24 +38,20 @@ export function createResolver(
  * when the name is ambiguous; empty when it is unresolved.
  *
  * All the symbols returned are of one kind: each branch answers one kind of
- * declaration, and the resolver's references at an offset are one variable,
- * types only, members only or one SObject field. `referencesAt` relies on
- * this when it answers every symbol by the first one's kind.
+ * declaration, and what the Apex engine finds at an offset is types only,
+ * members only or one SObject field. `referencesAt` relies on this when it
+ * answers every symbol by the first one's kind.
  *
  * `text` may be unsaved, so for named-metadata and LWC files a throwaway
- * index is built from `text` instead of reading the shared one. A caller
- * that already has an Apex file's resolver for `text` passes it to save
- * lexing the file again.
+ * index is built from `text` instead of reading the shared one.
  */
 export function symbolsAt(
 	indexes: WorkspaceIndexes,
 	file: string,
 	text: string,
 	offset: number,
-	resolver?: FileResolver,
-	soql?: SoqlAnswer,
 ): SemanticSymbol[] {
-	const { model, sobjects, named } = indexes;
+	const { model, sobjects, named, apex } = indexes;
 	if (namedKindOf(file) !== undefined) {
 		// The text asked about may be unsaved.
 		const index = new NamedIndex(model);
@@ -97,15 +64,13 @@ export function symbolsAt(
 	}
 
 	if (isApexFile(file)) {
-		const apexResolver = resolver ?? createResolver(indexes, file, text);
-		const query = soql
-			? soql.place
-			: soqlAt(text, offset, apexResolver.tokens, apexResolver.pairs);
-		if (query) {
-			return soqlSymbols(sobjects, query, file);
+		const found = apex?.namesAt(file, text, offset);
+		if (found?.label) {
+			return namedOf(named, labelUse(found.label), file);
 		}
-
-		return apexSymbolsOutsideSoql(indexes, file, offset, apexResolver);
+		return (found?.names ?? []).flatMap((name) =>
+			apexNameSymbols(sobjects, name, file),
+		);
 	}
 
 	const project = model.projectOf(file);
@@ -182,31 +147,53 @@ export function symbolsAt(
 	return found ? moduleSymbols(indexes, found.module, project) : [];
 }
 
-/**
- * Declarations the name at an offset of an Apex file stands for, for a caller
- * that already knows the offset is not in inline SOQL: what the resolver
- * finds there, or else, in a file where `Label` is the platform's, a custom
- * label the offset names. `resolver` must be the file's, for the text asked
- * about; its tokens are reused, so the file is not lexed again.
- */
-export function apexSymbolsOutsideSoql(
-	{ apex, sobjects, named }: WorkspaceIndexes,
-	file: string,
-	offset: number,
-	resolver: FileResolver,
-): SemanticSymbol[] {
-	const found = resolver
-		.at(offset)
-		.references.flatMap((reference) => toSymbol(sobjects, reference));
-	if (found.length > 0 || !labelIsPlatform(apex, file)) {
-		return found;
-	}
+/** A label the Apex engine found, as a use of named metadata. */
+export const labelUse = ({
+	namespace,
+	name,
+	offset,
+	isCertain,
+}: ApexLabelUse): NamedUse => ({
+	kind: "label",
+	...(namespace !== undefined ? { namespace } : {}),
+	name,
+	offset,
+	length: name.length,
+	certain: isCertain,
+});
 
-	const { tokens } = resolver;
-	const use = labelUsesInApex(tokens.text, tokens, offset).uses.find(
-		(candidate) => covers(candidate, offset),
-	);
-	return use ? namedOf(named, use, file) : [];
+/**
+ * The declarations a name in an Apex file stands for: the workspace's own, or
+ * the metadata that declares an object, a field or a relationship.
+ */
+export function apexNameSymbols(
+	sobjects: SObjectIndex,
+	name: ApexName,
+	file: string,
+): SemanticSymbol[] {
+	switch (name.kind) {
+		case "declared":
+			return [apexSymbol(name)];
+		case "field": {
+			const found =
+				sobjects.field(name.object, name.field, name.file) ??
+				// A child relationship is the lookup another object declares.
+				sobjects.childRelationship(name.object, name.field, name.file)?.field;
+			return found ? [fieldSymbol(found)] : [];
+		}
+		case "object": {
+			const view = sobjects.object(name.name, file);
+			return view ? objectSymbols(view) : [];
+		}
+		case "relationship": {
+			const child = sobjects.childRelationship(
+				name.parent,
+				name.relationship,
+				file,
+			);
+			return child ? [fieldSymbol(child.field)] : [];
+		}
+	}
 }
 
 /**
@@ -237,27 +224,20 @@ function linkSymbols(
 	}
 
 	const { kind, name } = parseLinkTarget(link.target);
-	const topLevelTypes = (reference: string) =>
-		apex
-			.resolveType(reference, file)
-			.filter((owner) => owner.type.outer === undefined);
 	const lastDot = name.lastIndexOf(".");
 	switch (kind) {
 		case "class":
-			return topLevelTypes(name).map((owner) => ({ kind: "type", owner }));
+			return (apex?.typesNamed(name, file) ?? [])
+				.filter((type) => !type.isInner)
+				.map(apexSymbol);
 		case "method":
-			return topLevelTypes(name.slice(0, lastDot)).flatMap((owner) =>
-				apex
-					.resolveMember(owner, name.slice(lastDot + 1))
-					.filter(({ member }) => member.kind === "method")
-					.map(
-						(found): SemanticSymbol => ({
-							kind: "member",
-							owner: found.owner,
-							member: found.member,
-						}),
-					),
-			);
+			return (
+				apex?.methodsNamed(
+					name.slice(0, lastDot),
+					name.slice(lastDot + 1),
+					file,
+				) ?? []
+			).map(apexSymbol);
 		case "field": {
 			const separator = name.indexOf(".");
 			const object = name.slice(0, separator);
@@ -321,17 +301,15 @@ function linkSymbols(
  * at the project's root.
  */
 export function moduleSymbols(
-	{ model, apex, lwc, sobjects, named }: WorkspaceIndexes,
+	{ apex, lwc, sobjects, named }: WorkspaceIndexes,
 	module: string,
 	project: SalesforceProject,
 ): SemanticSymbol[] {
 	if (module.startsWith(APEX_MODULE)) {
-		const found = importableMethods(model, apex, project).find(
-			(item) => item.module.toLowerCase() === module.toLowerCase(),
-		);
-		return found
-			? [{ kind: "member", owner: found.indexed, member: found.method }]
-			: [];
+		const found = apex
+			?.importableMethods(project.root)
+			.find((item) => item.module.toLowerCase() === module.toLowerCase());
+		return found ? [apexSymbol(found.declared)] : [];
 	}
 
 	const namedImport = namedModule(module);
@@ -389,72 +367,6 @@ function schemaSymbols(
 }
 
 /**
- * A name in inline SOQL: the queried object, a field along a path, or in
- * a child subquery, the relationship's lookup and the child's fields.
- */
-function soqlSymbols(
-	sobjects: SObjectIndex,
-	place: SoqlPlace,
-	file: string,
-): SemanticSymbol[] {
-	if (place.kind === "other") {
-		return [];
-	}
-
-	if (place.kind === "object") {
-		const view = sobjects.object(place.object, file);
-		return view ? objectSymbols(view) : [];
-	}
-
-	if (place.kind === "relationship") {
-		const child = sobjects.childRelationship(
-			place.parent,
-			place.relationship,
-			file,
-		);
-		return child ? [fieldSymbol(child.field)] : [];
-	}
-
-	const found = soqlField(sobjects, place, file);
-	return found ? [fieldSymbol(found.field)] : [];
-}
-
-/**
- * The field a name in a query's field list is, and the object it is on. In
- * a subquery, the path starts from the child relationship's object.
- */
-export function soqlField(
-	sobjects: SObjectIndex,
-	place: Extract<SoqlPlace, { kind: "field" }>,
-	file: string,
-): { readonly object: string; readonly field: SObjectField } | undefined {
-	let current = place.object;
-	if (place.parent !== undefined) {
-		const child = sobjects.childRelationship(place.parent, place.object, file);
-		if (!child) {
-			return undefined;
-		}
-
-		current = child.object;
-	}
-
-	for (const [i, name] of place.path.entries()) {
-		const field = sobjects.field(current, name, file);
-		if (!field) {
-			return undefined;
-		}
-
-		if (i === place.segment) {
-			return { object: current, field };
-		}
-
-		current = sobjects.target(field, file);
-	}
-
-	return undefined;
-}
-
-/**
  * Fields declared in an object's file: the one a field metadata file holds,
  * or in a describe class, the one whose name is at the offset.
  */
@@ -479,31 +391,6 @@ function fieldSymbolsIn(
 						offset <= field.offset + (field.nameLength ?? field.name.length))),
 		)
 		.map(fieldSymbol);
-}
-
-/** The declaration an Apex reference resolves to; empty for any other kind. */
-export function toSymbol(
-	sobjects: SObjectIndex,
-	reference: ApexReference,
-): SemanticSymbol[] {
-	switch (reference.kind) {
-		case "type":
-			return [{ kind: "type", owner: reference.target }];
-		case "member":
-			return [
-				{ kind: "member", owner: reference.owner, member: reference.member },
-			];
-		case "sobjectField": {
-			const { object, field } = reference;
-			const found =
-				sobjects.field(object.type, field, object.file) ??
-				// A child relationship is the lookup another object declares.
-				sobjects.childRelationship(object.type, field, object.file)?.field;
-			return found ? [fieldSymbol(found)] : [];
-		}
-		default:
-			return [];
-	}
 }
 
 /** The `@api` member an attribute of a component's tag sets. */
@@ -539,11 +426,6 @@ function namedOf(
 	return named
 		.resolve(use.kind, use.namespace, use.name, file)
 		.map(namedSymbol);
-}
-
-/** `Label` in Apex is the platform's unless the workspace declares a type of that name. */
-export function labelIsPlatform(apex: ApexIndex, file: string): boolean {
-	return apex.resolveType("Label", file).length === 0;
 }
 
 /** Whether a range covers an offset, either end included. */

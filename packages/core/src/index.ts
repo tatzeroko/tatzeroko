@@ -5,23 +5,16 @@
  * Core's own tests import any other name from the module that defines it.
  */
 
-export {
-	type ApexFactsExtractor,
-	decodeApexFacts,
-	type EncodedApexFacts,
-	encodeApexFacts,
-} from "./apex/encoded-facts";
 export type {
-	ApexAnnotation,
-	ApexMember,
-	ApexMemberKind,
-	ApexParam,
-	ApexType,
-} from "./apex/facts";
-export { extractApexFacts } from "./apex/facts";
-export { SymbolPool } from "./apex/symbol-pool";
-export { FileResolver } from "./index/infer";
-export type { SoqlAnswer } from "./index/soql";
+	ApexCompletion,
+	ApexCompletionItem,
+	ApexDeclaration,
+	ApexEngine,
+	ApexFacts,
+	ApexLayout,
+	ApexSchema,
+	SignatureHelp,
+} from "./apex/engine";
 export { lwcImports } from "./lwc/facts";
 export {
 	completeInTemplate,
@@ -30,7 +23,6 @@ export {
 } from "./lwc/template-completion";
 export { isNamedByPath, metadataLinks } from "./metadata/links";
 export {
-	labelUsesInApex,
 	namedKindOf,
 	namedUsesInMarkup,
 } from "./metadata/named";
@@ -60,16 +52,7 @@ export {
 	serializeSchemaPointer,
 } from "./metadata/schema-cache";
 export type { SchemaSnapshot } from "./metadata/sobject-index";
-export {
-	type ApexCompletion,
-	SemanticWorkspace,
-	type SignatureHelp,
-	type Span,
-} from "./semantic";
-export type {
-	ApexTypeResolution,
-	ApexTypeResolver,
-} from "./typings/apex-types";
+export { HostWorkspace, type Reference, type Span } from "./semantic";
 export {
 	expandTypings,
 	generateTypings,
@@ -77,7 +60,6 @@ export {
 	namedExport,
 	type ProjectTypings,
 	type ScriptDeclaration,
-	type TypingMethod,
 	VIRTUAL_FOLDER,
 } from "./typings/generate";
 export { originalPosition } from "./typings/source-map";

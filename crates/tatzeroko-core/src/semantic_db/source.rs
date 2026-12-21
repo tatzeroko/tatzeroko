@@ -1,0 +1,570 @@
+//! One file's text as the resolver reads it: core's tokens with their bracket
+//! partners, and the small questions about neighbouring tokens that every
+//! larger question is made of.
+//!
+//! Offsets are UTF-16 code units, as editors give them. Tokens are addressed
+//! by index; look-around past either end is safe, because [`Source::kind`]
+//! answers `EOF` there. Half-typed code is the normal case, so brackets may
+//! have no partner.
+
+use std::cell::OnceCell;
+
+use crate::lexer::{Tokens, kind, tokenize};
+use crate::syntax::Utf16Map;
+
+pub(super) const IDENT: u8 = kind::IDENT;
+pub(super) const NUMBER: u8 = kind::NUMBER;
+pub(super) const STRING: u8 = kind::STRING;
+pub(super) const EOF: u8 = kind::EOF;
+
+/// How deep type arguments may nest before a type is given up on.
+const MAX_TYPE_DEPTH: u32 = 16;
+
+/// How many tokens an argument is followed for.
+const MAX_ARGUMENT_SCAN: isize = 1024;
+
+/// Words before `(` in a query's bind that do not make it a call.
+const NOT_CALLED: &[&str] = &[
+    "if",
+    "while",
+    "for",
+    "catch",
+    "switch",
+    "return",
+    "throw",
+    "else",
+    "instanceof",
+    "on",
+    "when",
+    "and",
+    "or",
+    "not",
+    "in",
+];
+
+const AGGREGATE_FUNCTIONS: &[&str] = &["avg", "count", "count_distinct", "max", "min", "sum"];
+
+/// What an inline query yields, as far as its text says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum QueryResult {
+    /// `SELECT COUNT() FROM …`.
+    RowCount,
+    /// An aggregate function in the select list, or `GROUP BY`.
+    Aggregate,
+    /// Records of the object this token names.
+    Records(usize),
+}
+
+/// A text with its tokens and bracket pairs.
+pub(super) struct Source<'t> {
+    text: &'t str,
+    pub tokens: Tokens,
+    /// Byte offsets, for a text that is not ASCII throughout.
+    utf16: Option<Utf16Map>,
+    pairs: Vec<Option<usize>>,
+    /// `[` and `]` of each closed SOQL query outside others, read once.
+    queries: OnceCell<Vec<(usize, usize)>>,
+}
+
+impl<'t> Source<'t> {
+    pub fn new(text: &'t str) -> Self {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let tokens = tokenize(&units);
+        let pairs = match_brackets(&tokens);
+        Self {
+            text,
+            tokens,
+            utf16: (!text.is_ascii()).then(|| Utf16Map::new(text)),
+            pairs,
+            queries: OnceCell::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.tokens.len()
+    }
+
+    /// A token's kind; `EOF` outside the file, a negative index included.
+    pub fn kind(&self, token: isize) -> u8 {
+        usize::try_from(token)
+            .ok()
+            .and_then(|token| self.tokens.kind.get(token).copied())
+            .unwrap_or(EOF)
+    }
+
+    pub fn is(&self, token: isize, punctuation: u8) -> bool {
+        self.kind(token) == punctuation
+    }
+
+    pub fn start(&self, token: isize) -> u32 {
+        self.tokens.start[token as usize]
+    }
+
+    pub fn end(&self, token: isize) -> u32 {
+        self.tokens.end[token as usize]
+    }
+
+    /// The text between two UTF-16 offsets; empty when they are out of range.
+    pub fn slice(&self, start: u32, end: u32) -> &'t str {
+        let byte = |offset: u32| {
+            self.utf16
+                .as_ref()
+                .map_or(offset, |utf16| utf16.to_byte(offset)) as usize
+        };
+        self.text.get(byte(start)..byte(end)).unwrap_or_default()
+    }
+
+    /// A token's text; empty outside the file.
+    pub fn raw(&self, token: isize) -> &'t str {
+        if self.kind(token) == EOF {
+            return "";
+        }
+        self.slice(self.start(token), self.end(token))
+    }
+
+    /// An identifier's text; empty for other tokens.
+    pub fn name(&self, token: isize) -> &'t str {
+        if self.is(token, IDENT) {
+            self.raw(token)
+        } else {
+            ""
+        }
+    }
+
+    /// Whether a token is an identifier spelled `word`, ignoring case.
+    pub fn is_word(&self, token: isize, word: &str) -> bool {
+        self.name(token).eq_ignore_ascii_case(word)
+    }
+
+    pub fn is_any_word(&self, token: isize, words: &[&str]) -> bool {
+        let name = self.name(token);
+        !name.is_empty() && words.iter().any(|word| name.eq_ignore_ascii_case(word))
+    }
+
+    /// A bracket's partner; `None` when unmatched and for other tokens.
+    pub fn pair(&self, token: isize) -> Option<isize> {
+        let token = usize::try_from(token).ok()?;
+        (*self.pairs.get(token)?).map(|partner| partner as isize)
+    }
+
+    /// The closer of an opening bracket.
+    pub fn close(&self, open: isize) -> Option<isize> {
+        self.pair(open).filter(|&close| close > open)
+    }
+
+    /// Source text of tokens `from` to `to`, without what is between them.
+    pub fn join(&self, from: isize, to: isize) -> String {
+        (from..=to).map(|token| self.raw(token)).collect()
+    }
+
+    /// The last token starting before an offset, or -1.
+    pub fn last_before(&self, offset: u32) -> isize {
+        self.tokens.start.partition_point(|&start| start < offset) as isize - 1
+    }
+
+    /// The token that starts at an offset.
+    pub fn starting_at(&self, offset: u32) -> Option<isize> {
+        self.tokens
+            .start
+            .binary_search(&offset)
+            .ok()
+            .map(|token| token as isize)
+    }
+
+    /// The identifier at or touching an offset.
+    pub fn identifier_at(&self, offset: u32) -> Option<isize> {
+        let first = self.tokens.end.partition_point(|&end| end < offset);
+        (first..self.len())
+            .take_while(|&token| self.tokens.start[token] <= offset)
+            .map(|token| token as isize)
+            .find(|&token| self.is(token, IDENT))
+    }
+
+    /// The token before `.name` or `?.name`.
+    pub fn before_dot(&self, name: isize) -> isize {
+        if self.is(name - 2, b'?') {
+            name - 3
+        } else {
+            name - 2
+        }
+    }
+
+    /// The first name of the dotted names ending at a token.
+    pub fn chain_start(&self, token: isize) -> isize {
+        let mut first = token;
+        while self.is(first - 1, b'.') && self.is(first - 2, IDENT) {
+            first -= 2;
+        }
+        first
+    }
+
+    /// Token after a type reference starting at a token: a dotted name, type
+    /// arguments, then any number of `[]`. `None` when no type can be read.
+    pub fn type_end(&self, at: isize) -> Option<isize> {
+        self.type_end_within(at, 0)
+    }
+
+    fn type_end_within(&self, at: isize, depth: u32) -> Option<isize> {
+        if depth > MAX_TYPE_DEPTH || !self.is(at, IDENT) {
+            return None;
+        }
+        let mut next = at + 1;
+        while self.is(next, b'.') && self.is(next + 1, IDENT) {
+            next += 2;
+        }
+        if self.is(next, b'<') {
+            loop {
+                next = self.type_end_within(next + 1, depth + 1)?;
+                if !self.is(next, b',') {
+                    break;
+                }
+            }
+            if !self.is(next, b'>') {
+                return None;
+            }
+            next += 1;
+        }
+        while self.is(next, b'[') && self.is(next + 1, b']') {
+            next += 2;
+        }
+        Some(next)
+    }
+
+    /// The token before the `<` that a `>` closes, going back over balanced
+    /// angle brackets; -2 when nothing opens it.
+    pub fn before_type_arguments(&self, close: isize) -> isize {
+        let mut depth = 0;
+        let mut cursor = close;
+        while cursor >= 0 {
+            if self.is(cursor, b'>') {
+                depth += 1;
+            } else if self.is(cursor, b'<') {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            cursor -= 1;
+        }
+        cursor - 1
+    }
+
+    /// Whether a brace holds the values of `new T<…>{}` or `new T[]{}`.
+    pub fn is_initializer(&self, open: isize) -> bool {
+        matches!(self.kind(open - 1), b'>' | b']')
+    }
+
+    /// Whether, after an unclosed argument list, the next statement starts at a
+    /// token, as while `call(` is typed above `x.y = z;`: what follows holds an
+    /// assignment outside brackets of its own and reaches `;` or the block's
+    /// `}` before a `,` or `)`. Nothing here may scan without limit, so a long
+    /// argument is taken as one.
+    pub fn starts_statement(&self, from: isize) -> bool {
+        let mut brackets = 0;
+        let mut assigns = false;
+        for token in from..from + MAX_ARGUMENT_SCAN {
+            match self.kind(token) {
+                b'{' => return false,
+                b'}' | EOF => return assigns,
+                b';' if brackets == 0 => return assigns,
+                b'(' | b'[' => brackets += 1,
+                b')' | b']' | b',' if brackets == 0 => return false,
+                b')' | b']' => brackets -= 1,
+                b'=' if brackets == 0 => assigns = true,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether a `[` opens an inline query: SOQL or SOSL.
+    pub fn is_query_open(&self, open: isize) -> bool {
+        self.is_word(open + 1, "select") || self.is_word(open + 1, "find")
+    }
+
+    /// Whether a token is SOQL rather than Apex: in a closed inline query, and
+    /// not in one of its binds. SOSL is left to the Apex rules.
+    pub fn is_soql_outside_binds(&self, token: isize) -> bool {
+        let queries = self.queries.get_or_init(|| {
+            let mut queries = Vec::new();
+            let mut at = 0;
+            while at < self.len() {
+                let open = at as isize;
+                if self.is(open, b'[')
+                    && self.is_word(open + 1, "select")
+                    && let Some(close) = self.close(open)
+                {
+                    queries.push((at, close as usize));
+                    at = close as usize;
+                }
+                at += 1;
+            }
+            queries
+        });
+        let found = queries.partition_point(|&(_, close)| (close as isize) <= token);
+        queries.get(found).is_some_and(|&(open, close)| {
+            token > open as isize && self.is_soql_in(open as isize, close as isize, token)
+        })
+    }
+
+    /// Whether a token between the brackets of a query is that query's or one
+    /// of its subqueries' own, rather than a bind's.
+    fn is_soql_in(&self, open: isize, close: isize, token: isize) -> bool {
+        let mut at = open + 1;
+        while at < close && at <= token {
+            if self.is(at, b':') && matches!(self.kind(at + 1), IDENT | b'(' | b'[') {
+                let end = self.operand_end(at + 1, close);
+                if token < end {
+                    // A query inside the bind is SOQL again.
+                    return (at..end)
+                        .filter(|&inner| self.is(inner, b'[') && self.is_word(inner + 1, "select"))
+                        .find_map(|inner| {
+                            let inner_close = self.close(inner)?;
+                            (inner <= token && token <= inner_close)
+                                .then(|| self.is_soql_in(inner, inner_close, token))
+                        })
+                        .unwrap_or(false);
+                }
+                at = end;
+            } else {
+                at += 1;
+            }
+        }
+        true
+    }
+
+    /// Token after the one operand a bind reads: a primary with its member,
+    /// call and index suffixes.
+    fn operand_end(&self, from: isize, stop: isize) -> isize {
+        let after_group = |open: isize| {
+            self.close(open)
+                .filter(|&close| close < stop)
+                .map_or(stop, |close| close + 1)
+        };
+        let mut next = match self.kind(from) {
+            b'(' | b'[' => after_group(from),
+            IDENT if self.is_word(from, "new") => {
+                let mut next = self.constructed_type_end(from + 1, stop);
+                if self.is(next, b'[') {
+                    next = after_group(next);
+                }
+                if matches!(self.kind(next), b'(' | b'{') {
+                    next = after_group(next);
+                }
+                next
+            }
+            IDENT if self.is(from + 1, b'(') && !self.is_any_word(from, NOT_CALLED) => {
+                after_group(from + 1)
+            }
+            _ => from + 1,
+        };
+        while next < stop {
+            let dot = if self.is(next, b'?') { next + 1 } else { next };
+            if self.is(dot, b'.') {
+                if !self.is(dot + 1, IDENT) {
+                    return dot + 1;
+                }
+                next = dot + 2;
+                if self.is(next, b'(') {
+                    next = after_group(next);
+                }
+            } else if self.is(next, b'[') && !self.is_query_open(next) {
+                next = after_group(next);
+            } else {
+                break;
+            }
+        }
+        next.min(stop)
+    }
+
+    /// Token after the type of a `new`, whose `[]` is a size and not read.
+    fn constructed_type_end(&self, from: isize, stop: isize) -> isize {
+        if !self.is(from, IDENT) {
+            return from;
+        }
+        let mut next = from + 1;
+        while self.is(next, b'.') && self.is(next + 1, IDENT) {
+            next += 2;
+        }
+        if self.is(next, b'<') {
+            let mut depth = 0;
+            while next < stop {
+                match self.kind(next) {
+                    b'<' => depth += 1,
+                    b'>' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return next + 1;
+                        }
+                    }
+                    IDENT | b'.' | b',' | b'[' | b']' => {}
+                    _ => break,
+                }
+                next += 1;
+            }
+        }
+        next
+    }
+
+    /// What the closed query opening at `open` yields. `None` for SOSL, and
+    /// for a query without one plain object after its `FROM`.
+    pub fn query_result(&self, open: isize) -> Option<QueryResult> {
+        if !self.is_word(open + 1, "select") {
+            return None;
+        }
+        let close = self.close(open)?;
+        let mut object = None;
+        let mut is_aggregate = false;
+        let mut is_in_select = true;
+        let mut is_in_typeof = false;
+        let mut at = open + 2;
+        while at < close {
+            match self.kind(at) {
+                b'(' => {
+                    let is_function = self.is_any_word(at - 1, AGGREGATE_FUNCTIONS);
+                    is_aggregate |= is_in_select && is_function;
+                    let is_subquery = self.is_word(at + 1, "select");
+                    // Inside `FORMAT(MIN(x))` the select list goes on.
+                    if is_subquery || !is_in_select {
+                        at = self.close(at).unwrap_or(close);
+                    }
+                }
+                b':' if matches!(self.kind(at + 1), IDENT | b'(' | b'[') => {
+                    at = self.operand_end(at + 1, close);
+                    continue;
+                }
+                IDENT if self.is_word(at, "typeof") => is_in_typeof = true,
+                IDENT if self.is_word(at, "end") => is_in_typeof = false,
+                IDENT if !is_in_typeof && self.is_word(at, "from") => {
+                    is_in_select = false;
+                    if object.is_none() && self.is(at + 1, IDENT) {
+                        let mut last = at + 1;
+                        while self.is(last + 1, b'.') && self.is(last + 2, IDENT) {
+                            last += 2;
+                        }
+                        object = Some(last);
+                        at = last;
+                    }
+                }
+                IDENT if self.is_word(at, "group") && self.is_word(at + 1, "by") => {
+                    is_aggregate = true;
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+
+        let object = object?;
+        let is_row_count = self.is_word(open + 2, "count")
+            && self.is(open + 3, b'(')
+            && self.is(open + 4, b')')
+            && self.is_word(open + 5, "from");
+        if is_row_count {
+            return Some(QueryResult::RowCount);
+        }
+        if is_aggregate {
+            return Some(QueryResult::Aggregate);
+        }
+        let is_dotted = self.is(object - 1, b'.') || self.is(object + 1, b'.');
+        (!is_dotted).then_some(QueryResult::Records(object as usize))
+    }
+}
+
+/// Partner of every bracket token, in one pass with a stack of open ones.
+///
+/// Half-typed code is often unbalanced. A stray `)` or `]` stays unmatched and
+/// changes nothing. A `}` discards the openers above the nearest `{` and pairs
+/// with that one, so a missing `)` inside a block spoils only that block.
+fn match_brackets(tokens: &Tokens) -> Vec<Option<usize>> {
+    let mut pairs = vec![None; tokens.len()];
+    let mut openers: Vec<usize> = Vec::new();
+    for (token, &kind) in tokens.kind.iter().enumerate() {
+        let opener = match kind {
+            b'(' | b'[' | b'{' => {
+                openers.push(token);
+                continue;
+            }
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
+            _ => continue,
+        };
+        if kind == b'}' {
+            while openers.last().is_some_and(|&top| tokens.kind[top] != b'{') {
+                openers.pop();
+            }
+        }
+        if let Some(open) = openers.pop_if(|top| tokens.kind[*top] == opener) {
+            pairs[token] = Some(open);
+            pairs[open] = Some(token);
+        }
+    }
+    pairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QueryResult, Source};
+
+    #[test]
+    fn a_closing_brace_discards_unclosed_groups_in_its_block() {
+        let source = Source::new("{ f(a[1; } g()");
+        assert_eq!(source.pair(0), Some(7));
+        assert_eq!(source.pair(2), None);
+        assert_eq!(source.pair(9), Some(10));
+    }
+
+    #[test]
+    fn reads_what_a_query_yields() {
+        let yields = |query: &str| {
+            let source = Source::new(query);
+            source.query_result(0).map(|result| match result {
+                QueryResult::RowCount => "count".to_owned(),
+                QueryResult::Aggregate => "aggregate".to_owned(),
+                QueryResult::Records(object) => source.raw(object as isize).to_owned(),
+            })
+        };
+        let records = |name: &str| Some(name.to_owned());
+        assert_eq!(yields("[SELECT Id FROM Account]"), records("Account"));
+        assert_eq!(yields("[SELECT COUNT() FROM Account]"), records("count"));
+        assert_eq!(
+            yields("[SELECT FORMAT(MIN(Amount)) FROM Opportunity]"),
+            records("aggregate")
+        );
+        assert_eq!(
+            yields("[SELECT Id, (SELECT COUNT(Id) FROM Contacts) FROM Account]"),
+            records("Account")
+        );
+        assert_eq!(
+            yields("[SELECT Name FROM Account GROUP BY Name]"),
+            records("aggregate")
+        );
+        assert_eq!(yields("[SELECT Id FROM Account.Contacts]"), None);
+        assert_eq!(yields("[FIND 'x' IN ALL FIELDS]"), None);
+    }
+
+    #[test]
+    fn a_bind_is_apex_and_a_query_inside_it_is_soql_again() {
+        let source = Source::new(
+            "[SELECT Id FROM A WHERE Id IN :ids.get([SELECT x FROM B]) AND Name = 'n']",
+        );
+        let is_soql = |word: &str| {
+            let token = (0..source.len() as isize)
+                .find(|&token| source.is_word(token, word))
+                .unwrap();
+            source.is_soql_outside_binds(token)
+        };
+        assert!(is_soql("a"));
+        assert!(!is_soql("ids"));
+        assert!(!is_soql("get"));
+        assert!(is_soql("x"));
+        assert!(is_soql("name"));
+    }
+
+    #[test]
+    fn slices_text_after_characters_wider_than_a_byte() {
+        let source = Source::new("'é😀' name");
+        assert_eq!(source.raw(1), "name");
+        assert_eq!(source.identifier_at(source.start(1)), Some(1));
+    }
+}

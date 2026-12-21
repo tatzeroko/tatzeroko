@@ -1,0 +1,445 @@
+//! What an editor asks about names in Apex: what one stands for, where a
+//! declaration is used, and which declarations a call may reach.
+//!
+//! Every question takes the file's text, which must be the one last indexed
+//! for the file, and offsets in UTF-16 code units. Answers name declarations
+//! by file and offset. What Salesforce metadata declares is named by object
+//! and field, for the host to place.
+
+use serde::Serialize;
+
+use super::declarations::{Declarations, MemberRef, has, is_overridable, platform_name};
+use super::labels::{LabelUse, LabelUses, label_uses_in};
+use super::resolver::{Reference, Resolver};
+use super::schema::{Schema, SchemaView};
+use super::{MemberKind, TypeId, WorkspaceIndex, normalize_path};
+use crate::positions::soql::{SoqlPlace, soql_place};
+use crate::syntax::Document;
+
+/// A type or member of the workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Declared {
+    /// Normalized path of the declaring file.
+    pub file: String,
+    /// UTF-16 offset of the name.
+    pub offset: u32,
+    /// The name as declared.
+    pub name: String,
+    /// The declaring type's name, for a member; the enclosing type's, for an
+    /// inner type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Whether the declaration, or its declaring type, is an inner type.
+    pub is_inner: bool,
+    /// What a member is; `None` for a type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member: Option<DeclaredMember>,
+}
+
+/// What a question about a member's uses needs beyond its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeclaredMember {
+    /// Declaration category.
+    pub kind: MemberKind,
+    /// Annotation names as written.
+    pub annotations: Vec<String>,
+}
+
+/// What a name in Apex stands for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ApexName {
+    /// A type or member of the workspace.
+    Declared(Declared),
+    /// A field of an SObject, or a child relationship written as one.
+    Field {
+        /// The object, as code in `file` names it.
+        object: String,
+        /// Where the object is named from.
+        file: String,
+        /// The field as written.
+        field: String,
+    },
+    /// An SObject that a query reads.
+    Object {
+        /// Its name as written.
+        name: String,
+    },
+    /// A child relationship that a subquery reads.
+    Relationship {
+        /// The parent object as written.
+        parent: String,
+        /// The relationship as written.
+        relationship: String,
+    },
+}
+
+/// What the name at one place stands for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamesAt {
+    /// Several when the name is ambiguous; empty when it is unresolved.
+    pub names: Vec<ApexName>,
+    /// Whether the place is in an inline query, outside its binds.
+    pub is_soql: bool,
+    /// The custom label named there, when nothing else is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<LabelUse>,
+}
+
+/// One place that spells a name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Occurrence {
+    /// UTF-16 offset of the name.
+    pub offset: u32,
+    /// What it stands for there.
+    pub names: Vec<ApexName>,
+    /// When it stands for nothing known, its receiver's type as the platform
+    /// names it, in lower case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<String>,
+    /// Whether it could still be a declaration of that name.
+    pub is_undecided: bool,
+}
+
+/// How a use of another declaration reaches the one asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Relation {
+    /// A call through a supertype, which may run the declaration.
+    MayDispatch,
+    /// A use of a declaration that overrides it.
+    Override,
+}
+
+/// A declaration related to another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Related {
+    /// Normalized path of the declaring file.
+    pub file: String,
+    /// UTF-16 offset of the name.
+    pub offset: u32,
+    /// How its uses reach the declaration asked about.
+    pub relation: Relation,
+}
+
+/// Declarations whose calls can reach some others, or the reverse.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Relations {
+    /// Each related declaration.
+    pub related: Vec<Related>,
+    /// Platform types, in lower case, through which they may be called.
+    pub platform_types: Vec<String>,
+    /// False when a type outside the workspace may declare them too.
+    pub is_complete: bool,
+}
+
+/// Runs a question with a resolver for one file's text.
+pub(super) fn with_resolver<R>(
+    index: &WorkspaceIndex,
+    schema: &dyn Schema,
+    file: &str,
+    text: &str,
+    question: impl FnOnce(&Resolver, &SchemaView) -> R,
+) -> R {
+    let declarations = Declarations::new(index);
+    let schema = SchemaView::new(index, schema);
+    let file = normalize_path(file);
+    question(&Resolver::new(&declarations, &schema, &file, text), &schema)
+}
+
+impl WorkspaceIndex {
+    /// What the name at an offset stands for.
+    #[must_use]
+    pub fn names_at(&self, schema: &dyn Schema, file: &str, text: &str, offset: u32) -> NamesAt {
+        with_resolver(self, schema, file, text, |resolver, schema| {
+            if let Some(place) = query_place(text, offset) {
+                return NamesAt {
+                    names: name_in_query(schema, resolver.file, place)
+                        .into_iter()
+                        .collect(),
+                    is_soql: true,
+                    label: None,
+                };
+            }
+            let names = apex_names(resolver, resolver.at(offset).references);
+            // `Label` is the platform's unless the workspace declares one.
+            let label = (names.is_empty() && reads_labels(resolver))
+                .then(|| {
+                    label_uses_in(&resolver.source)
+                        .uses
+                        .into_iter()
+                        .find(|label| {
+                            label.offset <= offset
+                                && offset <= label.offset + label.name.len() as u32
+                        })
+                })
+                .flatten();
+            NamesAt {
+                names,
+                is_soql: false,
+                label,
+            }
+        })
+    }
+
+    /// Every place in a file that spells a name, with what it stands for
+    /// there. `is_type` says that uses of a type are looked for.
+    #[must_use]
+    pub fn occurrences(
+        &self,
+        schema: &dyn Schema,
+        file: &str,
+        text: &str,
+        name: &str,
+        is_type: bool,
+    ) -> Vec<Occurrence> {
+        with_resolver(self, schema, file, text, |resolver, _| {
+            resolver
+                .occurrences(name)
+                .map(|token| {
+                    let resolved = resolver.resolve(token);
+                    let is_undecided =
+                        resolved.references.is_empty() && resolver.is_undecided(token, is_type);
+                    Occurrence {
+                        offset: resolver.source.start(token),
+                        names: apex_names(resolver, resolved.references),
+                        receiver: resolved
+                            .receiver
+                            .map(|receiver| platform_name(&receiver.written)),
+                        is_undecided,
+                    }
+                })
+                .collect()
+        })
+    }
+
+    /// The custom labels a file's text reads; none where the workspace
+    /// declares a type named `Label`.
+    #[must_use]
+    pub fn label_uses(&self, file: &str, text: &str) -> LabelUses {
+        with_resolver(self, &super::schema::NoSchema, file, text, |resolver, _| {
+            if reads_labels(resolver) {
+                label_uses_in(&resolver.source)
+            } else {
+                LabelUses::default()
+            }
+        })
+    }
+
+    /// Files that mention an identifier, in path order.
+    #[must_use]
+    pub fn files_mentioning(&self, identifier: &str) -> Vec<String> {
+        Declarations::new(self)
+            .files_mentioning(identifier)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The declarations a call to any of some members may reach instead: a
+    /// supertype's method may dispatch to it, a subtype's overrides it. Members
+    /// are given by file and offset; anything else there has no relations.
+    #[must_use]
+    pub fn relations<'t>(&self, members: impl IntoIterator<Item = (&'t str, u32)>) -> Relations {
+        let declarations = Declarations::new(self);
+        let mut found = Relations {
+            is_complete: true,
+            ..Relations::default()
+        };
+        for (file, offset) in members {
+            let Some(member) = member_at(&declarations, &normalize_path(file), offset) else {
+                continue;
+            };
+            let item = declarations.member(member);
+            if item.key.kind == MemberKind::Method && is_overridable(item) {
+                found
+                    .platform_types
+                    .extend(declarations.ancestors(member.owner).outside.iter().cloned());
+            }
+            let family = declarations.override_family(member);
+            found.is_complete &= family.complete;
+            for other in family.members {
+                if other == member {
+                    continue;
+                }
+                let inherits = |below, above| declarations.is_subtype(below, above) == Some(true);
+                let relation = if inherits(member.owner, other.owner) {
+                    Relation::MayDispatch
+                } else if inherits(other.owner, member.owner) {
+                    Relation::Override
+                } else {
+                    // A sibling that shares a base, whose calls never arrive.
+                    continue;
+                };
+                found.related.push(Related {
+                    file: declarations.file(other.owner).to_owned(),
+                    offset: declarations.member_offset(other),
+                    relation,
+                });
+            }
+        }
+        found.platform_types.sort_unstable();
+        found.platform_types.dedup();
+        found
+    }
+
+    /// The types a written name may mean from a file, best candidates only;
+    /// several when it is ambiguous.
+    #[must_use]
+    pub fn types_named(&self, reference: &str, from_file: &str) -> Vec<Declared> {
+        let declarations = Declarations::new(self);
+        declarations
+            .resolve(reference, &normalize_path(from_file))
+            .into_iter()
+            .map(|(id, _)| declared_type(&declarations, id))
+            .collect()
+    }
+
+    /// Methods of a name that a type, written as from a file, has or inherits.
+    #[must_use]
+    pub fn methods_named(&self, owner: &str, name: &str, from_file: &str) -> Vec<Declared> {
+        let declarations = Declarations::new(self);
+        declarations
+            .resolve(owner, &normalize_path(from_file))
+            .into_iter()
+            .filter(|&(id, _)| declarations.enclosing(id).is_none())
+            .flat_map(|(id, _)| declarations.resolve_member(id, name))
+            .filter(|&member| declarations.member(member).key.kind == MemberKind::Method)
+            .map(|member| declared_member(&declarations, member))
+            .collect()
+    }
+}
+
+fn reads_labels(resolver: &Resolver) -> bool {
+    resolver
+        .declarations
+        .resolve("Label", resolver.file)
+        .is_empty()
+}
+
+fn member_at(declarations: &Declarations, file: &str, offset: u32) -> Option<MemberRef> {
+    declarations
+        .types_in(file)
+        .iter()
+        .flat_map(|&id| declarations.members(id))
+        .find(|&member| declarations.member_offset(member) == offset)
+}
+
+fn declared_type(declarations: &Declarations, id: TypeId) -> Declared {
+    let owner = declarations.outer_name(id).map(str::to_owned);
+    Declared {
+        file: declarations.file(id).to_owned(),
+        offset: declarations.type_offset(id),
+        name: declarations.item(id).name.clone(),
+        is_inner: owner.is_some(),
+        owner,
+        member: None,
+    }
+}
+
+pub(super) fn declared_member(declarations: &Declarations, member: MemberRef) -> Declared {
+    let item = declarations.member(member);
+    Declared {
+        file: declarations.file(member.owner).to_owned(),
+        offset: declarations.member_offset(member),
+        name: item.name.clone(),
+        owner: Some(declarations.item(member.owner).name.clone()),
+        is_inner: declarations.enclosing(member.owner).is_some(),
+        member: Some(DeclaredMember {
+            kind: item.key.kind,
+            annotations: item
+                .annotations
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect(),
+        }),
+    }
+}
+
+fn apex_names(resolver: &Resolver, references: Vec<Reference>) -> Vec<ApexName> {
+    references
+        .into_iter()
+        .filter_map(|reference| match reference {
+            Reference::Type(id) => {
+                Some(ApexName::Declared(declared_type(resolver.declarations, id)))
+            }
+            Reference::Member(member) => Some(ApexName::Declared(declared_member(
+                resolver.declarations,
+                member,
+            ))),
+            Reference::Field { object, name } => Some(ApexName::Field {
+                object: object.written,
+                file: object.file.to_owned(),
+                field: name,
+            }),
+            // Editors' own answers cover variables.
+            Reference::Variable => None,
+        })
+        .collect()
+}
+
+/// The place in an inline query at an offset. The text is parsed only when a
+/// query may be there.
+fn query_place(text: &str, offset: u32) -> Option<SoqlPlace> {
+    let has_query = text
+        .as_bytes()
+        .windows(6)
+        .any(|word| word.eq_ignore_ascii_case(b"select"));
+    if !has_query {
+        return None;
+    }
+    let document = Document::open(text.to_owned());
+    if offset > document.utf16.len_utf16() {
+        return None;
+    }
+    soql_place(&document, document.utf16.to_byte(offset))
+}
+
+fn name_in_query(schema: &SchemaView, file: &str, place: SoqlPlace) -> Option<ApexName> {
+    match place {
+        SoqlPlace::Other => None,
+        SoqlPlace::Object { object } => Some(ApexName::Object { name: object }),
+        SoqlPlace::Relationship {
+            parent,
+            relationship,
+        } => Some(ApexName::Relationship {
+            parent,
+            relationship,
+        }),
+        SoqlPlace::Field {
+            object,
+            path,
+            segment,
+            parent,
+        } => {
+            // In a subquery, the path starts from the relationship's object.
+            let mut current = match parent {
+                Some(parent) => schema.host.child_relationship(&parent, &object, file)?,
+                None => object,
+            };
+            let (last, steps) = path.get(..=segment as usize)?.split_last()?;
+            for step in steps {
+                let view = schema.object(&current, file)?;
+                current.clone_from(&schema.target(view.field(step)?, file)?.name);
+            }
+            let view = schema.object(&current, file)?;
+            view.field(last)?;
+            Some(ApexName::Field {
+                object: current,
+                file: file.to_owned(),
+                field: last.clone(),
+            })
+        }
+    }
+}
+
+/// Whether a member is reached through its type: static ones and enum values.
+pub(super) fn is_static(declarations: &Declarations, member: MemberRef) -> bool {
+    let item = declarations.member(member);
+    item.key.kind == MemberKind::EnumValue || has(&item.modifiers, "static")
+}

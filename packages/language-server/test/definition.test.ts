@@ -18,6 +18,7 @@ import {
 	createWorkspaceService,
 	type WorkspaceService,
 } from "../src/workspace";
+import { loadApex } from "./apex";
 
 type DefinitionHandler = (
 	params: DefinitionParams,
@@ -60,7 +61,11 @@ describe("definitions", () => {
 			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
 			fs.writeFileSync(path.join(root, file), text);
 		}
-		service = createWorkspaceService({ roots: [root], onTypings: () => {} });
+		service = createWorkspaceService({
+			apex: loadApex(),
+			roots: [root],
+			onTypings: () => {},
+		});
 		await service.initialize();
 	});
 

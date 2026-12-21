@@ -1,18 +1,13 @@
 import * as path from "node:path";
 import { renderApexDocBlock } from "../apex/apex-doc";
-import type { ApexMember } from "../apex/facts";
+import type { ApexEngine, ImportableApexMethod } from "../apex/engine";
 import type { Position } from "../apex/position";
-import type { ApexIndex, IndexedType } from "../index/apex-index";
 import type { LwcIndex } from "../lwc/lwc-index";
 import { moduleOf, type NamedKind } from "../metadata/named";
 import type { NamedIndex } from "../metadata/named-index";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
-import {
-	ApexTypeMapper,
-	type ApexTypeResolver,
-	auraMethods,
-} from "./apex-types";
+import { ApexTypeMapper } from "./apex-types";
 import { type Mapping, sourceMap } from "./source-map";
 
 /** What a generated module declares, for readers that answer about its import. */
@@ -40,17 +35,12 @@ export type ProjectTypings = {
 /** The indexes declarations are generated from. */
 export type TypingInput = {
 	readonly model: WorkspaceModel;
-	readonly index?: ApexIndex;
+	/** Without it, no Apex method has a module. */
+	readonly apex: ApexEngine | undefined;
 	readonly sobjects: SObjectIndex;
 	readonly lwc: LwcIndex;
 	/** Labels, custom permissions, static resources and message channels. */
 	readonly named?: NamedIndex;
-	/** Optional authoritative Apex method projection. */
-	readonly apexMethods?: (
-		project: SalesforceProject,
-	) => ReadonlyArray<TypingMethod>;
-	/** Optional authoritative Apex type resolver. */
-	readonly apexTypeResolver?: ApexTypeResolver;
 };
 
 /** Marks virtual paths. Must match the TypeScript plugin. */
@@ -58,92 +48,6 @@ export const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
 
 /** Prefix of the modules through which components import Apex methods. */
 export const APEX_MODULE = "@salesforce/apex/";
-
-/** An importable Apex method and the module name a project imports it by. */
-type Method = {
-	readonly module: string;
-	readonly indexed: IndexedType;
-	readonly method: ApexMember;
-};
-
-export type TypingMethod = {
-	readonly module: string;
-	readonly file: string;
-	readonly method: ApexMember;
-};
-
-/**
- * Apex methods a project's components can import, sorted by module. When
- * several declarations share a module, the project's own wins; a module that
- * two declarations of the same rank claim is left out, as which one the org
- * would run is not known.
- */
-export function importableMethods(
-	model: WorkspaceModel,
-	index: ApexIndex,
-	project: SalesforceProject,
-): Method[] {
-	const methodsByModule = new Map<string, Method>();
-	const ambiguousModules = new Set<string>();
-	for (const file of index.paths()) {
-		for (const indexed of index.typesIn(file)) {
-			for (const method of auraMethods(indexed.type)) {
-				const prefix = modulePrefix(model, project, indexed, method);
-				if (prefix === undefined) {
-					continue;
-				}
-
-				const module = `${APEX_MODULE}${prefix}${indexed.type.name}.${method.name}`;
-				const existing = methodsByModule.get(module);
-				const isOwn = indexed.unit?.project === project;
-				const isExistingOwn = existing?.indexed.unit?.project === project;
-				if (!existing || (isOwn && !isExistingOwn)) {
-					methodsByModule.set(module, { module, indexed, method });
-					ambiguousModules.delete(module);
-				} else if (isOwn === isExistingOwn) {
-					ambiguousModules.add(module);
-				}
-			}
-		}
-	}
-
-	return [...methodsByModule.values()]
-		.filter(({ module }) => !ambiguousModules.has(module))
-		.sort((left, right) =>
-			left.module < right.module ? -1 : left.module > right.module ? 1 : 0,
-		);
-}
-
-/**
- * Module prefix under which a project sees a method, or undefined if it
- * cannot. Its own namespace needs no prefix, and of another project only
- * along a declared dependency; another namespace's method needs the
- * namespace, and both it and its class must be global.
- */
-function modulePrefix(
-	model: WorkspaceModel,
-	project: SalesforceProject,
-	{ unit, type, file }: IndexedType,
-	method: ApexMember,
-): string | undefined {
-	if (!unit) {
-		return undefined;
-	}
-
-	const { namespace } = unit.project;
-	if (unit.project === project) {
-		return "";
-	}
-	// Same namespace, so the same unprefixed name: only along a dependency.
-	// Namespaces ignore case, as in the org.
-	if (namespace.toLowerCase() === project.namespace.toLowerCase()) {
-		return model.reaches(project, file) ? "" : undefined;
-	}
-
-	const isGlobal =
-		type.modifiers.includes("global") && method.modifiers.includes("global");
-	return namespace !== "" && isGlobal ? `${namespace}.` : undefined;
-}
 
 /**
  * Declarations for the modules a project's components can import: Apex
@@ -155,25 +59,11 @@ export function generateTypings(
 	project: SalesforceProject,
 ): ProjectTypings {
 	const virtualFolder = `${project.root}${VIRTUAL_FOLDER}`;
-	const mapper = new ApexTypeMapper(
-		input.index,
-		input.sobjects,
-		input.apexTypeResolver,
-	);
+	const mapper = new ApexTypeMapper(input.apex, input.sobjects);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
 	const declarations: Record<string, ScriptDeclaration> = {};
-	const methods =
-		input.apexMethods?.(project) ??
-		(input.index
-			? importableMethods(input.model, input.index, project)
-			: []
-		).map(({ module, indexed, method }) => ({
-			module,
-			file: indexed.file,
-			method,
-		}));
-	for (const method of methods) {
+	for (const method of input.apex?.importableMethods(project.root) ?? []) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
 		declarations[method.module] = {
@@ -352,7 +242,7 @@ class Writer {
  */
 function renderMethod(
 	declarationFile: string,
-	{ file, method }: TypingMethod,
+	{ declared: { file }, method }: ImportableApexMethod,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
 ): string {

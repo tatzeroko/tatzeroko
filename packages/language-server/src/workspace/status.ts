@@ -3,7 +3,6 @@ import {
 	type SalesforceProject,
 	type WorkspaceModel,
 } from "@tatzeroko/core";
-import { RUST_SUPPORTED_OPERATIONS } from "./rust-semantic";
 import type {
 	DependencyStatus,
 	ServiceStatus,
@@ -64,103 +63,44 @@ const dependenciesOf = (
 		}),
 	);
 
-/** Counts, timings and manifest problems, for people diagnosing a problem. */
-/** The facts backend: why TypeScript took over, or the documents it keeps parsed. */
-const apexFactsStatus = ({
-	options,
+/** The Apex engine: the build it runs on, and why it does not when it failed. */
+const apexStatus = ({
+	options: { apex },
 	state,
-}: WorkspaceContext): ServiceStatus["apexFacts"] => {
-	const backend = options.apexFacts?.name ?? "typescript";
-	const requested = options.apexFacts?.requested;
-	const fallbacks = options.apexFacts?.fallbacks;
-	const chosen = {
-		backend,
-		...(requested ? { requested } : {}),
-		...(fallbacks ? { fallbacks } : {}),
-	};
-	if (state.apexFactsFailure) {
-		return { ...chosen, failure: state.apexFactsFailure };
+}: WorkspaceContext): ServiceStatus["apexEngine"] => {
+	if (!apex) {
+		return undefined;
 	}
 
-	const documents = options.apexFacts?.documents;
-	return documents && !state.isDisposed
-		? { ...chosen, openDocuments: documents.size }
-		: chosen;
-};
-
-const rustSemanticStatus = ({
-	options,
-	state,
-}: WorkspaceContext): ServiceStatus["rustSemantic"] => {
-	const selected = options.rustSemantic;
-	const runtime = state.rustSemantic;
-	const backend = selected?.name ?? "typescript";
-	const requested = selected?.requested ?? "typescript";
+	const { name, requested, fallbacks } = apex;
+	const failure = "failure" in apex ? apex.failure : state.apexFailure;
 	return {
-		backend,
+		backend: name,
 		requested,
-		...(selected?.fallbacks ? { fallbacks: selected.fallbacks } : {}),
-		...(selected?.failure || runtime?.failure
-			? { failure: runtime?.failure ?? selected?.failure }
-			: {}),
-		supported: [...RUST_SUPPORTED_OPERATIONS],
-		unsupportedRequests: runtime?.unsupportedRequests ?? 0,
-		bindingCalls: runtime?.bindingCalls ?? 0,
-		bindingMilliseconds: runtime?.bindingMilliseconds ?? 0,
-		updateMilliseconds: runtime?.updateMilliseconds ?? 0,
-		typingMilliseconds: runtime?.typingMilliseconds ?? 0,
-		typingCalls: runtime?.typingCalls ?? 0,
-		documentStoreMilliseconds: runtime?.documentStoreMilliseconds ?? 0,
-		loweringMilliseconds: runtime?.loweringMilliseconds ?? 0,
-		dependencyPrepareMilliseconds: runtime?.dependencyPrepareMilliseconds ?? 0,
-		dependencyPreparedBodies: runtime?.dependencyPreparedBodies ?? 0,
-		dependencyPreparedEdges: runtime?.dependencyPreparedEdges ?? 0,
-		dependencyBodyNamesMilliseconds:
-			runtime?.dependencyBodyNamesMilliseconds ?? 0,
-		dependencyEdgeBuildMilliseconds:
-			runtime?.dependencyEdgeBuildMilliseconds ?? 0,
-		dependencySortDedupMilliseconds:
-			runtime?.dependencySortDedupMilliseconds ?? 0,
-		dependencyReverseInsertMilliseconds:
-			runtime?.dependencyReverseInsertMilliseconds ?? 0,
-		dependencyClearMilliseconds: runtime?.dependencyClearMilliseconds ?? 0,
-		dependencyPathStagingMilliseconds:
-			runtime?.dependencyPathStagingMilliseconds ?? 0,
-		dependencyStateInsertMilliseconds:
-			runtime?.dependencyStateInsertMilliseconds ?? 0,
-		dependencyCountMilliseconds: runtime?.dependencyCountMilliseconds ?? 0,
-		invalidationMilliseconds: runtime?.invalidationMilliseconds ?? 0,
-		dependencyRefreshMilliseconds: runtime?.dependencyRefreshMilliseconds ?? 0,
-		refreshedBodies: runtime?.refreshedBodies ?? 0,
-		deltaUpdates: runtime?.deltaUpdates ?? 0,
-		deltaAccepted: runtime?.deltaAccepted ?? 0,
-		deltaFallbacks: runtime?.deltaFallbacks ?? 0,
-		deltaReusedBodies: runtime?.deltaReusedBodies ?? 0,
-		deltaLoweredBodies: runtime?.deltaLoweredBodies ?? 0,
-		...(runtime?.workspace
+		...(fallbacks.length > 0 ? { fallbacks } : {}),
+		...(failure !== undefined ? { failure } : {}),
+		...("documents" in apex && state.engine && !state.isDisposed
 			? {
-					retainedCapacityBytes:
-						runtime.workspace.estimatedOwnedCapacityBytes(),
-					...(process.env.TATZEROKO_RUST_MEMORY_BREAKDOWN === "1"
-						? {
-								retainedCapacityBreakdown:
-									runtime.workspace.estimatedOwnedCapacityBreakdown(),
-							}
-						: {}),
+					openDocuments: apex.documents.size,
+					memoryMB: toMegabytes(
+						Object.values(state.engine.memory()).reduce(
+							(sum, bytes) => sum + bytes,
+							0,
+						),
+					),
 				}
 			: {}),
-		duplicateApexIndexing:
-			Boolean(runtime?.workspace) &&
-			[...state.workspace.apex.paths()].some(isApexFile),
 	};
 };
 
+/** Counts, timings and manifest problems, for people diagnosing a problem. */
 export const createStatus = ({
 	options,
 	state,
 }: WorkspaceContext): ServiceStatus => {
 	const { model, named } = state.workspace;
 	const memory = process.memoryUsage();
+	const apex = apexStatus({ options, state });
 
 	const moduleCount = state.typings.reduce(
 		(sum, { modules }) => sum + Object.keys(modules).length,
@@ -177,15 +117,11 @@ export const createStatus = ({
 			problems: project.problems,
 			dependencies: dependenciesOf(model, project),
 		})),
-		files: countBy(
-			new Set([...state.workspace.paths(), ...state.rustApexFiles]),
-			fileCategoryOf,
-		),
+		files: countBy(state.workspace.paths(), fileCategoryOf),
 		named: countBy(named.all(), ({ kind }) => kind),
 		modules: moduleCount,
 		...(state.lastScan ? { lastScan: state.lastScan } : {}),
-		apexFacts: apexFactsStatus({ options, state }),
-		rustSemantic: rustSemanticStatus({ options, state }),
+		...(apex ? { apexEngine: apex } : {}),
 		memoryMB: {
 			heap: toMegabytes(memory.heapUsed),
 			rss: toMegabytes(memory.rss),

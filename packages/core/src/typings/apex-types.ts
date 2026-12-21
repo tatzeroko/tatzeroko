@@ -1,32 +1,16 @@
-import { type ApexMember, type ApexType, isAuraEnabled } from "../apex/facts";
+import { elementType } from "../apex/element-type";
+import type { ApexDeclaredType, ApexEngine } from "../apex/engine";
 import type { Position } from "../apex/position";
-import type { ApexIndex, TypeResolution } from "../index/apex-index";
-import { elementType } from "../index/infer";
-import { isSObjectName } from "../index/platform";
-import { isStandardObjectName } from "../index/standard-objects";
 import {
 	fieldTypeScript,
 	type SObjectIndex,
 	type SObjectView,
 } from "../metadata/sobject-index";
-import type { SalesforceProject, Visibility } from "../workspace/model";
-
-export type ApexTypeResolution = {
-	readonly file: string;
-	readonly type: ApexType;
-	readonly visibility: Visibility;
-};
-
-export type ApexTypeResolver = (
-	apexType: string,
-	fromFile: string,
-) => ReadonlyArray<ApexTypeResolution> | undefined;
-
-const toTypingResolution = ({
-	file,
-	type,
-	visibility,
-}: TypeResolution): ApexTypeResolution => ({ file, type, visibility });
+import {
+	isSObjectName,
+	isStandardObjectName,
+} from "../metadata/standard-objects";
+import type { SalesforceProject } from "../workspace/model";
 
 /** Names the shapes file declares itself, which no shape may take. */
 const RESERVED_SHAPE_NAMES = new Set(["SObjectRecord", "ApexWire"]);
@@ -48,22 +32,6 @@ const PRIMITIVES = new Map([
 	["void", "void"],
 	["sobject", "_.SObjectRecord"],
 ]);
-
-/**
- * Methods LWC can import: static, `@AuraEnabled` methods of top-level classes
- * that are public or global, as Salesforce requires.
- */
-export const auraMethods = (type: ApexType): ApexMember[] =>
-	type.kind === "class" && type.outer === undefined
-		? type.members.filter(
-				(member) =>
-					member.kind === "method" &&
-					member.modifiers.includes("static") &&
-					!member.modifiers.includes("private") &&
-					!member.modifiers.includes("protected") &&
-					isAuraEnabled(member),
-			)
-		: [];
 
 /** A property of a shape, and the declaration it leads to. */
 export type ShapeField = {
@@ -105,11 +73,33 @@ export class ApexTypeMapper {
 		Map<string, string>
 	>();
 
+	/**
+	 * Types by the file and the name they are asked with: a mapper lives for one
+	 * generation, during which no declaration changes.
+	 */
+	private readonly resolved = new Map<
+		string,
+		ReadonlyArray<ApexDeclaredType>
+	>();
+
 	constructor(
-		private readonly index: ApexIndex | undefined,
+		private readonly apex: ApexEngine | undefined,
 		private readonly sobjects: SObjectIndex,
-		private readonly resolveType?: ApexTypeResolver,
 	) {}
+
+	private resolve(
+		type: string,
+		fromFile: string,
+	): ReadonlyArray<ApexDeclaredType> {
+		const key = `${fromFile}\0${type}`;
+		const known = this.resolved.get(key);
+		if (known) {
+			return known;
+		}
+		const found = this.apex?.resolveDeclarationTypes(type, fromFile) ?? [];
+		this.resolved.set(key, found);
+		return found;
+	}
 
 	/** In name order, so output does not depend on discovery order. */
 	allShapes(): Shape[] {
@@ -141,10 +131,7 @@ export class ApexTypeMapper {
 			return arrayOf(this.map(element, fromFile));
 		}
 
-		const resolved =
-			this.resolveType?.(type, fromFile) ??
-			this.index?.resolveType(type, fromFile).map(toTypingResolution) ??
-			[];
+		const resolved = this.resolve(type, fromFile);
 		if (resolved.length === 1 && resolved[0].visibility !== "undeclared") {
 			return this.classShape(resolved[0]);
 		}
@@ -269,8 +256,8 @@ export class ApexTypeMapper {
 	 * `@AuraEnabled` fields and properties, its superclasses' included. An enum
 	 * is a union of its value names; interfaces and the like are `any`.
 	 */
-	private classShape({ type, file }: ApexTypeResolution): string {
-		const identity = `${file}\0${type.outer ? `${type.outer}.` : ""}${type.name}`;
+	private classShape(type: ApexDeclaredType): string {
+		const identity = identityOf(type);
 		const known = this.names.get(identity);
 		if (known) {
 			return `_.${known}`;
@@ -293,16 +280,12 @@ export class ApexTypeMapper {
 		this.names.set(identity, name);
 		const fields = new Map<string, ShapeField>();
 		// Inherited properties are serialised too; the subclass one wins.
-		const seen = new Set<ApexType>();
-		let level: ApexTypeResolution | undefined = {
-			type,
-			file,
-			visibility: "own",
-		};
-		while (level && !seen.has(level.type)) {
-			seen.add(level.type);
-			const owner: ApexTypeResolution = level;
-			for (const member of owner.type.members) {
+		const seen = new Set<string>();
+		let level: ApexDeclaredType | undefined = type;
+		while (level && !seen.has(identityOf(level))) {
+			seen.add(identityOf(level));
+			const owner: ApexDeclaredType = level;
+			for (const member of owner.members) {
 				const { exposed } = member;
 				const isSerialised =
 					(member.kind === "field" || member.kind === "property") &&
@@ -322,19 +305,12 @@ export class ApexTypeMapper {
 			}
 
 			// The first supertype that resolves to exactly one class.
-			level = owner.type.superTypes
-				.map(
-					(superType) =>
-						this.resolveType?.(superType, owner.file) ??
-						this.index
-							?.resolveType(superType, owner.file)
-							.map(toTypingResolution) ??
-						[],
-				)
+			level = owner.superTypes
+				.map((superType) => this.resolve(superType, owner.file))
 				.find(
 					(found) =>
 						found.length === 1 &&
-						found[0].type.kind === "class" &&
+						found[0].kind === "class" &&
 						found[0].visibility !== "undeclared",
 				)?.[0];
 		}
@@ -351,6 +327,10 @@ export class ApexTypeMapper {
 		return `_.${name}`;
 	}
 }
+
+/** A declared type's file and qualified name. */
+const identityOf = ({ file, outer, name }: ApexDeclaredType) =>
+	`${file}\0${outer !== undefined ? `${outer}.` : ""}${name}`;
 
 /** Objects are not expanded, or one would bring the whole schema with it. */
 function describedType(apexType: string): string {

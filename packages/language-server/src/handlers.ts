@@ -61,9 +61,9 @@ const decorateDefinition = ({
 			return null;
 		}
 
-		const { file, text, offset, version } = request;
+		const { file, text, offset } = request;
 		const definitions = service
-			.definitions(file, text, offset, version)
+			.definitions(file, text, offset)
 			.filter((span) =>
 				shouldReturnNavigationResult(state.options, service, file, span),
 			);
@@ -159,7 +159,6 @@ const decorateSignatureHelp = ({
 				request.file,
 				request.text,
 				request.offset,
-				request.version,
 			);
 			if (!help) {
 				return null;
@@ -205,10 +204,10 @@ const completeApex = (
 	state: ServerContext["state"],
 	documents: ServerContext["documents"],
 	uri: string,
-	{ file, text, offset, version }: DocumentPosition,
+	{ file, text, offset }: DocumentPosition,
 ): CompletionItem[] | null => {
 	const { service, options, salesforceRoot } = state;
-	const completion = service?.apexCompletion(file, text, offset, version);
+	const completion = service?.apexCompletion(file, text, offset);
 	const document = documents.get(uri);
 	if (!service || !completion || completion.items.length === 0 || !document) {
 		return null;
@@ -229,10 +228,10 @@ const completeApex = (
 		return null;
 	}
 
-	const { replace } = completion;
+	const { replaceOffset, replaceLength } = completion;
 	const range: Range = {
-		start: document.positionAt(replace.offset),
-		end: document.positionAt(replace.offset + replace.length),
+		start: document.positionAt(replaceOffset),
+		end: document.positionAt(replaceOffset + replaceLength),
 	};
 	return completion.items.map(({ label, kind, detail }) => ({
 		label,
@@ -274,9 +273,9 @@ const decorateHover = ({ connection, documents, state }: ServerContext) => {
 			return null;
 		}
 
-		const { file, text, offset, version } = request;
+		const { file, text, offset } = request;
 		if (isApexFile(file)) {
-			return toMarkdownHover(service.apexHover(file, text, offset, version));
+			return toMarkdownHover(service.apexHover(file, text, offset));
 		}
 		if (!isLwcTemplate(file)) {
 			return null;
@@ -307,11 +306,11 @@ const decorateReferences = ({
 			return null;
 		}
 
-		const { file, text, offset, version } = request;
+		const { file, text, offset } = request;
 		for (let attempt = 1; ; attempt++) {
 			// Before the search, so both answer for the same workspace; again on
 			// a retry, as the file declaring the symbol may be the one edited.
-			const declarations = service.definitions(file, text, offset, version);
+			const declarations = service.definitions(file, text, offset);
 			const snapshot = createTextSnapshot(
 				service.readText,
 				service.openText,
@@ -321,7 +320,6 @@ const decorateReferences = ({
 				file,
 				text,
 				offset,
-				version,
 				snapshot.read,
 			);
 			const routedReferences = references.filter((span) =>

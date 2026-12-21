@@ -5,7 +5,6 @@ import {
 	generateTypings,
 	normalizePath,
 	parseProject,
-	SemanticWorkspace,
 	WorkspaceModel,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ import type {
 	NativeApi,
 	NativeSnapshot,
 } from "../src/native-overlay/native-api";
+import { createWorkspace } from "./apex";
 
 /**
  * A compiler API that records what the overlay does with it. Its snapshots
@@ -207,7 +207,7 @@ describe("overlay snapshots", () => {
 	const open = new Map<string, string>();
 
 	const typings = (apex = APEX) => {
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		ws.setModel(
 			new WorkspaceModel([
 				parseProject(
@@ -219,7 +219,7 @@ describe("overlay snapshots", () => {
 		ws.update(`${root}/app/Ctl.cls`, apex);
 		return ws.model.projects.map((project) =>
 			generateTypings(
-				{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+				{ model: ws.model, apex: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
 				project,
 			),
 		);

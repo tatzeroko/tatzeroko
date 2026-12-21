@@ -1,6 +1,5 @@
-import { extractApexFacts } from "../apex/facts";
+import type { ApexFacts } from "../apex/engine";
 import { type Position, positionAt } from "../apex/position";
-import { SymbolPool } from "../apex/symbol-pool";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { blankXmlComments } from "./named";
@@ -189,7 +188,8 @@ export class SObjectIndex {
 	private readonly describedBy = new Map<string, string>();
 	/** Project root to its org snapshot's objects, by lower-case name. */
 	private readonly snapshots = new Map<string, Map<string, SnapshotView>>();
-	private readonly pool = new SymbolPool();
+	/** One copy of each field and object name, which many objects repeat. */
+	private readonly names = new Map<string, string>();
 	/** Lower-case object name to the files that mention it. */
 	private readonly byObject = new Map<string, Set<string>>();
 	/**
@@ -206,7 +206,22 @@ export class SObjectIndex {
 	>();
 	private viewCount = 0;
 
-	constructor(private model: WorkspaceModel) {}
+	/** `readApex` reads what a describe class declares; without it, none is known. */
+	constructor(
+		private model: WorkspaceModel,
+		private readonly readApex: (text: string) => ApexFacts | undefined = () =>
+			undefined,
+	) {}
+
+	/** The kept copy of a name, in lower case. */
+	private keyFor(name: string): string {
+		const key = name.toLowerCase();
+		const known = this.names.get(key);
+		if (known === undefined) {
+			this.names.set(key, key);
+		}
+		return known ?? key;
+	}
 
 	/** The number of indexed source metadata files; describe files are not counted. */
 	get size() {
@@ -237,7 +252,7 @@ export class SObjectIndex {
 		const objects = new Map<string, SnapshotView>();
 		for (const object of snapshot.objects) {
 			objects.set(
-				this.pool.intern(object.name.toLowerCase()),
+				this.keyFor(object.name),
 				snapshotView(object, snapshot.origin),
 			);
 		}
@@ -315,7 +330,7 @@ export class SObjectIndex {
 
 	/** Indexes the fields of a describe file's class, for the project at `root`. */
 	private updateDescribed(file: string, root: string, text: string) {
-		const [type] = extractApexFacts(text, this.pool).types;
+		const type = this.readApex(text)?.types[0];
 		if (!type) {
 			return;
 		}
@@ -336,7 +351,7 @@ export class SObjectIndex {
 				lineStart = next + 1;
 				line++;
 			}
-			fields.set(this.pool.intern(member.name.toLowerCase()), {
+			fields.set(this.keyFor(member.name), {
 				name: member.name,
 				type: "",
 				apexType: member.type,

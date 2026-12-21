@@ -1,13 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	decodeApexFacts,
+	type ApexSchema,
 	generateTypings,
+	HostWorkspace,
 	isApexFile,
 	isNamedByPath,
 	type SalesforceProject,
-	SemanticWorkspace,
-	SymbolPool,
 	scanWorkspace,
 } from "@tatzeroko/core";
 import { describe, expect, it } from "vitest";
@@ -15,16 +14,17 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import {
 	type ApexDocuments,
 	ARTIFACTS,
-	type Backend,
 	type BackendKind,
 	loadBackend,
 	type OffsetChange,
+	type SemanticWorkspace,
 } from "../src";
 
 /**
  * Open documents in both builds, changed as an editor changes them: after
- * every change, the text LSP's own text documents hold, and the facts a
- * fresh extraction of that text gives. Generated declarations must not
+ * every change, the text LSP's own text documents hold, and the tree a fresh
+ * parse of that text gives (the store checks it when asked to verify). A
+ * workspace updated from the store answers as one given the text. Generated declarations must not
  * change when a change says they did not.
  */
 const CONFORMANCE = join(__dirname, "..", "conformance", "apex");
@@ -107,18 +107,34 @@ function* step(original: string, next: () => number): Generator<Splice> {
 	}
 }
 
-/** Facts as core keeps them, from one encoding, with a fresh pool. */
-const decoded = (
-	encoded: Parameters<typeof decodeApexFacts>[0],
-	text: string,
-) => decodeApexFacts(encoded, [text], new SymbolPool())[0];
+const NO_OBJECTS: ApexSchema = {
+	object: () => undefined,
+	childRelationship: () => undefined,
+	objectNames: () => [],
+	childRelationshipNames: () => [],
+};
+
+/** Offsets apart at which two workspaces are asked the same questions. */
+const QUESTION_STEP = 97;
+
+/** What a workspace answers across a file. */
+const answers = (workspace: SemanticWorkspace, file: string, text: string) => {
+	const asked: unknown[] = [];
+	for (let offset = 0; offset <= text.length; offset += QUESTION_STEP) {
+		asked.push(
+			workspace.namesAt(file, text, offset),
+			workspace.completionAt(file, text, offset),
+			workspace.signatureHelpAt(file, text, offset),
+		);
+	}
+	return asked;
+};
 
 /**
  * Edits a document `STEPS` times, a change at a time, checking the store
  * after every change; `after` sees each change's outcome.
  */
 function edit(
-	backend: Backend,
 	documents: ApexDocuments,
 	name: string,
 	text: string,
@@ -128,8 +144,7 @@ function edit(
 		text: string,
 	) => void = () => {},
 ) {
-	const fresh = backend.createFactsExtractor(1);
-	try {
+	{
 		let document = TextDocument.create(name, "apex", 1, text);
 		documents.open(name, 1, text);
 		const next = random(seed);
@@ -156,15 +171,9 @@ function edit(
 				const current = document.getText();
 				expect(changed.mismatches, name).toBe(0);
 				expect(documents.text(name), name).toBe(current);
-				const facts = documents.facts(name);
-				expect(facts && decoded(facts, current), name).toEqual(
-					decoded(fresh.extract([current]), current),
-				);
 				after(changed, current);
 			}
 		}
-	} finally {
-		fresh.dispose();
 	}
 	expect(documents.close(name)).toBe(true);
 }
@@ -181,7 +190,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			let seed = 0x5eed_0001;
 			for (const name of conformanceInputs()) {
 				const text = readFileSync(join(CONFORMANCE, name), "utf8");
-				edit(backend, documents, name, text, seed++);
+				edit(documents, name, text, seed++);
 			}
 			expect(documents.size).toBe(0);
 		} finally {
@@ -189,80 +198,42 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
-	it("answers position syntax after every edit as a document opened afresh does", () => {
+	it("indexes an edited document as its text is indexed", () => {
+		const runtime = backend.createRuntime(1);
 		const documents = backend.createDocuments();
-		const fresh = backend.createDocuments();
+		const updated = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const given = runtime.createSemanticWorkspace(NO_OBJECTS);
 		try {
 			let seed = 0x5eed_0101;
-			for (const name of conformanceInputs().slice(0, 6)) {
+			for (const name of conformanceInputs()) {
 				const text = readFileSync(join(CONFORMANCE, name), "utf8");
-				edit(backend, documents, name, text, seed++, (_, current) => {
-					const version = documents.version(name) ?? -1;
-					fresh.open("fresh", 1, current);
-					// Every 7th offset and the last few, where the edit's text ends.
-					for (let offset = 0; offset <= current.length; offset++) {
-						if (offset % 7 !== 0 && offset < current.length - 3) {
-							continue;
-						}
-						expect(
-							documents.positionSyntax(name, version, offset),
-							`${name} at ${offset}`,
-						).toEqual(fresh.positionSyntax("fresh", 1, offset));
-					}
-					fresh.close("fresh");
+				edit(documents, name, text, seed++, (_, current) => {
+					const report = updated.updateFileFromDocument(name, documents);
+					expect(report, name).toEqual(given.updateFile(name, current));
 				});
+				const last = "class Last { void m(Last other) { other.m(null); } }";
+				documents.open(name, 1, last);
+				updated.updateFileFromDocument(name, documents);
+				given.updateFile(name, last);
+				expect(answers(updated, name, last)).toEqual(
+					answers(given, name, last),
+				);
+				documents.open(name, 2, text);
+				updated.updateFileFromDocument(name, documents);
+				given.updateFile(name, text);
+				expect(answers(updated, name, text), name).toEqual(
+					answers(given, name, text),
+				);
+				documents.close(name);
 			}
 		} finally {
 			documents.dispose();
-			fresh.dispose();
-		}
-	});
-
-	it("answers position syntax only at the document's version and within its text", () => {
-		const documents = backend.createDocuments();
-		try {
-			const text = "class C { void m() { a.b(1, |); } }";
-			const offset = text.indexOf("|");
-			documents.open("c", 4, text.replace("|", ""));
-			expect(documents.positionSyntax("c", 3, offset)).toBeUndefined();
-			expect(documents.positionSyntax("c", 4, text.length + 5)).toBeUndefined();
-			expect(documents.positionSyntax("other", 4, offset)).toBeUndefined();
-			expect(documents.positionSyntax("c", 4, offset)).toEqual({
-				completion: { kind: "argument" },
-				call: {
-					isNew: false,
-					name: [23, 24],
-					open: 24,
-					activeParameter: 1,
-					isClosed: true,
-				},
-				isInBind: false,
-			});
-		} finally {
-			documents.dispose();
-		}
-	});
-
-	it("gives position syntax ranges in UTF-16", () => {
-		const documents = backend.createDocuments();
-		try {
-			// Before the receiver: two characters outside the BMP and one inside.
-			const text = "class C { void m() { String s = '😀😀é'; s.| } }";
-			const offset = text.indexOf("|");
-			documents.open("c", 1, text.replace("|", ""));
-			const syntax = documents.positionSyntax("c", 1, offset);
-			expect(syntax?.completion).toEqual({
-				kind: "member",
-				receiver: [offset - 2, offset - 1],
-			});
-		} finally {
-			documents.dispose();
+			runtime.dispose();
 		}
 	});
 
 	it("repairs an incomplete method like a fresh parse", () => {
 		const documents = backend.createDocuments(true);
-		const fresh = backend.createDocuments(true);
 		const source = "class C { void broken() { if (ready { work(); }";
 		try {
 			documents.open("incomplete.cls", 1, source);
@@ -274,14 +245,12 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				},
 			]);
 			expect(changed.mismatches).toBe(0);
-			const text = `${source} }`;
-			fresh.open("fresh.cls", 1, text);
-			expect(documents.facts("incomplete.cls")).toEqual(
-				fresh.facts("fresh.cls"),
+			documents.open("fresh.cls", 1, `${source} }`);
+			expect(documents.diagnostics("incomplete.cls")).toEqual(
+				documents.diagnostics("fresh.cls"),
 			);
 		} finally {
 			documents.dispose();
-			fresh.dispose();
 		}
 	});
 
@@ -336,7 +305,12 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 
 	it("says declarations are unchanged only when the generated declarations are", async () => {
 		const scan = await scanWorkspace([WORKSPACE]);
-		const workspace = new SemanticWorkspace();
+		const runtime = backend.createRuntime(1);
+		let engine: SemanticWorkspace | undefined;
+		const workspace = new HostWorkspace((schema) => {
+			engine = runtime.createSemanticWorkspace(schema);
+			return engine;
+		});
 		workspace.setModel(scan.model);
 		const texts = new Map<string, string>();
 		for (const file of [
@@ -355,7 +329,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 					generateTypings(
 						{
 							model: workspace.model,
-							index: workspace.apex,
+							apex: workspace.apex,
 							lwc: workspace.lwc,
 							sobjects: workspace.sobjects,
 							named: workspace.named,
@@ -372,19 +346,14 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			for (const file of scan.apexFiles.filter(isApexFile)) {
 				let previous = typings();
 				edit(
-					backend,
 					documents,
 					file,
 					texts.get(file) ?? "",
 					seed++,
 					(changed, text) => {
-						// Indexed from the store's facts, as the server would index an open document.
-						workspace.updateAll([[file, text]], () => {
-							const facts = documents.facts(file);
-							if (!facts) {
-								throw new Error(`${file} is not open`);
-							}
-							return facts;
+						// As the server indexes an open document.
+						workspace.update(file, text, () => {
+							engine?.updateFileFromDocument(file, documents);
 						});
 						const current = typings();
 						if (!changed.declarations) {
@@ -398,6 +367,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			}
 		} finally {
 			documents.dispose();
+			runtime.dispose();
 		}
 		expect(unchanged).toBeGreaterThan(0);
 	});

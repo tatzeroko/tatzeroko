@@ -11,13 +11,12 @@ import {
 	serializeSchemaGeneration,
 	serializeSchemaPointer,
 } from "@tatzeroko/core";
-import { ARTIFACTS } from "@tatzeroko/native";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CompletionItem, Hover, Range } from "vscode-languageserver/node";
 import { createConnectedSchemas, digest } from "../src/connected";
 import type { ReadCacheFile } from "../src/connected/schema-reader";
-import { loadRustSemanticBackend } from "../src/rust-semantic-backend";
 import { createWorkspaceService } from "../src/workspace";
+import { loadApex } from "./apex";
 import { type ProtocolSession, startProtocolSession } from "./protocol";
 
 // Org schema snapshots read from the cache a sync process writes: which
@@ -553,6 +552,7 @@ describe("connected schemas in the workspace service", () => {
 			const manifest = path.join(base, "sfdx-project.json");
 			fs.writeFileSync(manifest, '{"packageDirectories":[{"path":"src"}]}');
 			const service = createWorkspaceService({
+				apex: loadApex(),
 				roots: [base],
 				onTypings: () => {},
 			});
@@ -593,12 +593,12 @@ describe("connected schemas in the workspace service", () => {
 	it.each([
 		"native",
 		"wasm",
-	] as const)("adds and removes bound org fields in Rust completion (%s)", async (kind) => {
+	] as const)("adds and removes bound org fields in completion (%s)", async (kind) => {
 		const base = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-connected-"));
 		const service = createWorkspaceService({
+			apex: loadApex(kind),
 			roots: [base],
 			onTypings: () => {},
-			rustSemantic: loadRustSemanticBackend(kind, ARTIFACTS),
 		});
 		try {
 			fs.mkdirSync(path.join(base, "src/classes"), { recursive: true });
@@ -620,7 +620,7 @@ describe("connected schemas in the workspace service", () => {
 					.apexCompletion(probe, text, text.indexOf("Org") + 3)
 					?.items.map(({ label }) => label);
 
-			service.documentChanged(probe, text, 1);
+			service.documentChanged(probe, text, { version: 1 });
 			await service.idle();
 			service.setSchemaSnapshots(
 				await connected.refresh(cache, [{ project: base, alias: "dev" }]),

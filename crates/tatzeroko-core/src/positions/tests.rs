@@ -420,3 +420,58 @@ fn nothing_inside_a_subquery_left_unclosed_is_certain() {
         assert_eq!(place(marked), None, "{marked}");
     }
 }
+
+/// Places recorded from the TypeScript reader this one replaced, by the
+/// tests that specified it. One answer differs: that reader said nothing about
+/// a name after an unclosed bind index.
+#[test]
+fn soql_places_are_read_as_the_reader_it_replaced() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        text: String,
+        answer: Option<serde_json::Value>,
+    }
+    let cases: Vec<Case> = serde_json::from_str(include_str!("../../tests/data/soql_places.json"))
+        .expect("the recorded cases");
+    let mut wrong = Vec::new();
+    for Case { name, text, answer } in cases {
+        let found = place(&text).map(|place| match place {
+            SoqlPlace::Field {
+                object,
+                path,
+                segment,
+                parent,
+            } => {
+                let mut field = serde_json::json!({
+                    "kind": "field", "object": object, "path": path, "segment": segment,
+                });
+                if let Some(parent) = parent {
+                    field["parent"] = parent.into();
+                }
+                field
+            }
+            SoqlPlace::Object { object } => {
+                serde_json::json!({ "kind": "object", "object": object })
+            }
+            SoqlPlace::Relationship {
+                parent,
+                relationship,
+            } => serde_json::json!({
+                "kind": "relationship", "parent": parent, "relationship": relationship,
+            }),
+            SoqlPlace::Other => serde_json::json!({ "kind": "other" }),
+        });
+        if found != answer {
+            wrong.push(format!(
+                "{name}: {text:?}\n  gave {found:?}, not {answer:?}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}

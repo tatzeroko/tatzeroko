@@ -1,19 +1,13 @@
-import { type SoqlAnswer, soqlAt } from "../index/soql";
 import { propertyOfAttribute } from "../lwc/facts";
 import { attributeOfProperty } from "../lwc/template-completion";
 import { apiDeclaration } from "../lwc/template-hover";
-import type { SObjectField } from "../metadata/sobject-index";
+import type { SObjectField, SObjectIndex } from "../metadata/sobject-index";
 import { fieldKind } from "../typings/generate";
 import { isApexFile } from "../workspace/scan";
-import {
-	apexSymbolsOutsideSoql,
-	createResolver,
-	soqlField,
-	symbolsAt,
-} from "./resolution";
+import { symbolsAt } from "./resolution";
 import type { ReadText, WorkspaceIndexes } from "./types";
 
-/** Answers `SemanticWorkspace.templateHover` for a normalised path. */
+/** Answers `HostWorkspace.templateHover` for a normalised path. */
 export async function templateHoverAt(
 	indexes: WorkspaceIndexes,
 	file: string,
@@ -86,78 +80,75 @@ function fieldHover(object: string, field: SObjectField): string {
 	return `${line}\n\nFrom the schema org \`${origin.orgId}\` showed user \`${origin.userId}\`, captured ${origin.capturedAt}${status}.`;
 }
 
-/** Answers `SemanticWorkspace.apexHover` for a normalised path. */
+/** Answers `HostWorkspace.apexHover` for a normalised path. */
 export function apexHoverAt(
 	indexes: WorkspaceIndexes,
 	file: string,
 	text: string,
 	offset: number,
-	soql?: SoqlAnswer,
 ): string | undefined {
-	if (!isApexFile(file)) {
+	const { sobjects, named } = indexes;
+	const found = isApexFile(file)
+		? indexes.apex?.namesAt(file, text, offset)
+		: undefined;
+	if (!found) {
 		return undefined;
 	}
 
-	const { sobjects } = indexes;
-	// One resolver, so the file is lexed once, and SOQL is looked for once.
-	const resolver = createResolver(indexes, file, text);
-	const place = soql
-		? soql.place
-		: soqlAt(text, offset, resolver.tokens, resolver.pairs);
-	if (place) {
-		if (place.kind === "other") {
+	if (found.label) {
+		const { namespace, name } = found.label;
+		const definitions = named.resolve("label", namespace, name, file);
+		if (definitions.length !== 1) {
 			return undefined;
 		}
 
-		if (place.kind === "object") {
-			const view = sobjects.object(place.object, file);
+		const [definition] = definitions;
+		const code = `\`\`\`apex\nString Label.${definition.name}\n\`\`\``;
+		return definition.value === undefined
+			? code
+			: `${code}\n${definition.value}`;
+	}
+
+	const [name, ...others] = found.names;
+	if (others.length > 0) {
+		return undefined;
+	}
+	switch (name?.kind) {
+		case "object": {
+			const view = sobjects.object(name.name, file);
 			return view?.file || view?.declaration
 				? `\`${view.name}\`: object`
 				: undefined;
 		}
-
-		if (place.kind === "relationship") {
-			const child = sobjects.childRelationship(
-				place.parent,
-				place.relationship,
-				file,
-			);
-			return child
-				? `\`${place.relationship}\`: \`${child.object}\` records whose \`${child.field.name}\` is this \`${place.parent}\``
+		case "relationship":
+			return relationshipHover(sobjects, name.parent, name.relationship, file);
+		case "field": {
+			const field = sobjects.field(name.object, name.field, name.file);
+			if (!field) {
+				// A child relationship that no field of the object declares.
+				return relationshipHover(sobjects, name.object, name.field, name.file);
+			}
+			// Outside queries, Salesforce's server describes workspace fields; a
+			// field only an org snapshot gives is described here, with where it
+			// came from.
+			return found.isSoql || field.origin
+				? fieldHover(name.object, field)
 				: undefined;
 		}
-
-		const found = soqlField(sobjects, place, file);
-		return found ? fieldHover(found.object, found.field) : undefined;
+		default:
+			return undefined;
 	}
+}
 
-	// Salesforce's server describes workspace fields; a field only an org
-	// snapshot gives is described here, with where it came from. A child
-	// relationship no field of the object declares is described likewise.
-	const [reference, ...others] = resolver.at(offset).references;
-	if (reference?.kind === "sobjectField" && others.length === 0) {
-		const { object, field: name } = reference;
-		const field = sobjects.field(object.type, name, file);
-		if (field) {
-			return field.origin ? fieldHover(object.type, field) : undefined;
-		}
-		const child = sobjects.childRelationship(object.type, name, file);
-		return child
-			? `\`${name}\`: \`${child.object}\` records whose \`${child.field.name}\` is this \`${object.type}\``
-			: undefined;
-	}
-
-	const symbols = apexSymbolsOutsideSoql(indexes, file, offset, resolver);
-	const [symbol] = symbols;
-	if (
-		symbols.length !== 1 ||
-		symbol.kind !== "named" ||
-		symbol.definition.kind !== "label"
-	) {
-		return undefined;
-	}
-
-	const code = `\`\`\`apex\nString Label.${symbol.definition.name}\n\`\`\``;
-	const { value } = symbol.definition;
-	return value === undefined ? code : `${code}\n${value}`;
+/** Which records a child relationship of an object holds. */
+function relationshipHover(
+	sobjects: SObjectIndex,
+	parent: string,
+	relationship: string,
+	file: string,
+): string | undefined {
+	const child = sobjects.childRelationship(parent, relationship, file);
+	return child
+		? `\`${relationship}\`: \`${child.object}\` records whose \`${child.field.name}\` is this \`${parent}\``
+		: undefined;
 }

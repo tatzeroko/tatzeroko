@@ -4,8 +4,8 @@
 
 use super::{Kw, Parser, exprs, items, stmts};
 use crate::syntax::kinds::SyntaxKind::{
-    self, AT, BIND, COLON, IDENT, L_BRACE, L_BRACK, L_PAREN, NUMBER, R_BRACE, R_BRACK, R_PAREN,
-    SEMI, SOQL_CLAUSE, SOQL_EXPR, SOQL_GROUP, SOQL_SUBQUERY, SOSL_EXPR,
+    self, AT, BIND, COLON, EQ, IDENT, L_BRACE, L_BRACK, L_PAREN, LT, NUMBER, R_BRACE, R_BRACK,
+    R_PAREN, SEMI, SOQL_CLAUSE, SOQL_EXPR, SOQL_GROUP, SOQL_SUBQUERY, SOSL_EXPR,
 };
 
 pub(super) fn query_expr(p: &mut Parser) -> super::Completed {
@@ -46,12 +46,35 @@ fn resumes_apex(p: &Parser) -> bool {
         AT => items::starts_declaration(p),
         IDENT => match p.nth_kw(0) {
             Kw::For => p.nth(1) == L_PAREN,
-            // A plain name, or a word the queries share with Apex.
-            Kw::None | Kw::Null | Kw::True | Kw::False | Kw::Else | Kw::Update => false,
+            Kw::None => starts_assignment(p),
+            // Words the queries share with Apex.
+            Kw::Null | Kw::True | Kw::False | Kw::Else | Kw::Update => false,
             kw => stmts::is_statement_keyword(kw) || items::starts_declaration(p),
         },
         _ => false,
     }
+}
+
+/// Whether a local declaration or an assignment starts here that no query's
+/// condition can be: a type with arguments and a name (`List<Contact> c =`),
+/// or another query assigned (`c = [SELECT`, `Contact c = [SELECT`), as a
+/// query is compared with only inside a bind.
+fn starts_assignment(p: &Parser) -> bool {
+    let assigns_query = |i: usize| {
+        p.kind_at(i) == IDENT
+            && p.kind_at(i + 1) == EQ
+            && p.kind_at(i + 2) == L_BRACK
+            && matches!(p.kw_at(i + 3), Kw::Select | Kw::Find)
+    };
+    let start = p.pos();
+    if assigns_query(start) {
+        return true;
+    }
+    exprs::scan_type(p, start).is_some_and(|end| {
+        let has_arguments = (start..end).any(|i| matches!(p.kind_at(i), LT | L_BRACK));
+        assigns_query(end)
+            || has_arguments && p.kind_at(end) == IDENT && matches!(p.kind_at(end + 1), EQ | SEMI)
+    })
 }
 
 /// Tokens up to `closer` (not consumed). An unclosed query ends before `;`,

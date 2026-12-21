@@ -64,6 +64,10 @@ impl RuntimeInner {
         self.state.lock().expect("runtime state poisoned").active as u32
     }
 
+    pub(crate) fn is_closed(&self) -> bool {
+        self.state.lock().expect("runtime state poisoned").closed
+    }
+
     pub(crate) fn run<R: Send>(&self, operation: impl FnOnce() -> R + Send) -> Result<R> {
         let pool = {
             let mut state = self.state.lock().expect("runtime state poisoned");

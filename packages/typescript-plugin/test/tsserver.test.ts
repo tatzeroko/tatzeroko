@@ -4,11 +4,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
 	generateTypings,
+	HostWorkspace,
 	parseProject,
-	SemanticWorkspace,
 	WorkspaceModel,
 } from "@tatzeroko/core";
+import { loadBackend } from "@tatzeroko/native";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const runtime = loadBackend("native").createRuntime(1);
+const createWorkspace = () =>
+	new HostWorkspace((schema) => runtime.createSemanticWorkspace(schema));
 
 const packageRoot = path.resolve(__dirname, "..");
 
@@ -248,14 +253,14 @@ describe("plugin in tsserver", () => {
 		const apex =
 			"public class Ctl {\n\t/**\n\t * Doc.\n\t */\n\t@AuraEnabled public static List<Row> find(String q) { return null; }\n\tpublic class Row { @AuraEnabled public String name; }\n}\n";
 		write("w/Ctl.cls", apex);
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		const manifest = '{"packageDirectories":[{"path":"."}]}';
 		ws.setModel(
 			new WorkspaceModel([parseProject(`${w}/sfdx-project.json`, manifest)]),
 		);
 		ws.update(`${w}/Ctl.cls`, apex);
 		const typings = generateTypings(
-			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			{ model: ws.model, apex: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
 			ws.model.projects[0],
 		);
 		const file = write(
@@ -298,7 +303,7 @@ describe("plugin in tsserver", () => {
 			"w/.sfdx/typings/lwc/customlabels.d.ts",
 			'declare module "@salesforce/label/c.Hi" { var Hi: string; export default Hi; }\ndeclare module "@salesforce/label/c.Gone" { var Gone: string; export default Gone; }',
 		);
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		ws.setModel(
 			new WorkspaceModel([
 				parseProject(
@@ -311,7 +316,7 @@ describe("plugin in tsserver", () => {
 		const typings = generateTypings(
 			{
 				model: ws.model,
-				index: ws.apex,
+				apex: ws.apex,
 				sobjects: ws.sobjects,
 				lwc: ws.lwc,
 				named: ws.named,
@@ -360,7 +365,7 @@ describe("plugin in tsserver", () => {
 		const source =
 			'import TOTAL from "@salesforce/schema/Order__c.Total__c";\nTOTAL.fieldApiName.length;\nTOTAL.gone;\nimport ORDER from "@salesforce/schema/Order__c";\nORDER.objectApiName.length;\n';
 		const file = write("w/app/lwc/main/main.js", source);
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		ws.setModel(
 			new WorkspaceModel([
 				parseProject(
@@ -373,7 +378,7 @@ describe("plugin in tsserver", () => {
 		ws.update(objectFile.replace(/\\/g, "/"), "<CustomObject/>\n");
 		ws.update(file.replace(/\\/g, "/"), source);
 		const typings = generateTypings(
-			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			{ model: ws.model, apex: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
 			ws.model.projects[0],
 		);
 		server.send("open", { file });
@@ -418,7 +423,7 @@ describe("plugin in tsserver", () => {
 			"w/.sfdx/typings/lwc/customlabels.d.ts",
 			'declare module "@salesforce/label/c.Hello" { var Hello: string; export default Hello; }',
 		);
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		ws.setModel(
 			new WorkspaceModel([
 				parseProject(
@@ -431,7 +436,7 @@ describe("plugin in tsserver", () => {
 		const typings = generateTypings(
 			{
 				model: ws.model,
-				index: ws.apex,
+				apex: ws.apex,
 				sobjects: ws.sobjects,
 				lwc: ws.lwc,
 				named: ws.named,

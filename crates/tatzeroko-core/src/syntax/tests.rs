@@ -1,4 +1,4 @@
-use crate::syntax::incremental::{Reparse, edit, edit_with_delta};
+use crate::syntax::incremental::{Reparse, edit};
 use crate::syntax::*;
 
 fn body(stmts: &str) -> String {
@@ -169,27 +169,6 @@ fn incremental_block_reparse_matches_full() {
 }
 
 #[test]
-fn incremental_delta_reports_reparsed_block_and_full_fallback() {
-    let src = "class C { void m() { Integer value = 1; value++; } }";
-    let mut doc = Document::open(src.to_string());
-    let at = src.find("value++").unwrap() as u32;
-    let (how, delta) = edit_with_delta(&mut doc, at, at + 1, "v");
-    assert!(matches!(how, Reparse::Block { .. }));
-    assert!(!delta.full_reparse);
-    assert!(src[delta.old_range.0 as usize..delta.old_range.1 as usize].contains("Integer value"));
-    assert!(doc.text[delta.new_range.0 as usize..delta.new_range.1 as usize].contains("Integer v"));
-    assert!(delta.reparsed_tokens > 0);
-
-    let old_len = doc.text.len() as u32;
-    let (how, delta) = edit_with_delta(&mut doc, 0, 0, "/*");
-    assert_eq!(how, Reparse::Full);
-    assert!(delta.full_reparse);
-    assert_eq!(delta.old_range, (0, old_len));
-    assert_eq!(delta.new_range.0, 0);
-    assert_eq!(delta.new_range.1, doc.text.len() as u32);
-}
-
-#[test]
 fn incremental_edit_of_an_incomplete_method_matches_fresh_parse() {
     // The missing method brace makes the original block uncertain. Repairing
     // it must use the same recovered tree as a fresh parse, rather than
@@ -197,9 +176,7 @@ fn incremental_edit_of_an_incomplete_method_matches_fresh_parse() {
     let source = "class C { void broken() { if (ready { work(); }";
     let mut doc = Document::open(source.to_string());
     let at = doc.text.len() as u32;
-    let (how, delta) = edit_with_delta(&mut doc, at, at, " }");
-    assert_eq!(how, Reparse::Full);
-    assert!(delta.full_reparse);
+    assert_eq!(edit(&mut doc, at, at, " }"), Reparse::Full);
 
     let fresh = parse_tree(&doc.text);
     assert_eq!(doc.tree.debug(&doc.text), fresh.debug(&doc.text));
@@ -458,4 +435,38 @@ fn a_name_being_typed_that_spells_a_keyword_stays_an_argument() {
     let src = "class C {\n void m() {\n make(\n do { x(); } while (y);\n }\n}";
     let d = parse_tree(src).debug(src);
     assert!(d.contains("(DO_STMT do"), "{d}");
+}
+
+#[test]
+fn a_member_after_an_unfinished_expression_stays_a_member() {
+    for unfinished in ["if (x.", "if (", "if (a) { use(x.", "y = x.", "while (x."] {
+        let d = tree_of(&format!(
+            "class C {{ void m() {{ {unfinished}\n public void next() {{}} void last() {{}} }}"
+        ));
+        assert_eq!(d.matches("(METHOD_DECL").count(), 3, "{unfinished}: {d}");
+    }
+    // A member may be named like a modifier's word where no declaration follows.
+    assert!(stmt("x = y.global;").contains("(FIELD_EXPR (NAME_REF y) . global)"));
+}
+
+#[test]
+fn an_unclosed_query_ends_before_a_declaration_or_another_query() {
+    for next in [
+        "List<Contact> c = [SELECT Id FROM Contact];",
+        "Contact[] c = [SELECT Id FROM Contact];",
+        "Contact c = [SELECT Id FROM Contact];",
+        "c = [SELECT Id FROM Contact];",
+        "Map<Id, Contact> c = byId;",
+        "List<Contact> c;",
+    ] {
+        let d = tree_of(&body(&format!(
+            "x = [SELECT Name FROM Account WHERE\n{next}"
+        )));
+        assert!(!d.contains("(SOQL_GROUP"), "{next}: {d}");
+        assert_eq!(d.matches("_STMT").count(), 2, "{next}: {d}");
+    }
+    // A comparison is still the query's.
+    let d =
+        stmt("x = [SELECT Id FROM Account WHERE NOT Name = 'a' AND Size__c < 3 AND Total__c > 4];");
+    assert!(!d.contains("ERROR"), "{d}");
 }

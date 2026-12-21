@@ -99,7 +99,7 @@ pub struct PositionSyntax {
 }
 
 /// Core's `Clause` codes.
-mod clause {
+pub(crate) mod clause {
     pub const SELECT: u8 = 1;
     pub const FROM: u8 = 2;
     pub const WHERE: u8 = 3;
@@ -131,6 +131,34 @@ struct Lexeme {
     end: u32,
     /// The tree's token it is, or is a character of.
     token: u32,
+}
+
+/// [`position_syntax`] at a UTF-16 offset, with every range in UTF-16.
+#[must_use]
+pub fn position_syntax_utf16(doc: &Document, offset: u32) -> PositionSyntax {
+    let mut syntax = position_syntax(doc, doc.utf16.to_byte(offset));
+    let utf16 = |(start, end): Range| (doc.utf16.to_utf16(start), doc.utf16.to_utf16(end));
+    match &mut syntax.completion {
+        CompletionSyntax::Member { receiver } => *receiver = utf16(*receiver),
+        CompletionSyntax::SoqlField {
+            object,
+            relationship_of,
+            ..
+        } => {
+            *object = object.map(utf16);
+            *relationship_of = relationship_of.map(utf16);
+        }
+        CompletionSyntax::SoqlObject { outer_object, .. } => {
+            *outer_object = outer_object.map(utf16);
+        }
+        CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
+    }
+    if let Some(call) = &mut syntax.call {
+        call.name = utf16(call.name);
+        call.type_range = call.type_range.map(utf16);
+        call.open = doc.utf16.to_utf16(call.open);
+    }
+    syntax
 }
 
 /// The position's syntax, as core's `positionSyntaxAt` reads it from its tree.

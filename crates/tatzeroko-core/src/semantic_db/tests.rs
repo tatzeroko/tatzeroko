@@ -1,0 +1,571 @@
+use super::*;
+
+const CLIENT: &str = "/consumer/app/Client.cls";
+
+/// An unpackaged-looking consumer whose package depends on a provider's.
+fn layout() -> WorkspaceLayout {
+    WorkspaceLayout {
+        projects: vec![
+            project(
+                "/consumer",
+                "",
+                vec![unit("/consumer/app", "App", &["Core"])],
+            ),
+            project("/provider", "", vec![unit("/provider/core", "Core", &[])]),
+        ],
+    }
+}
+
+fn project(root: &str, namespace: &str, units: Vec<PackageUnit>) -> ProjectSpec {
+    ProjectSpec {
+        root: root.into(),
+        namespace: namespace.into(),
+        units,
+    }
+}
+
+fn unit(root: &str, name: &str, dependencies: &[&str]) -> PackageUnit {
+    PackageUnit {
+        root: root.into(),
+        package_name: Some(name.into()),
+        dependencies: dependencies
+            .iter()
+            .copied()
+            .map(DependencySpec::name)
+            .collect(),
+        ..PackageUnit::default()
+    }
+}
+
+fn index(files: &[(&str, &str)]) -> WorkspaceIndex {
+    WorkspaceIndex::from_files(layout(), files.iter().copied())
+}
+
+/// Takes a marker out of a source; returns the source and where it was.
+fn take(source: &str, marker: char) -> (String, u32) {
+    let at = source.find(marker).expect("a marked source");
+    (source.replacen(marker, "", 1), at as u32)
+}
+
+/// What the name after `^` stands for, as declared.
+fn declared_at(index: &WorkspaceIndex, file: &str, source: &str, offset: u32) -> Vec<Declared> {
+    index
+        .names_at(&NoSchema, file, source, offset)
+        .names
+        .into_iter()
+        .map(|name| match name {
+            ApexName::Declared(declared) => declared,
+            other => panic!("expected a declaration, not {other:?}"),
+        })
+        .collect()
+}
+
+/// Asserts that the name after `^` stands for the declaration after `$`, or
+/// for nothing without a `$`.
+#[track_caller]
+fn assert_resolves(source: &str) {
+    let place = |marker: char, other: char| {
+        let at = source.find(marker)?;
+        Some((at - source[..at].matches(other).count()) as u32)
+    };
+    let (usage, declaration) = (place('^', '$').expect("a marked use"), place('$', '^'));
+    let source = source.replace(['^', '$'], "");
+    let index = index(&[(CLIENT, &source)]);
+    let found: Vec<_> = declared_at(&index, CLIENT, &source, usage)
+        .into_iter()
+        .map(|declared| declared.offset)
+        .collect();
+    assert_eq!(found, Vec::from_iter(declaration), "{source}");
+}
+
+fn files_named(index: &WorkspaceIndex, name: &str, from: &str) -> Vec<(String, Visibility)> {
+    index
+        .resolve_declaration_types(from, name)
+        .into_iter()
+        .map(|found| (found.declaration.file, found.visibility))
+        .collect()
+}
+
+#[test]
+fn receivers_resolve_through_chains_overloads_and_inheritance() {
+    let types = "class Parent { public Integer value; \
+         public String choose(Integer count) { return ''; } \
+         public Integer choose(String text) { return 1; } } \
+         class Child extends Parent { public Parent next() { return null; } } ";
+    let marked = types.replace("String choose", "String $choose");
+    assert_resolves(&format!(
+        "{marked} class Use {{ String run(Child child) {{ return child.next().^choose(1); }} }}"
+    ));
+    assert_resolves(&format!(
+        "{} class Use {{ void run(Child child) {{ child.^next().choose(1); }} }}",
+        types.replace("Parent next", "Parent $next")
+    ));
+    assert_resolves(&format!(
+        "{} class Use {{ Integer run(Child child) {{ return child.^value; }} }}",
+        types.replace("Integer value", "Integer $value")
+    ));
+}
+
+#[test]
+fn static_receivers_are_types_until_a_variable_shadows_them() {
+    let factory = "class Factory { public static String $build(Integer size) { return ''; } }";
+    assert_resolves(&format!(
+        "{factory} class Use {{ String run() {{ return Factory.^build(1); }} }}"
+    ));
+    assert_resolves(
+        "class Factory { public static String build() { return ''; } } class Other {} \
+         class Use { void run(Other Factory) { Factory.^build(); } }",
+    );
+}
+
+#[test]
+fn fields_and_nested_types_of_one_name_follow_the_place() {
+    assert_resolves(
+        "class Outer { public Configuration Configuration { get; set; } \
+         public class Configuration { public Boolean $Flag { get; set; } } \
+         void run() { Boolean value = Configuration.^Flag; } }",
+    );
+    assert_resolves(
+        "class Outer { public static String $lastCall; public class LastCall {} } \
+         class Use { void run() { String value = Outer.^LastCall; } }",
+    );
+    assert_resolves(
+        "class Outer { public static String lastCall; public class $LastCall {} } \
+         class Use { void run() { Outer.^LastCall value; } }",
+    );
+}
+
+#[test]
+fn nested_types_resolve_bare_and_qualified() {
+    assert_resolves(
+        "class Query { enum SortOrder { $ASCENDING } \
+         class Ordering { String run() { return SortOrder.^ASCENDING.name(); } } }",
+    );
+    assert_resolves(
+        "class Outer { public enum $Mode { FAST } } \
+         class Use { String run() { return Outer.^Mode.FAST.name(); } }",
+    );
+    assert_resolves(
+        "class Outer { public interface $Contract {} } \
+         class Use { void run(Outer.^Contract value) {} }",
+    );
+    assert_resolves(
+        "class Outer { public class Made { public static void $make() {} } } \
+         class Use { void run() { Outer.Made.^make(); } }",
+    );
+}
+
+#[test]
+fn this_and_super_start_from_the_enclosing_type() {
+    assert_resolves("class C { String $value; String read() { return this.^value; } }");
+    assert_resolves(
+        "class Parent { public virtual String $read() { return ''; } } \
+         class Child extends Parent { \
+         public override String read() { return super.^read(); } }",
+    );
+    assert_resolves(
+        "class Query { List<Query> children; String $toSOQL() { return ''; } \
+         void run() { for (Query child : children) { child.^toSOQL(); } } }",
+    );
+}
+
+#[test]
+fn local_variables_hide_members_only_inside_their_block() {
+    let (source, inner) = take(
+        "class C { Integer item; void run() { { Integer item = 1; use(^item); } use(item); } }",
+        '^',
+    );
+    let index = index(&[(CLIENT, &source)]);
+    let outer = source.rfind("item").unwrap() as u32;
+    let field = source.find("item").unwrap() as u32;
+
+    assert_eq!(declared_at(&index, CLIENT, &source, inner), []);
+    assert_eq!(declared_at(&index, CLIENT, &source, outer)[0].offset, field);
+}
+
+#[test]
+fn overloads_match_platform_types_with_and_without_their_namespace() {
+    assert_resolves(
+        "class Use { void run() { Schema.SObjectField token; Checks.^read(token); } } \
+         class Checks { public static void read(String name) {} \
+         public static void $read(SObjectField token) {} }",
+    );
+}
+
+#[test]
+fn unknown_names_have_no_answer() {
+    assert_resolves("class Use { void run() { Missing.^call(); } }");
+    assert_resolves("class Use { void run(Missing value) { value.^call(); } }");
+    let index = index(&[
+        ("/consumer/app/One.cls", "class Twin {}"),
+        ("/consumer/app/Two.cls", "class Twin {}"),
+    ]);
+    assert_eq!(index.types_named("Twin", CLIENT).len(), 2);
+}
+
+#[test]
+fn occurrences_tell_uses_from_other_names() {
+    let source = "class C { void target() {} void run() { \
+         target(); missing().target(); String target = ''; } }";
+    let index = index(&[(CLIENT, source)]);
+    let found = index.occurrences(&NoSchema, CLIENT, source, "target", false);
+
+    let resolved: Vec<_> = found.iter().map(|use_| !use_.names.is_empty()).collect();
+    assert_eq!(resolved, [true, true, false, false]);
+    let undecided: Vec<_> = found.iter().map(|use_| use_.is_undecided).collect();
+    assert_eq!(undecided, [false, false, true, false]);
+}
+
+#[test]
+fn relations_follow_overrides_in_both_directions() {
+    let source = "public virtual class Base { public virtual void run() {} } \
+         class Middle extends Base { public override void run() {} } \
+         class Last extends Middle { public override void run() {} }";
+    let index = index(&[(CLIENT, source)]);
+    let at: Vec<_> = source
+        .match_indices("run")
+        .map(|(offset, _)| offset as u32)
+        .collect();
+
+    let found = index.relations([(CLIENT, at[1])]);
+
+    let mut related: Vec<_> = found
+        .related
+        .iter()
+        .map(|related| (related.offset, related.relation))
+        .collect();
+    related.sort_unstable_by_key(|&(offset, _)| offset);
+    assert_eq!(
+        related,
+        [(at[0], Relation::MayDispatch), (at[2], Relation::Override)]
+    );
+    assert!(found.is_complete);
+}
+
+#[test]
+fn nested_types_are_no_more_visible_than_the_types_around_them() {
+    let index = WorkspaceIndex::from_files(
+        WorkspaceLayout {
+            projects: vec![
+                project(
+                    "/managed",
+                    "mgd",
+                    vec![unit("/managed/src", "Managed", &[])],
+                ),
+                project("/peer", "mgd", vec![unit("/peer/src", "Peer", &[])]),
+                project(
+                    "/foreign",
+                    "ext",
+                    vec![unit("/foreign/src", "Foreign", &[])],
+                ),
+            ],
+        },
+        [(
+            "/managed/src/Bags.cls",
+            "public class Bag { global class GlobalIn {} } \
+             @NamespaceAccessible public class SharedBag { \
+               @NamespaceAccessible public class SharedIn {} } \
+             public class Restricted { @NamespaceAccessible public class SharedIn {} } \
+             global class WideBag { private class SecretIn {} } \
+             global class OpenBag { global class OpenIn {} }",
+        )],
+    );
+    let seen = |from: &str, name: &str| index.types_named(name, from).len();
+
+    assert_eq!(seen("/foreign/src/Use.cls", "mgd.Bag.GlobalIn"), 0);
+    assert_eq!(seen("/peer/src/Use.cls", "mgd.SharedBag.SharedIn"), 1);
+    assert_eq!(seen("/peer/src/Use.cls", "mgd.Restricted.SharedIn"), 0);
+    assert_eq!(seen("/foreign/src/Use.cls", "mgd.WideBag.SecretIn"), 0);
+    assert_eq!(seen("/foreign/src/Use.cls", "mgd.OpenBag.OpenIn"), 1);
+}
+
+#[test]
+fn a_namespaced_dependency_shows_only_what_it_exposes() {
+    let mut managed = layout();
+    managed.projects[1].namespace = "vendor".into();
+    let files = [
+        ("/provider/core/Hidden.cls", "class Hidden {}"),
+        ("/provider/core/Open.cls", "global class Open {}"),
+        (
+            "/provider/core/Shared.cls",
+            "@NamespaceAccessible class Shared {}",
+        ),
+    ];
+    let outside = WorkspaceIndex::from_files(managed.clone(), files);
+    assert_eq!(files_named(&outside, "Hidden", CLIENT), []);
+    assert_eq!(files_named(&outside, "Open", CLIENT), []);
+    assert_eq!(
+        files_named(&outside, "vendor.Open", CLIENT),
+        [("/provider/core/Open.cls".into(), Visibility::Declared)]
+    );
+
+    managed.projects[0].namespace = "VENDOR".into();
+    let inside = WorkspaceIndex::from_files(managed, files);
+    assert_eq!(
+        files_named(&inside, "Shared", CLIENT),
+        [("/provider/core/Shared.cls".into(), Visibility::Declared)]
+    );
+}
+
+#[test]
+fn dependencies_of_dependencies_count_only_when_the_project_says_so() {
+    let chained = |transitive_dependencies| WorkspaceLayout {
+        projects: vec![
+            project(
+                "/consumer",
+                "",
+                vec![PackageUnit {
+                    transitive_dependencies,
+                    ..unit("/consumer/app", "App", &["Middle"])
+                }],
+            ),
+            project(
+                "/provider",
+                "",
+                vec![
+                    unit("/provider/middle", "Middle", &["Core"]),
+                    unit("/provider/core", "Core", &[]),
+                ],
+            ),
+        ],
+    };
+    let file = "/provider/core/Shared.cls";
+    let mut index = WorkspaceIndex::from_files(chained(true), [(file, "class Shared {}")]);
+    assert_eq!(
+        files_named(&index, "Shared", CLIENT),
+        [(file.into(), Visibility::Declared)]
+    );
+
+    index.set_layout(chained(false));
+    assert_eq!(
+        files_named(&index, "Shared", CLIENT),
+        [(file.into(), Visibility::Undeclared)]
+    );
+}
+
+#[test]
+fn units_end_at_path_components_and_inside_their_project() {
+    let index = WorkspaceIndex::from_files(
+        WorkspaceLayout {
+            projects: vec![project(
+                "/w",
+                "",
+                vec![unit("/w/src", "In", &[]), unit("/w-escape", "Out", &[])],
+            )],
+        },
+        [
+            ("/w-escape/Hidden.cls", "class Hidden {}"),
+            ("/w/src/Visible.cls", "class Visible {}"),
+        ],
+    );
+    let visibility = |name| files_named(&index, name, "/w/src/Client.cls")[0].1;
+    assert_eq!(visibility("Hidden"), Visibility::Undeclared);
+    assert_eq!(visibility("Visible"), Visibility::Own);
+}
+
+#[test]
+fn importable_methods_come_from_reachable_packages() {
+    let method = "global static String hello(Integer value) { return ''; }";
+    let source = format!("global class Ctrl {{ @AuraEnabled {method} public void other() {{}} }}");
+    let index = index(&[
+        ("/provider/core/Ctrl.cls", &source),
+        ("/provider/unpackaged/Loose.cls", &source),
+    ]);
+
+    let methods = index.importable_methods("/consumer");
+
+    assert_eq!(methods.len(), 1);
+    assert_eq!(methods[0].module, "@salesforce/apex/Ctrl.hello");
+    assert_eq!(methods[0].declared.file, "/provider/core/Ctrl.cls");
+    assert_eq!(methods[0].method.params[0].type_name, "Integer");
+    assert!(methods[0].method.exposed.is_some());
+}
+
+#[test]
+fn updates_say_whether_declarations_changed() {
+    let mut index = index(&[(CLIENT, "class C { void run() {;} }")]);
+    let kinds = [
+        "class C { void run() { } }",
+        "/* moved */ class C { void run() {} }",
+        "class C { void run(Integer count) {} }",
+    ]
+    .map(|text| index.update_file(CLIENT, text).kind);
+
+    assert_eq!(
+        kinds,
+        [
+            UpdateKind::Unchanged,
+            UpdateKind::PositionsOnly,
+            UpdateKind::SemanticChange
+        ]
+    );
+    assert_eq!(index.remove_file(CLIENT).kind, UpdateKind::Removed);
+    assert_eq!(index.types_named("C", CLIENT), []);
+    assert_eq!(index.files_mentioning("run"), Vec::<String>::new());
+}
+
+#[test]
+fn an_updated_index_equals_a_fresh_one() {
+    let first = "public virtual class Base { public void run() {} }";
+    let second = "public virtual class Base { public void go() {} }";
+    let child = "class Child extends Base { void call() { run(); go(); } }";
+    let base = "/provider/core/Base.cls";
+    let mut updated = index(&[(base, first), (CLIENT, child)]);
+    let go = child.rfind("go").unwrap() as u32;
+    assert_eq!(declared_at(&updated, CLIENT, child, go), []);
+
+    updated.update_file(base, second);
+
+    let fresh = index(&[(CLIENT, child), (base, second)]);
+    assert_eq!(updated.snapshot(), fresh.snapshot());
+    for name in ["run", "go"] {
+        let offset = child.rfind(name).unwrap() as u32;
+        assert_eq!(
+            declared_at(&updated, CLIENT, child, offset),
+            declared_at(&fresh, CLIENT, child, offset)
+        );
+        assert_eq!(updated.files_mentioning(name), fresh.files_mentioning(name));
+    }
+}
+
+#[test]
+fn an_open_documents_tree_indexes_like_its_text() {
+    let text = "class C { /* é𝄞 */ void run() { work(); } }";
+    let mut from_tree = WorkspaceIndex::new(layout());
+    from_tree.update_file_from_document(CLIENT, &Document::open(text.to_owned()));
+    assert_eq!(from_tree.snapshot(), index(&[(CLIENT, text)]).snapshot());
+    assert_eq!(from_tree.files_mentioning("work"), [CLIENT]);
+}
+
+fn signatures(source: &str) -> Vec<String> {
+    let (source, offset) = take(source, '^');
+    index(&[(CLIENT, &source)])
+        .signature_help_at(&NoSchema, CLIENT, &source, offset)
+        .map_or_else(Vec::new, |help| {
+            help.signatures.into_iter().map(|it| it.label).collect()
+        })
+}
+
+#[test]
+fn signature_help_offers_the_overloads_a_call_can_reach() {
+    let overloads = "void work(Integer value) {} static void work(String value) {}";
+    assert_eq!(
+        signatures(&format!(
+            "class C {{ {overloads} static void run() {{ work(^); }} }}"
+        )),
+        ["void work(String value)"]
+    );
+    assert_eq!(
+        signatures(&format!(
+            "class C {{ {overloads} void run() {{ work(^1); }} }}"
+        )),
+        ["void work(Integer value)", "void work(String value)"]
+    );
+}
+
+/// An `Account` with a lookup, and a child relationship to `Contact`.
+struct Accounts;
+
+impl Schema for Accounts {
+    fn object(&self, name: &str, _: &str) -> Option<SchemaObject> {
+        let field = |name: &str, kind: &str, reference_to: Option<&str>| SchemaField {
+            name: name.into(),
+            metadata_type: kind.into(),
+            value_type: kind.into(),
+            reference_to: reference_to.map(str::to_owned),
+            ..SchemaField::default()
+        };
+        let fields = match name.to_ascii_lowercase().as_str() {
+            "account" => vec![
+                field("Name", "Text", None),
+                field("OwnerId", "Lookup", Some("User")),
+            ],
+            "contact" => vec![field("Parent__c", "Lookup", Some("Account"))],
+            _ => return None,
+        };
+        Some(SchemaObject {
+            name: name.into(),
+            fields,
+        })
+    }
+
+    fn child_relationship(&self, parent: &str, relationship: &str, _: &str) -> Option<String> {
+        (parent.eq_ignore_ascii_case("Account") && relationship.eq_ignore_ascii_case("Contacts"))
+            .then(|| "Contact".into())
+    }
+
+    fn object_names(&self, _: &str) -> Vec<String> {
+        vec!["Account".into(), "Contact".into()]
+    }
+
+    fn child_relationship_names(&self, _: &str, _: &str) -> Vec<String> {
+        vec!["Contacts".into()]
+    }
+}
+
+fn soql_name(query: &str) -> Vec<ApexName> {
+    let (source, offset) = take(&format!("class C {{ Object o = [{query}]; }}"), '^');
+    let found = index(&[(CLIENT, &source)]).names_at(&Accounts, CLIENT, &source, offset);
+    assert!(found.is_soql);
+    found.names
+}
+
+#[test]
+fn queries_name_objects_fields_and_relationships() {
+    assert_eq!(
+        soql_name("SELECT Name FROM ^Account"),
+        [ApexName::Object {
+            name: "Account".into()
+        }]
+    );
+    assert_eq!(
+        soql_name("SELECT Id, (SELECT Id FROM ^Contacts) FROM Account"),
+        [ApexName::Relationship {
+            parent: "Account".into(),
+            relationship: "Contacts".into()
+        }]
+    );
+    let [ApexName::Field { object, field, .. }] =
+        &soql_name("SELECT Parent__r.^Name FROM Contact")[..]
+    else {
+        panic!("a field");
+    };
+    assert_eq!((object.as_str(), field.as_str()), ("Account", "Name"));
+}
+
+#[test]
+fn completion_offers_members_and_query_fields() {
+    let complete = |source: &str| {
+        let (source, offset) = take(source, '^');
+        let found = index(&[(CLIENT, &source)]).completion_at(&Accounts, CLIENT, &source, offset);
+        let found = found.expect("a completion");
+        let mut labels: Vec<_> = found.items.into_iter().map(|item| item.label).collect();
+        labels.sort_unstable();
+        (found.context, labels)
+    };
+    let (context, labels) = complete(
+        "class Gate { public Integer shown; public void open() {} } \
+         class C { void run(Gate gate) { gate.^ } }",
+    );
+    assert_eq!(context, CompletionContext::Member);
+    assert_eq!(labels, ["open", "shown"]);
+
+    let (context, labels) = complete("class C { Object o = [SELECT ^ FROM Contact]; }");
+    assert_eq!(context, CompletionContext::SoqlField);
+    assert!(labels.contains(&"Parent__c".to_owned()), "{labels:?}");
+}
+
+#[test]
+fn a_question_crosses_as_json() {
+    let source = "class C { void run() { run(); } }";
+    let index = index(&[(CLIENT, source)]);
+    let offset = source.rfind("run").unwrap();
+    let question = format!(r#"{{"kind":"namesAt","file":"{CLIENT}","offset":{offset}}}"#);
+    let answered: serde_json::Value =
+        serde_json::from_str(&answer(&index, &NoSchema, &question, source).unwrap()).unwrap();
+
+    assert_eq!(answered["names"][0]["kind"], "declared");
+    assert_eq!(answered["names"][0]["name"], "run");
+    assert_eq!(answered["names"][0]["member"]["kind"], "method");
+    assert!(answer(&index, &NoSchema, r#"{"kind":"missing"}"#, "").is_err());
+}

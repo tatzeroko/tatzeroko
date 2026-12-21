@@ -6,12 +6,8 @@ import { decorateLanguageHandlers } from "./handlers";
 import { decorateLifecycle } from "./lifecycle";
 import { decorateRequests } from "./requests";
 
-export { loadApexFactsBackend } from "./apex-facts-backend";
-export { loadRustSemanticBackend } from "./rust-semantic-backend";
-export {
-	createWorkspaceService,
-	type WorkspaceService,
-} from "./workspace";
+export { loadApexBackend } from "./apex-backend";
+export { createWorkspaceService, type WorkspaceService } from "./workspace";
 
 /**
  * Starts the Tatzeroko language server on the process's standard streams or

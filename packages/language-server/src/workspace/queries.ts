@@ -1,17 +1,11 @@
 import {
-	type ApexCompletion,
 	completeInTemplate,
-	isApexFile,
 	lwcImports,
 	normalizePath,
-	type SemanticWorkspace,
-	type SignatureHelp,
-	type SoqlAnswer,
 	type Span,
 	type TemplateCompletion,
 } from "@tatzeroko/core";
-import { readText } from "./indexing";
-import { callRust } from "./rust-semantic";
+import { readText, stopApex } from "./indexing";
 import type {
 	ScriptSignature,
 	WorkspaceContext,
@@ -26,225 +20,30 @@ export const definitions = (
 	file: string,
 	text: string,
 	offset: number,
-	soql?: SoqlAnswer,
-): Span[] => {
-	if (state.rustSemantic?.workspace && isApexFile(file)) {
-		const place = soql?.place;
-		if (place) {
-			const resolution = callRust(state, (workspace) =>
-				workspace.resolveSoqlPlaceAt(file, place),
-			);
-			return resolution?.definition
-				? [{ ...resolution.definition, length: 0 }]
-				: [];
-		}
-		const definition = callRust(state, (workspace) =>
-			workspace.definitionAt(file, offset),
-		);
-		if (definition?.file.endsWith("/data.json")) {
-			const metadataDefinition = state.workspace.definitions(
-				file,
-				text,
-				offset,
-				soql,
-			);
-			if (metadataDefinition.length > 0) {
-				return metadataDefinition;
-			}
-		}
-		return definition ? [{ ...definition, length: 0 }] : [];
-	}
-	return state.workspace.definitions(file, text, offset, soql);
-};
+): Span[] => state.workspace.definitions(file, text, offset);
 
 export const references = async (
 	context: WorkspaceContext,
 	file: string,
 	text: string,
 	offset: number,
-	soql?: SoqlAnswer,
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
-	if (context.state.rustSemantic?.workspace && isApexFile(file)) {
-		const references = callRust(context.state, (workspace) =>
-			workspace.referencesAt(file, offset, true),
-		);
-		const declaration = callRust(context.state, (workspace) =>
-			workspace.definitionAt(file, offset),
-		);
-		const sourceReferences =
-			references
-				?.map(({ length, ...location }) => ({
-					...location,
-					length,
-				}))
-				.filter(
-					(location) =>
-						declaration === undefined ||
-						location.file !== declaration.file ||
-						location.offset !== declaration.offset,
-				) ?? [];
-		const all = [
-			...sourceReferences,
-			...rustApexLwcUses(context.state, file, offset),
-		];
-		const seen = new Set<string>();
-		return all.filter((reference) => {
-			const key = `${reference.file}:${reference.offset}:${reference.length}`;
-			return !seen.has(key) && seen.add(key);
-		});
-	}
-	const report = await context.state.workspace.references(
-		file,
-		text,
-		offset,
-		read,
-		soql,
-	);
-	return report.references;
-};
-
-/**
- * Keeps LWC cross-language references in the TypeScript host while taking the
- * Apex method identity and importable modules from Rust. This avoids invoking
- * the legacy Apex reference resolver just to discover module imports.
- */
-const rustApexLwcUses = (
-	state: WorkspaceState,
-	file: string,
-	offset: number,
-): ReadonlyArray<Span> => {
-	const rustWorkspace = state.rustSemantic?.workspace;
-	if (!rustWorkspace) {
-		return [];
-	}
-	const definition = callRust(state, (workspace) =>
-		workspace.definitionAt(file, offset),
-	);
-	const targetFile = definition?.file ?? normalizePath(file);
-	const targetOffset = definition?.offset;
-	const isTargetMethod = (
-		owner: { readonly file: string },
-		method: { readonly name: string; readonly offset: number },
-	): boolean =>
-		owner.file === targetFile &&
-		(targetOffset === undefined
-			? method.offset <= offset && offset <= method.offset + method.name.length
-			: method.offset === targetOffset);
-
-	const modulesByProject = new Map<string, Set<string>>();
-	for (const project of state.workspace.model.projects) {
-		const modules = new Set(
-			(
-				callRust(state, (workspace) =>
-					workspace.importableMethods(project.root),
-				) ?? []
-			)
-				.filter(({ owner, method }) => isTargetMethod(owner, method))
-				.map(({ module }) => module.toLowerCase()),
-		);
-		if (modules.size > 0) {
-			modulesByProject.set(project.root, modules);
+	const { searches, workspace } = context.state;
+	const search = workspace.references(file, text, offset, read);
+	searches.add(search);
+	try {
+		return (await search).references;
+	} catch (error) {
+		// Another question may have stopped the engine during this search.
+		if (workspace.apex) {
+			stopApex(context, workspace, error);
 		}
+		return [];
+	} finally {
+		searches.delete(search);
 	}
-	return state.workspace.lwc.uses(
-		(module, project) =>
-			modulesByProject.get(project.root)?.has(module.toLowerCase()) === true,
-	);
-};
-
-export const signatureHelp = (
-	state: WorkspaceState,
-	file: string,
-	text: string,
-	offset: number,
-	syntax?: Parameters<SemanticWorkspace["signatureHelp"]>[3],
-): SignatureHelp | undefined => {
-	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
-		return state.workspace.signatureHelp(file, text, offset, syntax);
-	}
-	const help = callRust(state, (workspace) =>
-		workspace.signatureHelp(file, text, offset),
-	);
-	return help
-		? {
-				signatures: help.signatures.map((signature) => ({
-					label: signature.label,
-					parameters: signature.parameters,
-					file: signature.declaration.file,
-					offset: signature.declaration.offset,
-				})),
-				activeSignature: help.activeSignature,
-				activeParameter: help.activeParameter,
-			}
-		: undefined;
-};
-
-export const apexCompletion = (
-	state: WorkspaceState,
-	file: string,
-	text: string,
-	offset: number,
-	syntax?: Parameters<SemanticWorkspace["apexCompletion"]>[3],
-): ApexCompletion | undefined => {
-	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
-		return state.workspace.apexCompletion(file, text, offset, syntax);
-	}
-	const completion = callRust(state, (workspace) =>
-		workspace.completionAt(file, text, offset),
-	);
-	if (!completion) {
-		return undefined;
-	}
-	const context: ApexCompletion["context"] =
-		completion.context === "source-member" ? "apex-member" : completion.context;
-	const result: ApexCompletion = {
-		context,
-		replace: {
-			offset: completion.replace[0],
-			length: completion.replace[1] - completion.replace[0],
-		},
-		items: completion.items.map((item) => ({
-			label: item.label,
-			kind:
-				item.kind === "property"
-					? "field"
-					: item.kind === "constructor"
-						? "method"
-						: item.kind === "enum"
-							? "enumValue"
-							: item.kind,
-		})),
-		...(completion.unresolved ? { unresolved: completion.unresolved } : {}),
-	};
-	if (context !== "apex-member") {
-		return result;
-	}
-	return result;
-};
-
-export const apexHover = (
-	state: WorkspaceState,
-	file: string,
-	text: string,
-	offset: number,
-	soql?: SoqlAnswer,
-): string | undefined => {
-	if (!state.rustSemantic?.workspace || !isApexFile(file)) {
-		return state.workspace.apexHover(file, text, offset, soql);
-	}
-	const place = soql?.place;
-	if (place) {
-		return callRust(
-			state,
-			(workspace) => workspace.resolveSoqlPlaceAt(file, place)?.hover,
-		);
-	}
-	return callRust(
-		state,
-		(workspace) => workspace.sourceHoverAt(file, offset)?.contents,
-	);
 };
 
 export const templateCompletion = (

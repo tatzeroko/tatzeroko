@@ -77,12 +77,9 @@ export const createLanguageClient = (
 			crossProjectApex: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<boolean>("experimental.crossProjectApex", false),
-			apexFactsBackend: vscode.workspace
+			apexBackend: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<string>("experimental.apexFactsBackend", "native"),
-			rustSemanticBackend: vscode.workspace
-				.getConfiguration("tatzeroko")
-				.get<string>("experimental.rustSemanticBackend", "native"),
 			nativeArtifacts,
 			...readApexFeatureSettings(),
 			scriptNavigation: typeScript.isScriptNavigationEnabled,

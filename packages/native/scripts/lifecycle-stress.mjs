@@ -6,7 +6,7 @@
 //   node scripts/lifecycle-stress.mjs [rounds]
 //
 // Needs `build:rust` and `build`. Exits with 1 when any mode's process does
-// not exit cleanly. Without joined extractor threads, every worker mode
+// not exit cleanly. Without joined runtime threads, every worker mode
 // crashed on Windows in its first round (0xC0000005).
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -15,44 +15,58 @@ import { Worker } from "node:worker_threads";
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const DEFAULT_ROUNDS = 40;
-/** Extractors and stores each round makes. */
+/** Runtimes and stores each round makes. */
 const OBJECTS_PER_ROUND = 8;
-const THREADS_PER_EXTRACTOR = 2;
+const THREADS_PER_RUNTIME = 2;
 const SAMPLE = `public class Sample {
 	private Integer count;
 	public Integer next(Integer step) { count += step; return count; }
 }
 `;
 
+/** No objects: a workspace asks its host for them. */
+const SCHEMA = {
+	object: () => undefined,
+	childRelationship: () => undefined,
+	objectNames: () => [],
+	childRelationshipNames: () => [],
+};
+
+const QUERY = "class Q { void m() { x = [SELECT Id FROM ";
+
 /** How a round lets go of what it made. */
 const RELEASES = ["dispose", "collect", "teardown"];
 const HOSTS = ["process", "worker"];
 
 /**
- * Makes and uses extractors and stores (or only `objects`: `extractors` or
- * `documents`), then lets go of them as `release` says.
+ * Makes and uses runtimes with a workspace each, and stores (or only
+ * `objects`: `runtimes` or `documents`), then lets go of them as `release`
+ * says.
  */
 function exercise(release, objects = "both") {
 	const require = createRequire(import.meta.url);
 	const { loadBackend } = require("../dist/index.js");
 	const backend = loadBackend("native");
 	let kept = [];
-	const runtimes = [];
+	let runtimes = [];
 	for (let n = 0; n < OBJECTS_PER_ROUND; n++) {
 		if (objects !== "documents") {
-			const runtime = backend.createRuntime(THREADS_PER_EXTRACTOR);
-			const extractor = runtime.createFactsExtractor();
-			const workspace = runtime.createSemanticWorkspace("/workspace");
-			extractor.extract([SAMPLE, SAMPLE]);
+			const runtime = backend.createRuntime(THREADS_PER_RUNTIME);
+			const workspace = runtime.createSemanticWorkspace(SCHEMA);
+			workspace.indexFiles([
+				["/workspace/One.cls", SAMPLE],
+				["/workspace/Two.cls", SAMPLE.replace("Sample", "Other")],
+			]);
 			workspace.updateFile(`/workspace/Sample${n}.cls`, SAMPLE);
+			// Asks the host, so the callback's reference is released too.
+			workspace.completionAt("/workspace/One.cls", QUERY, QUERY.length);
 			runtimes.push(runtime);
-			kept.push(extractor);
 			kept.push(workspace);
 		}
-		if (objects !== "extractors" && backend.createDocuments) {
+		if (objects !== "runtimes") {
 			const documents = backend.createDocuments();
 			documents.open("Sample.cls", 1, SAMPLE);
-			documents.change("Sample.cls", 2, [{ start: 0, end: 0, text: " " }]);
+			documents.change("Sample.cls", 2, [{ range: [0, 0], text: " " }]);
 			kept.push(documents);
 		}
 	}
@@ -65,6 +79,7 @@ function exercise(release, objects = "both") {
 		}
 	} else if (release === "collect") {
 		kept = [];
+		runtimes = [];
 		globalThis.gc();
 	}
 	return kept.length;

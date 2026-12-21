@@ -18,6 +18,8 @@ workspace = true
 tatzeroko-core = { path = "../tatzeroko-core" }
 # Exactly the version of the wasm-bindgen CLI that generates the glue.
 wasm-bindgen = "=0.2.130"
+# The host's callback for Salesforce objects.
+js-sys = "0.3"
 # Facts cross as one JSON string: building objects through wasm-bindgen costs
 # a boundary call per value.
 serde = { version = "1", features = ["derive"] }

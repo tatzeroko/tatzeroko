@@ -1,22 +1,19 @@
-import { type ApexIndex, platformName } from "../index/apex-index";
-import type { FileResolver } from "../index/infer";
-import type { SoqlAnswer } from "../index/soql";
+import type { ApexEngine, ApexRelations } from "../apex/engine";
 import { propertyOfAttribute } from "../lwc/facts";
 import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
 import type { LinkTarget } from "../metadata/link-target";
-import { labelUsesInApex, type NamedUse, namedModule } from "../metadata/named";
-import { importableMethods, SCHEMA_MODULE } from "../typings/generate";
+import { type NamedUse, namedModule } from "../metadata/named";
+import { SCHEMA_MODULE } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
-import { isApexFile } from "../workspace/scan";
 import {
-	createResolver,
-	labelIsPlatform,
+	apexNameSymbols,
+	labelUse,
 	moduleSymbols,
 	symbolsAt,
-	toSymbol,
 } from "./resolution";
 import {
+	apexSymbol,
 	isDeclaration,
 	keyOf,
 	namedSymbol,
@@ -28,7 +25,6 @@ import type {
 	ReadText,
 	Reference,
 	ReferenceReport,
-	Relation,
 	Span,
 	WorkspaceIndexes,
 } from "./types";
@@ -41,22 +37,16 @@ const NO_PROJECT: SalesforceProject = {
 	problems: [],
 };
 
-/** Answers `SemanticWorkspace.references` for a normalised path. */
+/** Answers `HostWorkspace.references` for a normalised path. */
 export async function referencesAt(
 	indexes: WorkspaceIndexes,
 	file: string,
 	text: string,
 	offset: number,
 	readText: ReadText,
-	soql?: SoqlAnswer,
 ): Promise<ReferenceReport> {
 	const { apex, sobjects } = indexes;
-	// One resolver for an asked Apex file: for its symbols, and again where
-	// the file is searched for uses, so it is lexed once.
-	const asked = isApexFile(file)
-		? createResolver(indexes, file, text)
-		: undefined;
-	const symbols = symbolsAt(indexes, file, text, offset, asked, soql);
+	const symbols = symbolsAt(indexes, file, text, offset);
 	const names = new Set(symbols.map(nameOf));
 	if (symbols.length === 0 || names.size > 1) {
 		return { references: [], undecided: [], complete: false };
@@ -65,7 +55,7 @@ export async function referencesAt(
 	// One kind for all of them: symbolsAt never mixes kinds.
 	const [symbol] = symbols;
 	if (symbol.kind === "named") {
-		return namedReferences(indexes, symbols, file, text, readText, asked);
+		return namedReferences(indexes, symbols, file, text, readText);
 	}
 
 	if (symbol.kind === "api") {
@@ -88,12 +78,20 @@ export async function referencesAt(
 		return { references, undecided, complete: false };
 	}
 
+	// Without an engine nothing in Apex is read, so uses may be missing.
+	if (!apex) {
+		return { references, undecided, complete: false };
+	}
+
 	const targets = new Set(symbols.map(keyOf));
-	const { relations, complete: isFamilyComplete } = relationsOf(apex, symbols);
+	const { relations, platformTypes, isFamilyComplete } = relationsOf(
+		apex,
+		symbols,
+	);
 	// Also incomplete when a file that may hold uses cannot be read.
 	let complete = isFamilyComplete;
 	const name = nameOf(symbol);
-	const platformTypes = outsideTypes(apex, symbols);
+	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
 	for (const candidate of apex.filesMentioning(name)) {
 		const source = candidate === file ? text : await readText(candidate);
 		if (source === undefined) {
@@ -101,41 +99,28 @@ export async function referencesAt(
 			continue;
 		}
 
-		const resolver =
-			candidate === file && asked
-				? asked
-				: createResolver(indexes, candidate, source);
-		for (const { offset: occurrence, token } of resolver.occurrences(name)) {
+		for (const found of apex.occurrences(candidate, source, name, isType)) {
 			const span = {
 				file: candidate,
-				offset: occurrence,
+				offset: found.offset,
 				length: name.length,
 			};
-			const resolved = resolver.resolveToken(token);
-			const uses = resolved.references.flatMap((reference) =>
-				toSymbol(sobjects, reference),
+			const uses = found.names.flatMap((use) =>
+				apexNameSymbols(sobjects, use, candidate),
 			);
-			if (uses.some((use) => isDeclaration(use, candidate, occurrence))) {
+			if (uses.some((use) => isDeclaration(use, candidate, found.offset))) {
 				continue;
 			}
 
 			if (uses.length === 0) {
 				// A call through a platform interface that the class implements.
-				if (
-					resolved.receiver &&
-					platformTypes.has(platformName(resolved.receiver.type))
-				) {
+				if (found.receiver && platformTypes.has(found.receiver)) {
 					references.push({
 						...span,
 						certain: false,
 						relation: "mayDispatch",
 					});
-					continue;
-				}
-				if (
-					resolved.references.length === 0 &&
-					resolver.isUndecided(token, symbol.kind === "type")
-				) {
+				} else if (found.isUndecided) {
 					undecided.push(span);
 				}
 				continue;
@@ -165,7 +150,7 @@ export async function referencesAt(
 	return { references, undecided, complete };
 }
 
-/** Answers `SemanticWorkspace.componentUses` for a normalised path. */
+/** Answers `HostWorkspace.componentUses` for a normalised path. */
 export function componentUses(
 	indexes: WorkspaceIndexes,
 	file: string,
@@ -181,72 +166,38 @@ export function componentUses(
 	];
 }
 
-/** Platform types through which an instance method may be called. */
-function outsideTypes(
-	apex: ApexIndex,
-	symbols: ReadonlyArray<SemanticSymbol>,
-): ReadonlySet<string> {
-	const types = new Set<string>();
-	for (const symbol of symbols) {
-		if (
-			symbol.kind === "member" &&
-			symbol.member.kind === "method" &&
-			!symbol.member.modifiers.includes("static") &&
-			!symbol.member.modifiers.includes("private")
-		) {
-			for (const type of apex.ancestors(symbol.owner).outside) {
-				types.add(type);
-			}
-		}
-	}
-
-	return types;
-}
-
 /**
- * Other declarations whose calls can reach the symbols, or the reverse, by
- * key: a supertype's method may dispatch to the symbol, and a subtype's
- * overrides it. Incomplete when a family reaches outside the workspace.
+ * Other declarations whose calls can reach the Apex members among the
+ * symbols, or the reverse, by key, and platform types they may be called
+ * through. Incomplete when a family reaches outside the workspace.
  */
 function relationsOf(
-	apex: ApexIndex,
+	apex: ApexEngine,
 	symbols: ReadonlyArray<SemanticSymbol>,
 ): {
-	readonly relations: ReadonlyMap<string, Relation>;
-	readonly complete: boolean;
+	readonly relations: ReadonlyMap<
+		string,
+		ApexRelations["related"][number]["relation"]
+	>;
+	readonly platformTypes: ReadonlySet<string>;
+	readonly isFamilyComplete: boolean;
 } {
-	const relations = new Map<string, Relation>();
-	let complete = true;
-	for (const symbol of symbols) {
-		if (symbol.kind !== "member") {
-			continue;
-		}
-
-		const family = apex.overrideFamily(symbol);
-		if (!family.complete) {
-			complete = false;
-		}
-
-		for (const { owner, member } of family.members) {
-			if (member === symbol.member) {
-				continue;
-			}
-
-			const isBelow = apex.isSubtype(owner, symbol.owner) === true;
-			const isAbove = apex.isSubtype(symbol.owner, owner) === true;
-			// Neither: a sibling that shares a base, whose calls never arrive here.
-			if (!isBelow && !isAbove) {
-				continue;
-			}
-
-			relations.set(
-				keyOf({ kind: "member", owner, member }),
-				isAbove ? "mayDispatch" : "override",
-			);
-		}
-	}
-
-	return { relations, complete };
+	const members = symbols.flatMap((symbol) =>
+		symbol.kind === "apex" && symbol.declared.member
+			? [{ file: symbol.declared.file, offset: symbol.declared.offset }]
+			: [],
+	);
+	const { related, platformTypes, isComplete } = apex.relations(members);
+	return {
+		relations: new Map(
+			related.map(({ file, offset, relation }) => [
+				`${file}\0${offset}`,
+				relation,
+			]),
+		),
+		platformTypes: new Set(platformTypes),
+		isFamilyComplete: isComplete,
+	};
 }
 
 /**
@@ -366,32 +317,36 @@ function linkUses(
 					);
 				}
 			}
-		} else if (symbol.kind === "type") {
-			if (symbol.owner.type.outer === undefined) {
-				for (const prefix of prefixes) {
-					addUsesOf(`class:${prefix}${symbol.owner.type.name}`, project);
-				}
+		} else if (symbol.kind === "apex") {
+			const { name, owner, isInner, member } = symbol.declared;
+			if (isInner) {
+				continue;
 			}
-		} else if (symbol.kind === "member") {
-			const { owner, member } = symbol;
-			if (member.kind !== "method" || owner.type.outer !== undefined) {
+			if (!member) {
+				for (const prefix of prefixes) {
+					addUsesOf(`class:${prefix}${name}`, project);
+				}
+				continue;
+			}
+			if (member.kind !== "method" || owner === undefined) {
 				continue;
 			}
 
-			addUsesOf(`method:${owner.type.name}.${member.name}`, project);
-			const hasAnnotation = (pattern: RegExp) =>
-				member.annotations.some(({ name }) => pattern.test(name));
+			addUsesOf(`method:${owner}.${name}`, project);
+			const annotations = new Set(
+				member.annotations.map((annotation) => annotation.toLowerCase()),
+			);
 			// A flow names the class, and a class has one invocable method.
-			if (hasAnnotation(/^invocablemethod$/i)) {
-				addUsesOf(`class:${owner.type.name}`, project, true, (use) =>
+			if (annotations.has("invocablemethod")) {
+				addUsesOf(`class:${owner}`, project, true, (use) =>
 					/\.flow(?:-meta\.xml)?$/.test(use),
 				);
 			}
 
 			// Aura names a method without its class; its bundle's controller decides.
-			if (hasAnnotation(/^auraenabled$/i)) {
-				addUsesOf(`method:*.${member.name}`, project, false, (use) =>
-					isAuraControllerOf(links, use, owner.type.name),
+			if (annotations.has("auraenabled")) {
+				addUsesOf(`method:*.${name}`, project, false, (use) =>
+					isAuraControllerOf(links, use, owner),
 				);
 			}
 		} else if (symbol.kind === "field") {
@@ -446,8 +401,6 @@ async function namedReferences(
 	file: string,
 	text: string,
 	readText: ReadText,
-	/** The asked file's resolver, when it is an Apex file. */
-	asked: FileResolver | undefined,
 ): Promise<ReferenceReport> {
 	const targets = new Set(symbols.map(keyOf));
 	const definitions = symbols.flatMap((symbol) =>
@@ -528,29 +481,23 @@ async function namedReferences(
 
 	const undecided: Span[] = [];
 	let complete = kind === "label" || kind === "channel";
-	if (kind === "label") {
-		const scanned = new Set<string>();
+	if (kind === "label" && !apex) {
+		complete = false;
+	} else if (kind === "label" && apex) {
 		// Files that name the label, and those that may read one by a computed name.
-		for (const candidate of [
+		const candidates = new Set([
 			...apex.filesMentioning(name),
 			...apex.filesMentioning("Label"),
-		]) {
-			if (scanned.has(candidate) || !labelIsPlatform(apex, candidate)) {
-				continue;
-			}
-
-			scanned.add(candidate);
+		]);
+		for (const candidate of candidates) {
 			const source = candidate === file ? text : await readText(candidate);
 			if (source === undefined) {
 				complete = false;
 				continue;
 			}
 
-			const { uses, dynamic } = labelUsesInApex(
-				source,
-				candidate === file ? asked?.tokens : undefined,
-			);
-			for (const use of uses) {
+			const { uses, dynamic } = apex.labelUses(candidate, source);
+			for (const use of uses.map(labelUse)) {
 				if (
 					use.name.toLowerCase() === name.toLowerCase() &&
 					isTargetUse(use, candidate)
@@ -599,7 +546,7 @@ function lwcUses(
 		);
 	}
 
-	if (symbol.kind === "member" && symbol.member.kind === "method") {
+	if (symbol.kind === "apex" && symbol.declared.member?.kind === "method") {
 		const keys = new Set(symbols.map(keyOf));
 		// Lower-case modules of the methods, by the project that imports them.
 		const modulesByProject = new Map<SalesforceProject, Set<string>>();
@@ -607,10 +554,8 @@ function lwcUses(
 			modulesByProject.set(
 				project,
 				new Set(
-					importableMethods(model, apex, project)
-						.filter(({ indexed: owner, method: member }) =>
-							keys.has(keyOf({ kind: "member", owner, member })),
-						)
+					(apex?.importableMethods(project.root) ?? [])
+						.filter(({ declared }) => keys.has(keyOf(apexSymbol(declared))))
 						.map(({ module }) => module.toLowerCase()),
 				),
 			);

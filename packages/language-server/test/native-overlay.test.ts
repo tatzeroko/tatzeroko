@@ -5,11 +5,11 @@ import {
 	generateTypings,
 	normalizePath,
 	parseProject,
-	SemanticWorkspace,
 	WorkspaceModel,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNativeOverlay, type NativeOverlay } from "../src/native-overlay";
+import { createWorkspace } from "./apex";
 
 const typescript = path.dirname(
 	require.resolve("typescript-native/package.json"),
@@ -39,7 +39,7 @@ describe("NativeOverlay", () => {
 		return at(file);
 	};
 	const typings = (apex: string) => {
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		const manifest = '{"packageDirectories":[{"path":"app"}]}';
 		ws.setModel(
 			new WorkspaceModel([parseProject(at("sfdx-project.json"), manifest)]),
@@ -47,7 +47,7 @@ describe("NativeOverlay", () => {
 		ws.update(at("app/Ctl.cls"), apex);
 		return ws.model.projects.map((project) =>
 			generateTypings(
-				{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+				{ model: ws.model, apex: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
 				project,
 			),
 		);

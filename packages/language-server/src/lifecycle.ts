@@ -1,5 +1,4 @@
 import { normalizePath } from "@tatzeroko/core";
-import type { ComputeRuntime } from "@tatzeroko/native";
 import {
 	DidChangeWatchedFilesNotification,
 	FileChangeType,
@@ -10,19 +9,14 @@ import {
 	WatchKind,
 } from "vscode-languageserver/node";
 import {
-	APEX_FACTS_BACKEND_KINDS,
-	type ApexFactsBackendKind,
-	DEFAULT_APEX_FACTS_BACKEND,
-	loadApexFactsBackend,
-} from "./apex-facts-backend";
+	APEX_BACKEND_KINDS,
+	DEFAULT_APEX_BACKEND,
+	loadApexBackend,
+} from "./apex-backend";
 import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
 import type { FeatureMode } from "./routing";
-import {
-	loadRustSemanticBackend,
-	type RustSemanticBackendKind,
-} from "./rust-semantic-backend";
 import { createWorkspaceService } from "./workspace";
 
 /** Files whose changes on disk the workspace service follows. */
@@ -144,23 +138,14 @@ const decorateInitialize = ({
 
 		const roots = workspaceRoots(params, options);
 		state.salesforceRoot = roots[0] && normalizePath(roots[0]);
-		let rustSemantic = options.rustSemanticBackend
-			? loadRustSemanticBackend(
-					options.rustSemanticBackend,
-					options.nativeArtifacts,
-				)
-			: undefined;
-		let rustSemanticRuntime: ComputeRuntime | undefined;
-		if (rustSemantic && !rustSemantic.failure && rustSemantic.createRuntime) {
-			try {
-				rustSemanticRuntime = rustSemantic.createRuntime();
-			} catch (error) {
-				const reason = error instanceof Error ? error.message : String(error);
-				rustSemantic = {
-					...rustSemantic,
-					failure: `cannot create Rust compute runtime: ${reason}`,
-				};
-			}
+		const apex = loadApexBackend(
+			options.apexBackend ?? DEFAULT_APEX_BACKEND,
+			options.nativeArtifacts,
+		);
+		if ("failure" in apex) {
+			connection.console.error(
+				`[tatzeroko] Apex is not answered: the ${apex.name} build of its engine ${apex.failure}`,
+			);
 		}
 		state.service = createWorkspaceService({
 			roots,
@@ -171,18 +156,7 @@ const decorateInitialize = ({
 			log: (message) => connection.console.error(message),
 			onState: (indexState) =>
 				void connection.sendNotification("tatzeroko/state", indexState),
-			apexFacts: loadApexFactsBackend(
-				options.apexFactsBackend ?? DEFAULT_APEX_FACTS_BACKEND,
-				options.nativeArtifacts,
-				undefined,
-				rustSemanticRuntime,
-			),
-			...(rustSemantic
-				? {
-						rustSemantic,
-						rustSemanticRuntime,
-					}
-				: {}),
+			apex,
 		});
 
 		if (options.nativeTypeScript) {
@@ -348,12 +322,8 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
 		crossProjectApex: options.crossProjectApex === true,
-		apexFactsBackend: APEX_FACTS_BACKEND_KINDS.find(
-			(kind): kind is ApexFactsBackendKind => kind === options.apexFactsBackend,
-		),
-		rustSemanticBackend: ["native", "wasm"].find(
-			(kind): kind is RustSemanticBackendKind =>
-				kind === options.rustSemanticBackend,
+		apexBackend: APEX_BACKEND_KINDS.find(
+			(kind) => kind === options.apexBackend,
 		),
 		...readFeatureSettings(options),
 	};

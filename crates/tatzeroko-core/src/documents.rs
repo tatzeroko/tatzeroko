@@ -24,9 +24,8 @@ use std::fmt;
 use rustc_hash::FxBuildHasher;
 
 use crate::facts::{self, Facts, Member, Type};
-use crate::positions::{self, CompletionSyntax, PositionSyntax};
 use crate::syntax::Document;
-use crate::syntax::incremental::{self, Reparse, SyntaxDelta};
+use crate::syntax::incremental::{self, Reparse};
 use crate::syntax::kinds::SyntaxKind::{
     self, CLASS_DECL, CONSTRUCTOR_DECL, DECLARATOR, ENUM_DECL, FIELD_DECL, IDENT, INTERFACE_DECL,
     METHOD_DECL, PROPERTY_DECL, TRIGGER_DECL,
@@ -92,8 +91,6 @@ pub struct Changed {
     /// Edits whose tree differed from a fresh parse, when verifying; the fresh
     /// tree replaced it.
     pub mismatches: u32,
-    /// Exact provenance when this notification contained one valid range edit.
-    pub syntax_delta: Option<SyntaxDelta>,
 }
 
 /// A declaration around an offset, as [`Documents::enclosing`] lists them.
@@ -264,60 +261,10 @@ impl Documents {
         Some(found)
     }
 
-    /// What completion and signature help need to know at a UTF-16 offset of
-    /// a document, with every range in UTF-16: `None` unless the document is
-    /// open at exactly `version`, or past its end.
+    /// The document with its syntax tree, when it is open.
     #[must_use]
-    pub fn position_syntax(&self, name: &str, version: i32, offset: u32) -> Option<PositionSyntax> {
-        let open = self.open.get(name)?;
-        let doc = &open.doc;
-        if open.version != version || offset > doc.utf16.len_utf16() {
-            return None;
-        }
-        let mut syntax = positions::position_syntax(doc, doc.utf16.to_byte(offset));
-        let utf16 =
-            |(start, end): positions::Range| (doc.utf16.to_utf16(start), doc.utf16.to_utf16(end));
-        match &mut syntax.completion {
-            CompletionSyntax::Member { receiver } => *receiver = utf16(*receiver),
-            CompletionSyntax::SoqlField {
-                object,
-                relationship_of,
-                ..
-            } => {
-                *object = object.map(utf16);
-                *relationship_of = relationship_of.map(utf16);
-            }
-            CompletionSyntax::SoqlObject { outer_object, .. } => {
-                *outer_object = outer_object.map(utf16);
-            }
-            CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
-        }
-        if let Some(call) = &mut syntax.call {
-            call.name = utf16(call.name);
-            call.type_range = call.type_range.map(utf16);
-            call.open = doc.utf16.to_utf16(call.open);
-        }
-        Some(syntax)
-    }
-
-    /// What a name at a UTF-16 offset stands for in SOQL, or `None` unless
-    /// the document is open at exactly `version` and the offset lies in an
-    /// inline query. The caller knows the version it asked for, so `None`
-    /// then means only "not in a query", as core's `soqlAt` answers
-    /// `undefined`.
-    #[must_use]
-    pub fn soql_place(
-        &self,
-        name: &str,
-        version: i32,
-        offset: u32,
-    ) -> Option<positions::soql::SoqlPlace> {
-        let open = self.open.get(name)?;
-        let doc = &open.doc;
-        if open.version != version || offset > doc.utf16.len_utf16() {
-            return None;
-        }
-        positions::soql::soql_place(doc, doc.utf16.to_byte(offset))
+    pub fn document(&self, name: &str) -> Option<&Document> {
+        self.open.get(name).map(|open| &open.doc)
     }
 
     /// How many documents are open.
@@ -359,11 +306,7 @@ fn apply(
         }
         let start = byte_offset(&open.doc, from)?;
         let end = byte_offset(&open.doc, to)?;
-        let (how, delta) = incremental::edit_with_delta(&mut open.doc, start, end, change.text);
-        if changes.len() == 1 && !delta.full_reparse {
-            outcome.syntax_delta = Some(delta);
-        }
-        match how {
+        match incremental::edit(&mut open.doc, start, end, change.text) {
             Reparse::Block { .. } => outcome.block_reparses += 1,
             Reparse::Full => outcome.full_reparses += 1,
         }
@@ -372,7 +315,6 @@ fn apply(
             let fresh = parse_tree(&open.doc.text);
             if !same_tree(&open.doc.tree, &fresh) {
                 outcome.mismatches += 1;
-                outcome.syntax_delta = None;
                 open.doc.tree = fresh;
             }
         }
