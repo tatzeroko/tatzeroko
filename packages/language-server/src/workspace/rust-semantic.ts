@@ -242,6 +242,81 @@ export const updateRustMetadata = (
 	state.indexingMetrics.rustMetadataMs += elapsed;
 };
 
+/** Feeds source metadata already parsed by the host into Rust's global index. */
+export const updateRustSourceMetadata = (
+	state: WorkspaceState,
+	hostWorkspace = state.workspace,
+): void => {
+	const rustWorkspace = state.rustSemantic?.workspace;
+	if (!rustWorkspace) {
+		return;
+	}
+	const sourceObjects = new Map<
+		string,
+		{
+			fromFile: string;
+			object: NonNullable<
+				ReturnType<WorkspaceState["workspace"]["sobjects"]["object"]>
+			>;
+		}
+	>();
+	for (const file of hostWorkspace.sobjects.paths()) {
+		const match = /\/objects\/([^/]+)\//.exec(normalizePath(file));
+		if (!match) {
+			continue;
+		}
+		const object = hostWorkspace.sobjects.object(match[1], file);
+		if (!object) {
+			continue;
+		}
+		sourceObjects.set(match[1].toLowerCase(), { fromFile: file, object });
+	}
+	for (const { fromFile, object } of sourceObjects.values()) {
+		const childRelationships = hostWorkspace.sobjects
+			.childRelationshipNames(object.name, fromFile)
+			.flatMap((name) => {
+				const child = hostWorkspace.sobjects.childRelationship(
+					object.name,
+					name,
+					fromFile,
+				);
+				return child
+					? [
+							{
+								name,
+								childObject: child.object,
+								field: child.field.name,
+								file: child.field.file,
+								offset: child.field.offset,
+							},
+						]
+					: [];
+			});
+		rustWorkspace.updateMetadataObject({
+			name: object.name,
+			...(object.file ? { file: object.file } : {}),
+			...(object.declaration ? { offset: object.declaration.offset } : {}),
+			fields: [...object.fields.values()].flatMap((field) => {
+				const referenceTo = field.referenceTo ? [field.referenceTo] : [];
+				const base = {
+					name: field.name,
+					...(field.type ? { metadataType: field.type } : {}),
+					...(field.apexType ? { apexType: field.apexType } : {}),
+					referenceTo,
+					file: field.file,
+					offset: field.offset,
+				};
+				const parentName =
+					field.referenceTo && field.name.endsWith("__c")
+						? field.name.slice(0, -3) + "__r"
+						: undefined;
+				return parentName ? [base, { ...base, name: parentName }] : [base];
+			}),
+			...(childRelationships.length > 0 ? { childRelationships } : {}),
+		});
+	}
+};
+
 export const removeRustMetadata = (
 	state: WorkspaceState,
 	projectRoot: string,

@@ -799,10 +799,22 @@ impl WorkspaceIndex {
     pub fn update_metadata_object(&mut self, object: MetadataObject) -> Vec<BodyKey> {
         self.prepare_name_dependencies();
         let object_name = object.name.clone();
-        let previous = self.metadata.update(object);
+        let previous = self.metadata.update(object.clone());
         let current = self.metadata.object(&object_name);
         let mut invalidated = HashSet::new();
         for changed in previous.iter().chain(current) {
+            self.invalidate_metadata_names(changed, &mut invalidated, None);
+        }
+        let mut snapshot_changes = Vec::new();
+        for snapshot in self.metadata_snapshots.values_mut() {
+            if let Some(previous) = snapshot.index.merge_object(&object) {
+                snapshot_changes.push(previous);
+                if let Some(current) = snapshot.index.object(&object_name) {
+                    snapshot_changes.push(current.clone());
+                }
+            }
+        }
+        for changed in &snapshot_changes {
             self.invalidate_metadata_names(changed, &mut invalidated, None);
         }
         let mut keys: Vec<_> = invalidated.into_iter().collect();
@@ -821,6 +833,11 @@ impl WorkspaceIndex {
         let root = normalize_path(project_root);
         let next = snapshot.into_state();
         let previous = self.metadata_snapshots.insert(root.clone(), next);
+        if let Some(snapshot) = self.metadata_snapshots.get_mut(&root) {
+            for object in self.metadata.objects() {
+                snapshot.index.merge_object(object);
+            }
+        }
         let mut invalidated = HashSet::new();
         for index in previous.iter().chain(self.metadata_snapshots.get(&root)) {
             for object in index.index.objects() {
@@ -1537,18 +1554,40 @@ impl WorkspaceIndex {
             if let Some((body, question)) = body_target {
                 (Some(body), Some(question), None)
             } else {
-                let declaration = self.definition_at(&file, offset)?;
-                let type_key = self.files.iter().find_map(|(candidate_file, candidate)| {
-                    candidate
-                        .declaration_positions
-                        .types
-                        .iter()
-                        .find_map(|(key, candidate_offset)| {
-                            (*candidate_offset == declaration.offset
-                                && normalize_path(candidate_file) == declaration.file)
-                                .then(|| key.clone())
+                let type_key = self
+                    .files
+                    .get(&file)
+                    .and_then(|candidate| {
+                        candidate
+                            .declaration_positions
+                            .types
+                            .iter()
+                            .find_map(|(key, candidate_offset)| {
+                                (*candidate_offset <= offset
+                                    && offset
+                                        <= candidate_offset
+                                            .saturating_add(
+                                                key.qualified_name
+                                                    .last()
+                                                    .map_or(0, |name| name.len() as u32),
+                                            ))
+                                    .then(|| key.clone())
+                            })
+                    })
+                    .or_else(|| {
+                        let declaration = self.definition_at(&file, offset)?;
+                        self.files.iter().find_map(|(candidate_file, candidate)| {
+                            candidate
+                                .declaration_positions
+                                .types
+                                .iter()
+                                .find_map(|(key, candidate_offset)| {
+                                    (*candidate_offset == declaration.offset
+                                        && normalize_path(candidate_file) == declaration.file)
+                                        .then(|| key.clone())
+                                })
                         })
-                })?;
+                    })?;
                 (None, None, Some(type_key))
             };
         let target_name = if let Some(body) = &target_body {
@@ -1575,7 +1614,20 @@ impl WorkspaceIndex {
             .zip(target_question)
             .filter(|_| target_local.is_none())
             .map(|(body, question)| self.resolve_body_name(body, question));
-        let declaration = self.definition_at(&file, offset)?;
+        let declaration = if let Some(target) = &declaration_target {
+            let declaration_offset = self
+                .files
+                .get(&target.file)?
+                .declaration_positions
+                .types
+                .get(target)?;
+            DefinitionLocation {
+                file: target.file.clone(),
+                offset: *declaration_offset,
+            }
+        } else {
+            self.definition_at(&file, offset)?
+        };
         let mut references = Vec::new();
 
         for (candidate_file, candidate_state) in &self.files {

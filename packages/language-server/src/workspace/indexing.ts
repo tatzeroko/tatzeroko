@@ -13,6 +13,7 @@ import {
 	rustLayout,
 	updateRustFiles,
 	updateRustMetadata,
+	updateRustSourceMetadata,
 } from "./rust-semantic";
 import { enqueue, schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
@@ -281,6 +282,7 @@ export const updateFiles = (
 		}
 		const hostStarted = performance.now();
 		workspace.updateAllNonApex(files);
+		updateRustSourceMetadata(context.state, workspace);
 		context.state.indexingMetrics.typeScriptIndexMs +=
 			performance.now() - hostStarted;
 		return;
@@ -305,6 +307,7 @@ export const updateFiles = (
 		try {
 			const typeScriptStarted = performance.now();
 			workspace.updateAll(files, backend.extract);
+			updateRustSourceMetadata(context.state, workspace);
 			context.state.indexingMetrics.typeScriptIndexMs +=
 				performance.now() - typeScriptStarted;
 			return;
@@ -317,6 +320,7 @@ export const updateFiles = (
 	for (const [file, text] of files) {
 		workspace.update(file, text);
 	}
+	updateRustSourceMetadata(context.state, workspace);
 	context.state.indexingMetrics.typeScriptIndexMs +=
 		performance.now() - typeScriptStarted;
 };

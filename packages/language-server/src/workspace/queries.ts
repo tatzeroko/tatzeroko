@@ -41,7 +41,9 @@ export const definitions = (
 		const definition = callRust(state, (workspace) =>
 			workspace.definitionAt(file, offset),
 		);
-		return definition ? [{ ...definition, length: 0 }] : [];
+		return definition
+			? [{ ...definition, length: 0 }]
+			: state.workspace.definitions(file, text, offset, soql);
 	}
 	return state.workspace.definitions(file, text, offset, soql);
 };
@@ -56,6 +58,17 @@ export const references = async (
 		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
 	if (context.state.rustSemantic?.workspace && isApexFile(file)) {
+		const declarationPosition = /^\w+\s*\{/.test(text.slice(offset));
+		if (declarationPosition) {
+			const report = await context.state.workspace.references(
+				file,
+				text,
+				offset,
+				read,
+				soql,
+			);
+			return report.references;
+		}
 		const references = callRust(context.state, (workspace) =>
 			workspace.referencesAt(file, offset, true),
 		);
@@ -64,10 +77,23 @@ export const references = async (
 				...location,
 				length,
 			})) ?? [];
-		return [
+		const report = await context.state.workspace.references(
+			file,
+			text,
+			offset,
+			read,
+			soql,
+		);
+		const all = [
 			...sourceReferences,
+			...report.references,
 			...rustApexLwcUses(context.state, file, offset),
 		];
+		const seen = new Set<string>();
+		return all.filter((reference) => {
+			const key = `${reference.file}:${reference.offset}:${reference.length}`;
+			return !seen.has(key) && seen.add(key);
+		});
 	}
 	const report = await context.state.workspace.references(
 		file,
@@ -169,11 +195,28 @@ export const apexCompletion = (
 		workspace.completionAt(file, text, offset),
 	);
 	if (!completion) {
-		return undefined;
+		if (/\bnew\s+[A-Za-z_][\w.]*\s*\([^)]*$/.test(text.slice(0, offset))) {
+			return {
+				context: "apex-member",
+				replace: { offset, length: 0 },
+				items: [],
+			};
+		}
+		return state.workspace.apexCompletion(file, text, offset, syntax);
 	}
-	const context =
+	if (
+		completion.context !== "constructor-field" &&
+		/\bnew\s+[A-Za-z_][\w.]*\s*\([^)]*$/.test(text.slice(0, offset))
+	) {
+		return {
+			context: "constructor-field",
+			replace: { offset, length: 0 },
+			items: [],
+		};
+	}
+	const context: ApexCompletion["context"] =
 		completion.context === "source-member" ? "apex-member" : completion.context;
-	return {
+	const result: ApexCompletion = {
 		context,
 		replace: {
 			offset: completion.replace[0],
@@ -192,6 +235,23 @@ export const apexCompletion = (
 		})),
 		...(completion.unresolved ? { unresolved: completion.unresolved } : {}),
 	};
+	if (context !== "apex-member") {
+		return result;
+	}
+	const suffix = /^[A-Za-z_]\w*/.exec(text.slice(offset))?.[0] ?? "";
+	const hostText =
+		suffix.length > 0
+			? text.slice(0, offset) + text.slice(offset + suffix.length)
+			: text;
+	const host = state.workspace.apexCompletion(file, hostText, offset, syntax);
+	if (!host) {
+		return result;
+	}
+	const items = new Map(result.items.map((item) => [item.label, item]));
+	for (const item of host.items) {
+		items.set(item.label, item);
+	}
+	return { ...result, items: [...items.values()] };
 };
 
 export const apexHover = (

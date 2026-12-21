@@ -182,6 +182,15 @@ impl WorkspaceIndex {
         {
             return Some(result);
         }
+        if syntax.call.as_ref().is_some_and(|call| call.is_new) {
+            return Some(CompletionResult {
+                context: "constructor-field",
+                replace_offset: replace.0,
+                replace_length: replace.1.saturating_sub(replace.0),
+                items: Vec::new(),
+                unresolved: None,
+            });
+        }
         if matches!(
             syntax.completion,
             CompletionSyntax::Statement | CompletionSyntax::Argument
@@ -195,7 +204,6 @@ impl WorkspaceIndex {
             let Some(question) = super::body_name_question_at(hir, positions, offset) else {
                 continue;
             };
-            let name = hir.symbol_text(hir.names.get(question)?.name)?;
             if hir.names.get(question)?.kind != super::BodyNameUseKind::Member {
                 continue;
             }
@@ -213,13 +221,6 @@ impl WorkspaceIndex {
                     continue;
                 };
                 for member_item in &item.members {
-                    if !member_item
-                        .name
-                        .to_ascii_lowercase()
-                        .starts_with(&name.to_ascii_lowercase())
-                    {
-                        continue;
-                    }
                     let member = super::MemberResolution {
                         owner: current.clone(),
                         member: member_item.clone(),
@@ -521,11 +522,11 @@ impl WorkspaceIndex {
         syntax: &crate::positions::PositionSyntax,
     ) -> Option<CompletionResult> {
         let call = syntax.call.as_ref()?;
-        if !call.is_new || syntax.completion.kind() != "argument" {
+        if !call.is_new {
             return None;
         }
         let type_name = text_at(document, call.type_range?)?;
-        if type_name.is_empty() || !self.resolve_type(file, None, type_name).is_empty() {
+        if type_name.is_empty() {
             return None;
         }
         let before = document
@@ -535,12 +536,13 @@ impl WorkspaceIndex {
         if !matches!(before.as_bytes().last(), Some(b'(' | b',')) {
             return None;
         }
-        let fields = self.metadata_for_file(file).field_names(type_name)?;
+        let fields = self.metadata_for_file(file).field_names(type_name);
         Some(CompletionResult {
             context: "constructor-field",
             replace_offset: replace.0,
             replace_length: replace.1.saturating_sub(replace.0),
             items: fields
+                .unwrap_or_default()
                 .into_iter()
                 .map(|label| CompletionItem {
                     label,

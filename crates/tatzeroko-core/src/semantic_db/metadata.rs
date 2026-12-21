@@ -114,6 +114,38 @@ pub(super) struct MetadataSnapshotState {
 }
 
 impl MetadataIndex {
+    pub(super) fn merge_object(&mut self, object: &MetadataObject) -> Option<MetadataObject> {
+        let key = object.name.to_ascii_lowercase();
+        if !self.objects.contains_key(&key) {
+            self.update(object.clone());
+            return None;
+        }
+        let current = self.objects.get_mut(&key)?;
+        let previous = current.clone();
+        for field in &object.fields {
+            if !current
+                .fields
+                .iter()
+                .any(|candidate| candidate.name.eq_ignore_ascii_case(&field.name))
+            {
+                current.fields.push(field.clone());
+            }
+        }
+        for relationship in &object.child_relationships {
+            if !current.child_relationships.iter().any(|candidate| {
+                candidate.name.eq_ignore_ascii_case(&relationship.name)
+            }) {
+                current.child_relationships.push(relationship.clone());
+            }
+        }
+        let mut field_index = HashMap::with_capacity(current.fields.len());
+        for (index, field) in current.fields.iter().enumerate() {
+            field_index.insert(field.name.to_ascii_lowercase(), index);
+        }
+        self.fields.insert(key, field_index);
+        Some(previous)
+    }
+
     pub(super) fn objects(&self) -> impl Iterator<Item = &MetadataObject> {
         self.objects.values()
     }

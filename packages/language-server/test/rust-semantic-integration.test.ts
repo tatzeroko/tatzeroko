@@ -160,6 +160,37 @@ describe.each<RustSemanticBackendKind>([
 		]);
 	});
 
+	it("projects source SObject metadata into Rust completion", async () => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-soql-"));
+		write("sfdx-project.json", '{"packageDirectories":[{"path":"src"}]}');
+		write(
+			"src/objects/Probe__c/Probe__c.object-meta.xml",
+			"<CustomObject><fullName>Probe__c</fullName><label>Probe</label></CustomObject>",
+		);
+		write(
+			"src/objects/Probe__c/fields/Score__c.field-meta.xml",
+			"<CustomField><fullName>Score__c</fullName><type>Number</type><label>Score</label></CustomField>",
+		);
+		write(
+			"src/classes/Query.cls",
+			"class Query { void run() { [SELECT  FROM ]; } }",
+		);
+		service = createWorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+			rustSemantic: loadRustSemanticBackend(kind, ARTIFACTS),
+		});
+		await service.initialize();
+		const file = at("src/classes/Query.cls");
+		const text = fs.readFileSync(file, "utf8");
+		const result = service.apexCompletion(
+			file,
+			text,
+			text.indexOf("FROM") + "FROM ".length,
+		);
+		expect(result?.items.map(({ label }) => label)).toContain("Probe__c");
+	});
+
 	it("uses the Rust declaration projection while preserving emitted typings", async () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-typing-"));
 		write(
