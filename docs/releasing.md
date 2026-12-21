@@ -9,15 +9,16 @@ environment (step 3), and the extension for a tag (step 4).
 |---|---|---|
 | `ci.yml` | every pull request, every commit on `main` | lint, build, typecheck, unit tests, packed npm packages, also installed and run on the oldest and newest Node of the major version their `engines` allows; accuracy on pinned public projects (`scripts/accuracy.mjs`); the VSIX built by `scripts/package-vsix.mjs`, installed into a throwaway VS Code and tested (`default` suite, Linux), also on the oldest VS Code its `engines` allows (not a required check); beside Salesforce's extensions and TypeScript 7 at pinned versions (`salesforce-native`, Linux, not a required check) |
 | `vsix-targets.yml` | pull requests that touch the Rust builds, the extension or packaging; by hand | builds each Node-API addon on its own platform (glibc ones in a manylinux_2_28 container, checked to need glibc 2.28 at most; musl ones in Alpine), packages every per-platform VSIX and the universal one, installs each desktop VSIX into a throwaway VS Code on a matching runner (`rust-native`), the universal one on Linux (`rust-fallback`: native falls back to its WebAssembly build; `rust-wasm`), and tests the binaries inside each VSIX under plain Node, Alpine's in Alpine. Publishes nothing |
-| `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`); with both (`salesforce-native`) on Linux, macOS and Windows at pinned versions, and on Linux at their current releases |
+| `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`) at its pinned version and at its current release; with both (`salesforce-native`) on Linux, macOS and Windows at pinned versions, and on Linux at their current releases |
 | `release.yml` | every commit on `main`; after CI on every commit on `main`; by hand on `main` to retry | opens or updates the Changesets version pull request while changesets are pending. After CI has passed the jobs a release needs on the tip of `main` (`scripts/release-gate.mjs`), it packs the versions of `@tatzeroko/language-server` and `@tatzeroko/typescript-plugin` that npm does not have yet, tests those tarballs on Linux, macOS and Windows and on the oldest supported Node, and waits for approval of the `npm` environment. Once approved, it publishes the same files (checked by SHA-256) and creates each version's tag and GitHub release |
 | `release.extensions.yml` | a tag `extension-X.Y.Z` on `main`; by hand for a dry run | builds a VSIX for each of eight platforms, with its Node-API addon, and a universal one, once (`vsix-targets.yml`); installs and tests each where it runs; publishes the same nine files, checked against the `SHA256SUMS` written when they were packaged, to the Marketplace (the platforms' first, then the universal one) and attaches them and their build records to the GitHub release |
 
 ## Steps
 
-1. Run **Verify** on `main` (Actions → Verify → Run workflow). A failure in `coexistence`, `native` or the
-   `salesforce-native` run with current releases may come from a new release of Salesforce's extensions or of
-   TypeScript 7; look before releasing. When the current releases pass, consider moving the pins in
+1. Run **Verify** on `main` (Actions → Verify → Run workflow). A failure in `coexistence`, or in the
+   `native` or `salesforce-native` run with current releases (`latest` in the job's name), may come from a new release
+   of Salesforce's extensions or of TypeScript 7; look before releasing. The pinned runs of `native` and
+   `salesforce-native` install the same releases every time. When the current releases pass, consider moving the pins in
    `packages/tatzeroko-vscode/scripts/vscode-test.mjs` up to them.
 2. Compare core's answers with the previous release (`pnpm baseline:compare --base
    @tatzeroko/language-server@<previous version>`, see

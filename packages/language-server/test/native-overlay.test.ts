@@ -11,9 +11,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNativeOverlay, type NativeOverlay } from "../src/native-overlay";
 import { createWorkspace } from "./apex";
 
-const typescript = path.dirname(
-	require.resolve("typescript-native/package.json"),
-);
+// TATZEROKO_NATIVE_TYPESCRIPT runs the suite against another TypeScript 7
+// package, such as the one inside a newer TypeScript 7 extension.
+const typescript =
+	process.env.TATZEROKO_NATIVE_TYPESCRIPT ??
+	path.dirname(require.resolve("typescript-native/package.json"));
 
 const APEX = `public class Ctl {
 	public class Row { @AuraEnabled public String name; @AuraEnabled public List<Row> kids; }

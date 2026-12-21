@@ -68,7 +68,9 @@ const SUITES = {
 	// The same setting where the extension has no addon: the universal VSIX,
 	// or a build without one. The server reports it and runs WebAssembly.
 	"rust-fallback": [],
-	native: ["TypeScriptTeam.native-preview"],
+	// Pinned like `salesforce-native`: TZ_EXTENSIONS=latest shows what a new
+	// release of TypeScript 7 breaks.
+	native: [`TypeScriptTeam.native-preview@${NATIVE_PREVIEW_VERSION}`],
 	coexistence: [
 		"salesforce.salesforcedx-vscode-core",
 		"salesforce.salesforcedx-vscode-apex",

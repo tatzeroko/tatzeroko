@@ -279,9 +279,15 @@ release the server refuses is freed by closing the session once the query has
 answered.
 
 **O13. A session needs a compatible preview API.** `createNativeApi()`
-(`native-overlay/native-api.ts`) uses `dist/api/async/api.js` only when it
-exists, exposes `updateSnapshot` as a function and does not expose
-`createSnapshot`; otherwise the overlay answers nothing.
+(`native-overlay/native-api.ts`) reads the package's version and uses
+`dist/api/async/api.js` only for the versions it was written against. 7.0.x
+releases are used as they are. 7.1.x releases go through an adapter: every
+file system callback is decided (the server's own disk named with
+`serverFS.useOS`, nothing ever written), the first snapshot is created and
+later ones derive from it, `fileChanges` is sent as `fileNotifications`, and
+`ensurePrograms` is set, without which 7.1 answers from the text before the
+change. Any other version, previews of 7.1 included, answers nothing: a later
+API can ignore what it no longer knows, so its shape alone is not trusted.
 
 ## Not covered
 

@@ -254,12 +254,13 @@ commits, with more coming close to the limit.
   Apex engine, after `build:rust`); `rust-wasm` (the WebAssembly
   engine chosen); `rust-fallback` (native chosen in a universal VSIX, which has
   no addon, so WebAssembly is used; only with `--vsix`); `coexistence` (Salesforce's Apex and
-  LWC extensions); `native` (TypeScript 7); `salesforce-native` (both, as
-  users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their
-  current releases); `salesforce-disabled` (Salesforce's Apex extension
+  LWC extensions); `native` (TypeScript 7 at a pinned version);
+  `salesforce-native` (both, as users run them, at pinned versions);
+  `salesforce-disabled` (Salesforce's Apex extension
   installed and disabled at launch); `salesforce-coverage`, a measurement run
   only by name, of what Salesforce's pinned Apex server completes and
-  signs. `--vsix` runs a suite against an installed VSIX.
+  signs. `TZ_EXTENSIONS=latest` runs a pinned suite with the extensions'
+  current releases instead. `--vsix` runs a suite against an installed VSIX.
 - CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
   tests, packed npm packages (also on the oldest Node they support), accuracy
   on pinned public projects, and the VSIX tested installed with `default` on
@@ -268,8 +269,9 @@ commits, with more coming close to the limit.
   and Windows (macOS by dispatch, decision 10) and `rust-wasm` on Linux. `vsix-targets.yml`, on pull requests that touch the Rust builds or
   the extension: every per-platform VSIX built, installed and tested where it
   runs. `verify.yml`, by hand before a release: four systems,
-  `default` on macOS and Windows, `coexistence`, `native`, `salesforce-native`
-  on three systems and with current releases. See
+  `default` on macOS and Windows, `coexistence`, `native` pinned and with the
+  current TypeScript 7, `salesforce-native` pinned on three systems and with
+  current releases. See
   [releasing](releasing.md).
 - Accuracy on public projects: `scripts/accuracy.mjs`, run by CI on every pull
   request; its floors may only be tightened. The
