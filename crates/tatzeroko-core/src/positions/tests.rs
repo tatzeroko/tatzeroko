@@ -185,6 +185,49 @@ fn outside_bodies_there_is_nothing_to_complete() {
     );
 }
 
+/// The completion at `|` in a whole file.
+fn completion_in_file(marked: &str) -> CompletionSyntax {
+    let offset = u32::try_from(marked.find('|').expect("a cursor")).expect("a short text");
+    position_syntax(&Document::open(marked.replacen('|', "", 1)), offset).completion
+}
+
+#[test]
+fn statements_of_anonymous_apex_are_a_body() {
+    for text in [
+        "Integer a = |1;",
+        "Integer a = 1;\nb|",
+        "for (Account a : all) { b| }",
+        "void m() {}\nb|",
+    ] {
+        assert_eq!(
+            completion_in_file(text),
+            CompletionSyntax::Statement,
+            "{text}"
+        );
+    }
+    assert!(matches!(
+        completion_in_file("a.b.|"),
+        CompletionSyntax::Member { .. }
+    ));
+    assert!(matches!(
+        completion_in_file("List<Account> a = [SELECT Na| FROM Account];"),
+        CompletionSyntax::SoqlField { .. }
+    ));
+}
+
+#[test]
+fn a_file_with_a_type_or_only_its_first_word_has_no_anonymous_statements() {
+    for text in [
+        "// a new file\ncla|",
+        "class C {} b|",
+        "class C { void m() {} } }\nb = c|;",
+        "trigger T on Account (before insert) {} b|",
+        "public static Integer m(Integer |a) ;",
+    ] {
+        assert_eq!(completion_in_file(text), CompletionSyntax::None, "{text}");
+    }
+}
+
 #[test]
 fn a_trigger_body_is_a_body() {
     let doc = Document::open("trigger T on Account (before insert) { x }".to_owned());

@@ -91,9 +91,9 @@ How they work together:
   while it answers a question, and keeps nothing afterwards.
 - **Nothing resolved is kept.** The engine stores each file's declarations and
   the names it mentions, and resolves a question's names when asked. An edit
-  therefore invalidates nothing beyond its own file. Each update reports the
-  types whose declarations changed, so that an edit inside a body publishes no
-  declarations.
+  therefore invalidates nothing beyond its own file. Whether an edit publishes
+  declarations is decided by the document store, which reports whether the
+  edit reached anything outside a body.
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`).
 - **Open editors** are sent as UTF-16 edits. The server's `TextDocuments` reads

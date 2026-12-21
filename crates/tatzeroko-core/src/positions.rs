@@ -8,10 +8,10 @@
 
 use crate::syntax::Document;
 use crate::syntax::kinds::SyntaxKind::{
-    self, ACCESSOR, ARG_LIST, BIND, BLOCK, BLOCK_COMMENT, CALL_EXPR, COMMA, CONSTRUCTOR_DECL,
-    DECLARATOR, EOF, EQ, FIELD_DECL, FIELD_EXPR, IDENT, INITIALIZER, L_PAREN, LINE_COMMENT,
-    METHOD_DECL, NEW_EXPR, NUMBER, PARAM_LIST, R_BRACE, R_BRACK, R_PAREN, SOQL_CLAUSE, SOQL_EXPR,
-    SOQL_SUBQUERY, STRING, TRIGGER_DECL, TYPE_REF,
+    self, ACCESSOR, ARG_LIST, BIND, BLOCK, BLOCK_COMMENT, CALL_EXPR, CLASS_DECL, COMMA,
+    CONSTRUCTOR_DECL, DECLARATOR, EMPTY_STMT, EOF, EQ, FIELD_DECL, FIELD_EXPR, IDENT, INITIALIZER,
+    L_PAREN, LINE_COMMENT, METHOD_DECL, NEW_EXPR, NUMBER, PARAM_LIST, R_BRACE, R_BRACK, R_PAREN,
+    SOQL_CLAUSE, SOQL_EXPR, SOQL_SUBQUERY, STRING, TRIGGER_DECL, TYPE_REF,
 };
 use crate::syntax::tree::{NO_NODE, NodeId, Tree};
 
@@ -341,14 +341,17 @@ impl View<'_> {
 
     /// Whether a token is in a body: a method's,
     /// constructor's, accessor's, initializer's or trigger's block, a body's
-    /// parameters, and a field's initializer from its `=`.
+    /// parameters, a field's initializer from its `=`, and a statement of
+    /// anonymous Apex.
     fn is_in_body(&self, token: u32) -> bool {
         let (start, _) = self.range(token);
+        let mut item = None;
         for node in self.token_ancestors(token) {
             let parent = self.parent(node);
             if parent == NO_NODE {
-                return false;
+                return item.is_some_and(|item| self.is_anonymous_statement(node, item, token));
             }
+            item = Some(node);
             match (self.node_kind(node), self.node_kind(parent)) {
                 (BLOCK, METHOD_DECL | CONSTRUCTOR_DECL | ACCESSOR | INITIALIZER | TRIGGER_DECL) => {
                     // After the body's own `}` is between members.
@@ -371,6 +374,17 @@ impl View<'_> {
             }
         }
         false
+    }
+
+    /// Whether an item of the file is a statement of anonymous Apex: the file
+    /// declares no type. Its first word alone may be `class` being typed.
+    fn is_anonymous_statement(&self, file: NodeId, item: NodeId, token: u32) -> bool {
+        (BLOCK..=EMPTY_STMT).contains(&self.node_kind(item))
+            && (0..token).any(|before| !self.is_skipped(before))
+            && !self
+                .tree
+                .children(file)
+                .any(|item| (CLASS_DECL..=TRIGGER_DECL).contains(&self.node_kind(item)))
     }
 
     // ---------------------------------------------------------------- calls
