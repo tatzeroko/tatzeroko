@@ -109,8 +109,8 @@ Verified:
 - Installed into VS Code from the VSIX itself, on Linux in `vsix-targets.yml` and on macOS by hand: native requested
   falls back to WebAssembly and says why (`rust-fallback`), and WebAssembly chosen indexes, answers and keeps edited
   documents parsed (`rust-wasm`).
-- WebAssembly's facts give the same answers as TypeScript's on the pinned corpora (`core-baseline.mjs record` and
-  `compare`, 0 differences on 2026-12-16).
+- WebAssembly gives the same answers as native on the pinned corpora (`core-baseline.mjs record`, with and without
+  `TATZEROKO_BUILD=wasm`, then `compare`).
 
 Not verified, so not claimed:
 - Real `linux-armhf` hardware: 32-bit ARM Node and Electron, memory, WebAssembly speed there.

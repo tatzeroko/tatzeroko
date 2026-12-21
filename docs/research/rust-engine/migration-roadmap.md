@@ -1,8 +1,8 @@
 # Rust migration roadmap
 
 This is the finite migration backlog for the Rust-authoritative Salesforce
-intelligence engine. It follows [Decision 9](decisions/0009-rust-first-engine.md)
-and the inventory in [rust-migration-readiness.md](rust-migration-readiness.md).
+intelligence engine. It follows [Decision 9](../../decisions/0009-rust-first-engine.md)
+and the inventory in [rust-migration-readiness.md](migration-readiness.md).
 The roadmap does not promote a backend, delete legacy implementations, merge,
 or release without explicit approval.
 

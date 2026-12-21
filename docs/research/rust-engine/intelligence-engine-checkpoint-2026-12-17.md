@@ -38,7 +38,7 @@ host-fed SObject facts and supports a partial SOQL path and initial source
 signature help. LWC/template/module/label integration and completion candidates
 are deferred or missing. Many Apex and metadata rules remain conservative or
 unsupported; the detailed status and contracts are in
-[`rust-semantic-parity.md`](rust-semantic-parity.md).
+[`rust-semantic-parity.md`](semantic-parity.md).
 
 This is a coherent subsystem migration, not a second editor host. Continue
 moving computation in bounded Rust subsystems; do not rewrite TypeScript
@@ -315,8 +315,8 @@ edits remain open.
 
 ## Related material
 
-- [Parity matrix and implementation order](rust-semantic-parity.md)
-- [Roadmap and existing Rust-only measurements](rust-intelligence-engine.md)
-- [Decision 9: Rust-first engine and adoption gates](decisions/0009-rust-first-engine.md)
+- [Parity matrix and implementation order](semantic-parity.md)
+- [Roadmap and existing Rust-only measurements](intelligence-engine.md)
+- [Decision 9: Rust-first engine and adoption gates](../../decisions/0009-rust-first-engine.md)
 - `scripts/rust-semantic-differential.mjs`
 - `scripts/rust-semantic-benchmark.mjs`

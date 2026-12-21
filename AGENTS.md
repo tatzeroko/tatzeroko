@@ -10,12 +10,12 @@ components and metadata. How the packages fit together is in
 
 | Package | Role |
 |---|---|
-| `packages/core` | Everything Salesforce-specific; no editor or LSP code. Bundled into the server. |
+| `packages/core` | Projects, metadata, LWC, typings, and `HostWorkspace`, which asks the Apex engine; no editor or LSP code. Bundled into the server. |
 | `packages/language-server` | LSP server over core; also answers the extension's TypeScript 7 requests. |
 | `packages/typescript-plugin` | tsserver plugin serving declarations from memory. |
 | `packages/native` | One TypeScript API over the Rust crates' Node-API and WebAssembly builds ([decision 8](docs/decisions/0008-rust-workspace.md)). |
 | `packages/tatzeroko-vscode` | The VS Code extension. |
-| `crates/tatzeroko-core` | Pure Rust computation over text: syntax tree, Apex facts, batches, open documents. |
+| `crates/tatzeroko-core` | The Apex engine, the only one: syntax, facts, open documents, workspace index and resolver. |
 | `crates/tatzeroko-node`, `crates/tatzeroko-wasm` | Node-API (napi-rs) and WebAssembly (wasm-bindgen) bindings; they only convert values. |
 
 ## Commands
@@ -29,7 +29,7 @@ pnpm lint                       # Biome lint and format; pnpm lint:fix applies f
 pnpm -C packages/<name> test    # one package
 cargo test --workspace          # Rust crates; fmt and clippy as in ci.yml
 pnpm -C packages/native build:rust && pnpm -C packages/native test:conformance
-TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora  # every corpus file
+TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora  # both builds agree on every corpus file
 node packages/native/scripts/lifecycle-stress.mjs  # addon start and teardown, as in ci.yml
 ```
 
@@ -46,14 +46,18 @@ by name: which Apex completions and signatures Salesforce's pinned server
 offers. Rerun it when the Salesforce pin moves; `auto` routing depends on it. Manual checks
 follow [docs/manual-testing.md](docs/manual-testing.md).
 
-`scripts/core-baseline.mjs` records what core answers on pinned public
+`scripts/core-baseline.mjs` records what core and the engine answer on pinned public
 projects (`record`), compares two recordings record by record (`compare`) and
-times each phase (`time`). Use it for any core change meant to preserve
-behaviour: `pnpm baseline:compare` records `main` and the working tree and
+times each phase (`time`). Use it for any change to core or a crate meant
+to preserve behaviour: `pnpm baseline:compare` records `main` and the working tree and
 compares them ([docs/benchmarking.md](docs/benchmarking.md)).
-`scripts/accuracy.mjs` measures accuracy,
-not speed. There are no other benchmarks; measure with reproducible commands
-on public projects.
+`scripts/accuracy.mjs` measures accuracy; its floors may only be tightened.
+`pnpm benchmark` measures the server's latency and memory against its budgets.
+There are no other benchmarks; measure with reproducible commands on public
+projects.
+
+Tests of core, the language server and the plugin load the engine built in
+`packages/native/artifacts`: run `build:rust` after changing a crate.
 
 ## Project constraints
 
@@ -74,11 +78,12 @@ These apply to every change and take precedence over general guidance.
   project only along a declared package dependency or when the user enables
   it.
 - **Rust-first computation, one subsystem at a time**
-  ([decision 9](docs/decisions/0009-rust-first-engine.md)). Computation
-  moves to the Rust engine in coherent subsystems; while one migrates, its
-  new behaviour lands in Rust. TypeScript keeps host integration: do not
-  rewrite it for Rust's sake. No native build becomes the default before its
-  subsystem passes the decision's reliability gates.
+  ([decision 9](docs/decisions/0009-rust-first-engine.md)). All Apex
+  computation is in Rust, with no TypeScript implementation behind it: new
+  Apex behaviour lands there, and an engine that fails says so. Other
+  computation moves in coherent subsystems, and none becomes the default
+  before it passes the decision's reliability gates. TypeScript keeps host
+  integration: do not rewrite it for Rust's sake.
 - **Never touch the developer's own editor.** Editor tests use the isolated
   infrastructure above, never a personal VS Code profile or extensions.
 
@@ -90,26 +95,19 @@ code. `packages/language-server` is the reference implementation of its
 patterns: start with `src/index.ts`, `src/context.ts`, `src/handlers.ts`,
 `src/workspace/index.ts` and `src/native-overlay/index.ts`.
 
-`packages/core` is the reference for algorithmic code. Its indexes and symbol
-pool are classes, and its lexer is a function over typed arrays; their compact
-representations (typed arrays, interned strings, incremental per-file updates)
-are intentional, so keep them. `src/semantic/` shows a class that keeps its
-public contract while its questions live in modules of functions that read
-the indexes and keep no state.
+`packages/core/src/semantic/` shows a class that keeps its public contract
+while its questions live in modules of functions that read the indexes and
+keep no state.
 
-`crates/tatzeroko-core` is the reference for Rust: `syntax/tree.rs` for
-compact parallel arrays, `documents.rs` for a persistent store with refusals
-and an error enum, `batch.rs` for a boundary encoding.
+`crates/tatzeroko-core` is the reference for Rust and for algorithmic code:
+`syntax/tree.rs` for compact parallel arrays, `documents.rs` for a persistent
+store with refusals and an error enum, `semantic_db/resolver.rs` for resolving
+at the question instead of caching, `semantic_db/wire.rs` for a boundary.
 `crates/tatzeroko-node/src/lib.rs` is the reference for bindings, including
-`FactsExtractor`, which joins its own threads on `dispose` and `Drop`.
+the runtime, which joins its own threads on `dispose` and `Drop`.
 
 Build facts that affect refactoring in core:
 
-- Core compiles with `tsc` to CommonJS and is bundled into the server by
-  esbuild, so a function or constant imported from another module is a
-  property read at run time. Measure before moving a helper or constant a hot
-  loop uses into another module; sharing the lexer's punctuation constants
-  was measured 0.4–3.2% slower in resolution and reverted.
 - `tsc` does not delete outputs of moved or deleted modules, and
   `require("./x")` prefers a stale `x.js` to `x/index.js`. Remove
   `packages/core/dist` after moving modules.

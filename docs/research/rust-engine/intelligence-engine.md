@@ -156,7 +156,7 @@ native/WASM adoption point for each subsystem.
 
 ## Initial corpus differential
 
-See [the 2026-12-17 architecture and performance checkpoint](rust-intelligence-engine-checkpoint-2026-12-17.md)
+See [the 2026-12-17 architecture and performance checkpoint](intelligence-engine-checkpoint-2026-12-17.md)
 for the current parity inventory, equivalent-query measurements, limitations
 and prioritized production-readiness recommendations.
 

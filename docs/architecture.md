@@ -8,10 +8,11 @@ This describes the source branch. For the released extension, see the
 
 | package | published | role |
 |---|---|---|
-| `packages/core` (`@tatzeroko/core`) | no, private, 0.0.0 | Everything Salesforce-specific: project discovery from `sfdx-project.json`, the Apex extractor and resolver, SOQL, metadata, LWC, typings. No editor or LSP code. Bundled into the language server by esbuild. |
+| `packages/core` (`@tatzeroko/core`) | no, private, 0.0.0 | What a Salesforce workspace holds apart from Apex: project discovery from `sfdx-project.json`, metadata, LWC, typings, and `HostWorkspace`, which joins them with the Apex engine it is given. No editor or LSP code. Bundled into the language server by esbuild. |
 | `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
-| `packages/native` (`@tatzeroko/native`) | no, private, 0.0.0 | One API over the Rust crates' Node-API addon and WebAssembly module ([decision 8](decisions/0008-rust-workspace.md)). Bundled into the language server like core; the builds themselves are loaded from a folder the extension names. |
+| `packages/native` (`@tatzeroko/native`) | no, private, 0.0.0 | One API over the Rust crates' Node-API addon and WebAssembly module ([decision 8](decisions/0008-rust-workspace.md)). Bundled into the language server like core. The builds themselves are files: the extension names their folder, and the npm package carries the WebAssembly one. |
+| `crates/tatzeroko-core`, `-node`, `-wasm` | no, private | The Apex engine, and its Node-API and WebAssembly bindings, which only convert values. |
 | `packages/tatzeroko-vscode` | Marketplace | The extension: starts the server, hands typings to the plugin, adds the status command and the TypeScript 7 middleware. |
 
 The extension's VSIX carries the server and the plugin from the workspace, not
@@ -55,55 +56,63 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
   `TYPEOF`, dynamic SOQL, a class name declared by two dependencies), there is
   none rather than a likely one.
 
-## Rust builds (internal migration default)
+## The Apex engine
 
-The accepted direction,
-a Rust-first engine that becomes the default subsystem by subsystem once
-reliability gates pass, is [decision 9](decisions/0009-rust-first-engine.md).
+Everything read from Apex source is computed in Rust, in
+`crates/tatzeroko-core`, and nowhere else
+([decision 9](decisions/0009-rust-first-engine.md)): syntax, facts, types and
+their visibility, name and overload resolution, inline SOQL, completion,
+signature help, references, and the declarations typings are made from.
 
-`tatzeroko.experimental.apexFactsBackend` chooses which build extracts Apex
-facts while the workspace is indexed: the native addon (the default), the
-WebAssembly build, or TypeScript as the explicit reference/recovery backend.
+| Rust module | Role |
+|---|---|
+| `syntax` | Lossless lexer, parser with error recovery, re-parsing of the block an edit lies in |
+| `facts`, `semantic` | A file's declarations, without its bodies |
+| `documents` | The texts open in editors, kept parsed and changed in place |
+| `positions` | The syntax around a cursor, inline SOQL included |
+| `semantic_db` | The workspace index and the resolver that answers every question |
 
-- The server reads files in batches of 32. With a Rust build, each batch's
-  Apex files go to it in one call. It extracts them in parallel and returns
-  one encoding: a string table and an array of numbers
-  (`crates/tatzeroko-core/src/batch.rs`).
-- Core decodes that into the same objects, interned strings and symbol ids
-  that `extractApexFacts` gives (`decodeApexFacts`). The index and every
-  question after it are unchanged.
-- With a Rust build, open Apex editors are kept parsed in it
-  (`crates/tatzeroko-core/src/documents.rs`). The server's `TextDocuments`
-  reads each change into UTF-16 offsets with its own `offsetAt`
-  (`document-edits.ts`), so that the store reads every position as the
-  server does. The store re-parses one block when it can, and its facts are
-  indexed as the document's (`workspace/open-documents.ts`). It also says
-  whether generated declarations changed, so that an edit inside a body
-  does not republish them. For completion and signature help, the server
-  also requests syntax at the cursor from the store for the open document
-  version. TypeScript still tokenizes the text for the resolver. Without a Rust build, open editors go through TypeScript.
-- Requested `native`, the server loads the native addon, or where it is
-  missing, refused by the platform or fails to start, the WebAssembly build,
-  then TypeScript (`apex-facts-backend.ts`). Each build passed over is shown
-  in the status with why, without file paths. Only loading falls back: a
-  build that throws after it loaded is logged and shown in the status, and
-  TypeScript then indexes from that batch on, so a defect in one build is
-  never hidden behind another. On complete files the answers
-  stay the same, because the two builds give the same facts there; only an
-  open editor's unfinished code is read differently.
+TypeScript keeps what belongs to the host:
 
-`tatzeroko.experimental.rustSemanticBackend` is a separate, opt-in
-language-server experiment. It selects the native or WebAssembly Rust semantic
-workspace for supported Apex definitions, references, source hover, completion,
-signature help and SOQL resolution. In Rust-backed mode, Apex files are indexed
-by Rust and the TypeScript workspace receives only non-Apex files; TypeScript
-continues to own declaration rendering/publication, LWC, metadata, named
-indexes and host integration. Rust projections supply Apex imports and
-declaration resolution without writing a second Apex index. Status reports
-`duplicateApexIndexing: false` when that ownership boundary holds. A selected
-Rust backend never falls back to TypeScript answers: unsupported or unresolved
-requests are empty and counted in status. The `typescript` setting is the
-production default.
+- **`HostWorkspace`** (`core/src/semantic/`) holds the project model and the
+  LWC, SObject, named-metadata and link indexes, and sends questions about
+  Apex to the engine. It joins the answers across languages: an Apex method
+  with its LWC imports, a field in SOQL with its metadata file. The contract
+  is `core/src/apex/engine.ts`; `packages/native` implements it.
+- **The language server** reads files, schedules work, loads and disposes the
+  engine, and reports its failures.
+- **Declarations and source maps** (`core/src/typings/`) are rendered from the
+  types the engine describes.
+
+How they work together:
+
+- **Objects are asked for.** Metadata decides what an SObject has, and what a
+  project sees of it, so the engine asks the host for one object at a time
+  while it answers a question, and keeps nothing afterwards.
+- **Nothing resolved is kept.** The engine stores each file's declarations and
+  the names it mentions, and resolves a question's names when asked. An edit
+  therefore invalidates nothing beyond its own file. Each update reports the
+  types whose declarations changed, so that an edit inside a body publishes no
+  declarations.
+- **Questions and answers cross as JSON**, encoded once for both builds
+  (`semantic_db/wire.rs`).
+- **Open editors** are sent as UTF-16 edits. The server's `TextDocuments` reads
+  each change with its own `offsetAt` (`document-edits.ts`), so both read a
+  position alike.
+
+`tatzeroko.experimental.apexFactsBackend` chooses the build, `native` (the
+default) or `wasm`; both give the same answers.
+
+- **Loading falls back, visibly.** Where the native addon is missing, refused by
+  the platform or fails to start, the server loads the WebAssembly build
+  (`apex-backend.ts`). **Tatzeroko: Show Status** says which runs, and why
+  another was passed over, without file paths.
+- **There is no other engine.** Where neither build loads, or the engine fails
+  while it runs, the server logs it, the status shows it, and Apex questions
+  get no answer until a rescan starts the engine again. A failure on a file
+  changed on disk starts one rescan by itself. LWC and metadata keep answering.
+
+## Rust builds
 
 **Local builds.** Use the toolchain and WebAssembly target in
 [`rust-toolchain.toml`](../rust-toolchain.toml). Install `wasm-bindgen-cli`
@@ -241,9 +250,9 @@ commits, with more coming close to the limit.
 - Unit tests per package (`pnpm test`), including
   `core/test/adversarial.test.ts`.
 - VS Code integration suites (`packages/tatzeroko-vscode/scripts/vscode-test.mjs`),
-  each in a throw-away profile: `default`; `rust-native` (the Rust build
-  extracting Apex facts, after `build:rust`); `rust-wasm` (the WebAssembly
-  build chosen); `rust-fallback` (native chosen in a universal VSIX, which has
+  each in a throw-away profile: `default`; `rust-native` (the native
+  Apex engine, after `build:rust`); `rust-wasm` (the WebAssembly
+  engine chosen); `rust-fallback` (native chosen in a universal VSIX, which has
   no addon, so WebAssembly is used; only with `--vsix`); `coexistence` (Salesforce's Apex and
   LWC extensions); `native` (TypeScript 7); `salesforce-native` (both, as
   users run them, at pinned versions; `TZ_EXTENSIONS=latest` uses their

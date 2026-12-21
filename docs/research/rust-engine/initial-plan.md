@@ -219,9 +219,9 @@ and production routing does not change.
 - [ ] Reassess the thin-host boundary only after the measured subsystem gates
   pass; keep production routing unchanged until then.
 
-See [`docs/rust-semantic-parity.md`](../docs/rust-semantic-parity.md) for the
+See [`docs/rust-semantic-parity.md`](semantic-parity.md) for the
 capability-by-capability matrix, evidence, and selected implementation order.
-See [`docs/rust-intelligence-engine-remaining-work.md`](../docs/rust-intelligence-engine-remaining-work.md)
+See [`docs/rust-intelligence-engine-remaining-work.md`](intelligence-engine-remaining-work.md)
 for the consolidated completion inventory and acceptance criteria.
 
 ## Extended implementation round: representative semantic queries
