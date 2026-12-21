@@ -50,3 +50,28 @@ routing remains unchanged. Before any default-backend or release decision:
   add/remove sequences against the authoritative Rust declaration path;
 - keep unsupported Rust semantic requests observable and do not add speculative
   receiver/scope behavior without a concrete corpus reproduction.
+
+## Continuation gate: 2026-12-21
+
+The Rust-default editor gate now passes 21/21. Rust owns Apex member
+completion, metadata-backed member completion and field definitions, source
+declaration identity, and cross-project reference search. The host remains
+intentionally responsible for converting org-schema provenance into
+`tatzeroko-org:` documents and for the existing TypeScript fallback when Rust
+initialization or updates fail; it no longer supplies Apex member items or
+merges them into Rust results.
+
+The pinned Rust toolchain remains `1.100.1` in `rust-toolchain.toml`.
+Verification completed for the continuation:
+
+- language-server tests: 219 passed;
+- Rust core tests: 197 unit tests plus conformance/property suites passed;
+- native/WASM conformance: 185 tests passed;
+- lifecycle stress: addon and worker teardown passed;
+- Rust-native, Rust-WASM and universal VSIX TypeScript-fallback editor
+  matrices passed;
+- default Rust editor integration: 21/21 passed.
+
+The release stop condition is unchanged: run the corpus differential,
+retained-capacity/RSS measurement and malformed-edit/file-lifecycle checks
+before removing the remaining TypeScript fallback.

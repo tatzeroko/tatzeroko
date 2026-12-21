@@ -676,6 +676,46 @@ impl WorkspaceIndex {
         self.receiver_owner_for_field(body, field)
     }
 
+    pub(super) fn metadata_receiver_for_question(
+        &self,
+        body: &BodyKey,
+        question: usize,
+    ) -> Option<String> {
+        let hir = self.body_hir(body)?;
+        let positions = self
+            .files
+            .get(&body.owner.file)?
+            .bodies
+            .positions
+            .get(body)?;
+        let name_offset = *positions.name_offsets.get(question)?;
+        let field = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .filter(|(index, expression)| {
+                expression.kind == FIELD_EXPR
+                    && positions.expression_ranges[*index].0 <= name_offset
+                    && name_offset < positions.expression_ranges[*index].1
+            })
+            .min_by_key(|(index, _)| {
+                let (start, end) = positions.expression_ranges[*index];
+                end - start
+            })
+            .map(|(index, _)| index)?;
+        let receiver = hir
+            .expressions
+            .iter()
+            .enumerate()
+            .find(|(_, expression)| expression.parent == Some(field as u32))
+            .map(|(index, _)| index)?;
+        let inferred = self.infer_expression_with_origin(body, receiver, 0)?;
+        let object = self
+            .metadata_for_file(&body.owner.file)
+            .object(&inferred.reference.written)?;
+        Some(object.name.clone())
+    }
+
     fn receiver_owner_for_field(
         &self,
         body: &BodyKey,

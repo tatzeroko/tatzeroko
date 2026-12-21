@@ -308,7 +308,7 @@ export const updateRustSourceMetadata = (
 				};
 				const parentName =
 					field.referenceTo && field.name.endsWith("__c")
-						? field.name.slice(0, -3) + "__r"
+						? `${field.name.slice(0, -3)}__r`
 						: undefined;
 				return parentName ? [base, { ...base, name: parentName }] : [base];
 			}),

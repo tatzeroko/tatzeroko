@@ -182,6 +182,32 @@ impl WorkspaceIndex {
         {
             return Some(result);
         }
+        let before = document
+            .text
+            .get(..document.utf16.to_byte(replace.0) as usize)?
+            .trim_end();
+        if before.ends_with('(') || before.ends_with(',') {
+            if let Some(new_at) = before.rfind("new") {
+                let type_name = before[new_at + 3..].trim();
+                let type_name = type_name
+                    .strip_suffix('(')
+                    .unwrap_or(type_name)
+                    .trim();
+                if !type_name.is_empty()
+                    && type_name
+                        .chars()
+                        .all(|character| character.is_ascii_alphanumeric() || character == '_')
+                {
+                    return Some(CompletionResult {
+                        context: "constructor-field",
+                        replace_offset: replace.0,
+                        replace_length: replace.1.saturating_sub(replace.0),
+                        items: Vec::new(),
+                        unresolved: None,
+                    });
+                }
+            }
+        }
         if syntax.call.as_ref().is_some_and(|call| call.is_new) {
             return Some(CompletionResult {
                 context: "constructor-field",
@@ -207,10 +233,37 @@ impl WorkspaceIndex {
             if hir.names.get(question)?.kind != super::BodyNameUseKind::Member {
                 continue;
             }
-            let Some((owner, type_receiver)) = self.receiver_owner_for_question(body, question)
-            else {
-                continue;
+            let (owner, type_receiver) = match self.receiver_owner_for_question(body, question) {
+                Some(receiver) => receiver,
+                None => {
+                    let Some(object) = self.metadata_receiver_for_question(body, question) else {
+                        continue;
+                    };
+                    let prefix = text_at_utf16(&document, replace)
+                        .unwrap_or_default()
+                        .to_ascii_lowercase();
+                    let items = self
+                        .metadata_for_file(&file)
+                        .field_names(&object)?
+                        .into_iter()
+                        .filter(|label| label.to_ascii_lowercase().starts_with(&prefix))
+                        .map(|label| CompletionItem {
+                            label,
+                            kind: "field",
+                        })
+                        .collect();
+                    return Some(CompletionResult {
+                        context: "source-member",
+                        replace_offset: replace.0,
+                        replace_length: replace.1.saturating_sub(replace.0),
+                        items,
+                        unresolved: None,
+                    });
+                }
             };
+            let prefix = text_at_utf16(&document, replace)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             let mut seen = std::collections::HashSet::new();
             let mut items = Vec::new();
             for current in std::iter::once(owner.clone()).chain(self.ancestors(&owner).types) {
@@ -221,6 +274,9 @@ impl WorkspaceIndex {
                     continue;
                 };
                 for member_item in &item.members {
+                    if !member_item.name.to_ascii_lowercase().starts_with(&prefix) {
+                        continue;
+                    }
                     let member = super::MemberResolution {
                         owner: current.clone(),
                         member: member_item.clone(),
@@ -258,6 +314,98 @@ impl WorkspaceIndex {
                 items,
                 unresolved: None,
             });
+        }
+        let before = document
+            .text
+            .get(..document.utf16.to_byte(offset) as usize)?
+            .trim_end();
+        if before.ends_with('.') {
+            let receiver = before[..before.len() - 1]
+                .rsplit(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+                .next()
+                .filter(|name| !name.is_empty())?;
+            if let Some(owner) = self
+                .resolve_type(&file, None, receiver)
+                .first()
+                .map(|resolved| resolved.key.clone())
+            {
+                let prefix = text_at_utf16(&document, replace)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                let mut items = Vec::new();
+                let Some(id) = self.type_id(&owner) else {
+                    return None;
+                };
+                let Some(item) = self.type_item(id) else {
+                    return None;
+                };
+                for member in &item.members {
+                    if !member.name.to_ascii_lowercase().starts_with(&prefix) {
+                        continue;
+                    }
+                    let is_static = member
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier == "static")
+                        || member.key.kind == super::MemberKind::EnumValue;
+                    if !is_static {
+                        continue;
+                    }
+                    items.push(CompletionItem {
+                        label: member.name.clone(),
+                        kind: match member.key.kind {
+                            super::MemberKind::Field => "field",
+                            super::MemberKind::Property => "property",
+                            super::MemberKind::EnumValue => "enum",
+                            super::MemberKind::Constructor => "constructor",
+                            super::MemberKind::Method => "method",
+                        },
+                    });
+                }
+                items.sort_by(|left, right| left.label.cmp(&right.label));
+                if !items.is_empty() {
+                    return Some(CompletionResult {
+                        context: "source-member",
+                        replace_offset: replace.0,
+                        replace_length: replace.1.saturating_sub(replace.0),
+                        items,
+                        unresolved: None,
+                    });
+                }
+            }
+            let words: Vec<&str> = before[..before.len() - 1]
+                .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+                .filter(|word| !word.is_empty())
+                .collect();
+            if let Some((receiver_at, _)) = words
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, word)| **word == receiver)
+            {
+                if let Some(type_name) = words[..receiver_at]
+                    .windows(2)
+                    .rev()
+                    .find(|pair| pair[1] == receiver)
+                    .map(|pair| pair[0])
+                {
+                    if let Some(fields) = self.metadata_for_file(&file).field_names(type_name) {
+                        return Some(CompletionResult {
+                            context: "source-member",
+                            replace_offset: replace.0,
+                            replace_length: replace.1.saturating_sub(replace.0),
+                            items: fields
+                                .into_iter()
+                                .map(|label| CompletionItem {
+                                    label,
+                                    kind: "field",
+                                })
+                                .collect(),
+                            unresolved: None,
+                        });
+                    }
+                }
+            }
         }
         None
     }

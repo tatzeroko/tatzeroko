@@ -1461,8 +1461,56 @@ impl WorkspaceIndex {
     pub fn definition_at(&self, file: &str, offset: u32) -> Option<DefinitionLocation> {
         let file = normalize_path(file);
         let state = self.files.get(&file)?;
+        if self
+            .layout
+            .projects
+            .iter()
+            .any(|project| is_inside(&file, &project.root))
+            && let Some((_key, declaration_offset)) = state
+                .declaration_positions
+                .types
+                .iter()
+                .find(|(key, declaration_offset)| {
+                    **declaration_offset <= offset
+                        && offset
+                            <= declaration_offset.saturating_add(
+                                key.qualified_name
+                                    .last()
+                                    .map_or(0, |name| name.len() as u32),
+                            )
+                })
+        {
+            return Some(DefinitionLocation {
+                file: file.clone(),
+                offset: *declaration_offset,
+            });
+        }
         if let Some(definition) = self.declaration_type_reference_definition_at(&file, offset) {
             return Some(definition);
+        }
+        for (body, hir) in &state.bodies.bodies {
+            let positions = state.bodies.positions.get(body)?;
+            let Some(question) = body_name_question_at(hir, positions, offset) else {
+                continue;
+            };
+            if hir.names.get(question)?.kind != BodyNameUseKind::Member {
+                continue;
+            }
+            let Some(object) = self.metadata_receiver_for_question(body, question) else {
+                continue;
+            };
+            let Some(field_name) = hir
+                .symbol_text(hir.names.get(question)?.name)
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(field) = self.metadata_for_file(&file).field(&object, &field_name) {
+                return Some(DefinitionLocation {
+                    file: field.file.clone(),
+                    offset: field.offset,
+                });
+            }
         }
         for (body, hir) in &state.bodies.bodies {
             let positions = state.bodies.positions.get(body)?;
