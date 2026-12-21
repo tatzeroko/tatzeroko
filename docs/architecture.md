@@ -55,15 +55,15 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
   `TYPEOF`, dynamic SOQL, a class name declared by two dependencies), there is
   none rather than a likely one.
 
-## Rust builds (experimental)
+## Rust builds (internal migration default)
 
 The accepted direction,
 a Rust-first engine that becomes the default subsystem by subsystem once
 reliability gates pass, is [decision 9](decisions/0009-rust-first-engine.md).
 
 `tatzeroko.experimental.apexFactsBackend` chooses which build extracts Apex
-facts while the workspace is indexed: TypeScript (the default and the
-reference), the native addon or WebAssembly.
+facts while the workspace is indexed: the native addon (the default), the
+WebAssembly build, or TypeScript as the explicit reference/recovery backend.
 
 - The server reads files in batches of 32. With a Rust build, each batch's
   Apex files go to it in one call. It extracts them in parallel and returns

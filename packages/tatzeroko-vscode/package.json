@@ -87,13 +87,13 @@
 						"wasm"
 					],
 					"enumDescriptions": [
-						"Tatzeroko's TypeScript, the reference.",
+						"Tatzeroko's TypeScript reference and recovery backend.",
 						"The Rust build for this platform, on up to four threads; where it cannot load, the WebAssembly build, then TypeScript.",
 						"The Rust build as WebAssembly, on one thread, which every VSIX includes; where it cannot load, TypeScript."
 					],
-					"default": "typescript",
+					"default": "native",
 					"scope": "window",
-					"markdownDescription": "Experimental. Which build reads declarations from Apex files when the workspace is indexed. The Rust builds also keep open Apex editors parsed between edits. On complete code the builds give the same answers; on code still being typed, the Rust parser recovers more of the file. If the native build cannot load, Tatzeroko uses the WebAssembly build, and if that cannot load either, TypeScript; a build that fails after it loaded hands over to TypeScript. **Tatzeroko: Show Status** shows the build in use, the one asked for, and why any was passed over. Reload the window after changing this."
+					"markdownDescription": "Which build reads declarations from Apex files when the workspace is indexed. Rust is the default and also keeps open Apex editors parsed between edits. If native cannot load, Tatzeroko uses WebAssembly, and if that cannot load either, TypeScript; a build that fails after it loaded hands over to TypeScript. **Tatzeroko: Show Status** shows the build in use, the one asked for, and why any was passed over. Reload the window after changing this."
 				},
 				"tatzeroko.experimental.rustSemanticBackend": {
 					"type": "string",

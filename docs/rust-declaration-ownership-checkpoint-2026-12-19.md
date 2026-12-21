@@ -75,3 +75,36 @@ Verification completed for the continuation:
 The release stop condition is unchanged: run the corpus differential,
 retained-capacity/RSS measurement and malformed-edit/file-lifecycle checks
 before removing the remaining TypeScript fallback.
+
+## Internal promotion: 2026-12-21
+
+The migration branch now defaults Apex facts extraction to native Rust, with
+the existing native-to-WASM load fallback and observable TypeScript recovery.
+The VS Code setting and language-server default agree. Rust-backed query
+routing no longer falls through to the legacy Apex query implementation when
+Rust returns no answer; metadata provenance conversion and non-Apex/LWC host
+queries remain intentionally TypeScript-owned.
+
+This batch removed the redundant Rust-mode query fallback (4 production lines)
+and changed no public release behavior. The legacy TypeScript Apex
+implementation remains present as an explicit reference/recovery path for the
+next removal batch. Its historical tests and differential fixtures remain
+unchanged.
+
+## Rust workspace verification
+
+Direct `cargo test --workspace --locked` remains unable to link
+`tatzeroko-node` on this macOS host because Cargo's test harness does not link
+the Node-API symbols supplied by the addon build environment. The complete
+local procedure is therefore:
+
+1. `cargo test --workspace --exclude tatzeroko-node --locked` for core,
+   WASM and all Rust conformance/property tests;
+2. `pnpm -C packages/native build:rust` for the locked native addon and WASM
+   artifacts;
+3. `pnpm -C packages/native test:conformance` for both bindings;
+4. `node packages/native/scripts/lifecycle-stress.mjs` for process and worker
+   teardown.
+
+The CI `cargo test --workspace --locked` job remains the complete Linux
+workspace check; no source workaround was added for the macOS linker failure.

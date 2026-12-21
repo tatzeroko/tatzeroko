@@ -8,7 +8,10 @@ import {
 	type EncodedFacts,
 } from "@tatzeroko/native";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadApexFactsBackend } from "../src/apex-facts-backend";
+import {
+	DEFAULT_APEX_FACTS_BACKEND,
+	loadApexFactsBackend,
+} from "../src/apex-facts-backend";
 
 /** A folder that names a user, as an addon's load error does. */
 const SECRET_PATH = "/Users/someone/.vscode/extensions/tatzeroko/artifacts";
@@ -56,6 +59,10 @@ const fakeBuild = (
 };
 
 describe("loadApexFactsBackend", () => {
+	it("uses Rust native extraction as the default backend", () => {
+		expect(DEFAULT_APEX_FACTS_BACKEND).toBe("native");
+	});
+
 	it("gives no backend for TypeScript, which core runs itself", () => {
 		expect(loadApexFactsBackend("typescript")).toBeUndefined();
 	});

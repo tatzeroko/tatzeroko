@@ -52,9 +52,7 @@ export const definitions = (
 				return metadataDefinition;
 			}
 		}
-		return definition
-			? [{ ...definition, length: 0 }]
-			: state.workspace.definitions(file, text, offset, soql);
+		return definition ? [{ ...definition, length: 0 }] : [];
 	}
 	return state.workspace.definitions(file, text, offset, soql);
 };

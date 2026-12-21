@@ -10,10 +10,15 @@ import type { ApexFactsBackend, ApexFactsFallback } from "./workspace/types";
 
 /**
  * Which build extracts Apex facts and keeps open Apex documents parsed:
- * `tatzeroko.experimental.apexFactsBackend`. TypeScript is the default and
- * the reference; the others are experimental.
+ * `tatzeroko.experimental.apexFactsBackend`. Native Rust is the default;
+ * TypeScript remains an explicit reference and recovery backend.
  */
 export type ApexFactsBackendKind = "typescript" | "native" | "wasm";
+
+export const DEFAULT_APEX_FACTS_BACKEND: Exclude<
+	ApexFactsBackendKind,
+	"typescript"
+> = "native";
 
 export const APEX_FACTS_BACKEND_KINDS: ReadonlyArray<ApexFactsBackendKind> = [
 	"typescript",

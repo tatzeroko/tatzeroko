@@ -1,10 +1,11 @@
 # Legacy TypeScript semantic removal plan
 
 This is an internal migration-branch plan. Rust is promoted as the extension's
-internal default on this branch, but public production and release acceptance
-remain blocked by the failed performance budgets in
-`docs/rust-production-readiness-2026-12-20.md`. This plan does not authorize
-deletion of any module without the consumer proof below.
+internal default for Apex facts and covered semantic queries, but public
+production and release acceptance remain blocked by the failed performance
+budgets in `docs/rust-production-readiness-2026-12-20.md`. The TypeScript
+implementation remains an explicit reference/recovery path until the consumer
+proof below is complete; no module is deleted without that proof.
 
 ## Removable only after promotion and consumer proof
 

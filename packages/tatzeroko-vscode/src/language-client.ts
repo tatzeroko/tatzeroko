@@ -79,7 +79,7 @@ export const createLanguageClient = (
 				.get<boolean>("experimental.crossProjectApex", false),
 			apexFactsBackend: vscode.workspace
 				.getConfiguration("tatzeroko")
-				.get<string>("experimental.apexFactsBackend", "typescript"),
+				.get<string>("experimental.apexFactsBackend", "native"),
 			rustSemanticBackend: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<string>("experimental.rustSemanticBackend", "native"),

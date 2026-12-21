@@ -12,6 +12,7 @@ import {
 import {
 	APEX_FACTS_BACKEND_KINDS,
 	type ApexFactsBackendKind,
+	DEFAULT_APEX_FACTS_BACKEND,
 	loadApexFactsBackend,
 } from "./apex-facts-backend";
 import type { OrgBinding } from "./connected";
@@ -171,7 +172,7 @@ const decorateInitialize = ({
 			onState: (indexState) =>
 				void connection.sendNotification("tatzeroko/state", indexState),
 			apexFacts: loadApexFactsBackend(
-				options.apexFactsBackend ?? "typescript",
+				options.apexFactsBackend ?? DEFAULT_APEX_FACTS_BACKEND,
 				options.nativeArtifacts,
 				undefined,
 				rustSemanticRuntime,

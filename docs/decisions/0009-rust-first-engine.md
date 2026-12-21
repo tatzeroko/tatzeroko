@@ -35,6 +35,16 @@ bindings and conformance contract stay.
 - Rust answers in editors only behind an explicit setting;
 - a native build that cannot load or fails falls back to TypeScript.
 
+## Internal migration promotion: 2026-12-21
+
+The Apex facts subsystem and the covered Apex semantic query subsystem passed
+the migration-branch evidence recorded in the Rust declaration ownership
+checkpoint. Their internal defaults are now native Rust, with WebAssembly
+fallback and observable TypeScript recovery. This is not a release decision:
+the TypeScript implementation remains available by explicit setting while
+legacy removal is verified in controlled batches, and the release stop
+conditions remain in force.
+
 ## Reliability gates
 
 A subsystem's native build becomes the automatic default only when its evidence shows all of these. The
