@@ -212,6 +212,8 @@ export type ApexLayout = {
 export type ApexFacts = {
 	readonly types: ReadonlyArray<{
 		readonly name: string;
+		/** The enclosing type's name, for an inner type. */
+		readonly outer?: string;
 		readonly offset: number;
 		readonly members: ReadonlyArray<{
 			readonly kind: ApexMemberKind;

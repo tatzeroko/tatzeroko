@@ -115,10 +115,12 @@ describe("org object documents", () => {
 		expect(
 			renderSnapshotObject(ORDER, {
 				...ORIGIN,
-				capturedAt: "2026-12-09T02:00:00Z",
-				isComplete: false,
-				missingObjects: ["Hidden__c"],
-				lastError: "network",
+				...{
+					capturedAt: "2026-12-09T02:00:00Z",
+					isComplete: false,
+					missingObjects: ["Hidden__c"],
+					lastError: "network",
+				},
 			}),
 		).toEqual(renderSnapshotObject(ORDER, ORIGIN));
 	});

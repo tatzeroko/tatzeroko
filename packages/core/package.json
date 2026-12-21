@@ -12,6 +12,7 @@
 	],
 	"scripts": {
 		"build": "tsc",
+		"typecheck": "tsc -p tsconfig.test.json",
 		"test": "vitest run"
 	},
 	"devDependencies": {

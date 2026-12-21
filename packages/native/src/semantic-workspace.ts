@@ -24,7 +24,10 @@ export type WorkspaceMemory = {
  * The Apex declarations of a workspace, and core's questions about them.
  * Every method throws once the workspace or its runtime is disposed.
  */
-export type SemanticWorkspace = ApexEngine & {
+export type SemanticWorkspace = Omit<
+	ApexEngine,
+	"updateFile" | "removeFile"
+> & {
 	readonly updateFile: (file: string, text: string) => UpdateReport;
 	/**
 	 * Like `updateFile`, with the text and tree of the document open under the

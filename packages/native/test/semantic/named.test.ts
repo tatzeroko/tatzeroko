@@ -363,9 +363,11 @@ describe("named metadata in the workspace", () => {
 		expect(namedStub(greeting)).toBe(
 			'export { label$c$$Greeting as default } from "../named";\n',
 		);
-		expect(expandTypings({ root: "/w", modules, files }).files[greeting]).toBe(
-			namedStub(greeting),
-		);
+		expect(
+			expandTypings({ root: "/w", modules, files, declarations: {} }).files[
+				greeting
+			],
+		).toBe(namedStub(greeting));
 		expect(named).toContain("export declare const label$c$$Greeting: string;");
 		// The text is shown on hover, and cannot end the comment early.
 		expect(named).toContain(" * Hello & welcome *\\/ friend");

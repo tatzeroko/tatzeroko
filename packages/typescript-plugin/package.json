@@ -37,6 +37,7 @@
 	},
 	"scripts": {
 		"build": "tsc",
+		"typecheck": "tsc -p tsconfig.test.json",
 		"prepublishOnly": "pnpm build",
 		"test": "vitest run"
 	},

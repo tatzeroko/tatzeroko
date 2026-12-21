@@ -13,6 +13,7 @@ import {
 	type TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { createConnectedSchemas } from "../src/connected";
 import type { ServerOptions } from "../src/context";
 import { decorateLanguageHandlers } from "../src/handlers";
 import {
@@ -170,8 +171,11 @@ describe("references across projects", () => {
 			state: {
 				service: over.service ?? service,
 				options,
+				connected: createConnectedSchemas(),
 				canWatchFiles: false,
+				canFollowWorkspaceFolders: false,
 			},
+			lastEdit: () => undefined,
 		});
 		if (!references) {
 			throw new Error("no references handler registered");
