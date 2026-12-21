@@ -12,8 +12,8 @@ use tatzeroko_core::semantic_db::{Schema, SchemaObject, WorkspaceIndex, answer};
 use tatzeroko_core::{documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
-/// Tokens in the shape of core's `Tokens`; each getter copies its array out
-/// of WebAssembly memory once.
+/// The tokens of one text; each getter copies its array out of WebAssembly
+/// memory once.
 #[wasm_bindgen]
 pub struct LexedTokens {
     tokens: lexer::Tokens,
@@ -57,7 +57,7 @@ impl LexedTokens {
     }
 }
 
-/// Tokenizes Apex source as core's `tokenize` does, with offsets in UTF-16
+/// Tokenizes Apex source, with offsets in UTF-16
 /// code units as JavaScript counts them.
 ///
 /// wasm-bindgen passes the string as UTF-8, replacing a lone surrogate with

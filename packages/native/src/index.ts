@@ -26,8 +26,8 @@ export type ComputeRuntime = {
 };
 
 /**
- * Tokens in the shape of core's `ReadonlyTokens`, without the text: offsets
- * are UTF-16 code units, as JavaScript counts them.
+ * The tokens of one text. Offsets are UTF-16 code units, as JavaScript counts
+ * them.
  */
 export type NativeTokens = {
 	readonly count: number;
@@ -41,7 +41,7 @@ export type NativeTokens = {
 /** An annotation as written: `args` is the trimmed text inside its parentheses, or empty. */
 export type NativeAnnotation = { readonly name: string; readonly args: string };
 
-/** A member in the shape of core's `ApexMember`, without `exposed`. */
+/** A member as declared. */
 export type NativeMember = {
 	readonly kind: "method" | "constructor" | "field" | "property" | "enumValue";
 	readonly name: string;
@@ -60,7 +60,7 @@ export type NativeMember = {
 	readonly doc?: readonly [number, number];
 };
 
-/** A type in the shape of core's `ApexType`. */
+/** A type as declared. */
 export type NativeType = {
 	readonly kind: "class" | "interface" | "enum" | "trigger";
 	readonly name: string;
@@ -76,9 +76,8 @@ export type NativeType = {
 };
 
 /**
- * One file's facts in the shape of core's `extractApexFacts` before
- * interning: identifiers are strings, lower case and unique, in order of
- * first appearance, where core gives their symbol ids.
+ * What one file declares and mentions: identifiers are lower case and unique,
+ * in order of first appearance.
  */
 export type NativeFacts = {
 	readonly types: ReadonlyArray<NativeType>;
@@ -177,7 +176,7 @@ export type ApexDocuments = {
 /** A build of `tatzeroko-core`, loaded. */
 export type Backend = {
 	readonly kind: BackendKind;
-	/** Lexes one file; core's `tokenize` gave the same arrays. */
+	/** Lexes one file. */
 	readonly tokenize: (text: string) => NativeTokens;
 	readonly extractFacts: (text: string) => NativeFacts;
 	/** `threads` parse files together; by default, one per processor. */

@@ -21,7 +21,7 @@ use crate::syntax::lexer::Lexed;
 /// Parse errors: the input token each was found at, and a message.
 pub(crate) type Diagnostics = Vec<(u32, &'static str)>;
 
-/// Nesting beyond this reads the rest of the group as one `ERROR` node (core's reader uses 256).
+/// Nesting beyond this reads the rest of the group as one `ERROR` node.
 pub const MAX_DEPTH: u32 = 256;
 
 /// Words the grammar treats specially; Apex is case-insensitive, so these are

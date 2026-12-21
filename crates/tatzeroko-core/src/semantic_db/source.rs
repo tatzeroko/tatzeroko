@@ -1,5 +1,4 @@
-//! One file's text as the resolver reads it: core's tokens with their bracket
-//! partners, and the small questions about neighbouring tokens that every
+//! One file's text as the resolver reads it: tokens with their bracket partners, and the small questions about neighbouring tokens that every
 //! larger question is made of.
 //!
 //! Offsets are UTF-16 code units, as editors give them. Tokens are addressed

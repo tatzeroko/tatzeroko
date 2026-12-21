@@ -267,7 +267,7 @@ fn unary(p: &mut Parser) -> Option<Completed> {
 
 fn primary(p: &mut Parser) -> Option<Completed> {
     match p.current() {
-        // `.5`: the lexer reads `.` and `5`, as core's lexer does; the literal is joined here.
+        // `.5`: the lexer reads `.` and `5`; the literal is joined here.
         DOT if p.joint(0) && p.nth(1) == NUMBER => {
             let m = p.start();
             p.bump_joined(NUMBER, 2);

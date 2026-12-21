@@ -530,7 +530,7 @@ mod tests {
     }
 
     /// A standard object and a platform class of one name cannot be told
-    /// apart where the name is used, so core's list holds none of the latter.
+    /// apart where the name is used, so the host's list holds none of the latter.
     #[test]
     fn no_standard_object_is_a_platform_class() {
         let list = include_str!("../../../../packages/core/src/metadata/standard-objects.ts");

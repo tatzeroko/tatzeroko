@@ -1,4 +1,4 @@
-//! Cases from core's `syntax-positions` tests, answered from this tree.
+//! What a position's syntax is, on complete and half-typed code.
 
 use super::soql::{self, SoqlPlace};
 use super::{CallSyntax, CompletionSyntax, PositionSyntax, Range, clause, position_syntax};
@@ -221,8 +221,7 @@ fn after_a_bodys_closing_brace_is_between_members() {
     );
 }
 
-/// The place at `|`, read as core's `soqlAt` answers it (ground truth from
-/// `packages/core`).
+/// The place at `|`, in the document's first query.
 fn place(marked: &str) -> Option<SoqlPlace> {
     let offset = u32::try_from(marked.find('|').expect("a cursor")).expect("a short text");
     let text = marked.replace('|', "");
@@ -367,8 +366,7 @@ fn a_query_left_unclosed_is_read_to_the_end_of_its_statement() {
             object: "Account".to_owned(),
         })
     );
-    // The next statement does not join the query's extent, as core's body
-    // reader ends it.
+    // The next statement does not join the query's extent.
     assert_eq!(
         place("class C { void m() { r = [SELECT Id FROM Acco|unt\n Integer x = 1; } }"),
         Some(SoqlPlace::Object {
@@ -399,7 +397,7 @@ fn a_field_in_a_nested_subquery_is_read_through_its_relationships() {
 #[test]
 fn the_cursor_at_a_nodes_own_start_belongs_to_the_query() {
     // The subquery's `(`: a node holds the cursor only strictly after its
-    // own start, as core's innermostAt reads it.
+    // own start.
     assert_eq!(
         place("class C { void m() { r = [SELECT Id, (|SELECT Id FROM Contacts) FROM Account]; } }"),
         Some(SoqlPlace::Other)

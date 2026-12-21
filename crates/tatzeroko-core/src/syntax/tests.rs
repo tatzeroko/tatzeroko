@@ -212,7 +212,7 @@ fn recovery_keeps_later_structure() {
     );
     assert!(t.debug(src).contains("(DECLARATOR y"), "{}", t.debug(src));
     // An unclosed call, a missing `;` and a half-typed query do not hide the next statement.
-    // (A query missing `]` runs to the next `;` or `}`, as in core's reader: "[SELECT Id, FROM ;".)
+    // (A query missing `]` runs to the next `;` or `}`: "[SELECT Id, FROM ;".)
     for broken in [
         "foo(a, b",
         "Integer z = 1",

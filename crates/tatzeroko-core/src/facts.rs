@@ -1,11 +1,8 @@
-//! What one Apex file declares, read from its syntax tree: the contract of
-//! `extractApexFacts` in `packages/core/src/apex/facts.ts`, before the
-//! TypeScript side interns names and adds what `@AuraEnabled` members need.
+//! What one Apex file declares, read from its syntax tree.
 //!
 //! Offsets are UTF-16 code units. Names keep their spelling; modifiers are
-//! lower case. Where the tree and core's declaration reader could disagree
-//! (malformed or unusual source), this follows core, and each rule that does
-//! so says why.
+//! lower case. Malformed or unusual source is read by rules of its own, and
+//! each says why.
 
 use serde::Serialize;
 
@@ -55,7 +52,7 @@ pub enum MemberKind {
 }
 
 impl TypeKind {
-    /// The name core's `ApexTypeKind` gives this kind.
+    /// The name hosts know this kind by.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -68,7 +65,7 @@ impl TypeKind {
 }
 
 impl MemberKind {
-    /// The name core's `ApexMemberKind` gives this kind.
+    /// The name hosts know this kind by.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -154,7 +151,7 @@ pub struct Facts {
     /// Every type in source order, each outer type before its inner ones.
     pub types: Vec<Type>,
     /// Every identifier in the file, lower case and unique, in order of first
-    /// appearance: the order in which core's symbol pool assigns their ids.
+    /// appearance.
     pub identifiers: Vec<String>,
 }
 

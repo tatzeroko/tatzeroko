@@ -1,15 +1,10 @@
 //! What completion and signature help need to know about one position of a
-//! document, read from its tree: core's `PositionSyntax`
-//! (`packages/core/src/syntax/positions.ts`), which answers alike from
-//! core's own reading. Ranges are UTF-8 bytes here; [`crate::documents`]
-//! gives them in UTF-16.
+//! document, read from its tree. Ranges are UTF-8 bytes here;
+//! [`crate::documents`] gives them in UTF-16.
 //!
-//! The answer is read as core reads it: through core's tokens, in which
-//! punctuation is one character each and comments are not tokens. This tree
-//! joins `?.`, `!=` and the like into one token and keeps trivia, so
-//! [`Lexeme`]s split the one and skip the other. Where the trees differ is
-//! where this one recovers from half-typed code differently; the answer then
-//! follows this tree.
+//! The tree joins `?.`, `!=` and the like into one token and keeps trivia. A
+//! cursor can stand inside such a token, so positions are read through
+//! `Lexeme`s, which split punctuation into characters and skip comments.
 
 use crate::syntax::Document;
 use crate::syntax::kinds::SyntaxKind::{
@@ -52,7 +47,7 @@ pub enum CompletionSyntax {
     Argument,
     /// Where a field of a query's object goes.
     SoqlField {
-        /// Core's `Clause` code.
+        /// A `clause` code.
         clause: u8,
         /// The FROM object, when the query has one yet.
         object: Option<Range>,
@@ -72,21 +67,6 @@ pub enum CompletionSyntax {
     None,
 }
 
-impl CompletionSyntax {
-    /// Its name in core's `CompletionSyntax`.
-    #[must_use]
-    pub fn kind(&self) -> &'static str {
-        match self {
-            CompletionSyntax::Member { .. } => "member",
-            CompletionSyntax::Argument => "argument",
-            CompletionSyntax::SoqlField { .. } => "soql-field",
-            CompletionSyntax::SoqlObject { .. } => "soql-object",
-            CompletionSyntax::Statement => "statement",
-            CompletionSyntax::None => "none",
-        }
-    }
-}
-
 /// What completion and signature help need to know about a position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionSyntax {
@@ -98,7 +78,7 @@ pub struct PositionSyntax {
     pub is_in_bind: bool,
 }
 
-/// Core's `Clause` codes.
+/// Codes of a query's clauses.
 pub(crate) mod clause {
     pub const SELECT: u8 = 1;
     pub const FROM: u8 = 2;
@@ -115,15 +95,15 @@ pub(crate) mod clause {
     pub const USING_SCOPE: u8 = 13;
 }
 
-/// Core's token kinds: names, numbers and strings; punctuation is its
-/// character, and anything beyond ASCII 127.
+/// Lexeme kinds: names, numbers and strings; punctuation is its character,
+/// and anything beyond ASCII 127.
 const WORD: u8 = 1;
 const NUMBER_KIND: u8 = 2;
 const STRING_KIND: u8 = 3;
 const NON_ASCII: u8 = 127;
 
-/// One of core's tokens: a word, number or string token of the tree, or one
-/// character of its punctuation.
+/// A word, number or string token of the tree, or one character of its
+/// punctuation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Lexeme {
     kind: u8,
@@ -161,7 +141,7 @@ pub fn position_syntax_utf16(doc: &Document, offset: u32) -> PositionSyntax {
     syntax
 }
 
-/// The position's syntax, as core's `positionSyntaxAt` reads it from its tree.
+/// The syntax at a UTF-8 byte offset of a document.
 #[must_use]
 pub fn position_syntax(doc: &Document, offset: u32) -> PositionSyntax {
     let view = View {
@@ -267,8 +247,7 @@ impl View<'_> {
         })
     }
 
-    /// Whether `offset` is in a string or number, or in a comment, as core's
-    /// `isInsideCommentOrLiteral` decides.
+    /// Whether `offset` is in a string or number, or in a comment.
     fn is_inside_comment_or_literal(&self, before: Option<Lexeme>, offset: u32) -> bool {
         if let Some(before) = before {
             let is_long =
@@ -360,7 +339,7 @@ impl View<'_> {
         (self.tree.node_tok_end[node as usize]..count).find(|&token| !self.is_skipped(token))
     }
 
-    /// Whether a token is in a body, as core reads bodies: a method's,
+    /// Whether a token is in a body: a method's,
     /// constructor's, accessor's, initializer's or trigger's block, a body's
     /// parameters, and a field's initializer from its `=`.
     fn is_in_body(&self, token: u32) -> bool {
@@ -680,9 +659,8 @@ impl View<'_> {
         self.lexemes(&tokens)
     }
 
-    /// The clause holding `before` and the query's FROM object and alias, as
-    /// core's `readQuery` finds them: clause words outside parentheses and
-    /// outside `TYPEOF … END`, after a SELECT that opens the query. `before`
+    /// The clause holding `before` and the query's FROM object and alias:
+    /// clause words count outside parentheses and outside `TYPEOF … END`, after a SELECT that opens the query. `before`
     /// is the position whose clause is wanted; `None` records none.
     fn read_query(&self, query: NodeId, before: Option<Lexeme>) -> QueryReading {
         let lexemes = self.query_lexemes(query);
@@ -693,7 +671,7 @@ impl View<'_> {
             alias: None,
             has_typeof: false,
         };
-        // Its `[` or `(`, then SELECT; without SELECT, core reads no clause.
+        // Its `[` or `(`, then SELECT; without SELECT there is no clause.
         let word = |index: usize| lexemes.get(index).copied();
         if !self.is_word(word(1), "select") {
             return reading;

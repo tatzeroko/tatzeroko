@@ -111,7 +111,7 @@ pub struct Declaration {
 
 /// Where generated declarations put things and what doc comments say: with
 /// the interface, what decides whether they change. Lines are counted at
-/// `\n` only, as core counts them for declarations.
+/// `\n` only, as the host counts them in declarations.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct DeclarationView {
     /// Line and column of each type's name and end, and of each member's name,
@@ -341,8 +341,8 @@ fn line_column(doc: &Document, line_starts: &[u32], offset: u32) -> (u32, u32) {
 }
 
 /// What decides generated declarations besides the interface. Their lines
-/// are counted as core's `positionAt` counts them, at `\n` only, which is
-/// not how LSP counts them.
+/// are counted at `\n` only, as the host's `positionAt` does, which is not
+/// how LSP counts them.
 fn declaration_view(facts: &Facts, doc: &Document) -> DeclarationView {
     let mut newline_starts = vec![0];
     newline_starts.extend(

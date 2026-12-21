@@ -15,7 +15,7 @@ use tatzeroko_core::runtime::{Closed, Runtime};
 use tatzeroko_core::semantic_db::{Schema, SchemaObject, WorkspaceIndex, answer};
 use tatzeroko_core::{documents, facts, lexer};
 
-/// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
+/// The tokens of one text: typed arrays the addon hands over
 /// without copying, `docs` as triples.
 #[napi(object)]
 pub struct LexedTokens {
@@ -31,7 +31,7 @@ pub struct LexedTokens {
     pub docs: Uint32Array,
 }
 
-/// Tokenizes Apex source as core's `tokenize` does. The string is read as
+/// Tokenizes Apex source. The string is read as
 /// UTF-16, as JavaScript holds it, so offsets need no conversion.
 ///
 /// # Errors
