@@ -35,7 +35,7 @@ export type NativeTokens = {
 	readonly start: Uint32Array;
 	readonly end: Uint32Array;
 	/** Block comments as `[next token, start, end]` triples. */
-	readonly docs: ArrayLike<number>;
+	readonly docs: Uint32Array;
 };
 
 /** An annotation as written: `args` is the trimmed text inside its parentheses, or empty. */

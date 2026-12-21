@@ -3,21 +3,20 @@
 // napi-rs generates the unsafe glue between Node-API and these functions.
 #![allow(unsafe_code)]
 
-mod runtime;
-
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use napi::bindgen_prelude::{FnArgs, Function, Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
-use runtime::RuntimeInner;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tatzeroko_core::runtime::{Closed, Runtime};
 use tatzeroko_core::semantic_db::{Schema, SchemaObject, WorkspaceIndex, answer};
 use tatzeroko_core::{documents, facts, lexer};
 
 /// Tokens in the shape of core's `Tokens`: typed arrays the addon hands over
-/// without copying, and `docs` as triples.
+/// without copying, `docs` as triples.
 #[napi(object)]
 pub struct LexedTokens {
     /// How many tokens there are; the arrays are exactly this long.
@@ -29,7 +28,7 @@ pub struct LexedTokens {
     /// Each token's end, exclusive.
     pub end: Uint32Array,
     /// Block comments as `[next token, start, end]` triples.
-    pub docs: Vec<u32>,
+    pub docs: Uint32Array,
 }
 
 /// Tokenizes Apex source as core's `tokenize` does. The string is read as
@@ -56,7 +55,7 @@ pub fn tokenize(text: JsString) -> Result<LexedTokens> {
         kind: Uint8Array::new(tokens.kind),
         start: Uint32Array::new(tokens.start),
         end: Uint32Array::new(tokens.end),
-        docs: tokens.docs,
+        docs: tokens.docs.into(),
     })
 }
 
@@ -83,7 +82,7 @@ pub fn extract_facts(text: String) -> Result<String> {
 /// Owns one bounded native compute pool and its shutdown protocol.
 #[napi]
 pub struct ComputeRuntime {
-    inner: std::sync::Arc<RuntimeInner>,
+    inner: Arc<Runtime>,
 }
 
 #[napi]
@@ -95,8 +94,10 @@ impl ComputeRuntime {
     /// Returns an error when a worker cannot be started.
     #[napi(constructor)]
     pub fn new(threads: Option<u32>) -> Result<Self> {
+        let threads = threads.map(|count| count as usize);
+        let inner = Runtime::new(threads).map_err(from_error)?;
         Ok(Self {
-            inner: RuntimeInner::new(threads)?,
+            inner: Arc::new(inner),
         })
     }
 
@@ -104,7 +105,7 @@ impl ComputeRuntime {
     #[napi(getter)]
     #[must_use]
     pub fn threads(&self) -> u32 {
-        self.inner.threads()
+        u32::try_from(self.inner.threads()).unwrap_or(u32::MAX)
     }
 
     /// Number of operations currently admitted to the runtime.
@@ -128,7 +129,7 @@ impl ComputeRuntime {
     #[napi(js_name = "createSemanticWorkspace")]
     pub fn create_semantic_workspace(&self) -> Result<SemanticWorkspace> {
         if self.inner.is_closed() {
-            return Err(Error::from_reason("the compute runtime is disposed"));
+            return Err(from_error(Closed));
         }
         Ok(SemanticWorkspace {
             index: WorkspaceIndex::default(),
@@ -376,7 +377,7 @@ impl HostSchema<'_> {
             .ask
             .call((question.to_owned(), name.to_owned(), file.to_owned()).into())
             .and_then(|json| {
-                json.map(|json| serde_json::from_str(&json).map_err(from_json_error))
+                json.map(|json| serde_json::from_str(&json).map_err(from_error))
                     .transpose()
             });
         answer.unwrap_or_else(|error| {
@@ -413,7 +414,7 @@ impl Schema for HostSchema<'_> {
 #[napi]
 pub struct SemanticWorkspace {
     index: WorkspaceIndex,
-    runtime: std::sync::Arc<RuntimeInner>,
+    runtime: Arc<Runtime>,
     disposed: bool,
 }
 
@@ -445,7 +446,7 @@ impl SemanticWorkspace {
     pub fn set_layout(&mut self, layout: String) -> Result<()> {
         self.ensure_live()?;
         self.index
-            .set_layout(serde_json::from_str(&layout).map_err(from_json_error)?);
+            .set_layout(serde_json::from_str(&layout).map_err(from_error)?);
         Ok(())
     }
 
@@ -466,14 +467,16 @@ impl SemanticWorkspace {
             check_length(text)?;
         }
         let index = &mut self.index;
-        self.runtime.run(|| {
-            index.index_files(
-                paths
-                    .iter()
-                    .map(String::as_str)
-                    .zip(texts.iter().map(String::as_str)),
-            );
-        })
+        self.runtime
+            .run(|| {
+                index.index_files(
+                    paths
+                        .iter()
+                        .map(String::as_str)
+                        .zip(texts.iter().map(String::as_str)),
+                );
+            })
+            .map_err(from_error)
     }
 
     /// Adds or replaces a file; returns what changed as JSON.
@@ -534,7 +537,7 @@ impl SemanticWorkspace {
             ask: schema,
             failure: RefCell::default(),
         };
-        let answer = answer(&self.index, &schema, &question, &text).map_err(from_json_error);
+        let answer = answer(&self.index, &schema, &question, &text).map_err(from_error);
         match schema.failure.into_inner() {
             Some(failure) => Err(failure),
             None => answer,
@@ -543,11 +546,11 @@ impl SemanticWorkspace {
 }
 
 fn to_json(value: &impl Serialize) -> Result<String> {
-    serde_json::to_string(value).map_err(from_json_error)
+    serde_json::to_string(value).map_err(from_error)
 }
 
 // `map_err` passes the error by value.
 #[allow(clippy::needless_pass_by_value)]
-fn from_json_error(error: serde_json::Error) -> Error {
+fn from_error(error: impl std::fmt::Display) -> Error {
     Error::from_reason(error.to_string())
 }

@@ -10,13 +10,15 @@ repository.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
+# Node.js defines the functions the addon calls, so a test executable cannot
+# link. packages/native tests the bindings, loaded into Node.js.
+test = false
 
 [lints]
 workspace = true
 
 [dependencies]
 tatzeroko-core = { path = "../tatzeroko-core", features = ["parallel"] }
-rayon = "1"
 napi = { version = "3", default-features = false, features = ["napi4"] }
 napi-derive = "3"
 serde = { version = "1", features = ["derive"] }

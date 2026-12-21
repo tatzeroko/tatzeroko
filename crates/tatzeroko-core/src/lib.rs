@@ -8,6 +8,8 @@ pub mod documents;
 pub mod facts;
 pub mod lexer;
 pub mod positions;
+#[cfg(feature = "parallel")]
+pub mod runtime;
 pub mod semantic;
 pub mod semantic_db;
 pub mod syntax;
