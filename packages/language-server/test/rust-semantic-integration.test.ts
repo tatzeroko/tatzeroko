@@ -502,7 +502,7 @@ public class Ctrl {
 		expect(service.status().rustSemantic.duplicateApexIndexing).toBe(false);
 	});
 
-	it("falls back to the TypeScript index after a Rust update failure", async () => {
+	it("fails explicitly after a Rust update failure without TypeScript recovery", async () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), "tz-rust-failure-"));
 		for (const [file, text] of Object.entries(SOURCE)) {
 			write(file, text);
@@ -547,13 +547,7 @@ public class Ctrl {
 		);
 		expect(
 			service.definitions(file, edited, edited.indexOf("Factory") + 1),
-		).toEqual([
-			{
-				file: at("base/src/classes/Factory.cls"),
-				offset: SOURCE["base/src/classes/Factory.cls"].indexOf("Factory"),
-				length: 0,
-			},
-		]);
+		).toEqual([]);
 		expect(service.status().rustSemantic.duplicateApexIndexing).toBe(false);
 	});
 

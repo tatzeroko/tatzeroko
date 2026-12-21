@@ -287,6 +287,23 @@ export const updateFiles = (
 			performance.now() - hostStarted;
 		return;
 	}
+	if (context.state.rustSemantic) {
+		const hostStarted = performance.now();
+		workspace.updateAllNonApex(files);
+		updateRustSourceMetadata(context.state, workspace);
+		context.state.indexingMetrics.typeScriptIndexMs +=
+			performance.now() - hostStarted;
+		if (
+			hadRustWorkspace &&
+			apexFileCount > 0 &&
+			!context.state.rustSemantic.workspace &&
+			!context.state.isIndexing &&
+			!context.state.isDisposed
+		) {
+			void enqueue(context, () => rescan(context));
+		}
+		return;
+	}
 	if (
 		hadRustWorkspace &&
 		apexFileCount > 0 &&

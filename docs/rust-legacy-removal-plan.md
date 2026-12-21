@@ -61,11 +61,31 @@ Before an M6 deletion batch:
 5. The deletion diff is independently reviewed and the complete verification
    matrix passes.
 
-## Current deletion decision
+## Retirement batch: Rust failure isolation
 
-No listed Apex implementation has passed the removal gates. `ApexIndex` remains
-an input to generated typings and the TypeScript reference workspace;
-`FileResolver`, `soqlAt`, position syntax, completion, signatures, resolution,
-hover and references remain reachable through that reference/fallback path and
-its tests; and the Apex document store still supplies open-edit and recovery
-contracts. Therefore this checkpoint removes no legacy semantic module.
+The first retirement batch is complete. When a Rust semantic workspace exists,
+an Apex update failure now records the Rust failure, leaves Apex unanswered and
+does not update the TypeScript Apex index. Disk rescans still recreate Rust;
+non-Apex host indexes continue to update. The Rust integration regression test
+proves that a failed Rust update no longer returns a TypeScript definition.
+
+This batch removed **0 legacy implementation LOC** and added no replacement
+parser. It removed the runtime recovery path while preserving the historical
+reference implementation and its differential tests.
+
+## Current deletion blocker
+
+The next deletion cannot safely be a file removal. `SemanticWorkspace` is the
+host seam used by LWC, metadata, named indexes, declaration rendering and
+source maps, but it also owns `ApexIndex` and exposes the TypeScript reference
+semantic methods. `workspace/typings.ts` still uses the Apex index when the
+reference workspace is deliberately exercised, and the differential/reference
+tests instantiate the same class. Deleting `ApexIndex` or `FileResolver` in
+place would therefore remove the required reproducible TypeScript baseline and
+break host responsibilities.
+
+The mandatory next batch is to split the host workspace seam from the
+historical reference workspace (or move the reference into a separate package),
+then rerun the differential fixtures. Only after that seam exists can the
+legacy parser, index and resolver modules be deleted with an accurate LOC
+count.

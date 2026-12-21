@@ -46,6 +46,9 @@ export const updateOpenDocument = (
 		if (rustUpdate) {
 			return rustMayChangeDeclarations(rustUpdate);
 		}
+		if (state.rustSemantic) {
+			return false;
+		}
 		if (hadRustWorkspace) {
 			void enqueue(context, () => rescan(context));
 		}
@@ -92,6 +95,9 @@ export const updateOpenDocument = (
 		return storeChange.declarations;
 	} catch (error) {
 		recordBackendFailure(context, error);
+		if (state.rustSemantic) {
+			return false;
+		}
 		updateRustFile(state, file, text);
 		return state.workspace.update(file, text, true);
 	}
