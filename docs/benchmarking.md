@@ -353,3 +353,75 @@ most of it is unused.
 - Soaks ran on two small corpora; NPSP and NebulaLogger were not soaked. The rule's floor decides small trends: a
   200-cycle run did not flag the growth that a 400-cycle run did.
 - Before the consolidation the engine answered fewer questions, so its warm-query times were not compared.
+
+### Results of 2026-12-22, after the two fixes
+
+The same machine, method and plans as the results of 2026-12-21, on da1ccdb: questions about an open document are
+answered from the document store (bd71631, 4227730), names and type slots no file holds are freed (b9387bf), and an
+unterminated literal in `Label.get` no longer panics (da1ccdb). 10 sessions and 30 starts per engine; NPSP and
+apex-recipes were repeated (10 sessions and 5 starts; 4 sessions and 60 starts) because two rows were near their
+limits, and the verdicts pool every sample taken on da1ccdb.
+
+**Every timing and peak-memory budget passes, on all four corpora, native and WebAssembly** (248 rows). The cells
+show the binding measure closest to its limit.
+
+| Corpus | Build | Cold init | Warm p95, largest file | Edit-to-query p95 | Peak RSS |
+|---|---|---|---|---|---|
+| NPSP | native | 345 vs 474, 0.73 | hover 0.033 vs 0.019 (limit 0.52); was 0.55 | structural 1.21 vs 2.19, 0.56 | 336 vs 350, 0.96 |
+| NPSP | wasm | 444 vs 474, 0.94 | hover 0.059 (limit 0.52); was 0.91 to 0.99 | first 4.53 vs 4.33, 1.05 | 361 vs 349, 1.03 (was 334) |
+| NebulaLogger | native | 122 vs 152, 0.80 | completion 0.37 vs 0.85 (limit 1.35); hover was 3.9 | structural 6.1 vs 7.5, 0.81 | 239 vs 334, 0.72 |
+| NebulaLogger | wasm | 152 vs 152, 1.00 | completion 0.86 (limit 1.35); hover 0.30, was 5.4 | typed completion 10.0 vs 8.4, 1.19 | 248 vs 334, 0.74 |
+| fflib-apex-common | native | 6.2 vs 15.1, 0.41 | hover 0.061 (limit 0.53) | structural 0.50 vs 0.60, 0.84 | 84 vs 119, 0.70 |
+| fflib-apex-common | wasm | 17.9 vs 15.1, 1.18 | hover 0.086 (limit 0.53) | first 2.61 vs 1.42, 1.84 | 114 vs 119, 0.95 |
+| apex-recipes | native | 29 vs 39, 0.76 | completion 0.024 (limit 0.55) | structural 0.29 vs 0.41, 0.71 | 84 vs 112, 0.75 |
+| apex-recipes | wasm | index only p95 48.6 vs 42.1, 1.15 (interval 1.02–1.62) | hover 0.027 (limit 0.51) | first 3.24 vs 1.93, 1.68 | 118 vs 112, 1.06 |
+
+- **The closest margins** are WebAssembly's: cold initialization on apex-recipes (p95 of 90 starts, 1.15; single
+  runs of 40 starts gave 1.10 to 1.39, as isolated starts of 60 to 67 ms fall on either engine) and on fflib
+  (median 1.18), and the first edit on fflib (1.84 of 2.0).
+- **References asked the first time on NPSP** are bimodal: of 48 questions per session, most take about 2 ms and a
+  few common names 120 to 150 ms, so the p95 of 480 samples falls between the two groups and moves with small
+  changes. Single runs gave 0.94 to 1.21 for WebAssembly; pooled, 1.11. One earlier session, slowed throughout by
+  about eight times, gave 4.4; it is not counted here.
+- **Edits did not get slower.** Edit-to-query improved or held on every corpus against 7eb900e (native NebulaLogger
+  structural 6.1 against 8.7 ms, WebAssembly 8.8 against 12.8).
+- **Peak memory rose on the two large corpora**, as each open document now keeps its tokens: NebulaLogger 239
+  against 202 MiB at 7eb900e native and 248 against 215 WebAssembly; NPSP 336 against 317 and 361 against 334. It
+  stays within budget (0.72 to 1.03 times the baseline). fflib and apex-recipes did not change.
+
+**Against v0.3.2** (its recording of 2026-12-21): the largest file now answers in 0.09 to 0.12 times v0.3.2's time
+native and 0.16 to 0.22 times on WebAssembly (NebulaLogger hover 0.13 and 0.29 against 1.45 ms). WebAssembly's cold
+initialization still fails against v0.3.2 on fflib (1.47) and apex-recipes (1.67), as on 2026-12-21; the TypeScript
+engine that set the budgets is itself 1.25 and 1.52 times v0.3.2 there. WebAssembly's references on NPSP pass
+against v0.3.2 pooled (1.04 answered, 1.11 first asked). Completion and signature help cannot be compared.
+
+#### Memory growth after the fix
+
+Soaks on the fflib and apex-recipes plans: 400 cycles twice on fflib, once on apex-recipes, and 800 on fflib.
+
+- **The engine's own memory no longer grows.** Over 400 cycles on fflib it ends where it starts: native 1.39 MiB
+  (was 1.72 to 2.70), WebAssembly 1.00 (was 1.21 to 1.76), WebAssembly's linear memory 3.6 to 3.75 (was 3.9 to
+  4.6). Over 800 cycles: 1.38 and 1.00 MiB throughout. The JavaScript heap and external memory are level too.
+- **Resident memory takes one step and then stays level.** In each fflib run it rises once by about 11 MiB, at the
+  same cycle in both 400-cycle runs (317 to 318) and at cycle 258 in the 800-cycle run, then holds: 130.2 to 131.5
+  MiB native and 147.2 to 148.3 MiB WebAssembly over the last 540 cycles. By the rule as written, the two 400-cycle
+  fflib runs fail on resident memory, because the step falls in their last third; the 800-cycle run and the
+  apex-recipes run pass every metric. Every other metric passes in every run.
+
+#### Query-heavy workloads after the fix
+
+Informative; three processes per engine, as before. p95 in milliseconds, then the total of the workload.
+
+| | TS | native | wasm |
+|---|---|---|---|
+| NebulaLogger, 1,500 hovers in `Logger_Tests.cls`: p95, total | 0.23, 202 | 0.67, 755 (was 4.4, 6,177) | 0.85, 1,024 (was 6.2, 8,653) |
+| NebulaLogger, hovers in `LogEntryEventBuilder_Tests.cls`: p95, total | 0.46, 623 | 1.5, 1,662 | 2.0, 2,150 |
+| NebulaLogger, references to `Id` while typing: p95 | 0.17 | 0.69 (was 4.4) | 0.96 (was 6.2) |
+| NebulaLogger, completion per keystroke: p95 / highest | 8.5 / 13.6 | 6.3 / 10.5 | 9.9 / 16.0 |
+| NPSP, 1,500 hovers in `ADDR_Addresses_TEST.cls`: p95, total | 0.04, 28 | 0.09, 98 (was 0.55, 763) | 0.11, 133 (was 0.94, 1,298) |
+| NPSP, references to the 12 most common names: p95, total | 149, 649 | 124, 566 | 153, 711 |
+| fflib, 1,500 hovers in the largest file: p95, total | 0.04, 24 | 0.06, 70 (was 0.25, 352) | 0.08, 100 (was 0.43, 604) |
+| apex-recipes, 1,500 hovers in the largest file: p95, total | 0.02, 13 | 0.02, 30 (was 0.14, 176) | 0.04, 46 (was 0.22, 305) |
+
+A burst over one file is still about three to five times the TypeScript engine's total, but each question is now
+under a millisecond; what remains per question is reading the place in the file and the answer's crossing.
