@@ -107,16 +107,24 @@ const KEYWORDS: &[&str] = &[
 /// up to the end of its statement.
 #[must_use]
 pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
-    // Lexing the file is the cost; without SELECT up to the offset, skip it.
-    if !has_select_before(&doc.text, offset) {
-        return None;
-    }
     let view = View {
         text: &doc.text,
         tree: &doc.tree,
     };
     // The outermost query holding the offset, then the innermost node in it.
     let (root, inner) = queries_at(&view, offset)?;
+    // Without a `select` word up to the offset there is no answer, as callers
+    // that skip parsing on [`has_select_before`] give none. The root's own
+    // `select` usually shows one; only an offset before it scans the text.
+    let root_select = first_token(&view, root)
+        .and_then(|open| next_token(&view, open, view.tree.node_tok_end[root as usize]))
+        .map(|select| view.range(select).0);
+    let shows_select = root_select.is_some_and(|start| {
+        start <= offset && select_starts_between(doc.text.as_bytes(), start as usize, start)
+    });
+    if !shows_select && !has_select_before(&doc.text, offset) {
+        return None;
+    }
     // A root query left unclosed while typing is answered from the text it
     // has; an unclosed subquery has no certain end, so nothing inside it is.
     if inner != root && !view.is_closed_query(inner) {
@@ -132,10 +140,24 @@ pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
 /// innermost is the last node, in pre-order, whose extent holds the offset
 /// strictly after its start. A bind or search found innermost leaves
 /// `soql_place` without an answer, as none of theirs is closed as a query's.
+///
+/// Every extent below lies within its node's tokens, and tokens, trivia
+/// included, cover the text without gaps. A node whose extent holds the
+/// offset therefore holds a token that the offset is in or at an end of,
+/// so only those tokens' ancestors are read.
 fn queries_at(view: &View, offset: u32) -> Option<(NodeId, NodeId)> {
+    queries_among(view, offset, nodes_touching(view, offset))
+}
+
+/// [`queries_at`] among some of the tree's nodes, in any order.
+fn queries_among(
+    view: &View,
+    offset: u32,
+    nodes: impl IntoIterator<Item = NodeId>,
+) -> Option<(NodeId, NodeId)> {
     let mut root: Option<(u32, NodeId)> = None;
     let mut inner: Option<(u32, NodeId)> = None;
-    for node in 0..view.tree.node_kind.len() as u32 {
+    for node in nodes {
         // What this node is, and whether it may be the root's
         // query rather than a bind or search holding the offset.
         let (start, limit, disqualifies) = match view.node_kind(node) {
@@ -192,15 +214,60 @@ fn queries_at(view: &View, offset: u32) -> Option<(NodeId, NodeId)> {
     Some((root_node, inner_node))
 }
 
+/// [`soql_place`] as it read before it walked only the nodes around the
+/// offset: a scan of the text for `select`, then of every node.
+#[cfg(test)]
+pub(super) fn soql_place_by_scan(doc: &Document, offset: u32) -> Option<SoqlPlace> {
+    if !has_select_before(&doc.text, offset) {
+        return None;
+    }
+    let view = View {
+        text: &doc.text,
+        tree: &doc.tree,
+    };
+    let (root, inner) = queries_among(&view, offset, 0..view.tree.node_count() as u32)?;
+    if inner != root && !view.is_closed_query(inner) {
+        return None;
+    }
+    let lexemes = lexemes_of(&view, inner);
+    Some(place_in(&view, root, inner, offset, &lexemes))
+}
+
+/// The nodes holding a token that a byte offset is in or at an end of, each
+/// once, ancestors included.
+fn nodes_touching(view: &View, offset: u32) -> Vec<NodeId> {
+    let tree = view.tree;
+    let count = tree.token_count();
+    // Tokens from the first that ends at or after the offset to the last
+    // that starts at or before it; several only at a token boundary or
+    // where tokens are empty.
+    let first = tree.tok_start[1..=count].partition_point(|&end| end < offset);
+    let last = tree.tok_start[..count].partition_point(|&start| start <= offset);
+    let mut nodes = Vec::new();
+    for token in first..last {
+        for node in view.token_ancestors(token as u32) {
+            if nodes.contains(&node) {
+                break;
+            }
+            nodes.push(node);
+        }
+    }
+    nodes
+}
+
 /// Whether a bracket opens a query: its first word is `select`. A subquery's parser already
 /// required it.
 fn opens_query(view: &View, node: NodeId) -> bool {
     let Some(first) = first_token(view, node) else {
         return false;
     };
-    let end = view.tree.node_tok_end[node as usize];
-    let next = (first + 1..end).find(|&token| !view.is_skipped(token));
+    let next = next_token(view, first, view.tree.node_tok_end[node as usize]);
     next.is_some_and(|token| view.is_word(Some(view.last_lexeme(token, u32::MAX)), "select"))
+}
+
+/// The first token after `after` and before `end` that is not trivia.
+fn next_token(view: &View, after: u32, end: u32) -> Option<u32> {
+    (after + 1..end).find(|&token| !view.is_skipped(token))
 }
 
 /// Where the bind at a node ends, or `None` where there is none: `:` and
@@ -687,10 +754,16 @@ fn text_span<'a>(view: &View<'a>, first: Lexeme, last: Lexeme) -> &'a str {
 /// Whether an offset can be in a query at all: the text's first `select`
 /// word starts at or before it.
 pub(crate) fn has_select_before(text: &str, offset: u32) -> bool {
-    let bytes = text.as_bytes();
-    let mut index = 0;
+    select_starts_between(text.as_bytes(), 0, offset)
+}
+
+/// Whether the word `select`, in any case, starts at a byte index from
+/// `from` up to `to`. One loop serves both callers: with its test moved into
+/// a function of its own, questions in a large file were measured 15% slower.
+fn select_starts_between(bytes: &[u8], from: usize, to: u32) -> bool {
+    let mut index = from;
     // A match starting after the offset cannot be the first one at or before it.
-    while index + 6 <= bytes.len() && index as u32 <= offset {
+    while index + 6 <= bytes.len() && index as u32 <= to {
         if bytes[index..index + 6].eq_ignore_ascii_case(b"select")
             && (index == 0 || !is_word_byte(bytes[index - 1]))
             && (index + 6 == bytes.len() || !is_word_byte(bytes[index + 6]))
