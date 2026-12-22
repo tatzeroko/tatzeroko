@@ -51,6 +51,27 @@ TypeScript's; everything else stays. It starts on first use, stops when idle, an
 leaving TypeScript's answers as they were. 7.1 beta is not accepted: after an edit its API returned old diagnostics in
 our use of it.
 
+### Amendment of 2026-12-22: TypeScript 7.1
+
+The sentence above refusing 7.1 stands as what was found then. The cause has since been found, and it was our use of
+the API, not TypeScript. TypeScript 7 extension 1.1.0 bundles TypeScript 7.1.2, which changed the API:
+
+- **File system callbacks:** every operation must be decided, including the new `stat`, `writeFile` and `removeFile`,
+  or the client's constructor throws. `undefined` now means a missing file, and the server's own disk is asked for by
+  name (`serverFS.useOS`). Our 7.0-shaped callbacks threw `Invalid filesystem callback 'stat'` at every start, and
+  after three failures the overlay was abandoned for the session, so the extension's typed answers stopped.
+- **Snapshots:** the first is created (`createSnapshot`) and each later one derives from the one before
+  (`updateSnapshot(base, …)`); `fileChanges` became `fileNotifications`, and `getProject` `getConfiguredProject`.
+- **Programs are brought up to date only when asked** (`ensurePrograms`). Without it every later snapshot answers from
+  the text before the change, which is the "old diagnostics" seen with 7.1 beta.
+
+7.1 releases are now accepted through an adapter in `native-overlay/native-api.ts` that presents 7.1's API in 7.0's
+form and sets `ensurePrograms`; 7.0 keeps its own path. Any other version, previews of 7.1 included, answers nothing,
+because a later API can ignore what it no longer knows and answer from old text. Tests: `native-api.test.ts`
+(a fake 7.1 keeping its strict callbacks and `ensurePrograms` behaviour), `native-overlay.test.ts` run against the real
+7.1.2 package (`TATZEROKO_NATIVE_TYPESCRIPT`), and the `native` VS Code suite with TypeScript 7 1.0.2 (pinned) and
+1.1.0 (`TZ_EXTENSIONS=latest`).
+
 ## Numbers
 
 NPSP, 1,044 classes, 765 fields: 0.55-1.4 s from spawn to declarations (4 runs), 144-149 MB, 332 KB
