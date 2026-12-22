@@ -22,7 +22,24 @@ const userText = (index: number) =>
 const movedText = (index: number) =>
 	`public class ${userName(index)} {\n\tvoid before() {}\n\n\tvoid go() { Svc.foo(); }\n}\n`;
 
+/** Classes that read a custom label: the label search's candidates. */
+const LABEL_USERS = 30;
+const LABELS =
+	"<CustomLabels><labels><fullName>Greeting</fullName></labels></CustomLabels>";
+const labelUserText = (index: number) =>
+	`public class L${String(index).padStart(2, "0")} {\n\tString s = Label.Greeting;\n}\n`;
+
 type Read = (file: string) => Promise<string | undefined>;
+
+/** `read`, one read at a time in the order asked, as a search read before. */
+const oneAtATime = (read: Read): Read => {
+	let previous: Promise<unknown> = Promise.resolve();
+	return (file) => {
+		const reading = previous.then(() => read(file));
+		previous = reading;
+		return reading;
+	};
+};
 
 /** A promise that reads may wait on until the test opens it. */
 const createGate = () => {
@@ -68,6 +85,8 @@ describe.each<ApexBackendKind>([
 	const svc = () => path.join(base, "app/classes/Svc.cls");
 	const user = (index: number) =>
 		path.join(base, `app/classes/${userName(index)}.cls`);
+	const labelUser = (index: number) =>
+		path.join(base, `app/classes/L${String(index).padStart(2, "0")}.cls`);
 	const write = (file: string, text: string) => {
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		fs.writeFileSync(file, text);
@@ -101,6 +120,10 @@ describe.each<ApexBackendKind>([
 		write(svc(), SVC);
 		for (let index = 0; index < USERS; index++) {
 			write(user(index), userText(index));
+		}
+		write(path.join(base, "app/labels/CustomLabels.labels-meta.xml"), LABELS);
+		for (let index = 0; index < LABEL_USERS; index++) {
+			write(labelUser(index), labelUserText(index));
 		}
 		logs = [];
 		service = createWorkspaceService({
@@ -136,6 +159,32 @@ describe.each<ApexBackendKind>([
 		expect(found).toEqual(everyUse());
 		expect(mostOutstanding).toBeGreaterThan(1);
 		expect(mostOutstanding).toBeLessThanOrEqual(MOST_READS);
+	});
+
+	it("answers in the same order as reads made one at a time, for methods and labels alike", async () => {
+		// Each read finishes later the earlier it started.
+		let order = 0;
+		const scrambled: Read = async (file) => {
+			const delay = MOST_READS - (order++ % MOST_READS);
+			await new Promise((resolve) => setTimeout(resolve, delay));
+			return service.readText(file);
+		};
+		const questions: [string, string, number][] = [
+			[svc(), SVC, SVC.indexOf("foo")],
+			[labelUser(0), labelUserText(0), labelUserText(0).indexOf("Greeting")],
+		];
+		for (const [file, text, offset] of questions) {
+			const inOrder = await service.references(
+				file,
+				text,
+				offset,
+				oneAtATime((read) => service.readText(read)),
+			);
+			expect(inOrder.length).toBeGreaterThanOrEqual(LABEL_USERS);
+			expect(await service.references(file, text, offset, scrambled)).toEqual(
+				inOrder,
+			);
+		}
 	});
 
 	it("leaves out a file that cannot be read, and answers for the others", async () => {
