@@ -6,7 +6,6 @@
 
 mod calls;
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use calls::{Calls, contain, fault_point};
@@ -15,9 +14,8 @@ use napi::bindgen_prelude::{FnArgs, Function, Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
 use napi_derive::napi;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use tatzeroko_core::runtime::{Closed, Runtime};
-use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
+use tatzeroko_core::semantic_db::{HostError, QuestionText, WorkspaceIndex, answer_with_host};
 use tatzeroko_core::{documents, facts, lexer};
 
 /// The tokens of one text: typed arrays the addon hands over
@@ -326,9 +324,9 @@ impl ApexDocuments {
             Ok(self.documents.diagnostics(&name).map(|diagnostics| {
                 diagnostics
                     .into_iter()
-                    .map(|(offset, message)| JsDiagnostic {
-                        offset,
-                        message: message.to_string(),
+                    .map(|diagnostic| JsDiagnostic {
+                        offset: diagnostic.offset,
+                        message: diagnostic.message.to_string(),
                     })
                     .collect()
             }))
@@ -441,52 +439,6 @@ fn apply_changes(
 /// What a question calls to ask the host about Salesforce objects: the
 /// question's name and up to three names, answered as JSON or not at all.
 type SchemaCallback<'a> = Function<'a, FnArgs<(String, String, String)>, Option<String>>;
-
-/// The host's objects, through its callback. The first failed call is kept,
-/// to fail the question that made it.
-struct HostSchema<'a> {
-    ask: SchemaCallback<'a>,
-    failure: RefCell<Option<Error>>,
-}
-
-impl HostSchema<'_> {
-    fn answer<T: DeserializeOwned>(&self, question: &str, name: &str, file: &str) -> Option<T> {
-        let answer = self
-            .ask
-            .call((question.to_owned(), name.to_owned(), file.to_owned()).into())
-            .and_then(|json| {
-                json.map(|json| serde_json::from_str(&json).map_err(from_error))
-                    .transpose()
-            });
-        answer.unwrap_or_else(|error| {
-            self.failure.borrow_mut().get_or_insert(error);
-            None
-        })
-    }
-}
-
-impl Schema for HostSchema<'_> {
-    fn object(&self, name: &str, file: &str) -> Option<SchemaObject> {
-        self.answer("object", name, file)
-    }
-
-    fn child_relationship(&self, parent: &str, relationship: &str, file: &str) -> Option<String> {
-        self.answer(
-            "childRelationship",
-            &format!("{parent}.{relationship}"),
-            file,
-        )
-    }
-
-    fn object_names(&self, file: &str) -> Vec<String> {
-        self.answer("objectNames", "", file).unwrap_or_default()
-    }
-
-    fn child_relationship_names(&self, parent: &str, file: &str) -> Vec<String> {
-        self.answer("childRelationshipNames", parent, file)
-            .unwrap_or_default()
-    }
-}
 
 /// The declarations of a workspace's Apex files, and questions about them.
 #[napi]
@@ -665,15 +617,13 @@ impl SemanticWorkspace {
     }
 
     fn answer(&self, question: &str, text: QuestionText, schema: SchemaCallback) -> Result<String> {
-        let schema = HostSchema {
-            ask: schema,
-            failure: RefCell::default(),
-        };
-        let answer = answer(&self.index, &schema, question, text).map_err(from_error);
-        match schema.failure.into_inner() {
-            Some(failure) => Err(failure),
-            None => answer,
-        }
+        answer_with_host(&self.index, question, text, |question, name, file| {
+            schema.call((question.to_owned(), name.to_owned(), file.to_owned()).into())
+        })
+        .map_err(|error| match error {
+            HostError::Host(error) => error,
+            HostError::Json(error) => from_error(error),
+        })
     }
 }
 

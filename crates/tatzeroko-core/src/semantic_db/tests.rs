@@ -619,6 +619,63 @@ fn a_question_crosses_as_json() {
 }
 
 #[test]
+fn a_host_is_asked_for_objects_and_its_first_failure_fails_the_question() {
+    use std::cell::RefCell;
+
+    let source = "class C { void run(Account a) { a.Contacts.size(); a.Name.length(); } }";
+    let index = index(&[(CLIENT, source)]);
+    let offset = source.find("Contacts").unwrap();
+    let question = format!(r#"{{"kind":"namesAt","file":"{CLIENT}","offset":{offset}}}"#);
+    let account = r#"{"name":"Account","fields":[{"name":"Name","metadataType":"Text"}]}"#;
+
+    let asked = RefCell::new(Vec::new());
+    let answered = answer_with_host(&index, &question, source.into(), |kind, name, file| {
+        asked
+            .borrow_mut()
+            .push(format!("{kind} {name} {}", file == CLIENT));
+        Ok::<_, ()>(match kind {
+            "object" => Some(account.to_owned()),
+            "childRelationship" => Some(r#""Contact""#.to_owned()),
+            _ => None,
+        })
+    })
+    .unwrap();
+    let answered: serde_json::Value = serde_json::from_str(&answered).unwrap();
+    assert_eq!(answered["names"][0]["kind"], "field");
+    assert_eq!(answered["names"][0]["field"], "Contacts");
+    let asked = asked.into_inner();
+    assert!(
+        asked.contains(&"object Account true".to_owned()),
+        "{asked:?}"
+    );
+    assert!(
+        asked.contains(&"childRelationship Account.Contacts true".to_owned()),
+        "{asked:?}"
+    );
+
+    // The first failure is the question's, though later calls answer.
+    let calls = RefCell::new(0);
+    let failed = answer_with_host(&index, &question, source.into(), |_, _, _| {
+        *calls.borrow_mut() += 1;
+        if *calls.borrow() == 1 {
+            Err("first")
+        } else {
+            Err("later")
+        }
+    });
+    assert!(matches!(failed, Err(HostError::Host("first"))));
+
+    let malformed = answer_with_host(&index, &question, source.into(), |_, _, _| {
+        Ok::<_, ()>(Some("not JSON".to_owned()))
+    });
+    assert!(matches!(malformed, Err(HostError::Json(_))));
+    let unknown = answer_with_host(&index, r#"{"kind":"missing"}"#, "".into(), |_, _, _| {
+        Ok::<_, ()>(None)
+    });
+    assert!(matches!(unknown, Err(HostError::Json(_))));
+}
+
+#[test]
 fn an_open_document_answers_as_its_text() {
     use crate::documents::{Change, Documents};
 

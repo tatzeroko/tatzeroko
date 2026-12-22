@@ -11,12 +11,9 @@
 // wasm-bindgen generates the unsafe glue between JavaScript and these functions.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
-
 use js_sys::Function;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
+use tatzeroko_core::semantic_db::{HostError, QuestionText, WorkspaceIndex, answer_with_host};
 use tatzeroko_core::{documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
@@ -127,36 +124,6 @@ struct JsOffsetChange {
     text: String,
 }
 
-/// What a change did, as `tatzeroko_core::documents::Changed` says.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JsChanged {
-    block_reparses: u32,
-    full_reparses: u32,
-    facts: bool,
-    interface: bool,
-    declarations: bool,
-    mismatches: u32,
-}
-
-/// A syntax error at a UTF-16 offset.
-#[derive(Serialize)]
-struct JsDiagnostic {
-    offset: u32,
-    message: &'static str,
-}
-
-/// A declaration around an offset.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JsDeclaration {
-    kind: &'static str,
-    name: String,
-    name_offset: u32,
-    start: u32,
-    end: u32,
-}
-
 /// The Apex documents an editor has open, each kept parsed across requests.
 /// Structured values cross as JSON.
 #[wasm_bindgen]
@@ -213,15 +180,7 @@ impl ApexDocuments {
             .documents
             .change(name, version, &changes)
             .map_err(|error| JsError::new(&error.to_string()))?;
-        Ok(serde_json::to_string(&JsChanged {
-            block_reparses: outcome.block_reparses,
-            full_reparses: outcome.full_reparses,
-            facts: outcome.facts,
-            interface: outcome.interface,
-            declarations: outcome.declarations,
-            mismatches: outcome.mismatches,
-        })
-        .expect("changes serialize"))
+        Ok(serde_json::to_string(&outcome).expect("changes serialize"))
     }
 
     /// Closes a document; false when it was not open.
@@ -258,12 +217,7 @@ impl ApexDocuments {
     /// Never: the value holds only numbers and strings.
     #[must_use]
     pub fn diagnostics(&self, name: &str) -> Option<String> {
-        let diagnostics: Vec<JsDiagnostic> = self
-            .documents
-            .diagnostics(name)?
-            .into_iter()
-            .map(|(offset, message)| JsDiagnostic { offset, message })
-            .collect();
+        let diagnostics = self.documents.diagnostics(name)?;
         Some(serde_json::to_string(&diagnostics).expect("diagnostics serialize"))
     }
 
@@ -275,18 +229,7 @@ impl ApexDocuments {
     /// Never: the value holds only numbers and strings.
     #[must_use]
     pub fn enclosing(&self, name: &str, offset: u32) -> Option<String> {
-        let declarations: Vec<JsDeclaration> = self
-            .documents
-            .enclosing(name, offset)?
-            .into_iter()
-            .map(|declaration| JsDeclaration {
-                kind: declaration.kind,
-                name: declaration.name,
-                name_offset: declaration.name_offset,
-                start: declaration.start,
-                end: declaration.end,
-            })
-            .collect();
+        let declarations = self.documents.enclosing(name, offset)?;
         Some(serde_json::to_string(&declarations).expect("declarations serialize"))
     }
 
@@ -304,54 +247,6 @@ impl ApexDocuments {
     #[allow(clippy::cast_precision_loss)]
     pub fn heap_bytes(&self) -> f64 {
         self.documents.heap_bytes() as f64
-    }
-}
-
-/// The host's objects, through its callback: called with a question's name
-/// and up to two names, it answers as JSON or not at all. The first failed
-/// call is kept, to fail the question that made it.
-struct HostSchema<'a> {
-    ask: &'a Function,
-    failure: RefCell<Option<JsValue>>,
-}
-
-impl HostSchema<'_> {
-    fn answer<T: DeserializeOwned>(&self, question: &str, name: &str, file: &str) -> Option<T> {
-        let answer = self
-            .ask
-            .call3(&JsValue::NULL, &question.into(), &name.into(), &file.into())
-            .and_then(|json| {
-                json.as_string()
-                    .map(|json| serde_json::from_str(&json).map_err(from_json_error))
-                    .transpose()
-            });
-        answer.unwrap_or_else(|error| {
-            self.failure.borrow_mut().get_or_insert(error);
-            None
-        })
-    }
-}
-
-impl Schema for HostSchema<'_> {
-    fn object(&self, name: &str, file: &str) -> Option<SchemaObject> {
-        self.answer("object", name, file)
-    }
-
-    fn child_relationship(&self, parent: &str, relationship: &str, file: &str) -> Option<String> {
-        self.answer(
-            "childRelationship",
-            &format!("{parent}.{relationship}"),
-            file,
-        )
-    }
-
-    fn object_names(&self, file: &str) -> Vec<String> {
-        self.answer("objectNames", "", file).unwrap_or_default()
-    }
-
-    fn child_relationship_names(&self, parent: &str, file: &str) -> Vec<String> {
-        self.answer("childRelationshipNames", parent, file)
-            .unwrap_or_default()
     }
 }
 
@@ -492,15 +387,15 @@ impl SemanticWorkspace {
         text: QuestionText,
         schema: &Function,
     ) -> Result<String, JsValue> {
-        let schema = HostSchema {
-            ask: schema,
-            failure: RefCell::default(),
-        };
-        let answer = answer(&self.index, &schema, question, text).map_err(from_json_error);
-        match schema.failure.into_inner() {
-            Some(failure) => Err(failure),
-            None => answer,
-        }
+        answer_with_host(&self.index, question, text, |question, name, file| {
+            schema
+                .call3(&JsValue::NULL, &question.into(), &name.into(), &file.into())
+                .map(|json| json.as_string())
+        })
+        .map_err(|error| match error {
+            HostError::Host(error) => error,
+            HostError::Json(error) => from_json_error(error),
+        })
     }
 }
 

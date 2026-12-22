@@ -1,11 +1,14 @@
 //! Questions and answers as JSON, for hosts across a language boundary: both
 //! bindings pass them on unread, so every build answers alike.
 
+use std::cell::RefCell;
+
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::QuestionText;
 use super::WorkspaceIndex;
-use super::schema::Schema;
+use super::schema::{Schema, SchemaObject};
 
 /// A question, by the name of the method that answers it. The text it is
 /// about, if any, is passed beside it.
@@ -121,5 +124,92 @@ pub fn answer(
             reference,
         } => json(&index.resolve_declaration_types(&from_file, &reference)),
         Question::Memory => json(&index.memory()),
+    }
+}
+
+/// Why [`answer_with_host`] gave no answer.
+#[derive(Debug)]
+pub enum HostError<E> {
+    /// The host's callback failed.
+    Host(E),
+    /// The question, or an answer the host gave, was not the JSON expected.
+    Json(serde_json::Error),
+}
+
+/// Answers a question as [`answer`] does, asking the host about Salesforce
+/// objects through `ask`. `ask` is given a question's name (`object`,
+/// `childRelationship`, `objectNames` or `childRelationshipNames`), a name
+/// (`parent.relationship` for a child relationship, empty for every object)
+/// and the file the name is written in, and answers as JSON or not at all.
+///
+/// # Errors
+///
+/// The first call to `ask` that failed or answered with something else, even
+/// when the question went on without its answer; otherwise as [`answer`].
+pub fn answer_with_host<E>(
+    index: &WorkspaceIndex,
+    question: &str,
+    text: QuestionText,
+    ask: impl Fn(&str, &str, &str) -> Result<Option<String>, E>,
+) -> Result<String, HostError<E>> {
+    let schema = HostSchema {
+        ask,
+        failure: RefCell::new(None),
+    };
+    let answered = answer(index, &schema, question, text).map_err(HostError::Json);
+    match schema.failure.into_inner() {
+        Some(failure) => Err(failure),
+        None => answered,
+    }
+}
+
+/// The host's objects, through its callback. The first failure is kept, to
+/// fail the question that met it.
+struct HostSchema<F, E> {
+    ask: F,
+    failure: RefCell<Option<HostError<E>>>,
+}
+
+impl<F, E> HostSchema<F, E>
+where
+    F: Fn(&str, &str, &str) -> Result<Option<String>, E>,
+{
+    fn answer<T: DeserializeOwned>(&self, question: &str, name: &str, file: &str) -> Option<T> {
+        let answered = (self.ask)(question, name, file)
+            .map_err(HostError::Host)
+            .and_then(|json| {
+                json.map(|json| serde_json::from_str(&json).map_err(HostError::Json))
+                    .transpose()
+            });
+        answered.unwrap_or_else(|failure| {
+            self.failure.borrow_mut().get_or_insert(failure);
+            None
+        })
+    }
+}
+
+impl<F, E> Schema for HostSchema<F, E>
+where
+    F: Fn(&str, &str, &str) -> Result<Option<String>, E>,
+{
+    fn object(&self, name: &str, file: &str) -> Option<SchemaObject> {
+        self.answer("object", name, file)
+    }
+
+    fn child_relationship(&self, parent: &str, relationship: &str, file: &str) -> Option<String> {
+        self.answer(
+            "childRelationship",
+            &format!("{parent}.{relationship}"),
+            file,
+        )
+    }
+
+    fn object_names(&self, file: &str) -> Vec<String> {
+        self.answer("objectNames", "", file).unwrap_or_default()
+    }
+
+    fn child_relationship_names(&self, parent: &str, file: &str) -> Vec<String> {
+        self.answer("childRelationshipNames", parent, file)
+            .unwrap_or_default()
     }
 }

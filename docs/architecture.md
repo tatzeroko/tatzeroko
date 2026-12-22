@@ -116,7 +116,9 @@ How they work together:
   question is asked with its text. Large files are therefore not sent, lexed
   or parsed again per question.
 - **Questions and answers cross as JSON**, encoded once for both builds
-  (`semantic_db/wire.rs`).
+  (`semantic_db/wire.rs`), and so do the engine's questions about objects to
+  the host's callback (`answer_with_host`). Each binding only calls its
+  callback and converts errors.
 - **Open editors** are sent as UTF-16 edits. The server's `TextDocuments` reads
   each change with its own `offsetAt` (`document-edits.ts`), so both read a
   position alike.
