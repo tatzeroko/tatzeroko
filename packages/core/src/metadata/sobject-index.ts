@@ -178,6 +178,22 @@ const tagValue = (xml: string, name: string) =>
 	new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(xml)?.[1];
 
 /**
+ * Whether two declarations of one field say the same thing, whatever file or
+ * position they come from. Field names are compared without case, as the
+ * keys are.
+ */
+function sameDeclaration(a: SObjectField, b: SObjectField): boolean {
+	return (
+		a.name.toLowerCase() === b.name.toLowerCase() &&
+		a.type === b.type &&
+		a.referenceTo === b.referenceTo &&
+		a.relationshipName === b.relationshipName &&
+		a.summary?.operation === b.summary?.operation &&
+		a.summary?.summarizedField === b.summary?.summarizedField
+	);
+}
+
+/**
  * Objects and fields declared as source metadata, and those described by the
  * Salesforce extension's generated classes. Source metadata outranks a describe.
  */
@@ -455,14 +471,18 @@ export class SObjectIndex {
 		let displayName: string | undefined;
 		let objectFile: string | undefined;
 		let declaration: SObjectDeclaration | undefined;
+		// Keys in a fixed order, so that the answer depends on the files, not on
+		// the order they were indexed or edited in.
 		const namespaces = new Map(
 			this.model.projects.map(({ namespace }) => [
 				namespace.toLowerCase(),
 				namespace,
 			]),
 		);
+		// Fields that in-reach files declare differently: no answer for them.
+		const conflicts = new Set<string>();
 
-		for (const namespace of namespaces.keys()) {
+		for (const namespace of [...namespaces.keys()].sort()) {
 			const isOwnNamespace =
 				namespace === (from?.namespace.toLowerCase() ?? "");
 			const prefix = namespace && !isOwnNamespace ? `${namespace}__` : "";
@@ -473,7 +493,8 @@ export class SObjectIndex {
 			}
 
 			for (const local of localNames) {
-				for (const file of this.byObject.get(local) ?? []) {
+				const filesOfObject = [...(this.byObject.get(local) ?? [])].sort();
+				for (const file of filesOfObject) {
 					const project = this.model.projectOf(file);
 					if ((project?.namespace.toLowerCase() ?? "") !== namespace) {
 						continue;
@@ -505,17 +526,28 @@ export class SObjectIndex {
 							referenceTo !== undefined &&
 							/__\w+$/.test(referenceTo) &&
 							!referenceTo.toLowerCase().startsWith(prefix);
-						fields.set(prefix + source.field.name.toLowerCase(), {
+						const key = prefix + source.field.name.toLowerCase();
+						const entry: SObjectField = {
 							...source.field,
 							name: prefix + source.field.name,
 							...(prefix ? { nameLength: source.field.name.length } : {}),
 							...(isUnprefixedCustom
 								? { referenceTo: prefix + referenceTo }
 								: {}),
-						});
+						};
+						const earlier = fields.get(key);
+						if (!earlier) {
+							fields.set(key, entry);
+						} else if (!sameDeclaration(earlier, entry)) {
+							conflicts.add(key);
+						}
+						// An identical duplicate keeps the first file in sorted order.
 					}
 				}
 			}
+		}
+		for (const key of conflicts) {
+			fields.delete(key);
 		}
 
 		// Describes belong to a project; a file outside all has none. An org
@@ -535,6 +567,9 @@ export class SObjectIndex {
 			// Source metadata is nearer to the code than the last describe, but
 			// a retrieved standard field often has no type; the describe's stands.
 			for (const [key, field] of described.fields) {
+				if (conflicts.has(key)) {
+					continue;
+				}
 				const declared = fields.get(key);
 				if (!declared) {
 					fields.set(key, field);
