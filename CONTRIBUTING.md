@@ -10,22 +10,37 @@ Remove credentials and private project data. Report vulnerabilities privately fo
 
 From a clone of this repository, use Node.js 24 (as in CI) and pnpm 10.28.0 (pinned in `package.json`).
 
+The language server reads Apex only through the Rust engine, so build it before the TypeScript packages.
+It needs [rustup](https://rustup.rs/), which installs the toolchain, components and WebAssembly target
+that [`rust-toolchain.toml`](rust-toolchain.toml) pins, and `wasm-bindgen-cli` at the version of
+`wasm-bindgen` in [`Cargo.lock`](Cargo.lock). Cargo, and the tools `cargo install` adds, are in
+`~/.cargo/bin`, which must be on your `PATH`. The rustup installer adds it; Homebrew's `rustup` does not.
+
 ```sh
+rustup toolchain install
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 pnpm install --frozen-lockfile
+pnpm -C packages/native build:rust
 pnpm build
 pnpm lint
 pnpm typecheck
 ```
 
+`build:rust` puts the Node-API addon for this machine and the WebAssembly module in
+`packages/native/artifacts`. Rerun it after changing a crate: `pnpm build` does not build Rust.
+Without it, `pnpm build` warns and the language server answers nothing about Apex.
+
 Run `pnpm test` for the workspace unit tests outside the extension, or
-`pnpm -C packages/language-server test` for just the server.
-See the [architecture](docs/architecture.md) and [decisions](docs/decisions/README.md)
-for package boundaries and the [Rust build requirements](docs/architecture.md#rust-builds-experimental).
+`pnpm -C packages/language-server test` for just the server, and `cargo test --workspace`
+for the Rust crates. See the [architecture](docs/architecture.md) and
+[decisions](docs/decisions/README.md) for package boundaries and the
+[Rust builds](docs/architecture.md#rust-builds) for packaging.
 
 ## Running the VS Code extension
 
 Open the repository root in VS Code. In **Run and Debug**, choose **[release] VSCode Extension**.
-Its **Build all** task runs before the Extension Development Host opens.
+Its **Build all** task runs `pnpm build` before the Extension Development Host opens; it copies
+the Rust engine from `packages/native/artifacts`, so run `build:rust` first.
 Open a Salesforce project in that window and run **Tatzeroko: Show Status**.
 
 The extension loads the TypeScript plugin automatically. After plugin changes,

@@ -58,8 +58,8 @@ fn utf8_len(lead: u8) -> usize {
         _ => 4,
     }
 }
-/// Width of a whitespace character at `i`, as `lexer.ts` counts whitespace:
-/// code points up to U+0020, U+00A0 and U+FEFF.
+/// Width of a whitespace character at `i`, or 0 when there is none.
+/// Whitespace is the code points up to U+0020, U+00A0 and U+FEFF.
 #[inline]
 fn whitespace_at(b: &[u8], i: usize) -> usize {
     let c = b[i];

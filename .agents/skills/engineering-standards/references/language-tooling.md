@@ -88,16 +88,18 @@ keeps as much of the surrounding structure as the text supports.
 
 **Decided** (decisions 7, 8 and 9): differential harnesses are a
 precondition of any port. Until a subsystem passes decision 9's reliability
-gates, TypeScript core is its reference for well-formed code, and Rust
-answers nothing in editors without an explicit setting. Afterwards the
-recorded conformance inputs remain as Rust's regression tests.
+gates, its TypeScript implementation is the reference for well-formed code,
+and Rust answers nothing in editors without an explicit setting. Afterwards
+the recorded conformance inputs remain as Rust's regression tests, as they
+do for Apex, whose TypeScript engine is removed.
 
 - **Measured** (decision 7, *checkpoint only*): every defect found on either
   side during the experiments was a logic error, and each was found by
   comparing two implementations, not prevented by either language.
 - **Layers of comparison:** recorded conformance inputs in `cargo test`;
-  both bindings against core on those inputs and on generated text; every
-  corpus file, locally; the behavioural baseline over the whole server
+  both bindings against the recorded answers and each other on those inputs
+  and on generated text; native against WebAssembly on every corpus file
+  (`test:corpora`, in CI); the behavioural baseline over the whole server
   ([verification](verification.md#a-behavioural-baseline)).
 - **Conform to correct behaviour, not to defects.** A difference that fixes
   a reference defect is allowed with evidence (the input, both answers, why

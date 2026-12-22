@@ -98,10 +98,15 @@ How they work together:
   without a rescan.
 - **Questions about an open document are answered from the document.** The
   store keeps each open document's tree and, from the first question, the
-  tokens the resolver reads, until the document changes. A question names
-  the version the engine last read; any other version, or a text other than
-  the one that update recorded, is asked with its text instead. Large files
-  are therefore not sent, lexed or parsed again per question.
+  tokens the resolver reads, until the document changes. Each opening or
+  change gives the document a new generation, which the store never gives
+  again, so a document closed and opened at the same version is told apart.
+  When an update reads an open document that holds the caller's text, the
+  wrapper (`native/src/semantic-workspace.ts`) records its generation. A
+  question with that text names the generation and the text's length, and
+  the store answers from the document only while it holds both; any other
+  question is asked with its text. Large files are therefore not sent, lexed
+  or parsed again per question.
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`).
 - **Open editors** are sent as UTF-16 edits. The server's `TextDocuments` reads

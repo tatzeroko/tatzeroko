@@ -830,8 +830,7 @@ function recordModelChanges(core, workspace, scan, texts, write) {
 
 /**
  * Standard objects described by Salesforce's extension, which none of the
- * pinned projects contains, so they are written here, in the form of
- * packages/core/test/soql-described.test.ts.
+ * pinned projects contains, so they are written here.
  */
 function recordDescribed({ core, createWorkspace }) {
 	const lines = [];

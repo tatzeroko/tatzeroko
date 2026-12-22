@@ -155,8 +155,8 @@ pub struct Facts {
     pub identifiers: Vec<String>,
 }
 
-/// Core reads inner types to this depth and skips deeper ones whole
-/// (`MAX_CLASS_DEPTH` in `facts.ts`): Apex allows one level.
+/// Inner types are read to this depth and deeper ones are skipped whole:
+/// Apex allows one level.
 pub const MAX_CLASS_DEPTH: usize = 8;
 
 /// Extracts the facts of one file.
