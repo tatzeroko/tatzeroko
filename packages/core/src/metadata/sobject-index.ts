@@ -177,6 +177,26 @@ export const isSObjectFile = (path: string) =>
 const tagValue = (xml: string, name: string) =>
 	new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(xml)?.[1];
 
+/** Whether two optional names are equal, ignoring case as Salesforce does. */
+const sameName = (a: string | undefined, b: string | undefined) =>
+	a?.toLowerCase() === b?.toLowerCase();
+
+/**
+ * Whether two declarations of one field say the same thing, whatever file or
+ * position they come from. Names are compared without case, as Salesforce
+ * compares API names: a lookup to `Thing__c` and one to `thing__c` agree.
+ */
+function sameDeclaration(a: SObjectField, b: SObjectField): boolean {
+	return (
+		sameName(a.name, b.name) &&
+		sameName(a.type, b.type) &&
+		sameName(a.referenceTo, b.referenceTo) &&
+		sameName(a.relationshipName, b.relationshipName) &&
+		sameName(a.summary?.operation, b.summary?.operation) &&
+		sameName(a.summary?.summarizedField, b.summary?.summarizedField)
+	);
+}
+
 /**
  * Objects and fields declared as source metadata, and those described by the
  * Salesforce extension's generated classes. Source metadata outranks a describe.
@@ -415,9 +435,11 @@ export class SObjectIndex {
 	 * An object as code in `fromFile` can name it, or undefined if unknown.
 	 * Metadata of every project contributes, its names prefixed with the
 	 * namespace unless that is the asker's own; in the asker's own namespace,
-	 * only its project and those it declares a dependency on count. The
-	 * asker's describe file fills in fields that no metadata declares, and the
-	 * types of fields whose metadata gives none.
+	 * only its project and those it declares a dependency on count. A field
+	 * that files in reach declare differently, such as a lookup in one package
+	 * directory and a checkbox in another, is left out, and the describe file
+	 * does not fill it in. The asker's describe file fills in fields that no
+	 * metadata declares, and the types of fields whose metadata gives none.
 	 */
 	object(name: string, fromFile: string): SObjectView | undefined {
 		const from = this.model.projectOf(fromFile);
@@ -455,14 +477,18 @@ export class SObjectIndex {
 		let displayName: string | undefined;
 		let objectFile: string | undefined;
 		let declaration: SObjectDeclaration | undefined;
+		// Keys in a fixed order, so that the answer depends on the files, not on
+		// the order they were indexed or edited in.
 		const namespaces = new Map(
 			this.model.projects.map(({ namespace }) => [
 				namespace.toLowerCase(),
 				namespace,
 			]),
 		);
+		// Fields that in-reach files declare differently: no answer for them.
+		const conflicts = new Set<string>();
 
-		for (const namespace of namespaces.keys()) {
+		for (const namespace of [...namespaces.keys()].sort()) {
 			const isOwnNamespace =
 				namespace === (from?.namespace.toLowerCase() ?? "");
 			const prefix = namespace && !isOwnNamespace ? `${namespace}__` : "";
@@ -473,7 +499,8 @@ export class SObjectIndex {
 			}
 
 			for (const local of localNames) {
-				for (const file of this.byObject.get(local) ?? []) {
+				const filesOfObject = [...(this.byObject.get(local) ?? [])].sort();
+				for (const file of filesOfObject) {
 					const project = this.model.projectOf(file);
 					if ((project?.namespace.toLowerCase() ?? "") !== namespace) {
 						continue;
@@ -505,17 +532,28 @@ export class SObjectIndex {
 							referenceTo !== undefined &&
 							/__\w+$/.test(referenceTo) &&
 							!referenceTo.toLowerCase().startsWith(prefix);
-						fields.set(prefix + source.field.name.toLowerCase(), {
+						const key = prefix + source.field.name.toLowerCase();
+						const entry: SObjectField = {
 							...source.field,
 							name: prefix + source.field.name,
 							...(prefix ? { nameLength: source.field.name.length } : {}),
 							...(isUnprefixedCustom
 								? { referenceTo: prefix + referenceTo }
 								: {}),
-						});
+						};
+						const earlier = fields.get(key);
+						if (!earlier) {
+							fields.set(key, entry);
+						} else if (!sameDeclaration(earlier, entry)) {
+							conflicts.add(key);
+						}
+						// An identical duplicate keeps the first file in sorted order.
 					}
 				}
 			}
+		}
+		for (const key of conflicts) {
+			fields.delete(key);
 		}
 
 		// Describes belong to a project; a file outside all has none. An org
@@ -535,6 +573,9 @@ export class SObjectIndex {
 			// Source metadata is nearer to the code than the last describe, but
 			// a retrieved standard field often has no type; the describe's stands.
 			for (const [key, field] of described.fields) {
+				if (conflicts.has(key)) {
+					continue;
+				}
 				const declared = fields.get(key);
 				if (!declared) {
 					fields.set(key, field);
