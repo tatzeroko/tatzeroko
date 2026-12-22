@@ -208,9 +208,17 @@ export const wrapSemanticWorkspace = (
 
 		namesAt: (file, text, offset) =>
 			ask({ kind: "namesAt", file, offset }, text),
+		// Text other than the indexed text is answered with `null`.
 		occurrences: (file, text, name, isType) =>
-			ask({ kind: "occurrences", file, name, isType }, text),
-		labelUses: (file, text) => ask({ kind: "labelUses", file }, text),
+			ask<ReturnType<ApexEngine["occurrences"]> | null>(
+				{ kind: "occurrences", file, name, isType },
+				text,
+			) ?? undefined,
+		labelUses: (file, text) =>
+			ask<ReturnType<ApexEngine["labelUses"]> | null>(
+				{ kind: "labelUses", file },
+				text,
+			) ?? undefined,
 		filesMentioning: (name) => ask({ kind: "filesMentioning", name }),
 		relations: (members) => ask({ kind: "relations", members }),
 		typesNamed: (reference, fromFile) =>

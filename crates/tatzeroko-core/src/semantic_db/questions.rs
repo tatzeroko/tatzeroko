@@ -251,7 +251,10 @@ impl WorkspaceIndex {
     }
 
     /// Every place in a file that spells a name, with what it stands for
-    /// there. `is_type` says that uses of a type are looked for.
+    /// there. `is_type` says that uses of a type are looked for. `None` when
+    /// `text` is not the text last indexed for the file, such as a file read
+    /// from disk after it changed and before it is indexed again: its
+    /// declarations' offsets would be read against another text.
     #[must_use]
     pub fn occurrences<'t>(
         &self,
@@ -260,8 +263,12 @@ impl WorkspaceIndex {
         text: impl Into<QuestionText<'t>>,
         name: &str,
         is_type: bool,
-    ) -> Vec<Occurrence> {
-        with_resolver(self, schema, file, text.into(), |resolver, _| {
+    ) -> Option<Vec<Occurrence>> {
+        let text = text.into();
+        if !self.holds_text(file, text.text) {
+            return None;
+        }
+        Some(with_resolver(self, schema, file, text, |resolver, _| {
             resolver
                 .occurrences(name)
                 .map(|token| {
@@ -278,18 +285,27 @@ impl WorkspaceIndex {
                     }
                 })
                 .collect()
-        })
+        }))
     }
 
     /// The custom labels a file's text reads; none where the workspace
-    /// declares a type named `Label`.
+    /// declares a type named `Label`. `None` when `text` is not the text last
+    /// indexed for the file, as for [`Self::occurrences`].
     #[must_use]
-    pub fn label_uses<'t>(&self, file: &str, text: impl Into<QuestionText<'t>>) -> LabelUses {
-        with_resolver(
+    pub fn label_uses<'t>(
+        &self,
+        file: &str,
+        text: impl Into<QuestionText<'t>>,
+    ) -> Option<LabelUses> {
+        let text = text.into();
+        if !self.holds_text(file, text.text) {
+            return None;
+        }
+        Some(with_resolver(
             self,
             &super::schema::NoSchema,
             file,
-            text.into(),
+            text,
             |resolver, _| {
                 if reads_labels(resolver) {
                     label_uses_in(&resolver.source)
@@ -297,7 +313,7 @@ impl WorkspaceIndex {
                     LabelUses::default()
                 }
             },
-        )
+        ))
     }
 
     /// Files that mention an identifier, in path order.

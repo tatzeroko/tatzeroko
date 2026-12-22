@@ -95,7 +95,9 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				isSoql: true,
 			});
 			expect(
-				workspace.occurrences(FILE, TEXT, "find", false).map((it) => it.offset),
+				workspace
+					.occurrences(FILE, TEXT, "find", false)
+					?.map((it) => it.offset),
 			).toEqual([offset, call]);
 			expect(workspace.labelUses(FILE, TEXT)).toEqual({
 				uses: [
@@ -317,6 +319,44 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				workspace.updateFile(FILE, TEXT);
 				expect(ask(TEXT)).toEqual(asked);
 				expect(documents.heapBytes).toBe(edited);
+			});
+		} finally {
+			documents.dispose();
+		}
+	});
+
+	it("answers uses only for the text last indexed", () => {
+		const documents = backend.createDocuments(true);
+		try {
+			withWorkspace((workspace) => {
+				const moved = `\n${TEXT}`;
+				const uses = (text: string) =>
+					workspace
+						.occurrences(FILE, text, "find", false)
+						?.map((it) => it.offset);
+				const offsets = uses(TEXT);
+				expect(offsets?.length).toBeGreaterThan(0);
+
+				// Text the engine has not indexed, as read from a changed file.
+				expect(uses(moved)).toBeUndefined();
+				expect(workspace.labelUses(FILE, moved)).toBeUndefined();
+
+				workspace.updateFile(FILE, moved);
+				expect(uses(moved)).toEqual(offsets?.map((offset) => offset + 1));
+				expect(uses(TEXT)).toBeUndefined();
+				expect(workspace.labelUses(FILE, moved)).toBeDefined();
+
+				// From an open document, the same.
+				documents.open(FILE, 1, TEXT);
+				workspace.updateFileFromDocument(FILE, documents, {
+					file: FILE,
+					text: TEXT,
+				});
+				expect(uses(TEXT)).toEqual(offsets);
+				expect(uses(moved)).toBeUndefined();
+
+				workspace.removeFile(FILE);
+				expect(uses(TEXT)).toBeUndefined();
 			});
 		} finally {
 			documents.dispose();

@@ -5,7 +5,8 @@ import {
 	type Span,
 	type TemplateCompletion,
 } from "@tatzeroko/core";
-import { readText, stopApex } from "./indexing";
+import { readText, refreshFile, stopApex } from "./indexing";
+import { enqueue } from "./schedule";
 import type {
 	ScriptSignature,
 	WorkspaceContext,
@@ -34,7 +35,14 @@ export const references = async (
 	const search = workspace.references(file, text, offset, read);
 	searches.add(search);
 	try {
-		return (await search).references;
+		const { references, stale = [] } = await search;
+		// Files changed on disk whose change is not indexed yet: their uses are
+		// left out, and they are indexed again as a watcher event would, so
+		// that the next search answers for them.
+		for (const staleFile of stale) {
+			void enqueue(context, () => refreshFile(context, staleFile));
+		}
+		return references;
 	} catch (error) {
 		// Another question may have stopped the engine during this search.
 		if (workspace.apex) {
