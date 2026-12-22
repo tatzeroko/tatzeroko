@@ -270,9 +270,12 @@ function renderMethod(
 	const callParameterList = callParameters
 		? `params: { ${callParameters} }`
 		: "params?: {}";
-	const call = `(${callParameterList}): Promise<${mapper.map(method.type, file)}>`;
-	// Callable, and constructable because that is what `@wire` accepts.
-	const signatures = `: { ${call}; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
+	const result = mapper.map(method.type, file);
+	const call = `(${callParameterList}): Promise<${result}>`;
+	// Callable, and constructable because that is what `@wire` accepts. The
+	// decorator takes the value the adapter delivers from the callback, so it
+	// must be the wrapper a wired property or handler receives, not the result.
+	const signatures = `: { ${call}; new (callback: (value: _.ApexWireResult<${result}>) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
 	writer.mapped(
 		"declare const ",
 		name,
@@ -443,6 +446,11 @@ function renderShapes(
 	writer.line('import type * as _ from "./shapes";');
 	writer.line(
 		"export interface ApexWire<Config> { update(config: Config, context?: any): void; connect(): void; disconnect(): void }",
+	);
+	// What `@wire` delivers: the method's result once it arrives, or the error
+	// that replaced it.
+	writer.line(
+		"export interface ApexWireResult<Result> { data?: Result; error?: unknown }",
 	);
 	writer.line("export interface SObjectRecord { [field: string]: any }");
 	for (const shape of mapper.allShapes()) {

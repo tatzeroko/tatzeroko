@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import * as path from "node:path";
 import * as ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -17,8 +19,29 @@ export function wire<const Config extends Record<string, any>, const C = Lightni
 ): (target: any, key: any) => void;
 `;
 
-/** Compiler errors as "line code" for a script using generated declarations. */
-function errors(script: string): string[] {
+/**
+ * The `lwc` package's own decorator types, version 9.7.2, from
+ * `@lwc/engine-core`, which `lwc` re-exports them from. From LWC 8 on, the
+ * value an adapter delivers is inferred from its constructor and checks the
+ * property or handler it wires; they take standard decorators.
+ */
+const REAL_LWC = path.join(
+	path.dirname(
+		createRequire(__filename).resolve("@lwc/engine-core/package.json"),
+	),
+	"dist/index.d.ts",
+);
+
+/**
+ * Compiler errors as "line code" for a script using generated declarations.
+ * `lwc` is the text of `lwc` types, or the path of real ones; older types
+ * take legacy decorators.
+ */
+function errors(
+	script: string,
+	lwc: { text: string } | { file: string } = { text: LWC },
+	experimentalDecorators = true,
+): string[] {
 	const ws = createWorkspace();
 	ws.setModel(
 		new WorkspaceModel([
@@ -47,7 +70,7 @@ function errors(script: string): string[] {
 	);
 	const files = new Map<string, string>([
 		...Object.entries(typings.files),
-		["/w/lwc.d.ts", LWC],
+		...("text" in lwc ? [["/w/lwc.d.ts", lwc.text] as const] : []),
 		["/w/main.ts", script],
 	]);
 	const options: ts.CompilerOptions = {
@@ -56,12 +79,12 @@ function errors(script: string): string[] {
 		target: ts.ScriptTarget.ES2022,
 		module: ts.ModuleKind.ESNext,
 		moduleResolution: ts.ModuleResolutionKind.Bundler,
-		experimentalDecorators: true,
+		experimentalDecorators,
 		// Errors in our own declarations would silently turn types into `any`.
 		skipLibCheck: false,
 		types: [],
 		paths: {
-			lwc: ["/w/lwc.d.ts"],
+			lwc: ["text" in lwc ? "/w/lwc.d.ts" : lwc.file],
 			...Object.fromEntries(
 				Object.entries(typings.modules).map(([name, file]) => [name, [file]]),
 			),
@@ -151,5 +174,39 @@ export const checks: [
 			"main.ts:11 2353",
 			"main.ts:12 2322",
 		]);
+	});
+
+	it("types what a wired property and handler receive, with the real lwc types", () => {
+		expect(
+			errors(
+				`${HEADER}type Rows = Awaited<ReturnType<typeof find>>;
+type Record = Awaited<ReturnType<typeof account>>;
+export default class V extends LightningElement {
+	@wire(find) wired?: { data?: Rows; error?: unknown };
+	@wire(find) handler(value: { data?: Rows; error?: unknown }) { return value; }
+	@wire(find, { q: "$plain" }) reactive?: { data?: Rows; error?: unknown };
+	@wire(account) record?: { data?: Record; error?: unknown };
+	// @ts-expect-error a wired property receives the wrapper, not the result
+	@wire(find) bare?: Rows;
+	// @ts-expect-error a wired handler receives the wrapper too
+	@wire(find) poisoned(value: Rows) { return value; }
+	// @ts-expect-error data has the method's result type, not any other
+	@wire(find) wrongData?: { data?: string; error?: unknown };
+	// @ts-expect-error a handler's data has it too
+	@wire(find) wrongHandler(value: { data?: number }) { return value; }
+	plain = "x";
+	async f() {
+		// Called directly, the method still returns its result.
+		const rows = await find({ q: "x" });
+		const name: string | null | undefined = rows[0].name;
+		// @ts-expect-error the result's members, not the wrapper's
+		rows.data;
+		return name;
+	}
+}`,
+				{ file: REAL_LWC },
+				false,
+			),
+		).toEqual([]);
 	});
 });
