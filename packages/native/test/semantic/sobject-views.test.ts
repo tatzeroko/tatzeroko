@@ -342,6 +342,167 @@ describe("fields that package directories in reach declare differently", () => {
 	});
 });
 
+describe("child relationships of a lookup that package directories declare", () => {
+	const sameProject = () =>
+		new WorkspaceModel([
+			project("/p", {
+				packageDirectories: [
+					{ path: "app", package: "App" },
+					{ path: "core", package: "Core" },
+				],
+			}),
+		]);
+	const from = "/p/app/classes/X.cls";
+	const inApp = "/p/app/objects/Account/fields/Parent__c.field-meta.xml";
+	const inCore = "/p/core/objects/Account/fields/Parent__c.field-meta.xml";
+	const parentDescribe = "/p/.sfdx/tools/sobjects/customObjects/Thing__c.cls";
+	const lookup = (to = "Thing__c", relationship = "Children") =>
+		`<CustomField><fullName>Parent__c</fullName><type>Lookup</type><referenceTo>${to}</referenceTo><relationshipName>${relationship}</relationshipName></CustomField>`;
+	const checkbox = field("Parent__c", "Checkbox");
+
+	const indexOf = (files: [string, string][]) => {
+		const sobjects = new SObjectIndex(
+			sameProject(),
+			loadBackend(BUILD, process.env.TATZEROKO_ARTIFACTS).extractFacts,
+		);
+		for (const [path, text] of files) {
+			sobjects.update(path, text);
+		}
+		return sobjects;
+	};
+	/** What a file sees of the relationship and of the field behind it. */
+	const answers = (sobjects: SObjectIndex, relationship = "Children__r") => {
+		const child = sobjects.childRelationship("Thing__c", relationship, from);
+		return {
+			child: child && { object: child.object, file: child.field.file },
+			names: sobjects.childRelationshipNames("Thing__c", from),
+			field: sobjects.object("Account", from)?.fields.get("parent__c")?.file,
+		};
+	};
+	const bothOrders = (a: [string, string], b: [string, string]) => [
+		answers(indexOf([a, b])),
+		answers(indexOf([b, a])),
+	];
+
+	it("give none through a field declared differently", () => {
+		const none = { child: undefined, names: [], field: undefined };
+		expect(bothOrders([inApp, checkbox], [inCore, lookup()])).toEqual([
+			none,
+			none,
+		]);
+		// Two lookups that name different relationships: neither is meant.
+		expect(
+			bothOrders([inApp, lookup("Thing__c", "Kids")], [inCore, lookup()]),
+		).toEqual([none, none]);
+	});
+
+	it("give one through identical duplicates, from the file the field comes from", () => {
+		const one = {
+			child: { object: "Account", file: inApp },
+			names: ["Children__r"],
+			field: inApp,
+		};
+		expect(bothOrders([inApp, lookup()], [inCore, lookup()])).toEqual([
+			one,
+			one,
+		]);
+	});
+
+	it("give one through declarations that differ only in letter case", () => {
+		const sobjects = indexOf([
+			[inCore, lookup("thing__c", "children")],
+			[inApp, lookup("Thing__c", "Children")],
+		]);
+		expect(answers(sobjects)).toEqual({
+			child: { object: "Account", file: inApp },
+			names: ["Children__r"],
+			field: inApp,
+		});
+		expect(answers(sobjects, "CHILDREN__R").child?.file).toBe(inApp);
+	});
+
+	it("are not filled in by a describe or an org snapshot", () => {
+		const sobjects = indexOf([
+			[
+				parentDescribe,
+				"global class Thing__c {\n    global List<Account> Children__r;\n}",
+			],
+			[inApp, checkbox],
+			[inCore, lookup()],
+		]);
+		sobjects.setSnapshot("/p", {
+			origin: {
+				orgId: "00DSIM000000001",
+				userId: "005SIM000000001",
+				capturedAt: "2026-12-22T00:00:00Z",
+				isComplete: true,
+				missingObjects: [],
+				file: "/snapshot.json",
+				generation: 1,
+			},
+			objects: [
+				{
+					name: "Account",
+					fields: [
+						{
+							name: "Parent__c",
+							type: "reference",
+							referenceTo: ["Thing__c"],
+							relationshipName: "Children__r",
+							offset: 0,
+							position: { line: 0, column: 0 },
+						},
+					],
+				},
+				{
+					name: "Thing__c",
+					fields: [],
+					childRelationships: [
+						{ name: "Children__r", childObject: "Account", field: "Parent__c" },
+					],
+				},
+			],
+		});
+		expect(answers(sobjects)).toEqual({
+			child: undefined,
+			names: [],
+			field: undefined,
+		});
+	});
+
+	it("follow saves and removals as a fresh index would", () => {
+		const sobjects = indexOf([
+			[inApp, checkbox],
+			[inCore, lookup()],
+		]);
+		const fresh = (files: [string, string][]) => answers(indexOf(files));
+		expect(answers(sobjects)).toEqual(
+			fresh([
+				[inApp, checkbox],
+				[inCore, lookup()],
+			]),
+		);
+
+		sobjects.update(inApp, lookup());
+		expect(answers(sobjects)).toEqual(
+			fresh([
+				[inApp, lookup()],
+				[inCore, lookup()],
+			]),
+		);
+		expect(answers(sobjects).child?.file).toBe(inApp);
+
+		sobjects.remove(inApp);
+		expect(answers(sobjects)).toEqual(fresh([[inCore, lookup()]]));
+		expect(answers(sobjects).child?.file).toBe(inCore);
+
+		sobjects.update(inApp, checkbox);
+		expect(answers(sobjects).child).toBeUndefined();
+		sobjects.remove(inCore);
+		expect(answers(sobjects)).toEqual(fresh([[inApp, checkbox]]));
+	});
+});
+
 describe("child relationships", () => {
 	const LOOKUP = "/b/src/objects/Line__c/fields/Order__c.field-meta.xml";
 	const lookup =
