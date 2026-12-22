@@ -612,12 +612,6 @@ impl WorkspaceIndex {
             .collect()
     }
 
-    /// Number of indexed files.
-    #[must_use]
-    pub fn file_count(&self) -> usize {
-        self.files.len()
-    }
-
     /// Estimates what the index retains.
     #[must_use]
     pub fn memory(&self) -> WorkspaceMemory {

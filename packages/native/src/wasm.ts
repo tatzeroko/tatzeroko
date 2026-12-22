@@ -5,7 +5,6 @@ import type {
 	DocumentChange,
 	EnclosingDeclaration,
 	NativeFacts,
-	NativeTokens,
 	OffsetChange,
 	SemanticWorkspace,
 	SyntaxDiagnostic,
@@ -25,7 +24,6 @@ type WasmObject = { free(): void; __destroy_into_raw(): number };
 
 /** What wasm-bindgen generates. Structured values cross as JSON. */
 type WasmExports = {
-	tokenize(text: string): NativeTokens & { free(): void };
 	extractFacts(text: string): string;
 	ApexDocuments: new (
 		verify?: boolean,
@@ -90,18 +88,6 @@ export function loadWasm(
 
 	return {
 		kind: "wasm",
-		tokenize(text) {
-			return call(current(), (exports) => {
-				const tokens = exports.tokenize(text);
-				try {
-					// Each getter copies its array out of WebAssembly memory.
-					const { count, kind, start, end, docs } = tokens;
-					return { count, kind, start, end, docs };
-				} finally {
-					tokens.free();
-				}
-			});
-		},
 		extractFacts,
 		createRuntime() {
 			const workspaces = new Set<SemanticWorkspace>();

@@ -65,10 +65,4 @@ impl SyntaxKind {
             SyntaxKind::WHITESPACE | SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT
         )
     }
-    #[inline]
-    #[must_use]
-    /// Whether this is a node kind rather than a token kind.
-    pub fn is_node(self) -> bool {
-        self > SyntaxKind::NODE_START
-    }
 }
