@@ -191,6 +191,46 @@ describe("SObject views kept between questions", () => {
 		expect(fieldsOf(sobjects, "M7__c", FROM_A)).toEqual(["f__c"]);
 		expect(fieldsOf(sobjects, "Order__c", FROM_C)).toEqual(["secret__c"]);
 	});
+
+	it("leave a field unanswered when two package directories declare it differently", () => {
+		const sameProject = new WorkspaceModel([
+			project("/p", {
+				packageDirectories: [
+					{ path: "app", package: "App" },
+					{ path: "core", package: "Core" },
+				],
+			}),
+		]);
+		const from = "/p/app/classes/X.cls";
+		const lookup = "/p/core/objects/Account/fields/Parent__c.field-meta.xml";
+		const checkbox = "/p/app/objects/Account/fields/Parent__c.field-meta.xml";
+		const lookupField =
+			"<CustomField><fullName>Parent__c</fullName><type>Lookup</type><referenceTo>Thing__c</referenceTo></CustomField>";
+		const checkboxField = field("Parent__c", "Checkbox");
+		const answers = (order: [string, string][]) => {
+			const sobjects = new SObjectIndex(sameProject);
+			for (const [path, text] of order) {
+				sobjects.update(path, text);
+			}
+			return [
+				fieldsOf(sobjects, "Account", from),
+				sobjects.object("Account", from)?.fields.get("parent__c"),
+			];
+		};
+
+		const [names, parent] = answers([
+			[lookup, lookupField],
+			[checkbox, checkboxField],
+		]);
+		expect(names).toEqual([]);
+		expect(parent).toBeUndefined();
+		expect(
+			answers([
+				[checkbox, checkboxField],
+				[lookup, lookupField],
+			]),
+		).toEqual([[], undefined]);
+	});
 });
 
 describe("child relationships", () => {
