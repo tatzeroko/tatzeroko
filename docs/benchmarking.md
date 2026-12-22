@@ -425,3 +425,19 @@ Informative; three processes per engine, as before. p95 in milliseconds, then th
 
 A burst over one file is still about three to five times the TypeScript engine's total, but each question is now
 under a millisecond; what remains per question is reading the place in the file and the answer's crossing.
+
+### Results of 2026-12-22, after the consolidation
+
+The same machine, method and plans, on e5c5a6b: engine panics contained, open documents freed on dispose, and Apex
+answers in key order whatever the edit history (#258). 10 sessions and 30 starts per engine, and the rows near their
+limits again with 30 sessions and 90 starts.
+
+- **Every timing and peak-memory budget passes but one, which sits at its limit:** WebAssembly's cold
+  initialization on fflib, 1.20 (intervals 1.19–1.21 and 1.20–1.21 in two runs of 90 starts, one passing and one
+  failing by about 0.1 ms; 1.20, 1.16–1.25, in the 30-start run). On 25628aa it was 1.18. Measured in one session
+  against 25628aa, 18.4 against 18.0 ms: the ordered map of types that makes answers deterministic costs about 0.4 ms
+  there, of which indexing alone is about 0.17 ms. Native is 0.41. The owner accepted this result on 2026-12-22,
+  for its cause; the budget is unchanged.
+- **References asked the first time on apex-recipes,** WebAssembly, gave 1.39 (1.17–1.60) in one 10-session run and
+  0.99 (0.96–1.01) with 30 sessions, as on earlier commits (0.96 to 1.02): a noisy row, not a change.
+- Answers are identical to 25628aa's on every corpus.
