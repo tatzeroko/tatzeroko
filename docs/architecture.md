@@ -96,6 +96,14 @@ How they work together:
   edit reached anything outside a body. Names and type slots are counted by
   the files and types that hold them, so names typed and deleted are freed
   without a rescan.
+- **Uses are found only in the text last indexed.** A question reads
+  declaration offsets from the index and names from the text it is given, so
+  the two must be one revision. The index keeps each file's length and a hash
+  of its text, and asking for a file's uses or labels with any other text,
+  such as a file read from disk after it changed but before its watcher event
+  is handled, answers nothing. References then leave that file out, mark the
+  search incomplete, and queue the file to be indexed again, so the next
+  search answers for it.
 - **Questions about an open document are answered from the document.** The
   store keeps each open document's tree and, from the first question, the
   tokens the resolver reads, until the document changes. Each opening or

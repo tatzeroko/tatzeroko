@@ -38,8 +38,17 @@ export type ReferenceReport = {
 	readonly references: ReadonlyArray<Reference>;
 	/** Same-named uses whose receiver has no known type. */
 	readonly undecided: ReadonlyArray<Span>;
-	/** False when a type outside the workspace may declare the symbol too. */
+	/**
+	 * False when a type outside the workspace may declare the symbol too, or
+	 * a file that may hold uses could not be read or is `stale`.
+	 */
 	readonly complete: boolean;
+	/**
+	 * Files whose text read for the search was not the text indexed for them,
+	 * as when they changed on disk before the change was indexed. Their uses
+	 * are left out; index them again to answer for them. Absent when none.
+	 */
+	readonly stale?: ReadonlyArray<string>;
 };
 
 /** Reads a file other than the one asked about; undefined when unreadable. */

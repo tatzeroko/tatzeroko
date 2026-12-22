@@ -208,12 +208,58 @@ fn occurrences_tell_uses_from_other_names() {
     let source = "class C { void target() {} void run() { \
          target(); missing().target(); String target = ''; } }";
     let index = index(&[(CLIENT, source)]);
-    let found = index.occurrences(&NoSchema, CLIENT, source, "target", false);
+    let found = index
+        .occurrences(&NoSchema, CLIENT, source, "target", false)
+        .expect("the indexed text");
 
     let resolved: Vec<_> = found.iter().map(|use_| !use_.names.is_empty()).collect();
     assert_eq!(resolved, [true, true, false, false]);
     let undecided: Vec<_> = found.iter().map(|use_| use_.is_undecided).collect();
     assert_eq!(undecided, [false, false, true, false]);
+}
+
+#[test]
+fn uses_are_answered_only_for_the_text_last_indexed() {
+    // #257: a file changed on disk and read before it is indexed again.
+    let indexed = "class C { void foo() {} void run() { foo(); } }";
+    let on_disk = "class C { void bar() {} void foo() {} void run() { foo(); } }";
+    let mut index = index(&[(CLIENT, indexed)]);
+    let uses = |index: &WorkspaceIndex, text: &str| {
+        index
+            .occurrences(&NoSchema, CLIENT, text, "foo", false)
+            .map(|found| {
+                found
+                    .iter()
+                    .map(|use_| (use_.offset, use_.names.len()))
+                    .collect::<Vec<_>>()
+            })
+    };
+
+    assert!(uses(&index, indexed).is_some());
+    // Before the fix, the new declaration was a use of the old one, whose
+    // offset no longer holds it.
+    assert_eq!(uses(&index, on_disk), None);
+    assert_eq!(index.label_uses(CLIENT, on_disk), None);
+
+    // Indexed again, the text is answered as a fresh index answers it.
+    index.update_file(CLIENT, on_disk);
+    assert_eq!(
+        uses(&index, on_disk),
+        uses(&self::index(&[(CLIENT, on_disk)]), on_disk)
+    );
+    assert_eq!(uses(&index, indexed), None);
+    // An unchanged save keeps answering.
+    index.update_file(CLIENT, on_disk);
+    assert!(uses(&index, on_disk).is_some());
+
+    // A removed file is answered for no text, and again once recreated.
+    index.remove_file(CLIENT);
+    assert_eq!(uses(&index, on_disk), None);
+    index.update_file(CLIENT, indexed);
+    assert_eq!(
+        uses(&index, indexed),
+        uses(&self::index(&[(CLIENT, indexed)]), indexed)
+    );
 }
 
 #[test]

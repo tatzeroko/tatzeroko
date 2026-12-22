@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::semantic::{
     DeclarationPositions, ExposedMember, FileItems, LoweredFile, MemberItem, MemberKey, MemberKind,
-    TypeItem, TypeKey, TypeKind, TypeRef, lower_file, lower_file_from_tree,
+    TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef, lower_file, lower_file_from_tree,
 };
 use crate::syntax::Document;
 
@@ -298,6 +298,8 @@ struct FileState {
     mentions: Box<[NameId]>,
     types: Vec<TypeId>,
     positions: DeclarationPositions,
+    /// The text last indexed, which questions about the file must be given.
+    text: TextFingerprint,
 }
 
 /// Estimated retained container and string capacities, by kind of data.
@@ -431,6 +433,16 @@ impl WorkspaceIndex {
         let path = normalize_path(path);
         let lowered = lower_file_from_tree(&path, &document.text, &document.tree, &document.utf16);
         self.replace_file(&path, lowered)
+    }
+
+    /// Whether `text` is the text last indexed for a file. Questions read
+    /// declaration offsets from the index and names from the text they are
+    /// given, so they answer only for that text.
+    #[must_use]
+    pub fn holds_text(&self, path: &str, text: &str) -> bool {
+        self.files
+            .get(&normalize_path(path))
+            .is_some_and(|file| file.text == TextFingerprint::of(text))
     }
 
     /// Removes a file and its declarations.
@@ -722,6 +734,7 @@ impl WorkspaceIndex {
             };
             let old_mentions = std::mem::replace(&mut state.mentions, mentions);
             state.positions = positions;
+            state.text = lowered.text;
             self.release_mentions(&old_mentions);
             return UpdateReport {
                 kind,
@@ -737,6 +750,7 @@ impl WorkspaceIndex {
                 mentions,
                 types,
                 positions,
+                text: lowered.text,
             },
         );
         if let Some(old) = old {
