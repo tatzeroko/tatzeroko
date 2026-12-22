@@ -7,7 +7,11 @@ import type {
 	Span,
 	TemplateCompletion,
 } from "@tatzeroko/core";
-import type { OffsetChange, SemanticWorkspace } from "@tatzeroko/native";
+import type {
+	ApexDocuments,
+	OffsetChange,
+	SemanticWorkspace,
+} from "@tatzeroko/native";
 import type { ApexBackend, ApexBackendFallback } from "../apex-backend";
 
 /** Stable dependencies of a workspace service, fixed at creation. */
@@ -224,6 +228,11 @@ export type WorkspaceState = {
 	engine?: SemanticWorkspace;
 	/** Why Apex is not answered; kept until a rescan starts a new engine. */
 	apexFailure?: string;
+	/**
+	 * Open Apex documents, kept parsed: the backend's first store, replaced
+	 * whenever the engine fails. Undefined without an engine.
+	 */
+	documents?: ApexDocuments;
 	/** Reference searches under way, which read an engine across awaits. */
 	readonly searches: Set<Promise<unknown>>;
 	/** Unsaved editor text, which outranks the file on disk. */

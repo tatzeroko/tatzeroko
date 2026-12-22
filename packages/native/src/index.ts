@@ -6,6 +6,7 @@ import {
 	type SemanticWorkspace,
 	wrapSemanticWorkspace,
 } from "./semantic-workspace";
+import { loadWasm } from "./wasm";
 
 export type {
 	AskedDocument,
@@ -165,6 +166,11 @@ export type ApexDocuments = {
 	/** Closes a document; false when it was not open. */
 	close(name: string): boolean;
 	version(name: string): number | undefined;
+	/**
+	 * Changes whenever the document opens or changes; never repeats in one
+	 * store.
+	 */
+	generation(name: string): number | undefined;
 	text(name: string): string | undefined;
 	/** Syntax errors in order of offset. */
 	diagnostics(name: string): SyntaxDiagnostic[] | undefined;
@@ -174,7 +180,7 @@ export type ApexDocuments = {
 	readonly size: number;
 	/** Bytes the documents keep: texts, trees and offset maps. */
 	readonly heapBytes: number;
-	/** Frees the store; it must not be used afterwards. */
+	/** Frees the store; every later call throws. A second call does nothing. */
 	dispose(): void;
 };
 
@@ -248,31 +254,6 @@ type AddonExports = {
 	};
 };
 
-/** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
-type WasmExports = {
-	tokenize(text: string): NativeTokens & { free(): void };
-	/** JSON: one string crosses the boundary instead of a call per value. */
-	extractFacts(text: string): string;
-	ApexDocuments: new (
-		verify?: boolean,
-	) => {
-		open(name: string, version: number, text: string): void;
-		/** JSON in and out. */
-		change(name: string, version: number, changes: string): string;
-		close(name: string): boolean;
-		version(name: string): number | undefined;
-		generation(name: string): number | undefined;
-		text(name: string): string | undefined;
-		diagnostics(name: string): string | undefined;
-		/** JSON. */
-		enclosing(name: string, offset: number): string | undefined;
-		readonly size: number;
-		readonly heapBytes: number;
-		free(): void;
-	};
-	SemanticWorkspace: new () => RawSemanticWorkspace & { free(): void };
-};
-
 /** The raw store behind each wrapped one, for the workspace that reads it. */
 const rawDocuments = new WeakMap<ApexDocuments, RawDocuments>();
 
@@ -285,7 +266,9 @@ export function loadBackend(
 	kind: BackendKind,
 	artifacts: string = ARTIFACTS,
 ): Backend {
-	return kind === "native" ? loadAddon(artifacts) : loadWasm(artifacts);
+	return kind === "native"
+		? loadAddon(artifacts)
+		: loadWasm(artifacts, rawDocuments);
 }
 
 function loadAddon(artifacts: string): Backend {
@@ -321,6 +304,7 @@ function loadAddon(artifacts: string): Backend {
 					documents.change(name, version, changes),
 				close: (name) => documents.close(name),
 				version: (name) => documents.version(name) ?? undefined,
+				generation: (name) => documents.generation(name) ?? undefined,
 				text: (name) => documents.text(name) ?? undefined,
 				diagnostics: (name) => documents.diagnostics(name) ?? undefined,
 				enclosing: (name, offset) =>
@@ -335,97 +319,6 @@ function loadAddon(artifacts: string): Backend {
 				// longer read it.
 				dispose: () => {
 					rawDocuments.delete(wrapped);
-				},
-			};
-			rawDocuments.set(wrapped, documents);
-			return wrapped;
-		},
-	};
-}
-
-function loadWasm(artifacts: string): Backend {
-	const wasm = require(
-		join(artifacts, "wasm", "tatzeroko_wasm.js"),
-	) as WasmExports;
-	const extractFacts = (text: string) =>
-		JSON.parse(wasm.extractFacts(text)) as NativeFacts;
-	return {
-		kind: "wasm",
-		tokenize(text) {
-			const tokens = wasm.tokenize(text);
-			try {
-				// Each getter copies its array out of WebAssembly memory.
-				const { count, kind, start, end, docs } = tokens;
-				return { count, kind, start, end, docs };
-			} finally {
-				tokens.free();
-			}
-		},
-		extractFacts,
-		createRuntime() {
-			const workspaces = new Set<SemanticWorkspace>();
-			let isDisposed = false;
-			return {
-				kind: "wasm",
-				threads: 1,
-				createSemanticWorkspace(schema) {
-					if (isDisposed) {
-						throw new Error("the compute runtime is disposed");
-					}
-					const raw = new wasm.SemanticWorkspace();
-					const workspace = wrapSemanticWorkspace(raw, {
-						schema,
-						extractFacts,
-						rawDocuments,
-						dispose() {
-							workspaces.delete(workspace);
-							raw.free();
-						},
-					});
-					workspaces.add(workspace);
-					return workspace;
-				},
-				dispose() {
-					isDisposed = true;
-					for (const workspace of [...workspaces]) {
-						workspace.dispose();
-					}
-				},
-			};
-		},
-		createDocuments(verify) {
-			const documents = new wasm.ApexDocuments(verify);
-			const wrapped: ApexDocuments = {
-				open: (name, version, text) => documents.open(name, version, text),
-				change: (name, version, changes) =>
-					JSON.parse(
-						documents.change(name, version, JSON.stringify(changes)),
-					) as DocumentChange,
-				close: (name) => documents.close(name),
-				version: (name) => documents.version(name),
-				text: (name) => documents.text(name),
-				diagnostics(name) {
-					const json = documents.diagnostics(name);
-					return json === undefined
-						? undefined
-						: (JSON.parse(json) as SyntaxDiagnostic[]);
-				},
-				enclosing(name, offset) {
-					const json = documents.enclosing(name, offset);
-					return json === undefined
-						? undefined
-						: (JSON.parse(json) as EnclosingDeclaration[]);
-				},
-				get size() {
-					return documents.size;
-				},
-				get heapBytes() {
-					return documents.heapBytes;
-				},
-				// WebAssembly memory is not collected: the store must be freed.
-				dispose() {
-					rawDocuments.delete(wrapped);
-					documents.free();
 				},
 			};
 			rawDocuments.set(wrapped, documents);

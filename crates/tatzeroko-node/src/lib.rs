@@ -1,10 +1,15 @@
 //! Node-API binding of `tatzeroko-core`: a thin layer that converts values
-//! and nothing else.
+//! and nothing else. Every call that runs engine code goes through
+//! [`calls::contain`], so that a panic fails the call instead of the process.
 // napi-rs generates the unsafe glue between Node-API and these functions.
 #![allow(unsafe_code)]
 
+mod calls;
+
 use std::cell::RefCell;
 use std::sync::Arc;
+
+use calls::{Calls, contain, fault_point};
 
 use napi::bindgen_prelude::{FnArgs, Function, Uint8Array, Uint32Array};
 use napi::{Error, JsString, Result, Status};
@@ -40,11 +45,15 @@ pub struct LexedTokens {
 #[napi]
 pub fn tokenize(text: JsString) -> Result<LexedTokens> {
     let utf16 = text.into_utf16()?;
+    contain([], || tokenize_units(utf16.as_slice()))
+}
+
+fn tokenize_units(utf16: &[u16]) -> Result<LexedTokens> {
     // napi-rs keeps the NUL terminator Node-API writes after the string;
     // it is not part of the text.
-    let units = match utf16.as_slice().split_last() {
+    let units = match utf16.split_last() {
         Some((0, text)) => text,
-        _ => utf16.as_slice(),
+        _ => utf16,
     };
     if u32::try_from(units.len()).is_err() {
         return Err(Error::new(Status::InvalidArg, "text too long"));
@@ -76,7 +85,10 @@ fn check_length(text: &str) -> Result<()> {
 #[allow(clippy::needless_pass_by_value)]
 pub fn extract_facts(text: String) -> Result<String> {
     check_length(&text)?;
-    to_json(&facts::extract(&text))
+    contain([], || {
+        fault_point(&text);
+        to_json(&facts::extract(&text))
+    })
 }
 
 /// Owns one bounded native compute pool and its shutdown protocol.
@@ -95,7 +107,7 @@ impl ComputeRuntime {
     #[napi(constructor)]
     pub fn new(threads: Option<u32>) -> Result<Self> {
         let threads = threads.map(|count| count as usize);
-        let inner = Runtime::new(threads).map_err(from_error)?;
+        let inner = contain([], || Runtime::new(threads).map_err(from_error))?;
         Ok(Self {
             inner: Arc::new(inner),
         })
@@ -116,9 +128,16 @@ impl ComputeRuntime {
     }
 
     /// Closes admission, drains active calls, and joins every worker.
+    ///
+    /// # Errors
+    ///
+    /// When shutting down panics.
     #[napi]
-    pub fn dispose(&self) {
-        self.inner.shutdown();
+    pub fn dispose(&self) -> Result<()> {
+        contain([], || {
+            self.inner.shutdown();
+            Ok(())
+        })
     }
 
     /// Creates a semantic workspace using this runtime.
@@ -134,7 +153,7 @@ impl ComputeRuntime {
         Ok(SemanticWorkspace {
             index: WorkspaceIndex::default(),
             runtime: self.inner.clone(),
-            disposed: false,
+            calls: Calls::default(),
         })
     }
 }
@@ -195,9 +214,12 @@ pub struct JsDeclaration {
 #[napi]
 pub struct ApexDocuments {
     documents: documents::Documents,
+    calls: Calls,
 }
 
 #[napi]
+// napi-rs converts JavaScript values into owned ones.
+#[allow(clippy::needless_pass_by_value)]
 impl ApexDocuments {
     /// An empty store; with `verify`, every edit is checked against a fresh parse.
     #[napi(constructor)]
@@ -205,6 +227,7 @@ impl ApexDocuments {
     pub fn new(verify: Option<bool>) -> Self {
         ApexDocuments {
             documents: documents::Documents::new(verify.unwrap_or(false)),
+            calls: Calls::default(),
         }
     }
 
@@ -212,14 +235,15 @@ impl ApexDocuments {
     ///
     /// # Errors
     ///
-    /// When the text is 4 GiB or longer.
+    /// When the text is 4 GiB or longer, or the store refuses calls.
     #[napi]
-    // napi-rs converts a JavaScript string into an owned `String`.
-    #[allow(clippy::needless_pass_by_value)]
     pub fn open(&mut self, name: String, version: i32, text: String) -> Result<()> {
         check_length(&text)?;
-        self.documents.open(&name, version, text);
-        Ok(())
+        contain([&self.calls], || {
+            fault_point(&name);
+            self.documents.open(&name, version, text);
+            Ok(())
+        })
     }
 
     /// Applies one notification's content changes in order.
@@ -229,146 +253,181 @@ impl ApexDocuments {
     /// When the document is not open, the version is not newer, a range is
     /// outside the text or splits a surrogate pair, or the text grows to
     /// 4 GiB; the document is closed then, to be opened again with its whole
-    /// text.
+    /// text. Also when the store refuses calls.
     #[napi]
-    // napi-rs converts JavaScript values into owned ones.
-    #[allow(clippy::needless_pass_by_value)]
     pub fn change(
         &mut self,
         name: String,
         version: i32,
         changes: Vec<JsOffsetChange>,
     ) -> Result<JsChanged> {
-        let grown: usize = changes.iter().map(|change| change.text.len()).sum();
-        let current = self.documents.text(&name).map_or(0, str::len);
-        if u32::try_from(current + grown).is_err() {
-            self.documents.close(&name);
-            return Err(Error::new(Status::InvalidArg, "text too long"));
-        }
-        let mut offsets = Vec::with_capacity(changes.len());
-        for change in &changes {
-            offsets.push(match change.range.as_deref() {
-                None => None,
-                Some(&[start, end]) => Some((start, end)),
-                Some(_) => {
-                    self.documents.close(&name);
-                    return Err(Error::new(
-                        Status::InvalidArg,
-                        "a range is not [start, end]",
-                    ));
-                }
-            });
-        }
-        let changes: Vec<documents::Change<'_>> = changes
-            .iter()
-            .zip(offsets)
-            .map(|(change, range)| documents::Change {
-                range,
-                text: &change.text,
-            })
-            .collect();
-        let outcome = self
-            .documents
-            .change(&name, version, &changes)
-            .map_err(|error| Error::new(Status::InvalidArg, error.to_string()))?;
-        Ok(JsChanged {
-            block_reparses: outcome.block_reparses,
-            full_reparses: outcome.full_reparses,
-            facts: outcome.facts,
-            interface: outcome.interface,
-            declarations: outcome.declarations,
-            mismatches: outcome.mismatches,
+        contain([&self.calls], || {
+            apply_changes(&mut self.documents, &name, version, &changes)
         })
     }
 
     /// Closes a document; false when it was not open.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi]
-    // napi-rs converts a JavaScript string into an owned `String`.
-    #[allow(clippy::needless_pass_by_value)]
-    pub fn close(&mut self, name: String) -> bool {
-        self.documents.close(&name)
+    pub fn close(&mut self, name: String) -> Result<bool> {
+        contain([&self.calls], || Ok(self.documents.close(&name)))
     }
 
     /// The document's version, when it is open.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi]
-    #[allow(clippy::needless_pass_by_value)]
-    #[must_use]
-    pub fn version(&self, name: String) -> Option<i32> {
-        self.documents.version(&name)
+    pub fn version(&self, name: String) -> Result<Option<i32>> {
+        contain([&self.calls], || Ok(self.documents.version(&name)))
     }
 
     /// The document's generation, when it is open; see
     /// `Documents::generation`. Exact as a JavaScript number up to 2^53.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi]
-    #[allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
-    #[must_use]
-    pub fn generation(&self, name: String) -> Option<f64> {
-        self.documents
-            .generation(&name)
-            .map(|generation| generation as f64)
+    #[allow(clippy::cast_precision_loss)]
+    pub fn generation(&self, name: String) -> Result<Option<f64>> {
+        contain([&self.calls], || {
+            Ok(self
+                .documents
+                .generation(&name)
+                .map(|generation| generation as f64))
+        })
     }
 
     /// The document's text, when it is open.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi]
-    #[allow(clippy::needless_pass_by_value)]
-    #[must_use]
-    pub fn text(&self, name: String) -> Option<String> {
-        self.documents.text(&name).map(str::to_string)
+    pub fn text(&self, name: String) -> Result<Option<String>> {
+        contain([&self.calls], || {
+            Ok(self.documents.text(&name).map(str::to_string))
+        })
     }
 
     /// The document's syntax errors, in order, when it is open.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi]
-    #[allow(clippy::needless_pass_by_value)]
-    #[must_use]
-    pub fn diagnostics(&self, name: String) -> Option<Vec<JsDiagnostic>> {
-        Some(
-            self.documents
-                .diagnostics(&name)?
-                .into_iter()
-                .map(|(offset, message)| JsDiagnostic {
-                    offset,
-                    message: message.to_string(),
-                })
-                .collect(),
-        )
+    pub fn diagnostics(&self, name: String) -> Result<Option<Vec<JsDiagnostic>>> {
+        contain([&self.calls], || {
+            Ok(self.documents.diagnostics(&name).map(|diagnostics| {
+                diagnostics
+                    .into_iter()
+                    .map(|(offset, message)| JsDiagnostic {
+                        offset,
+                        message: message.to_string(),
+                    })
+                    .collect()
+            }))
+        })
     }
 
     /// The declarations around a UTF-16 offset, innermost first, when the
     /// document is open.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi]
-    #[allow(clippy::needless_pass_by_value)]
-    #[must_use]
-    pub fn enclosing(&self, name: String, offset: u32) -> Option<Vec<JsDeclaration>> {
-        Some(
-            self.documents
-                .enclosing(&name, offset)?
-                .into_iter()
-                .map(|declaration| JsDeclaration {
-                    kind: declaration.kind.to_string(),
-                    name: declaration.name,
-                    name_offset: declaration.name_offset,
-                    start: declaration.start,
-                    end: declaration.end,
-                })
-                .collect(),
-        )
+    pub fn enclosing(&self, name: String, offset: u32) -> Result<Option<Vec<JsDeclaration>>> {
+        contain([&self.calls], || {
+            Ok(self.documents.enclosing(&name, offset).map(|declarations| {
+                declarations
+                    .into_iter()
+                    .map(|declaration| JsDeclaration {
+                        kind: declaration.kind.to_string(),
+                        name: declaration.name,
+                        name_offset: declaration.name_offset,
+                        start: declaration.start,
+                        end: declaration.end,
+                    })
+                    .collect()
+            }))
+        })
     }
 
     /// How many documents are open.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi(getter)]
-    #[must_use]
-    pub fn size(&self) -> u32 {
-        self.documents.len() as u32
+    pub fn size(&self) -> Result<u32> {
+        contain([&self.calls], || Ok(self.documents.len() as u32))
     }
 
     /// Bytes the open documents keep, facts aside.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
     #[napi(getter)]
-    #[must_use]
     // Exact below 2^53 bytes.
     #[allow(clippy::cast_precision_loss)]
-    pub fn heap_bytes(&self) -> f64 {
-        self.documents.heap_bytes() as f64
+    pub fn heap_bytes(&self) -> Result<f64> {
+        contain([&self.calls], || Ok(self.documents.heap_bytes() as f64))
     }
+}
+
+/// `ApexDocuments::change`, converted: offsets checked, then applied.
+fn apply_changes(
+    documents: &mut documents::Documents,
+    name: &str,
+    version: i32,
+    changes: &[JsOffsetChange],
+) -> Result<JsChanged> {
+    let grown: usize = changes.iter().map(|change| change.text.len()).sum();
+    let current = documents.text(name).map_or(0, str::len);
+    if u32::try_from(current + grown).is_err() {
+        documents.close(name);
+        return Err(Error::new(Status::InvalidArg, "text too long"));
+    }
+    let mut offsets = Vec::with_capacity(changes.len());
+    for change in changes {
+        offsets.push(match change.range.as_deref() {
+            None => None,
+            Some(&[start, end]) => Some((start, end)),
+            Some(_) => {
+                documents.close(name);
+                return Err(Error::new(
+                    Status::InvalidArg,
+                    "a range is not [start, end]",
+                ));
+            }
+        });
+    }
+    let changes: Vec<documents::Change<'_>> = changes
+        .iter()
+        .zip(offsets)
+        .map(|(change, range)| documents::Change {
+            range,
+            text: &change.text,
+        })
+        .collect();
+    let outcome = documents
+        .change(name, version, &changes)
+        .map_err(|error| Error::new(Status::InvalidArg, error.to_string()))?;
+    Ok(JsChanged {
+        block_reparses: outcome.block_reparses,
+        full_reparses: outcome.full_reparses,
+        facts: outcome.facts,
+        interface: outcome.interface,
+        declarations: outcome.declarations,
+        mismatches: outcome.mismatches,
+    })
 }
 
 /// What a question calls to ask the host about Salesforce objects: the
@@ -426,25 +485,27 @@ impl Schema for HostSchema<'_> {
 pub struct SemanticWorkspace {
     index: WorkspaceIndex,
     runtime: Arc<Runtime>,
-    disposed: bool,
+    calls: Calls,
 }
 
 #[napi]
 // napi-rs converts JavaScript values into owned ones.
 #[allow(clippy::needless_pass_by_value)]
 impl SemanticWorkspace {
-    /// Refuses work once the workspace, or its runtime, is disposed.
+    /// Refuses work once the runtime is disposed; `calls` refuses it once
+    /// the workspace is.
     fn ensure_live(&self) -> Result<()> {
-        if self.disposed || self.runtime.is_closed() {
-            return Err(Error::from_reason("the semantic workspace is disposed"));
+        if self.runtime.is_closed() {
+            return Err(Error::from_reason(DISPOSED));
         }
         Ok(())
     }
 
-    /// Frees what the workspace holds; the runtime stays, for others.
+    /// Frees what the workspace holds; the runtime stays, for others. Every
+    /// later call is refused.
     #[napi]
     pub fn dispose(&mut self) {
-        self.disposed = true;
+        self.calls.refuse(DISPOSED);
         self.index = WorkspaceIndex::default();
     }
 
@@ -452,13 +513,15 @@ impl SemanticWorkspace {
     ///
     /// # Errors
     ///
-    /// When the JSON is not a layout, or the workspace is disposed.
+    /// When the JSON is not a layout, or the workspace refuses calls.
     #[napi]
     pub fn set_layout(&mut self, layout: String) -> Result<()> {
         self.ensure_live()?;
-        self.index
-            .set_layout(serde_json::from_str(&layout).map_err(from_error)?);
-        Ok(())
+        let layout = serde_json::from_str(&layout).map_err(from_error)?;
+        contain([&self.calls], || {
+            self.index.set_layout(layout);
+            Ok(())
+        })
     }
 
     /// Adds or replaces files, a path for each text, parsed on the runtime's
@@ -467,7 +530,7 @@ impl SemanticWorkspace {
     /// # Errors
     ///
     /// When there are not as many paths as texts, a text is 4 GiB or longer,
-    /// or the workspace is disposed.
+    /// or the workspace refuses calls.
     #[napi]
     pub fn index_files(&mut self, paths: Vec<String>, texts: Vec<String>) -> Result<()> {
         self.ensure_live()?;
@@ -477,29 +540,39 @@ impl SemanticWorkspace {
         for text in &texts {
             check_length(text)?;
         }
-        let index = &mut self.index;
-        self.runtime
-            .run(|| {
-                index.index_files(
-                    paths
-                        .iter()
-                        .map(String::as_str)
-                        .zip(texts.iter().map(String::as_str)),
-                );
-            })
-            .map_err(from_error)
+        let (index, runtime) = (&mut self.index, &self.runtime);
+        contain([&self.calls], || {
+            runtime
+                .run(|| {
+                    for path in &paths {
+                        fault_point(path);
+                    }
+                    index.index_files(
+                        paths
+                            .iter()
+                            .map(String::as_str)
+                            .zip(texts.iter().map(String::as_str)),
+                    );
+                })
+                .map_err(from_error)
+        })
     }
 
     /// Adds or replaces a file; returns what changed as JSON.
     ///
     /// # Errors
     ///
-    /// When the text is 4 GiB or longer, or the workspace is disposed.
+    /// When the text is 4 GiB or longer, or the workspace refuses calls.
     #[napi]
     pub fn update_file(&mut self, path: String, text: String) -> Result<String> {
         self.ensure_live()?;
         check_length(&text)?;
-        to_json(&self.index.update_file(&path, &text))
+        contain([&self.calls], || {
+            let report = self.index.update_file(&path, &text);
+            // After the change, as a defect inside it would be.
+            fault_point(&path);
+            to_json(&report)
+        })
     }
 
     /// Like `updateFile`, from an open document of the same name, whose tree
@@ -507,7 +580,8 @@ impl SemanticWorkspace {
     ///
     /// # Errors
     ///
-    /// When the document is not open, or the workspace is disposed.
+    /// When the document is not open, or the workspace or the store refuses
+    /// calls.
     #[napi]
     pub fn update_file_from_document(
         &mut self,
@@ -515,46 +589,52 @@ impl SemanticWorkspace {
         documents: &ApexDocuments,
     ) -> Result<String> {
         self.ensure_live()?;
-        let document = documents
-            .documents
-            .document(&path)
-            .ok_or_else(|| Error::from_reason(format!("{path} is not open")))?;
-        to_json(&self.index.update_file_from_document(&path, document))
+        contain([&self.calls, &documents.calls], || {
+            let document = documents
+                .documents
+                .document(&path)
+                .ok_or_else(|| Error::from_reason(format!("{path} is not open")))?;
+            to_json(&self.index.update_file_from_document(&path, document))
+        })
     }
 
     /// Forgets a file; returns what changed as JSON.
     ///
     /// # Errors
     ///
-    /// When the workspace is disposed.
+    /// When the workspace refuses calls.
     #[napi]
     pub fn remove_file(&mut self, path: String) -> Result<String> {
         self.ensure_live()?;
-        to_json(&self.index.remove_file(&path))
+        contain([&self.calls], || to_json(&self.index.remove_file(&path)))
     }
 
     /// Answers a question given as JSON, as `tatzeroko_core::semantic_db`'s
-    /// `answer` does; `schema` is called for the Salesforce objects it needs.
+    /// `answer` does; `schema` is called for the Salesforce objects it needs,
+    /// and must not call into the workspace.
     ///
     /// # Errors
     ///
     /// When the question is not known, `schema` throws or answers with
-    /// something else, or the workspace is disposed.
+    /// something else, or the workspace refuses calls.
     #[napi]
     pub fn ask(&self, question: String, text: String, schema: SchemaCallback) -> Result<String> {
         self.ensure_live()?;
         check_length(&text)?;
-        self.answer(&question, text.as_str().into(), schema)
+        contain([&self.calls], || {
+            fault_point(&text);
+            self.answer(&question, text.as_str().into(), schema)
+        })
     }
 
     /// Like `ask`, about the text of the document open under `name`, which
     /// does not cross again; `None` unless it is open at `generation` with
     /// `length` UTF-16 code units, for the caller to `ask` with its text.
-    /// `schema` must not change `documents`, which are read meanwhile.
+    /// `schema` must not call into the workspace or `documents` either.
     ///
     /// # Errors
     ///
-    /// As `ask`.
+    /// As `ask`, and when the store refuses calls.
     #[napi]
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn ask_document(
@@ -567,11 +647,13 @@ impl SemanticWorkspace {
         schema: SchemaCallback,
     ) -> Result<Option<String>> {
         self.ensure_live()?;
-        documents
-            .documents
-            .question_text(&name, generation as u64, length)
-            .map(|text| self.answer(&question, text, schema))
-            .transpose()
+        contain([&self.calls, &documents.calls], || {
+            documents
+                .documents
+                .question_text(&name, generation as u64, length)
+                .map(|text| self.answer(&question, text, schema))
+                .transpose()
+        })
     }
 
     fn answer(&self, question: &str, text: QuestionText, schema: SchemaCallback) -> Result<String> {
@@ -586,6 +668,9 @@ impl SemanticWorkspace {
         }
     }
 }
+
+/// Why a disposed workspace refuses calls.
+const DISPOSED: &str = "the semantic workspace is disposed";
 
 fn to_json(value: &impl Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(from_error)

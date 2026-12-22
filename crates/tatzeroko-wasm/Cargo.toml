@@ -24,3 +24,8 @@ js-sys = "0.3"
 # a boundary call per value.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[features]
+# Panics on a reserved name, for tests of the host's recovery; see
+# `fault_point`. Never in a shipped build.
+fault-injection = []

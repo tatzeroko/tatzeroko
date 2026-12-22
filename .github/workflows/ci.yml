@@ -198,12 +198,17 @@ jobs:
       - run: pnpm --filter @tatzeroko/core build
       - run: pnpm --filter @tatzeroko/native build
       - run: pnpm --filter @tatzeroko/native test:conformance
+      # Panics inside both bindings, from a build that panics on demand: the
+      # call fails, its objects are refused or replaced, new ones answer.
+      - run: pnpm --filter @tatzeroko/native build:rust --fault-injection
+      - run: pnpm --filter @tatzeroko/native test:faults
       # Starts and ends the addon in processes and worker threads; a runtime
       # thread alive when a worker unloads the addon crashed Windows (0xC0000005).
       - run: node packages/native/scripts/lifecycle-stress.mjs
       # The extension's build copies the Rust builds in; the suite then checks
       # that the language server, forked by VS Code, loads and indexes with them.
       - run: pnpm build
+      - run: pnpm --filter @tatzeroko/language-server test:faults
       - run: pnpm --filter tatzeroko-vscode test:compile
       - if: runner.os == 'Linux'
         working-directory: packages/tatzeroko-vscode

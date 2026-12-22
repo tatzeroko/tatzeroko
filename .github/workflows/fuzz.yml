@@ -1,8 +1,9 @@
 name: Fuzz
 
-# The Rust core's parsers on generated input, nightly and on demand. Kept out
-# of CI: cargo-fuzz needs a nightly toolchain, which only this workflow
-# installs; everything else builds with the toolchain rust-toolchain.toml pins.
+# The Rust core's parsers and questions on generated input, nightly and on
+# demand. Kept out of CI: cargo-fuzz needs a nightly toolchain, which only
+# this workflow installs; everything else builds with the toolchain
+# rust-toolchain.toml pins.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [lexers, facts, reparse]
+        target: [lexers, facts, reparse, questions]
     env:
       SECONDS_PER_TARGET: ${{ inputs.seconds || '600' }}
     steps:

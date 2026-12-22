@@ -1,5 +1,13 @@
 //! WebAssembly binding of `tatzeroko-core`, built with wasm-bindgen: a thin
 //! layer that converts values and nothing else.
+//!
+//! On `wasm32-unknown-unknown` a panic aborts, which traps: the call throws a
+//! `WebAssembly.RuntimeError` and what it was changing may be half-changed,
+//! so the host discards the whole instance and starts another
+//! (`packages/native/src/wasm.ts`). The panic hook below writes the panic's
+//! message to the console first, as the trap carries none. wasm-bindgen
+//! refuses a call that would change an object another call is reading, such
+//! as one made from a question's schema callback.
 // wasm-bindgen generates the unsafe glue between JavaScript and these functions.
 #![allow(unsafe_code)]
 
@@ -11,6 +19,35 @@ use serde::{Deserialize, Serialize};
 use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
 use tatzeroko_core::{documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
+}
+
+/// Runs when the module is instantiated: sends panic messages to the console.
+#[wasm_bindgen(start)]
+pub fn start() {
+    std::panic::set_hook(Box::new(|panic| {
+        console_error(&format!("tatzeroko-wasm: {panic}"));
+    }));
+}
+
+/// The name fault-injection builds panic on, wherever `fault_point` is called.
+#[cfg(feature = "fault-injection")]
+const FAULT: &str = "tatzeroko-fault-injection";
+
+/// Panics when `name` is the fault name, in builds with the
+/// `fault-injection` feature; does nothing otherwise. Tests use it to reach
+/// the trap and the host's recovery through real panics.
+#[cfg_attr(not(feature = "fault-injection"), inline)]
+fn fault_point(name: &str) {
+    #[cfg(feature = "fault-injection")]
+    assert!(name != FAULT, "injected fault");
+    #[cfg(not(feature = "fault-injection"))]
+    let _ = name;
+}
 
 /// The tokens of one text; each getter copies its array out of WebAssembly
 /// memory once.
@@ -79,6 +116,7 @@ pub fn tokenize(text: &str) -> LexedTokens {
 #[wasm_bindgen(js_name = extractFacts)]
 #[must_use]
 pub fn extract_facts(text: &str) -> String {
+    fault_point(text);
     serde_json::to_string(&facts::extract(text)).expect("facts serialize")
 }
 
@@ -140,6 +178,7 @@ impl ApexDocuments {
     /// Opens a document, or replaces one open under the same name.
     // wasm-bindgen passes a JavaScript string to keep only as an owned `String`.
     pub fn open(&mut self, name: &str, version: i32, text: String) {
+        fault_point(name);
         self.documents.open(name, version, text);
     }
 
@@ -356,6 +395,9 @@ impl SemanticWorkspace {
         if paths.len() != texts.len() {
             return Err(JsError::new("a path is needed for each text").into());
         }
+        for path in &paths {
+            fault_point(path);
+        }
         self.index.index_files(
             paths
                 .iter()
@@ -372,7 +414,10 @@ impl SemanticWorkspace {
     /// Never: the report holds only strings.
     #[wasm_bindgen(js_name = updateFile)]
     pub fn update_file(&mut self, path: &str, text: &str) -> Result<String, JsValue> {
-        to_json(&self.index.update_file(path, text))
+        let report = self.index.update_file(path, text);
+        // After the change, as a defect inside it would be.
+        fault_point(path);
+        to_json(&report)
     }
 
     /// Like `updateFile`, from an open document of the same name, whose tree
@@ -412,6 +457,7 @@ impl SemanticWorkspace {
     /// When the question is not known, or `schema` throws or answers with
     /// something else.
     pub fn ask(&self, question: &str, text: &str, schema: &Function) -> Result<String, JsValue> {
+        fault_point(text);
         self.answer(question, text.into(), schema)
     }
 

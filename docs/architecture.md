@@ -124,6 +124,16 @@ default) or `wasm`; both give the same answers.
   while it runs, the server logs it, the status shows it, and Apex questions
   get no answer until a rescan starts the engine again. A failure on a file
   changed on disk starts one rescan by itself. LWC and metadata keep answering.
+- **A panic fails the call, not the server.** The addon runs each call under
+  `catch_unwind` (`tatzeroko-node/src/calls.rs`): the call throws, and the
+  objects it held refuse every later call, as what it changed may be
+  half-changed. In WebAssembly a panic traps; the instance is discarded with
+  every object in it, and the next one made comes from a new instance
+  (`native/src/wasm.ts`). Either way the server stops the engine as above
+  and replaces the document store. A stack overflow, an allocation failure
+  or a panic while unwinding still aborts the native addon. `build:rust
+  --fault-injection` builds bindings that panic on demand, which
+  `test:faults` uses in both packages.
 
 ## Rust builds
 

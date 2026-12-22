@@ -24,3 +24,10 @@ module_name_repetitions = "allow"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# Test builds that panic on demand (`build-rust.mjs --fault-injection`):
+# release code, built faster, and kept apart from the release output.
+[profile.fault-injection]
+inherits = "release"
+lto = false
+codegen-units = 16

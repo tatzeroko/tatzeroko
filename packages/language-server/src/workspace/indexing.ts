@@ -312,18 +312,41 @@ export const answerApex = <Answer>(
 	}
 };
 
-/** Stops a workspace's Apex engine after a failure, and reports it. */
+/**
+ * Stops a workspace's Apex engine after a failure, and reports it. The
+ * document store is replaced too: the failure may have left it half-changed,
+ * and in WebAssembly it shared the engine's memory. Open documents enter the
+ * new store with their next change.
+ */
 export const stopApex = (
 	context: WorkspaceContext,
 	workspace: HostWorkspace,
 	error: unknown,
 ): void => {
+	const { options, state } = context;
 	workspace.stopApex();
-	if (workspace === context.state.workspace) {
-		context.state.engine?.dispose();
-		context.state.engine = undefined;
+	if (workspace === state.workspace) {
+		state.engine?.dispose();
+		state.engine = undefined;
 	}
 	recordApexFailure(context, error);
+
+	if (
+		!state.documents ||
+		!options.apex ||
+		!("createDocuments" in options.apex)
+	) {
+		return;
+	}
+	state.documents.dispose();
+	state.documents = undefined;
+	try {
+		state.documents = options.apex.createDocuments();
+	} catch (storeError) {
+		options.log?.(
+			`[tatzeroko] no Apex document store after the failure; open documents are read whole: ${storeError instanceof Error ? storeError.message : String(storeError)}`,
+		);
+	}
 };
 
 const recordApexFailure = (

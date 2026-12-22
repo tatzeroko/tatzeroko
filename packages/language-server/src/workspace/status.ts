@@ -79,9 +79,9 @@ const apexStatus = ({
 		requested,
 		...(fallbacks.length > 0 ? { fallbacks } : {}),
 		...(failure !== undefined ? { failure } : {}),
-		...("documents" in apex && state.engine && !state.isDisposed
+		...(state.documents && state.engine && !state.isDisposed
 			? {
-					openDocuments: apex.documents.size,
+					openDocuments: state.documents.size,
 					memoryMB: toMegabytes(
 						Object.values(state.engine.memory()).reduce(
 							(sum, bytes) => sum + bytes,

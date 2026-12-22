@@ -16,14 +16,11 @@ export const updateOpenDocument = (
 	text: string,
 	version: DocumentVersion | undefined,
 ): boolean => {
-	const {
-		options: { apex },
-		state: { workspace, engine },
-	} = context;
+	const { workspace, engine, documents } = context.state;
 	if (!isApexFile(file)) {
 		return workspace.update(file, text);
 	}
-	if (!apex || "failure" in apex || !engine || !version) {
+	if (!documents || !engine || !version) {
 		updateFiles(context, workspace, [[file, text]]);
 		return true;
 	}
@@ -31,14 +28,14 @@ export const updateOpenDocument = (
 	try {
 		const mayChangeDeclarations = applyToStore(
 			context,
-			apex.documents,
+			documents,
 			file,
 			text,
 			version,
 		);
 		// Questions name the file as the workspace indexes it.
 		workspace.update(file, text, (indexed) => {
-			engine.updateFileFromDocument(file, apex.documents, {
+			engine.updateFileFromDocument(file, documents, {
 				file: indexed,
 				text,
 			});
@@ -56,11 +53,11 @@ export const updateOpenDocument = (
  * text behind the editor's, so it is opened again with the whole text.
  */
 export const forgetOpenDocument = (
-	{ options: { apex }, state }: WorkspaceContext,
+	{ state }: WorkspaceContext,
 	file: string,
 ): void => {
-	if (!state.isDisposed && apex && "documents" in apex) {
-		apex.documents.close(file);
+	if (!state.isDisposed) {
+		state.documents?.close(file);
 	}
 };
 

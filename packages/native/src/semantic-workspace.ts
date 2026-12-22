@@ -87,11 +87,11 @@ export type RawSemanticWorkspace = {
 	): string | null | undefined;
 };
 
-/** A build's own document store, as a workspace reads it. */
-export type RawDocuments = {
-	/** Changes whenever the document opens or changes; never repeats in one store. */
-	generation(name: string): number | null | undefined;
-};
+/**
+ * A build's own document store, which only that build reads: passed back to
+ * it as it is.
+ */
+export type RawDocuments = object;
 
 /** What a workspace needs of the build that made it. */
 type WorkspaceHost = {
@@ -188,8 +188,8 @@ export const wrapSemanticWorkspace = (
 				updatedFromDocument.delete(asked.file);
 				// Checked once per update rather than once per question: a store
 				// that drifted from the caller's text must not answer for it.
-				const generation = store.generation(file);
-				if (generation != null && documents.text(file) === asked.text) {
+				const generation = documents.generation(file);
+				if (generation !== undefined && documents.text(file) === asked.text) {
 					updatedFromDocument.set(asked.file, {
 						name: file,
 						documents,

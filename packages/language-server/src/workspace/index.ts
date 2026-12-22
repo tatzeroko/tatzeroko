@@ -42,6 +42,9 @@ export const createWorkspaceService = (
 			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),
 			searches: new Set(),
+			...(options.apex && "documents" in options.apex
+				? { documents: options.apex.documents }
+				: {}),
 			publishedJson: "",
 			typings: [],
 			queue: Promise.resolve(),
@@ -136,6 +139,7 @@ const stop = async ({ options, state }: WorkspaceContext): Promise<void> => {
 	await state.queue;
 	await Promise.allSettled(state.searches);
 	state.engine?.dispose();
+	state.documents?.dispose();
 	if (options.apex && "dispose" in options.apex) {
 		options.apex.dispose();
 	}

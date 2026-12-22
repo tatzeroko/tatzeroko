@@ -29,6 +29,7 @@ pnpm lint                       # Biome lint and format; pnpm lint:fix applies f
 pnpm -C packages/<name> test    # one package
 cargo test --workspace          # Rust crates; fmt and clippy as in ci.yml
 pnpm -C packages/native build:rust && pnpm -C packages/native test:conformance
+pnpm -C packages/native build:rust --fault-injection && pnpm -C packages/native test:faults  # panics; also in language-server
 TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora  # both builds agree on every corpus file
 node packages/native/scripts/lifecycle-stress.mjs  # addon start and teardown, as in ci.yml
 ```

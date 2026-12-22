@@ -31,8 +31,16 @@ type StartedBackend = {
 	/** Its name in the status, such as `native (4 threads)`. */
 	readonly name: string;
 	readonly runtime: ComputeRuntime;
-	/** Open Apex documents, kept parsed between changes. */
+	/**
+	 * The first store of open Apex documents, kept parsed between changes.
+	 * The workspace service uses it until the engine fails.
+	 */
 	readonly documents: ApexDocuments;
+	/**
+	 * A new store, to replace one that failed with the engine: a panic
+	 * leaves what it was changing half-changed.
+	 */
+	readonly createDocuments: () => ApexDocuments;
 	/** Stops the build's threads and frees its memory. */
 	readonly dispose: () => void;
 };
@@ -132,6 +140,7 @@ const tryStart = (
 			name: `${kind} (${started.threads} ${started.threads === 1 ? "thread" : "threads"})`,
 			runtime: started,
 			documents,
+			createDocuments: () => backend.createDocuments(),
 			dispose: () => {
 				documents.dispose();
 				started.dispose();

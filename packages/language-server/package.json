@@ -54,7 +54,8 @@
 		"typecheck": "tsc -p tsconfig.test.json",
 		"prepack": "node scripts/copy-engine.mjs --required",
 		"prepublishOnly": "pnpm build",
-		"test": "vitest run"
+		"test": "vitest run --exclude 'test/faults/**'",
+		"test:faults": "vitest run test/faults"
 	},
 	"dependencies": {
 		"vscode-languageserver": "^9.0.1",

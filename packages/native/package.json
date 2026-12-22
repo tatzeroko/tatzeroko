@@ -15,7 +15,8 @@
 		"build": "tsc",
 		"typecheck": "tsc -p tsconfig.test.json",
 		"build:rust": "node scripts/build-rust.mjs",
-		"test:conformance": "vitest run --exclude test/corpora.test.ts",
+		"test:conformance": "vitest run --project bindings --project semantic-native --project semantic-wasm --exclude test/corpora.test.ts",
+		"test:faults": "vitest run --project faults",
 		"test:corpora": "vitest run --project bindings test/corpora.test.ts"
 	},
 	"devDependencies": {
