@@ -88,8 +88,10 @@ export async function referencesAt(
 		apex,
 		symbols,
 	);
-	// Also incomplete when a file that may hold uses cannot be read.
+	// Also incomplete when a file that may hold uses cannot be read, or was
+	// read with other text than the engine indexed.
 	let complete = isFamilyComplete;
+	const stale: string[] = [];
 	const name = nameOf(symbol);
 	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
 	for (const candidate of apex.filesMentioning(name)) {
@@ -99,7 +101,14 @@ export async function referencesAt(
 			continue;
 		}
 
-		for (const found of apex.occurrences(candidate, source, name, isType)) {
+		const occurrences = apex.occurrences(candidate, source, name, isType);
+		if (!occurrences) {
+			stale.push(candidate);
+			complete = false;
+			continue;
+		}
+
+		for (const found of occurrences) {
 			const span = {
 				file: candidate,
 				offset: found.offset,
@@ -147,7 +156,12 @@ export async function referencesAt(
 		}
 	}
 
-	return { references, undecided, complete };
+	return {
+		references,
+		undecided,
+		complete,
+		...(stale.length > 0 ? { stale } : {}),
+	};
 }
 
 /** Answers `HostWorkspace.componentUses` for a normalised path. */
@@ -480,6 +494,7 @@ async function namedReferences(
 	}
 
 	const undecided: Span[] = [];
+	const stale: string[] = [];
 	let complete = kind === "label" || kind === "channel";
 	if (kind === "label" && !apex) {
 		complete = false;
@@ -496,7 +511,14 @@ async function namedReferences(
 				continue;
 			}
 
-			const { uses, dynamic } = apex.labelUses(candidate, source);
+			const read = apex.labelUses(candidate, source);
+			if (!read) {
+				stale.push(candidate);
+				complete = false;
+				continue;
+			}
+
+			const { uses, dynamic } = read;
 			for (const use of uses.map(labelUse)) {
 				if (
 					use.name.toLowerCase() === name.toLowerCase() &&
@@ -525,6 +547,7 @@ async function namedReferences(
 		references: [...referencesByPosition.values()],
 		undecided,
 		complete,
+		...(stale.length > 0 ? { stale } : {}),
 	};
 }
 

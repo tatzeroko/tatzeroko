@@ -270,21 +270,28 @@ export type ApexEngine = {
 	readonly extractFacts: (text: string) => ApexFacts;
 
 	readonly namesAt: (file: string, text: string, offset: number) => ApexNamesAt;
-	/** Every place in a file that spells a name. */
+	/**
+	 * Every place in a file that spells a name. Undefined when `text` is not
+	 * the text last indexed for the file, as when it changed on disk and is
+	 * not indexed again yet.
+	 */
 	readonly occurrences: (
 		file: string,
 		text: string,
 		name: string,
 		isType: boolean,
-	) => ReadonlyArray<ApexOccurrence>;
+	) => ReadonlyArray<ApexOccurrence> | undefined;
+	/** The custom labels a file reads; undefined as for `occurrences`. */
 	readonly labelUses: (
 		file: string,
 		text: string,
-	) => {
-		readonly uses: ReadonlyArray<ApexLabelUse>;
-		/** Offsets of `Label.get(…)` calls whose arguments are not literals. */
-		readonly dynamic: ReadonlyArray<number>;
-	};
+	) =>
+		| {
+				readonly uses: ReadonlyArray<ApexLabelUse>;
+				/** Offsets of `Label.get(…)` calls whose arguments are not literals. */
+				readonly dynamic: ReadonlyArray<number>;
+		  }
+		| undefined;
 	readonly filesMentioning: (name: string) => ReadonlyArray<string>;
 	/** Relations of the methods declared at some places. */
 	readonly relations: (

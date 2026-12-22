@@ -95,7 +95,11 @@ const engine = createEngine();
 /** The labels an Apex text names. */
 const labelUses = (source: string) => {
 	engine.updateFile(APEX, source);
-	return engine.labelUses(APEX, source);
+	const read = engine.labelUses(APEX, source);
+	if (!read) {
+		throw new Error("the text just indexed was not answered");
+	}
+	return read;
 };
 
 describe("named metadata facts", () => {

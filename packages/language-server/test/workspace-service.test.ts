@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ProjectTypings } from "@tatzeroko/core";
+import { normalizePath, type ProjectTypings } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createWorkspaceService,
@@ -304,6 +304,70 @@ describe("WorkspaceService", () => {
 		expect(declaration("@salesforce/apex/Ctl.search")).toContain(
 			"query?: string | null }",
 		);
+	});
+
+	describe("references while a change on disk is not indexed yet", () => {
+		const SVC =
+			"public class Svc { public static void foo() {} void run() { foo(); } }";
+		// One method more above foo: every later offset moves (#257).
+		const MOVED =
+			"public class Svc { public static void bar() {} public static void foo() {} void run() { foo(); } }";
+		const USE = "public class Use { void go() { Svc.foo(); } }";
+		const svc = () => normalizePath(at("app/classes/Svc.cls"));
+
+		/** Offsets of the uses of `Svc.foo` found in Svc.cls, asked from Use.cls. */
+		const usesInSvc = async () => {
+			const found = await service.references(
+				at("app/classes/Use.cls"),
+				USE,
+				USE.indexOf("foo"),
+			);
+			return found
+				.filter(({ file }) => normalizePath(file) === svc())
+				.map(({ offset }) => offset);
+		};
+		const callIn = (text: string) => text.lastIndexOf("foo()");
+
+		beforeEach(async () => {
+			write("app/classes/Svc.cls", SVC);
+			write("app/classes/Use.cls", USE);
+			await changed("app/classes/Svc.cls", "app/classes/Use.cls");
+			expect(await usesInSvc()).toEqual([callIn(SVC)]);
+		});
+
+		it("leaves out a file changed on disk, and answers for it once it is indexed again", async () => {
+			// No watcher event: the search reads the new text first.
+			write("app/classes/Svc.cls", MOVED);
+			// Before, MOVED's own declaration of foo came back as a use.
+			expect(await usesInSvc()).toEqual([]);
+
+			// The search queued the file to be indexed again.
+			await service.idle();
+			expect(await usesInSvc()).toEqual([callIn(MOVED)]);
+		});
+
+		it("answers from an open file's unsaved text whatever the disk holds", async () => {
+			service.documentChanged(at("app/classes/Svc.cls"), MOVED);
+			expect(await usesInSvc()).toEqual([callIn(MOVED)]);
+			write("app/classes/Svc.cls", SVC);
+			expect(await usesInSvc()).toEqual([callIn(MOVED)]);
+			await changed("app/classes/Svc.cls");
+			expect(await usesInSvc()).toEqual([callIn(MOVED)]);
+		});
+
+		it("follows a file deleted and recreated before either is indexed", async () => {
+			fs.rmSync(at("app/classes/Svc.cls"));
+			expect(await usesInSvc()).toEqual([]);
+			write("app/classes/Svc.cls", MOVED);
+			expect(await usesInSvc()).toEqual([]);
+			await service.idle();
+			expect(await usesInSvc()).toEqual([callIn(MOVED)]);
+
+			// Later edits are followed as usual.
+			write("app/classes/Svc.cls", SVC);
+			await changed("app/classes/Svc.cls");
+			expect(await usesInSvc()).toEqual([callIn(SVC)]);
+		});
 	});
 
 	it("adds and removes modules", async () => {

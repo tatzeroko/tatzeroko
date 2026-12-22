@@ -168,6 +168,29 @@ pub struct LoweredDeclarations {
     pub positions: DeclarationPositions,
 }
 
+/// What tells one text of a file from another without keeping it: its length
+/// and a hash of its bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TextFingerprint {
+    len: usize,
+    hash: u64,
+}
+
+impl TextFingerprint {
+    /// The fingerprint of a text.
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        use std::hash::Hasher;
+
+        let mut hasher = rustc_hash::FxHasher::default();
+        hasher.write(text.as_bytes());
+        Self {
+            len: text.len(),
+            hash: hasher.finish(),
+        }
+    }
+}
+
 /// All per-file semantic inputs derived from one parse of the source.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoweredFile {
@@ -175,6 +198,8 @@ pub struct LoweredFile {
     pub declarations: LoweredDeclarations,
     /// Every identifier of the file, lower case and unique.
     pub identifiers: Vec<String>,
+    /// The text these were read from.
+    pub text: TextFingerprint,
 }
 
 /// Lowers extracted Apex facts to position-free declaration items.
@@ -335,6 +360,7 @@ pub fn lower_file_from_tree(file: &str, text: &str, tree: &Tree, utf16: &Utf16Ma
     LoweredFile {
         declarations: lower_declarations_with_text(file, Some((text, utf16)), &source),
         identifiers: source.identifiers,
+        text: TextFingerprint::of(text),
     }
 }
 
