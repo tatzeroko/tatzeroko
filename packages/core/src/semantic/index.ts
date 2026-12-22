@@ -1,7 +1,9 @@
-import type { ApexFactsExtractor } from "../apex/encoded-facts";
-import { ApexIndex } from "../index/apex-index";
-import type { FileResolver } from "../index/infer";
-import type { SoqlAnswer } from "../index/soql";
+import type {
+	ApexCompletion,
+	ApexEngine,
+	ApexSchema,
+	SignatureHelp,
+} from "../apex/engine";
 import { lwcImports } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
 import { LinkIndex } from "../metadata/link-index";
@@ -13,15 +15,13 @@ import {
 	type SchemaSnapshot,
 	SObjectIndex,
 } from "../metadata/sobject-index";
-import type { PositionSyntax } from "../syntax/positions";
 import { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { isApexFile, isComponentMetaFile, isLwcFile } from "../workspace/scan";
-import { type ApexCompletion, apexCompletionAt } from "./apex-completion";
+import { apexLayout, createApexSchema } from "./apex-host";
 import { apexHoverAt, templateHoverAt } from "./hovers";
 import { componentUses, referencesAt } from "./references";
-import { createResolver, importAt, symbolsAt } from "./resolution";
-import { type SignatureHelp, signatureHelpAt } from "./signatures";
+import { importAt, symbolsAt } from "./resolution";
 import { spanOf } from "./symbols";
 import type {
 	ReadText,
@@ -31,27 +31,47 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
-export type { ApexCompletion, ApexCompletionItem } from "./apex-completion";
-export type { Signature, SignatureHelp } from "./signatures";
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /**
- * Everything known about a workspace, and questions across its languages.
+ * A workspace's projects, components and metadata, and questions across its
+ * languages.
  *
- * The workspace owns the model and one index per kind of source, and it
- * decides which index takes a file. Questions are answered by the modules
- * beside it, which read the indexes and keep no state between questions.
- * Questions, `update` and `remove` accept paths in any form; `resolver`
- * passes its path on unchanged.
+ * The workspace owns the model and one index per kind of source other than
+ * Apex, and it decides which index takes a file. Apex belongs to the engine:
+ * the workspace gives it files, the package layout and the objects it asks
+ * for, and joins its answers with what the indexes know. Without an engine,
+ * questions about Apex have no answer and the others still do.
+ *
+ * Questions are answered by the modules beside it, which keep no state
+ * between questions. Paths are accepted in any form.
  */
-export class SemanticWorkspace implements WorkspaceIndexes {
+export class HostWorkspace implements WorkspaceIndexes {
 	/** Only `setModel` replaces it, so that the indexes always share it. */
 	private currentModel = new WorkspaceModel([]);
-	readonly apex = new ApexIndex(this.currentModel);
+	private readonly apexFiles = new Set<string>();
+	private engine: ApexEngine | undefined;
 	readonly lwc = new LwcIndex(this.currentModel);
-	readonly sobjects = new SObjectIndex(this.currentModel);
+	readonly sobjects = new SObjectIndex(this.currentModel, (text) =>
+		this.apex?.extractFacts(text),
+	);
 	readonly links = new LinkIndex();
 	readonly named = new NamedIndex(this.currentModel);
+
+	/** `createEngine` starts an empty engine that asks `schema` for objects. */
+	constructor(createEngine?: (schema: ApexSchema) => ApexEngine) {
+		this.engine = createEngine?.(createApexSchema(this.sobjects));
+	}
+
+	/** Undefined when none was given, and once `stopApex` was called. */
+	get apex(): ApexEngine | undefined {
+		return this.engine;
+	}
+
+	/** Leaves Apex unanswered from now on, as after a failure of its engine. */
+	stopApex() {
+		this.engine = undefined;
+	}
 
 	/** The projects and package directories files are read against. */
 	get model(): WorkspaceModel {
@@ -62,9 +82,9 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	setModel(model: WorkspaceModel) {
 		this.currentModel = model;
 		this.named.setModel(model);
-		this.apex.setModel(model);
 		this.lwc.setModel(model);
 		this.sobjects.setModel(model);
+		this.apex?.setLayout(apexLayout(model));
 	}
 
 	/**
@@ -72,33 +92,13 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * any metadata file; then the first index that claims the file takes it.
 	 * Returns true when generated declarations may have changed.
 	 *
-	 * `isOpen` says the text is an editor's open document: an Apex file's
-	 * tokens are then kept for questions about the same text.
+	 * `indexApex` gives an Apex file to the engine another way than as text,
+	 * such as from a syntax tree the caller keeps.
 	 */
-	update(path: string, text: string, isOpen = false): boolean {
-		const file = normalizePath(path);
-		const claimed = this.updateBesideApex(file, text);
-		if (claimed !== "apex") {
-			return claimed;
-		}
-
-		this.apex.update(file, text, isOpen);
-		// Offsets move with any edit, and declaration maps follow them.
-		return true;
-	}
-
-	/**
-	 * Gives an open document's text to the indexes, as `update(path, text,
-	 * true)` would, except that an Apex file's facts are extracted by
-	 * `extractApex`. Returns true when generated declarations may have
-	 * changed.
-	 *
-	 * @throws What `extractApex` throws, before the Apex index changes.
-	 */
-	updateOpen(
+	update(
 		path: string,
 		text: string,
-		extractApex: ApexFactsExtractor,
+		indexApex = (file: string) => this.apex?.updateFile(file, text),
 	): boolean {
 		const file = normalizePath(path);
 		const claimed = this.updateBesideApex(file, text);
@@ -106,22 +106,19 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 			return claimed;
 		}
 
-		this.apex.updateOpen(file, text, extractApex);
+		indexApex(file);
+		this.apexFiles.add(file);
+		// Offsets move with any edit, and declaration maps follow them.
 		return true;
 	}
 
 	/**
-	 * Gives the texts of files that are not open to the indexes, as `update`
-	 * would one after another, except that Apex files' facts are extracted
-	 * together by `extractApex`. Returns true when generated declarations may
+	 * Gives texts to the indexes, as `update` would one after another, with the
+	 * Apex files parsed together. Returns true when generated declarations may
 	 * have changed.
-	 *
-	 * @throws What `extractApex` throws; files other than Apex ones may have
-	 * been updated by then.
 	 */
 	updateAll(
 		files: ReadonlyArray<readonly [path: string, text: string]>,
-		extractApex: ApexFactsExtractor,
 	): boolean {
 		let changed = false;
 		const apexFiles: [string, string][] = [];
@@ -138,16 +135,17 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		if (apexFiles.length === 0) {
 			return changed;
 		}
-		// Only the Apex index's own symbol pool sees these files, so taking
-		// them after the others keeps its ids.
-		this.apex.updateAll(apexFiles, extractApex);
+		this.apex?.indexFiles(apexFiles);
+		for (const [file] of apexFiles) {
+			this.apexFiles.add(file);
+		}
 		return true;
 	}
 
 	/**
-	 * Everything `update` does before the Apex index: returns "apex" when the
-	 * file is the Apex index's to take, otherwise whether generated
-	 * declarations may have changed.
+	 * Everything `update` does before Apex: returns "apex" when the file is the
+	 * engine's to take, otherwise whether generated declarations may have
+	 * changed.
 	 */
 	private updateBesideApex(file: string, text: string): boolean | "apex" {
 		if (metadataKind(file) !== undefined) {
@@ -193,20 +191,28 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 
 	/** Forgets a file in every index. */
 	remove(path: string) {
-		this.apex.remove(path);
-		this.sobjects.remove(path);
-		this.lwc.remove(path);
-		this.links.remove(path);
-		this.named.remove(path);
+		const file = normalizePath(path);
+		if (this.apexFiles.delete(file)) {
+			this.apex?.removeFile(file);
+		}
+		this.sobjects.remove(file);
+		this.lwc.remove(file);
+		this.links.remove(file);
+		this.named.remove(file);
 	}
 
-	/** Files the indexes hold; a file held by several is listed by each. */
+	/** Files the workspace holds; a file held by several indexes is listed by each. */
 	*paths(): Generator<string> {
-		yield* this.apex.paths();
+		yield* this.apexFiles;
 		yield* this.lwc.paths();
 		yield* this.sobjects.paths();
 		yield* this.links.paths();
 		yield* this.named.paths();
+	}
+
+	/** How many Apex files the engine was given. */
+	get apexFileCount(): number {
+		return this.apexFiles.size;
 	}
 
 	/** Module a script's name refers to, at its import or at a use of its binding. */
@@ -222,20 +228,11 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	/**
 	 * Targets of the name at an offset, one per declaration. Empty rather than
 	 * a guess.
-	 *
-	 * `soql` is the offset's place in inline SOQL when the caller has it for
-	 * exactly this text, from the Rust document store; without it, core reads
-	 * it.
 	 */
-	definitions(
-		path: string,
-		text: string,
-		offset: number,
-		soql?: SoqlAnswer,
-	): Span[] {
+	definitions(path: string, text: string, offset: number): Span[] {
 		const file = normalizePath(path);
 		const spansByKey = new Map<string, Span>();
-		for (const symbol of symbolsAt(this, file, text, offset, undefined, soql)) {
+		for (const symbol of symbolsAt(this, file, text, offset)) {
 			const span = spanOf(symbol);
 			spansByKey.set(`${span.file}\0${span.offset}`, span);
 		}
@@ -256,16 +253,8 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 		text: string,
 		offset: number,
 		readText: ReadText,
-		soql?: SoqlAnswer,
 	): Promise<ReferenceReport> {
-		return referencesAt(
-			this,
-			normalizePath(path),
-			text,
-			offset,
-			readText,
-			soql,
-		);
+		return referencesAt(this, normalizePath(path), text, offset, readText);
 	}
 
 	/** Imports and template tags of the component whose main script this is. */
@@ -291,42 +280,32 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * Markdown for a label or a name in inline SOQL in Apex: a label's text,
 	 * a field's type, what a child relationship holds. Undefined for anything
 	 * else, which Apex's own tools describe.
-	 *
-	 * `soql` is as for `definitions`.
 	 */
-	apexHover(
-		path: string,
-		text: string,
-		offset: number,
-		soql?: SoqlAnswer,
-	): string | undefined {
-		return apexHoverAt(this, normalizePath(path), text, offset, soql);
+	apexHover(path: string, text: string, offset: number): string | undefined {
+		return apexHoverAt(this, normalizePath(path), text, offset);
 	}
 
 	/**
 	 * Completion in an Apex file where Tatzeroko answers it: SOQL objects,
-	 * fields and relationship paths, fields of `new SObject(`, and variables
-	 * in a bind. Undefined elsewhere.
-	 *
-	 * `syntax` is the position's syntax when the caller has it for exactly
-	 * this text, from the Rust document store; without it, core reads it.
+	 * fields and relationship paths, fields of `new SObject(`, members, names
+	 * and types. Undefined elsewhere. Items are sorted by label.
 	 */
 	apexCompletion(
 		path: string,
 		text: string,
 		offset: number,
-		syntax?: PositionSyntax,
 	): ApexCompletion | undefined {
 		const file = normalizePath(path);
-		if (!isApexFile(file)) {
-			return undefined;
-		}
-		return apexCompletionAt(
-			this,
-			file,
-			createResolver(this, file, text),
-			offset,
-			syntax,
+		const completion = isApexFile(file)
+			? this.apex?.completionAt(file, text, offset)
+			: undefined;
+		return (
+			completion && {
+				...completion,
+				items: [...completion.items].sort((left, right) =>
+					left.label.localeCompare(right.label),
+				),
+			}
 		);
 	}
 
@@ -334,27 +313,15 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 	 * Signature help in an Apex file: the overloads of the call around an
 	 * offset. Undefined outside calls and for callees that do not resolve to
 	 * workspace declarations, such as platform methods.
-	 *
-	 * `syntax` is as for `apexCompletion`.
 	 */
 	signatureHelp(
 		path: string,
 		text: string,
 		offset: number,
-		syntax?: PositionSyntax,
 	): SignatureHelp | undefined {
 		const file = normalizePath(path);
-		if (!isApexFile(file)) {
-			return undefined;
-		}
-		return signatureHelpAt(createResolver(this, file, text), offset, syntax);
-	}
-
-	/**
-	 * Resolves names in one Apex file's text, with SObject fields and types
-	 * answered from the workspace's objects. The path is not normalised.
-	 */
-	resolver(file: string, text: string): FileResolver {
-		return createResolver(this, file, text);
+		return isApexFile(file)
+			? this.apex?.signatureHelpAt(file, text, offset)
+			: undefined;
 	}
 }

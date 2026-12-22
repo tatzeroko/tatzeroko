@@ -1,5 +1,5 @@
-//! The Rust lexer against what core's TypeScript lexer recorded for each
-//! input in `packages/native/conformance/apex` (see `record-conformance.mjs`).
+//! The lexer against what the TypeScript lexer it replaced recorded for each
+//! input in `packages/native/conformance/apex`.
 
 use std::fmt::Write as _;
 use std::fs;

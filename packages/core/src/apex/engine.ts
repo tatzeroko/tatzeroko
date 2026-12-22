@@ -1,0 +1,321 @@
+import type { Visibility } from "../workspace/model";
+
+/*
+ * What core asks of the Apex engine, and what the engine asks of core. The
+ * engine is `tatzeroko-core`, reached through `@tatzeroko/native`; core holds
+ * no Apex semantics of its own. Paths are normalised, offsets count UTF-16
+ * code units, and a question's text is the one last indexed for its file.
+ */
+
+/** A type or member that an Apex file of the workspace declares. */
+export type ApexDeclaration = {
+	readonly file: string;
+	/** Offset of the name. */
+	readonly offset: number;
+	readonly name: string;
+	/** The declaring type's name, for a member; the enclosing type's, for an inner type. */
+	readonly owner?: string;
+	/** Whether the declaration, or its declaring type, is an inner type. */
+	readonly isInner: boolean;
+	/** What a member is; absent for a type. */
+	readonly member?: {
+		readonly kind: ApexMemberKind;
+		/** Annotation names as written. */
+		readonly annotations: ReadonlyArray<string>;
+	};
+};
+
+export type ApexMemberKind =
+	| "method"
+	| "constructor"
+	| "field"
+	| "property"
+	| "enumValue";
+
+/** What a name in Apex stands for. */
+export type ApexName =
+	| ({ readonly kind: "declared" } & ApexDeclaration)
+	/**
+	 * A field of an SObject, or a child relationship written as one. `file` is
+	 * where `object` is named from.
+	 */
+	| {
+			readonly kind: "field";
+			readonly object: string;
+			readonly file: string;
+			readonly field: string;
+	  }
+	| { readonly kind: "object"; readonly name: string }
+	| {
+			readonly kind: "relationship";
+			readonly parent: string;
+			readonly relationship: string;
+	  };
+
+/** A place in Apex that names a custom label. */
+export type ApexLabelUse = {
+	readonly namespace?: string;
+	readonly name: string;
+	readonly offset: number;
+	/** False where the syntax alone cannot tell a label from something else. */
+	readonly isCertain: boolean;
+};
+
+export type ApexNamesAt = {
+	/** Several when the name is ambiguous; empty when it is unresolved. */
+	readonly names: ReadonlyArray<ApexName>;
+	/** Whether the place is in an inline query, outside its binds. */
+	readonly isSoql: boolean;
+	/** The custom label named there, when nothing else is. */
+	readonly label?: ApexLabelUse;
+};
+
+/** One place that spells a name. */
+export type ApexOccurrence = {
+	readonly offset: number;
+	readonly names: ReadonlyArray<ApexName>;
+	/** Its receiver's type as the platform names it, in lower case. */
+	readonly receiver?: string;
+	/** Whether an unresolved one could still be a declaration of that name. */
+	readonly isUndecided: boolean;
+};
+
+export type ApexRelations = {
+	/** Declarations whose calls reach the ones asked about, or the reverse. */
+	readonly related: ReadonlyArray<{
+		readonly file: string;
+		readonly offset: number;
+		readonly relation: "mayDispatch" | "override";
+	}>;
+	/** Platform types, in lower case, through which they may be called. */
+	readonly platformTypes: ReadonlyArray<string>;
+	/** False when a type outside the workspace may declare them too. */
+	readonly isComplete: boolean;
+};
+
+/** A member as generated declarations need it. */
+export type ApexDeclaredMember = {
+	readonly kind: ApexMemberKind;
+	readonly name: string;
+	/** Empty for constructors and enum values. */
+	readonly type: string;
+	readonly params: ReadonlyArray<{
+		readonly name: string;
+		readonly type: string;
+	}>;
+	/** Lower case. */
+	readonly modifiers: ReadonlyArray<string>;
+	/** Where an `@AuraEnabled` member's name is, and its doc comment. */
+	readonly exposed?: {
+		readonly line: number;
+		readonly column: number;
+		readonly docText?: string;
+	};
+};
+
+/** A type as generated declarations need it, as seen from the asking file. */
+export type ApexDeclaredType = {
+	readonly file: string;
+	readonly name: string;
+	/** The enclosing type's name, for an inner type. */
+	readonly outer?: string;
+	readonly kind: "class" | "interface" | "enum" | "trigger";
+	readonly modifiers: ReadonlyArray<string>;
+	readonly superTypes: ReadonlyArray<string>;
+	readonly members: ReadonlyArray<ApexDeclaredMember>;
+	readonly visibility: Visibility;
+};
+
+/** A method that a project's components can import. */
+export type ImportableApexMethod = {
+	/** `@salesforce/apex/Class.method`. */
+	readonly module: string;
+	readonly declared: ApexDeclaration;
+	readonly method: ApexDeclaredMember;
+};
+
+/** One completion item in Apex. */
+export type ApexCompletionItem = {
+	readonly label: string;
+	readonly kind:
+		| "object"
+		| "field"
+		| "relationship"
+		| "variable"
+		| "method"
+		| "type"
+		| "enumValue";
+	/** A field's or variable's type, a method's signature, a type's kind. */
+	readonly detail?: string;
+};
+
+export type ApexCompletion = {
+	/**
+	 * Where the items apply. Salesforce's Apex server offers none of the first
+	 * three (the `salesforce-coverage` suite). The others are Apex: members
+	 * after a dot, names where an expression starts (`bind` in a query), types
+	 * after `new`.
+	 */
+	readonly context:
+		| "soql-object"
+		| "soql-field"
+		| "constructor-field"
+		| "bind"
+		| "apex-member"
+		| "apex-name"
+		| "apex-type";
+	/** The word being typed, replaced by the chosen item. */
+	readonly replaceOffset: number;
+	readonly replaceLength: number;
+	readonly items: ReadonlyArray<ApexCompletionItem>;
+	/**
+	 * Set when the syntax was read but metadata did not decide the items: the
+	 * object, or a step of the path, is not known. `items` is then empty.
+	 */
+	readonly unresolved?: string;
+};
+
+/** The overloads of the call around a position. */
+export type SignatureHelp = {
+	readonly signatures: ReadonlyArray<{
+		/** `List<Contact> search(String query)`; a constructor has no return type. */
+		readonly label: string;
+		/** Each parameter's `[start, end)` in `label`. */
+		readonly parameters: ReadonlyArray<readonly [number, number]>;
+		readonly declared: ApexDeclaration;
+	}>;
+	readonly activeSignature: number;
+	readonly activeParameter: number;
+};
+
+/** The package layout that decides what a file sees. */
+export type ApexLayout = {
+	readonly projects: ReadonlyArray<{
+		readonly root: string;
+		readonly namespace: string;
+		readonly units: ReadonlyArray<{
+			readonly root: string;
+			readonly packageName?: string;
+			readonly dependencies: ReadonlyArray<{
+				readonly name: string;
+				readonly packageId?: string;
+				readonly versionId?: string;
+			}>;
+			readonly transitiveDependencies: boolean;
+			readonly packageIds: ReadonlyArray<string>;
+			readonly versionIds: ReadonlyArray<string>;
+		}>;
+	}>;
+};
+
+/** What one Apex text declares at its top, for describe classes. */
+export type ApexFacts = {
+	readonly types: ReadonlyArray<{
+		readonly name: string;
+		/** The enclosing type's name, for an inner type. */
+		readonly outer?: string;
+		readonly offset: number;
+		readonly members: ReadonlyArray<{
+			readonly kind: ApexMemberKind;
+			readonly name: string;
+			readonly type: string;
+			readonly offset: number;
+		}>;
+	}>;
+};
+
+/**
+ * Salesforce objects, which the engine asks for by name while it answers a
+ * question. `file` is where the name is written: its project decides what is
+ * visible and how names are prefixed.
+ */
+export type ApexSchema = {
+	readonly object: (name: string, file: string) => ApexSchemaObject | undefined;
+	/** The object whose records a child relationship reads. */
+	readonly childRelationship: (
+		parent: string,
+		relationship: string,
+		file: string,
+	) => string | undefined;
+	readonly objectNames: (file: string) => ReadonlyArray<string>;
+	readonly childRelationshipNames: (
+		parent: string,
+		file: string,
+	) => ReadonlyArray<string>;
+};
+
+export type ApexSchemaObject = {
+	readonly name: string;
+	readonly fields: ReadonlyArray<{
+		readonly name: string;
+		/** Metadata type as written; empty when not known. */
+		readonly metadataType: string;
+		/** The metadata type of its values: a roll-up summary's differs. */
+		readonly valueType: string;
+		readonly apexType?: string;
+		readonly referenceTo?: string;
+		/** Whether only an org's schema snapshot knows the field. */
+		readonly isFromOrg: boolean;
+	}>;
+};
+
+/** The Apex semantics of a workspace. */
+export type ApexEngine = {
+	readonly setLayout: (layout: ApexLayout) => void;
+	readonly indexFiles: (
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+	) => void;
+	readonly updateFile: (file: string, text: string) => void;
+	readonly removeFile: (file: string) => void;
+	readonly extractFacts: (text: string) => ApexFacts;
+
+	readonly namesAt: (file: string, text: string, offset: number) => ApexNamesAt;
+	/** Every place in a file that spells a name. */
+	readonly occurrences: (
+		file: string,
+		text: string,
+		name: string,
+		isType: boolean,
+	) => ReadonlyArray<ApexOccurrence>;
+	readonly labelUses: (
+		file: string,
+		text: string,
+	) => {
+		readonly uses: ReadonlyArray<ApexLabelUse>;
+		/** Offsets of `Label.get(…)` calls whose arguments are not literals. */
+		readonly dynamic: ReadonlyArray<number>;
+	};
+	readonly filesMentioning: (name: string) => ReadonlyArray<string>;
+	/** Relations of the methods declared at some places. */
+	readonly relations: (
+		members: ReadonlyArray<{ readonly file: string; readonly offset: number }>,
+	) => ApexRelations;
+	readonly typesNamed: (
+		reference: string,
+		fromFile: string,
+	) => ReadonlyArray<ApexDeclaration>;
+	/** Methods of a name that a top-level type has or inherits. */
+	readonly methodsNamed: (
+		owner: string,
+		name: string,
+		fromFile: string,
+	) => ReadonlyArray<ApexDeclaration>;
+	/** In module order. */
+	readonly importableMethods: (
+		projectRoot: string,
+	) => ReadonlyArray<ImportableApexMethod>;
+	readonly resolveDeclarationTypes: (
+		reference: string,
+		fromFile: string,
+	) => ReadonlyArray<ApexDeclaredType>;
+	readonly completionAt: (
+		file: string,
+		text: string,
+		offset: number,
+	) => ApexCompletion | undefined;
+	readonly signatureHelpAt: (
+		file: string,
+		text: string,
+		offset: number,
+	) => SignatureHelp | undefined;
+};

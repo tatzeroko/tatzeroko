@@ -13,10 +13,11 @@
 	],
 	"scripts": {
 		"build": "tsc",
+		"typecheck": "tsc -p tsconfig.test.json",
 		"build:rust": "node scripts/build-rust.mjs",
-		"record:conformance": "node scripts/record-conformance.mjs",
-		"test:conformance": "vitest run test/conformance.test.ts test/documents.test.ts test/position-syntax.test.ts test/soql-place.test.ts",
-		"test:corpora": "vitest run test/corpora.test.ts"
+		"test:conformance": "vitest run --project bindings --project semantic-native --project semantic-wasm --exclude test/corpora.test.ts",
+		"test:faults": "vitest run --project faults",
+		"test:corpora": "vitest run --project bindings test/corpora.test.ts"
 	},
 	"devDependencies": {
 		"@tatzeroko/core": "workspace:*",

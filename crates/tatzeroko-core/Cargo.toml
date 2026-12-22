@@ -15,6 +15,9 @@ workspace = true
 parallel = ["dep:rayon"]
 
 [dependencies]
+# Questions and answers cross both bindings as JSON (`semantic_db/wire.rs`).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # A fast non-cryptographic hash for per-file name sets (measured in facts extraction).
 rustc-hash = "2"
 # Extracts a batch of files in parallel; off for WebAssembly, which has no threads here.
@@ -26,4 +29,12 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 
 [[bench]]
 name = "syntax"
+harness = false
+
+[[bench]]
+name = "workspace"
+harness = false
+
+[[bench]]
+name = "workspace_corpus"
 harness = false

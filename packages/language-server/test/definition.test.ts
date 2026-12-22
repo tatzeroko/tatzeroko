@@ -12,12 +12,14 @@ import {
 	type TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { createConnectedSchemas } from "../src/connected";
 import type { ServerOptions } from "../src/context";
 import { decorateLanguageHandlers } from "../src/handlers";
 import {
 	createWorkspaceService,
 	type WorkspaceService,
 } from "../src/workspace";
+import { loadApex } from "./apex";
 
 type DefinitionHandler = (
 	params: DefinitionParams,
@@ -60,7 +62,11 @@ describe("definitions", () => {
 			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
 			fs.writeFileSync(path.join(root, file), text);
 		}
-		service = createWorkspaceService({ roots: [root], onTypings: () => {} });
+		service = createWorkspaceService({
+			apex: loadApex(),
+			roots: [root],
+			onTypings: () => {},
+		});
 		await service.initialize();
 	});
 
@@ -103,8 +109,11 @@ describe("definitions", () => {
 			state: {
 				service: over.service ?? service,
 				options,
+				connected: createConnectedSchemas(),
 				canWatchFiles: false,
+				canFollowWorkspaceFolders: false,
 			},
+			lastEdit: () => undefined,
 		});
 		if (!definition) {
 			throw new Error("no definition handler registered");

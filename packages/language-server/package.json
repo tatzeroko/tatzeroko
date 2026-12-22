@@ -26,6 +26,7 @@
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
 	"files": [
+		"artifacts",
 		"dist",
 		"bin"
 	],
@@ -49,9 +50,12 @@
 		"node": ">=18"
 	},
 	"scripts": {
-		"build": "tsc --emitDeclarationOnly && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --alias:@tatzeroko/native=../native/dist/index.js --outfile=dist/index.js --allow-overwrite && esbuild src/org-sync/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/org-sync.js --allow-overwrite",
+		"build": "tsc --emitDeclarationOnly && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --alias:@tatzeroko/native=../native/dist/index.js --outfile=dist/index.js --allow-overwrite && esbuild src/org-sync/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/org-sync.js --allow-overwrite && node scripts/copy-engine.mjs",
+		"typecheck": "tsc -p tsconfig.test.json",
+		"prepack": "node scripts/copy-engine.mjs --required",
 		"prepublishOnly": "pnpm build",
-		"test": "vitest run"
+		"test": "vitest run --exclude 'test/faults/**'",
+		"test:faults": "vitest run test/faults"
 	},
 	"dependencies": {
 		"vscode-languageserver": "^9.0.1",

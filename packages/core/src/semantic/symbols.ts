@@ -1,5 +1,4 @@
-import type { ApexMember } from "../apex/facts";
-import type { IndexedType } from "../index/apex-index";
+import type { ApexDeclaration } from "../apex/engine";
 import type { IndexedNamed } from "../metadata/named-index";
 import type { Span } from "./types";
 
@@ -9,12 +8,8 @@ import type { Span } from "./types";
  */
 export type SemanticSymbol =
 	| { readonly kind: "named"; readonly definition: IndexedNamed }
-	| { readonly kind: "type"; readonly owner: IndexedType }
-	| {
-			readonly kind: "member";
-			readonly owner: IndexedType;
-			readonly member: ApexMember;
-	  }
+	/** A type or member of an Apex file. */
+	| { readonly kind: "apex"; readonly declared: ApexDeclaration }
 	| { readonly kind: "component"; readonly file: string }
 	| {
 			readonly kind: "object";
@@ -40,6 +35,11 @@ export type SemanticSymbol =
 export const namedSymbol = (definition: IndexedNamed): SemanticSymbol => ({
 	kind: "named",
 	definition,
+});
+
+export const apexSymbol = (declared: ApexDeclaration): SemanticSymbol => ({
+	kind: "apex",
+	declared,
 });
 
 export const fieldSymbol = (field: {
@@ -89,18 +89,10 @@ export const objectSymbols = (view: {
 /** Where a symbol is declared. Components and objects lead to their file. */
 export function spanOf(symbol: SemanticSymbol): Span {
 	switch (symbol.kind) {
-		case "type":
-			return {
-				file: symbol.owner.file,
-				offset: symbol.owner.type.offset,
-				length: symbol.owner.type.name.length,
-			};
-		case "member":
-			return {
-				file: symbol.owner.file,
-				offset: symbol.member.offset,
-				length: symbol.member.name.length,
-			};
+		case "apex": {
+			const { file, offset, name } = symbol.declared;
+			return { file, offset, length: name.length };
+		}
 		case "component":
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "object":
@@ -124,11 +116,8 @@ export function spanOf(symbol: SemanticSymbol): Span {
 
 /** The name a symbol is written with; a component's is its script's path. */
 export const nameOf = (symbol: SemanticSymbol): string => {
-	if (symbol.kind === "type") {
-		return symbol.owner.type.name;
-	}
-	if (symbol.kind === "member") {
-		return symbol.member.name;
+	if (symbol.kind === "apex") {
+		return symbol.declared.name;
 	}
 	if (symbol.kind === "named") {
 		return symbol.definition.name;

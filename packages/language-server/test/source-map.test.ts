@@ -6,12 +6,12 @@ import {
 	normalizePath,
 	originalPosition,
 	parseProject,
-	SemanticWorkspace,
 	WorkspaceModel,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NativeSymbol } from "../src/native-overlay/native-api";
 import { resolveOriginalDefinition } from "../src/native-overlay/source-map";
+import { createWorkspace } from "./apex";
 
 const APEX = `public class Ctl {
 	public class Row { @AuraEnabled public String name; }
@@ -72,7 +72,7 @@ describe("resolveOriginalDefinition", () => {
 
 	/** The virtual files of one project at `root`, and its shapes file. */
 	const virtualFilesAt = (root: string) => {
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		ws.setModel(
 			new WorkspaceModel([
 				parseProject(
@@ -86,7 +86,7 @@ describe("resolveOriginalDefinition", () => {
 		const { files } = generateTypings(
 			{
 				model: ws.model,
-				index: ws.apex,
+				apex: ws.apex,
 				sobjects: ws.sobjects,
 				lwc: ws.lwc,
 				named: ws.named,

@@ -1,12 +1,7 @@
 //! What a name in an inline SOQL query stands for, read from the document's
-//! tree: core's `SoqlPlace` (`packages/core/src/index/soql.ts`), which answers
-//! alike from core's own reading. Strings are the text as written; offsets are
-//! UTF-8 bytes, which [`crate::documents`] turns from UTF-16.
-//!
-//! The query is read as core reads it: through core's tokens, in which
-//! punctuation is one character each and comments are not tokens, which
-//! [`Lexeme`]s give. Where the trees differ is where this one recovers from
-//! half-typed code differently; the answer then follows this tree.
+//! tree. Strings are the text as written; offsets are UTF-8 bytes, which
+//! [`crate::documents`] turns from UTF-16. Like the module above, it reads
+//! `Lexeme`s: punctuation by character, without comments.
 
 use super::{Lexeme, View, WORD};
 use crate::syntax::Document;
@@ -106,10 +101,10 @@ const KEYWORDS: &[&str] = &[
     "false",
 ];
 
-/// The place at a UTF-8 byte offset of `doc`, or `None` where core's `soqlAt`
-/// answers `undefined`: outside an inline query, in one of its binds, in SOSL,
+/// The place at a UTF-8 byte offset of `doc`, or `None` where no name can
+/// be placed: outside an inline query, in one of its binds, in SOSL,
 /// and in a subquery left unclosed. A query left unclosed while typing is read
-/// up to the end of its statement, as core's body reader ends it.
+/// up to the end of its statement.
 #[must_use]
 pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
     // Lexing the file is the cost; without SELECT up to the offset, skip it.
@@ -133,16 +128,15 @@ pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
 
 /// The outermost query holding an offset and the innermost node holding it,
 /// or `None` when no query holds it. A bind or search can hold the offset
-/// too, but never the root: core's `queryAround` finds the root as the first
-/// `[` whose word is `select`, and `innermostAt` the last node, in pre-order,
-/// whose extent holds it strictly after its start — a bind or search found
-/// innermost leaves `soql_place` without an answer, as none of theirs is
-/// closed as a query's.
+/// too, but never as the root: that is the first `[` whose word is `select`. The
+/// innermost is the last node, in pre-order, whose extent holds the offset
+/// strictly after its start. A bind or search found innermost leaves
+/// `soql_place` without an answer, as none of theirs is closed as a query's.
 fn queries_at(view: &View, offset: u32) -> Option<(NodeId, NodeId)> {
     let mut root: Option<(u32, NodeId)> = None;
     let mut inner: Option<(u32, NodeId)> = None;
     for node in 0..view.tree.node_kind.len() as u32 {
-        // What core reads at this node, and whether it may be the root's
+        // What this node is, and whether it may be the root's
         // query rather than a bind or search holding the offset.
         let (start, limit, disqualifies) = match view.node_kind(node) {
             SOQL_EXPR | SOQL_SUBQUERY => {
@@ -198,8 +192,7 @@ fn queries_at(view: &View, offset: u32) -> Option<(NodeId, NodeId)> {
     Some((root_node, inner_node))
 }
 
-/// Whether a bracket opens a query core reads: its first word is `select`,
-/// which is what core's `queryAround` looks for. A subquery's parser already
+/// Whether a bracket opens a query: its first word is `select`. A subquery's parser already
 /// required it.
 fn opens_query(view: &View, node: NodeId) -> bool {
     let Some(first) = first_token(view, node) else {
@@ -210,10 +203,10 @@ fn opens_query(view: &View, node: NodeId) -> bool {
     next.is_some_and(|token| view.is_word(Some(view.last_lexeme(token, u32::MAX)), "select"))
 }
 
-/// Where core's bind at a node ends, or `None` where core reads no bind
-/// there: `:` and the one operand `readOperand` reads — a primary with its
-/// member, call and group suffixes — so an operator after the operand
-/// (`:a + b`) stays the query's, as core reads it.
+/// Where the bind at a node ends, or `None` where there is none: `:` and
+/// one operand, a primary with its
+/// member, call and group suffixes. An operator after the operand
+/// (`:a + b`) stays the query's.
 fn bind_end(view: &View, node: NodeId) -> Option<u32> {
     let first = first_token(view, node)?;
     if view.kind(first) != COLON {
@@ -349,8 +342,7 @@ const NOT_CALLED: &[&str] = &[
 ];
 
 /// The index after the group whose brackets pair with the one at `open`,
-/// or the end of the tokens when it has no closer yet, where core reads the
-/// group as far as the text gives it.
+/// or the end of the tokens when it has no closer yet.
 fn group_end(view: &View, tokens: &[u32], open: usize) -> usize {
     let kind = view.kind(tokens[open]);
     let closer = match kind {
@@ -374,8 +366,7 @@ fn group_end(view: &View, tokens: &[u32], open: usize) -> usize {
     tokens.len()
 }
 
-/// Where `new`'s type ends, as core's `typeEndInNew` reads it: a dotted
-/// name, then type arguments when they close.
+/// Where `new`'s type ends: after a dotted name, then type arguments when they close.
 fn type_end(view: &View, tokens: &[u32], start: usize) -> usize {
     if tokens.get(start).map(|&token| view.kind(token)) != Some(IDENT) {
         return start;
@@ -429,8 +420,7 @@ fn is_type_token(kind: SyntaxKind) -> bool {
     )
 }
 
-/// Whether a bracket opens a query rather than a group, as core's
-/// `isQueryStart` reads it.
+/// Whether a bracket opens a query rather than a group.
 fn is_query_start(view: &View, tokens: &[u32], open: usize) -> bool {
     tokens.get(open + 1).is_some_and(|&token| {
         let lexeme = Some(view.last_lexeme(token, u32::MAX));
@@ -454,8 +444,7 @@ fn first_token(view: &View, node: NodeId) -> Option<u32> {
     (first..end).find(|&token| !view.is_skipped(token))
 }
 
-/// The query's tokens as core's tokens: every one of them, trivia skipped and
-/// punctuation split to one character each.
+/// The query's tokens as lexemes.
 fn lexemes_of(view: &View, node: NodeId) -> Vec<Lexeme> {
     let first = view.tree.node_first_tok[node as usize];
     let end = view.tree.node_tok_end[node as usize];
@@ -465,7 +454,7 @@ fn lexemes_of(view: &View, node: NodeId) -> Vec<Lexeme> {
     view.lexemes(&tokens)
 }
 
-/// The place inside the query holding an offset, as core's `placeIn` reads it.
+/// The place inside the query holding an offset.
 fn place_in(
     view: &View,
     root: NodeId,
@@ -695,9 +684,9 @@ fn text_span<'a>(view: &View<'a>, first: Lexeme, last: Lexeme) -> &'a str {
     &view.text[first.start as usize..last.end as usize]
 }
 
-/// Whether core's `soqlAt` would look at this offset at all: the first
-/// `select` word of the text starts at or before it.
-fn has_select_before(text: &str, offset: u32) -> bool {
+/// Whether an offset can be in a query at all: the text's first `select`
+/// word starts at or before it.
+pub(crate) fn has_select_before(text: &str, offset: u32) -> bool {
     let bytes = text.as_bytes();
     let mut index = 0;
     // A match starting after the offset cannot be the first one at or before it.

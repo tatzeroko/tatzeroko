@@ -89,8 +89,10 @@ Every crossing costs a call, a conversion and often a copy.
   below.
 - **Measured** (decision 8): a per-call WebAssembly lexer was slower than
   TypeScript, and building one JavaScript object per value took a large share
-  of the addon's time. That is why indexing crosses with one batch encoding
-  (`crates/tatzeroko-core/src/batch.rs`) in both builds.
+  of the addon's time. That is why the engine receives a batch of files in
+  one call (`index_files` in `crates/tatzeroko-node/src/lib.rs`) and each
+  question and answer as one JSON string
+  (`crates/tatzeroko-core/src/semantic_db/wire.rs`), in both builds.
 
 ## Persistent engines
 

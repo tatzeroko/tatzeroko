@@ -5,6 +5,8 @@ first subsystem. Builds on [decision 7](0007-rust-core-option.md).
 
 [Decision 9](0009-rust-first-engine.md) (2026-12-11) sets the direction beyond it. TypeScript core stays the
 reference and the fallback below for each subsystem until that subsystem passes decision 9's reliability gates.
+**For Apex, decision 9 has since replaced both** (2026-12-21): the TypeScript engine, the batch encoding and the
+scripts named below are in the tag `rust-dual-engine-c15a5e9` only. The evidence below is of that revision.
 
 ## Decision
 
@@ -81,7 +83,7 @@ Node 24, over 1,497 Apex files and 18.5 M UTF-16 units of the five corpora; medi
     (`TATZEROKO_CORPORA=.corpora pnpm -C packages/native test:corpora`); against each other on damaged text.
   - `.github/workflows/fuzz.yml` fuzzes the lexers, facts and reparsing nightly.
 - **Answering in editors**, behind `tatzeroko.experimental.apexFactsBackend` (see
-  [architecture](../architecture.md#rust-builds-experimental)):
+  [architecture](../architecture.md#rust-builds)):
   - done:
     - batched calls;
     - decoding into the symbol pool's own ids;

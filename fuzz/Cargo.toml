@@ -30,6 +30,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "questions"
+path = "fuzz_targets/questions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "reparse"
 path = "fuzz_targets/reparse.rs"
 test = false

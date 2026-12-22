@@ -5,16 +5,16 @@
  * Core's own tests import any other name from the module that defines it.
  */
 
-export {
-	type ApexFactsExtractor,
-	decodeApexFacts,
-	type EncodedApexFacts,
-	encodeApexFacts,
-} from "./apex/encoded-facts";
-export { extractApexFacts } from "./apex/facts";
-export { SymbolPool } from "./apex/symbol-pool";
-export { FileResolver } from "./index/infer";
-export type { SoqlAnswer } from "./index/soql";
+export type {
+	ApexCompletion,
+	ApexCompletionItem,
+	ApexDeclaration,
+	ApexEngine,
+	ApexFacts,
+	ApexLayout,
+	ApexSchema,
+	SignatureHelp,
+} from "./apex/engine";
 export { lwcImports } from "./lwc/facts";
 export {
 	completeInTemplate,
@@ -23,7 +23,6 @@ export {
 } from "./lwc/template-completion";
 export { isNamedByPath, metadataLinks } from "./metadata/links";
 export {
-	labelUsesInApex,
 	namedKindOf,
 	namedUsesInMarkup,
 } from "./metadata/named";
@@ -53,12 +52,7 @@ export {
 	serializeSchemaPointer,
 } from "./metadata/schema-cache";
 export type { SchemaSnapshot } from "./metadata/sobject-index";
-export {
-	type ApexCompletion,
-	SemanticWorkspace,
-	type SignatureHelp,
-	type Span,
-} from "./semantic";
+export { HostWorkspace, type Reference, type Span } from "./semantic";
 export {
 	expandTypings,
 	generateTypings,

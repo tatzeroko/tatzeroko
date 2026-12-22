@@ -1,22 +1,17 @@
 //! What completion and signature help need to know about one position of a
-//! document, read from its tree: core's `PositionSyntax`
-//! (`packages/core/src/syntax/positions.ts`), which answers alike from
-//! core's own reading. Ranges are UTF-8 bytes here; [`crate::documents`]
-//! gives them in UTF-16.
+//! document, read from its tree. Ranges are UTF-8 bytes here;
+//! [`crate::documents`] gives them in UTF-16.
 //!
-//! The answer is read as core reads it: through core's tokens, in which
-//! punctuation is one character each and comments are not tokens. This tree
-//! joins `?.`, `!=` and the like into one token and keeps trivia, so
-//! [`Lexeme`]s split the one and skip the other. Where the trees differ is
-//! where this one recovers from half-typed code differently; the answer then
-//! follows this tree.
+//! The tree joins `?.`, `!=` and the like into one token and keeps trivia. A
+//! cursor can stand inside such a token, so positions are read through
+//! `Lexeme`s, which split punctuation into characters and skip comments.
 
 use crate::syntax::Document;
 use crate::syntax::kinds::SyntaxKind::{
-    self, ACCESSOR, ARG_LIST, BIND, BLOCK, BLOCK_COMMENT, CALL_EXPR, COMMA, CONSTRUCTOR_DECL,
-    DECLARATOR, EOF, EQ, FIELD_DECL, FIELD_EXPR, IDENT, INITIALIZER, L_PAREN, LINE_COMMENT,
-    METHOD_DECL, NEW_EXPR, NUMBER, PARAM_LIST, R_BRACE, R_BRACK, R_PAREN, SOQL_CLAUSE, SOQL_EXPR,
-    SOQL_SUBQUERY, STRING, TRIGGER_DECL, TYPE_REF,
+    self, ACCESSOR, ARG_LIST, BIND, BLOCK, BLOCK_COMMENT, CALL_EXPR, CLASS_DECL, COMMA,
+    CONSTRUCTOR_DECL, DECLARATOR, EMPTY_STMT, EOF, EQ, FIELD_DECL, FIELD_EXPR, IDENT, INITIALIZER,
+    L_PAREN, LINE_COMMENT, METHOD_DECL, NEW_EXPR, NUMBER, PARAM_LIST, R_BRACE, R_BRACK, R_PAREN,
+    SOQL_CLAUSE, SOQL_EXPR, SOQL_SUBQUERY, STRING, TRIGGER_DECL, TYPE_REF,
 };
 use crate::syntax::tree::{NO_NODE, NodeId, Tree};
 
@@ -52,7 +47,7 @@ pub enum CompletionSyntax {
     Argument,
     /// Where a field of a query's object goes.
     SoqlField {
-        /// Core's `Clause` code.
+        /// A `clause` code.
         clause: u8,
         /// The FROM object, when the query has one yet.
         object: Option<Range>,
@@ -72,21 +67,6 @@ pub enum CompletionSyntax {
     None,
 }
 
-impl CompletionSyntax {
-    /// Its name in core's `CompletionSyntax`.
-    #[must_use]
-    pub fn kind(&self) -> &'static str {
-        match self {
-            CompletionSyntax::Member { .. } => "member",
-            CompletionSyntax::Argument => "argument",
-            CompletionSyntax::SoqlField { .. } => "soql-field",
-            CompletionSyntax::SoqlObject { .. } => "soql-object",
-            CompletionSyntax::Statement => "statement",
-            CompletionSyntax::None => "none",
-        }
-    }
-}
-
 /// What completion and signature help need to know about a position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionSyntax {
@@ -98,8 +78,8 @@ pub struct PositionSyntax {
     pub is_in_bind: bool,
 }
 
-/// Core's `Clause` codes.
-mod clause {
+/// Codes of a query's clauses.
+pub(crate) mod clause {
     pub const SELECT: u8 = 1;
     pub const FROM: u8 = 2;
     pub const WHERE: u8 = 3;
@@ -115,15 +95,15 @@ mod clause {
     pub const USING_SCOPE: u8 = 13;
 }
 
-/// Core's token kinds: names, numbers and strings; punctuation is its
-/// character, and anything beyond ASCII 127.
+/// Lexeme kinds: names, numbers and strings; punctuation is its character,
+/// and anything beyond ASCII 127.
 const WORD: u8 = 1;
 const NUMBER_KIND: u8 = 2;
 const STRING_KIND: u8 = 3;
 const NON_ASCII: u8 = 127;
 
-/// One of core's tokens: a word, number or string token of the tree, or one
-/// character of its punctuation.
+/// A word, number or string token of the tree, or one character of its
+/// punctuation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Lexeme {
     kind: u8,
@@ -133,7 +113,35 @@ struct Lexeme {
     token: u32,
 }
 
-/// The position's syntax, as core's `positionSyntaxAt` reads it from its tree.
+/// [`position_syntax`] at a UTF-16 offset, with every range in UTF-16.
+#[must_use]
+pub fn position_syntax_utf16(doc: &Document, offset: u32) -> PositionSyntax {
+    let mut syntax = position_syntax(doc, doc.utf16.to_byte(offset));
+    let utf16 = |(start, end): Range| (doc.utf16.to_utf16(start), doc.utf16.to_utf16(end));
+    match &mut syntax.completion {
+        CompletionSyntax::Member { receiver } => *receiver = utf16(*receiver),
+        CompletionSyntax::SoqlField {
+            object,
+            relationship_of,
+            ..
+        } => {
+            *object = object.map(utf16);
+            *relationship_of = relationship_of.map(utf16);
+        }
+        CompletionSyntax::SoqlObject { outer_object, .. } => {
+            *outer_object = outer_object.map(utf16);
+        }
+        CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
+    }
+    if let Some(call) = &mut syntax.call {
+        call.name = utf16(call.name);
+        call.type_range = call.type_range.map(utf16);
+        call.open = doc.utf16.to_utf16(call.open);
+    }
+    syntax
+}
+
+/// The syntax at a UTF-8 byte offset of a document.
 #[must_use]
 pub fn position_syntax(doc: &Document, offset: u32) -> PositionSyntax {
     let view = View {
@@ -239,8 +247,7 @@ impl View<'_> {
         })
     }
 
-    /// Whether `offset` is in a string or number, or in a comment, as core's
-    /// `isInsideCommentOrLiteral` decides.
+    /// Whether `offset` is in a string or number, or in a comment.
     fn is_inside_comment_or_literal(&self, before: Option<Lexeme>, offset: u32) -> bool {
         if let Some(before) = before {
             let is_long =
@@ -332,16 +339,19 @@ impl View<'_> {
         (self.tree.node_tok_end[node as usize]..count).find(|&token| !self.is_skipped(token))
     }
 
-    /// Whether a token is in a body, as core reads bodies: a method's,
+    /// Whether a token is in a body: a method's,
     /// constructor's, accessor's, initializer's or trigger's block, a body's
-    /// parameters, and a field's initializer from its `=`.
+    /// parameters, a field's initializer from its `=`, and a statement of
+    /// anonymous Apex.
     fn is_in_body(&self, token: u32) -> bool {
         let (start, _) = self.range(token);
+        let mut item = None;
         for node in self.token_ancestors(token) {
             let parent = self.parent(node);
             if parent == NO_NODE {
-                return false;
+                return item.is_some_and(|item| self.is_anonymous_statement(node, item, token));
             }
+            item = Some(node);
             match (self.node_kind(node), self.node_kind(parent)) {
                 (BLOCK, METHOD_DECL | CONSTRUCTOR_DECL | ACCESSOR | INITIALIZER | TRIGGER_DECL) => {
                     // After the body's own `}` is between members.
@@ -364,6 +374,17 @@ impl View<'_> {
             }
         }
         false
+    }
+
+    /// Whether an item of the file is a statement of anonymous Apex: the file
+    /// declares no type. Its first word alone may be `class` being typed.
+    fn is_anonymous_statement(&self, file: NodeId, item: NodeId, token: u32) -> bool {
+        (BLOCK..=EMPTY_STMT).contains(&self.node_kind(item))
+            && (0..token).any(|before| !self.is_skipped(before))
+            && !self
+                .tree
+                .children(file)
+                .any(|item| (CLASS_DECL..=TRIGGER_DECL).contains(&self.node_kind(item)))
     }
 
     // ---------------------------------------------------------------- calls
@@ -652,9 +673,8 @@ impl View<'_> {
         self.lexemes(&tokens)
     }
 
-    /// The clause holding `before` and the query's FROM object and alias, as
-    /// core's `readQuery` finds them: clause words outside parentheses and
-    /// outside `TYPEOF … END`, after a SELECT that opens the query. `before`
+    /// The clause holding `before` and the query's FROM object and alias:
+    /// clause words count outside parentheses and outside `TYPEOF … END`, after a SELECT that opens the query. `before`
     /// is the position whose clause is wanted; `None` records none.
     fn read_query(&self, query: NodeId, before: Option<Lexeme>) -> QueryReading {
         let lexemes = self.query_lexemes(query);
@@ -665,7 +685,7 @@ impl View<'_> {
             alias: None,
             has_typeof: false,
         };
-        // Its `[` or `(`, then SELECT; without SELECT, core reads no clause.
+        // Its `[` or `(`, then SELECT; without SELECT there is no clause.
         let word = |index: usize| lexemes.get(index).copied();
         if !self.is_word(word(1), "select") {
             return reading;

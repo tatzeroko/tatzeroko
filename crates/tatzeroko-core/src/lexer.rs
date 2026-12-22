@@ -1,9 +1,10 @@
-//! The Apex lexer of `packages/core/src/apex/lexer.ts`, token for token.
+//! The Apex lexer the resolver reads: words, literals and single punctuation
+//! characters, without trivia. [`crate::syntax`] has the lossless one.
 //!
 //! It reads UTF-16 code units, as JavaScript strings hold them, so every
 //! offset is the one `charCodeAt` would give: no position map is needed at
-//! the boundary, and a file with characters outside the BMP gets the same
-//! tokens as in TypeScript, each lone surrogate included.
+//! the boundary, and a file with characters outside the BMP is
+//! read like any other, each lone surrogate included.
 
 /// Token kinds. Punctuation is its own character code, so kinds below 32 are reserved.
 pub mod kind {
@@ -19,7 +20,7 @@ pub mod kind {
     pub const NON_ASCII: u8 = 127;
 }
 
-/// The tokens of one text as parallel arrays, as core's `Tokens` holds them.
+/// The tokens of one text as parallel arrays.
 ///
 /// Comments and whitespace are not tokens. Every block comment is kept in
 /// `docs` as a triple `[index of the token after it, start, end]`, ascending

@@ -1,16 +1,56 @@
 //! WebAssembly binding of `tatzeroko-core`, built with wasm-bindgen: a thin
 //! layer that converts values and nothing else.
+//!
+//! On `wasm32-unknown-unknown` a panic aborts, which traps: the call throws a
+//! `WebAssembly.RuntimeError` and what it was changing may be half-changed,
+//! so the host discards the whole instance and starts another
+//! (`packages/native/src/wasm.ts`). The panic hook below writes the panic's
+//! message to the console first, as the trap carries none. wasm-bindgen
+//! refuses a call that would change an object another call is reading, such
+//! as one made from a question's schema callback.
 // wasm-bindgen generates the unsafe glue between JavaScript and these functions.
 #![allow(unsafe_code)]
 
-use serde::{Deserialize, Serialize};
-use tatzeroko_core::positions::soql::SoqlPlace;
-use tatzeroko_core::positions::{CompletionSyntax, PositionSyntax};
-use tatzeroko_core::{batch, documents, facts, lexer};
-use wasm_bindgen::prelude::{JsError, wasm_bindgen};
+use std::cell::RefCell;
 
-/// Tokens in the shape of core's `Tokens`; each getter copies its array out
-/// of WebAssembly memory once.
+use js_sys::Function;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
+use tatzeroko_core::{documents, facts, lexer};
+use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
+}
+
+/// Runs when the module is instantiated: sends panic messages to the console.
+#[wasm_bindgen(start)]
+pub fn start() {
+    std::panic::set_hook(Box::new(|panic| {
+        console_error(&format!("tatzeroko-wasm: {panic}"));
+    }));
+}
+
+/// The name fault-injection builds panic on, wherever `fault_point` is called.
+#[cfg(feature = "fault-injection")]
+const FAULT: &str = "tatzeroko-fault-injection";
+
+/// Panics when `name` is the fault name, in builds with the
+/// `fault-injection` feature; does nothing otherwise. Tests use it to reach
+/// the trap and the host's recovery through real panics.
+#[cfg_attr(not(feature = "fault-injection"), inline)]
+fn fault_point(name: &str) {
+    #[cfg(feature = "fault-injection")]
+    assert!(name != FAULT, "injected fault");
+    #[cfg(not(feature = "fault-injection"))]
+    let _ = name;
+}
+
+/// The tokens of one text; each getter copies its array out of WebAssembly
+/// memory once.
 #[wasm_bindgen]
 pub struct LexedTokens {
     tokens: lexer::Tokens,
@@ -54,7 +94,7 @@ impl LexedTokens {
     }
 }
 
-/// Tokenizes Apex source as core's `tokenize` does, with offsets in UTF-16
+/// Tokenizes Apex source, with offsets in UTF-16
 /// code units as JavaScript counts them.
 ///
 /// wasm-bindgen passes the string as UTF-8, replacing a lone surrogate with
@@ -68,111 +108,7 @@ pub fn tokenize(text: &str) -> LexedTokens {
     }
 }
 
-/// An annotation as written: its arguments are the trimmed text inside its parentheses.
-#[derive(Serialize)]
-struct JsAnnotation<'a> {
-    name: &'a str,
-    args: &'a str,
-}
-
-/// A parameter: its name and its type, whitespace removed.
-#[derive(Serialize)]
-struct JsParam<'a> {
-    name: &'a str,
-    #[serde(rename = "type")]
-    type_name: &'a str,
-}
-
-/// A member in the shape of core's `ApexMember`, without `exposed`.
-#[derive(Serialize)]
-struct JsMember<'a> {
-    kind: &'static str,
-    name: &'a str,
-    #[serde(rename = "type")]
-    type_name: &'a str,
-    params: Vec<JsParam<'a>>,
-    modifiers: &'a [String],
-    annotations: Vec<JsAnnotation<'a>>,
-    offset: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    doc: Option<[u32; 2]>,
-}
-
-/// A type in the shape of core's `ApexType`.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JsType<'a> {
-    kind: &'static str,
-    name: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    outer: Option<&'a str>,
-    modifiers: &'a [String],
-    annotations: Vec<JsAnnotation<'a>>,
-    super_types: &'a [String],
-    members: Vec<JsMember<'a>>,
-    offset: u32,
-    end: u32,
-}
-
-/// One file's facts: its types, and its identifiers lower case and unique in order of first appearance.
-#[derive(Serialize)]
-struct JsFacts<'a> {
-    types: Vec<JsType<'a>>,
-    identifiers: &'a [String],
-}
-
-fn annotations(list: &[facts::Annotation]) -> Vec<JsAnnotation<'_>> {
-    list.iter()
-        .map(|a| JsAnnotation {
-            name: &a.name,
-            args: &a.args,
-        })
-        .collect()
-}
-
-fn to_js(extracted: &facts::Facts) -> JsFacts<'_> {
-    JsFacts {
-        types: extracted
-            .types
-            .iter()
-            .map(|t| JsType {
-                kind: t.kind.as_str(),
-                name: &t.name,
-                outer: t.outer.as_deref(),
-                modifiers: &t.modifiers,
-                annotations: annotations(&t.annotations),
-                super_types: &t.super_types,
-                members: t
-                    .members
-                    .iter()
-                    .map(|m| JsMember {
-                        kind: m.kind.as_str(),
-                        name: &m.name,
-                        type_name: &m.type_name,
-                        params: m
-                            .params
-                            .iter()
-                            .map(|p| JsParam {
-                                name: &p.name,
-                                type_name: &p.type_name,
-                            })
-                            .collect(),
-                        modifiers: &m.modifiers,
-                        annotations: annotations(&m.annotations),
-                        offset: m.offset,
-                        doc: m.doc.map(|(start, end)| [start, end]),
-                    })
-                    .collect(),
-                offset: t.offset,
-                end: t.end,
-            })
-            .collect(),
-        identifiers: &extracted.identifiers,
-    }
-}
-
-/// The facts of one file as JSON, in the shape of core's `extractApexFacts`
-/// before interning, with offsets in UTF-16 code units.
+/// The facts of one file as JSON, with offsets in UTF-16 code units.
 ///
 /// # Panics
 ///
@@ -180,51 +116,8 @@ fn to_js(extracted: &facts::Facts) -> JsFacts<'_> {
 #[wasm_bindgen(js_name = extractFacts)]
 #[must_use]
 pub fn extract_facts(text: &str) -> String {
-    serde_json::to_string(&to_js(&facts::extract(text))).expect("facts serialize")
-}
-
-/// A batch of files' facts, encoded as `tatzeroko_core::batch` describes;
-/// each getter copies its value out of WebAssembly memory once.
-#[wasm_bindgen]
-pub struct EncodedFacts {
-    encoded: batch::Encoded,
-}
-
-#[wasm_bindgen]
-impl EncodedFacts {
-    /// Every distinct string, concatenated.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn text(&self) -> String {
-        self.encoded.text.clone()
-    }
-
-    /// Each string's length in UTF-16 code units.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn lengths(&self) -> Vec<u32> {
-        self.encoded.lengths.clone()
-    }
-
-    /// The files' facts, referring to strings by index.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn data(&self) -> Vec<u32> {
-        self.encoded.data.clone()
-    }
-}
-
-/// The facts of every text, in order, extracted one after another: this
-/// build has no threads.
-#[wasm_bindgen(js_name = extractEncodedFacts)]
-#[must_use]
-// wasm-bindgen passes a JavaScript array of strings only as an owned `Vec`.
-#[allow(clippy::needless_pass_by_value)]
-pub fn extract_encoded_facts(texts: Vec<String>) -> EncodedFacts {
-    let references: Vec<&str> = texts.iter().map(String::as_str).collect();
-    EncodedFacts {
-        encoded: batch::extract_encoded(&references),
-    }
+    fault_point(text);
+    serde_json::to_string(&facts::extract(text)).expect("facts serialize")
 }
 
 /// A content change with its range as UTF-16 offsets `[start, end)`.
@@ -264,158 +157,6 @@ struct JsDeclaration {
     end: u32,
 }
 
-/// The call holding a position, as core's `CallSyntax`.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JsCallSyntax {
-    is_new: bool,
-    name: [u32; 2],
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    type_range: Option<[u32; 2]>,
-    open: u32,
-    active_parameter: u32,
-    is_closed: bool,
-}
-
-/// Core's `CompletionSyntax`, every kind's fields in one object.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JsCompletionSyntax {
-    kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    receiver: Option<[u32; 2]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    clause: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    object: Option<[u32; 2]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    relationship_of: Option<[u32; 2]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    is_relationship: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    outer_object: Option<[u32; 2]>,
-}
-
-/// Core's `PositionSyntax`.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JsPositionSyntax {
-    completion: JsCompletionSyntax,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    call: Option<JsCallSyntax>,
-    is_in_bind: bool,
-}
-
-/// Core's `SoqlPlace`, every kind's fields in one object: `kind` says which
-/// are set.
-#[derive(Serialize)]
-struct JsSoqlPlace {
-    kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    object: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    path: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    segment: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    relationship: Option<String>,
-}
-
-fn js_soql_place(place: SoqlPlace) -> JsSoqlPlace {
-    match place {
-        SoqlPlace::Field {
-            object,
-            path,
-            segment,
-            parent,
-        } => JsSoqlPlace {
-            kind: "field",
-            object: Some(object),
-            path: Some(path),
-            segment: Some(segment),
-            parent,
-            relationship: None,
-        },
-        SoqlPlace::Object { object } => JsSoqlPlace {
-            kind: "object",
-            object: Some(object),
-            path: None,
-            segment: None,
-            parent: None,
-            relationship: None,
-        },
-        SoqlPlace::Relationship {
-            parent,
-            relationship,
-        } => JsSoqlPlace {
-            kind: "relationship",
-            object: None,
-            path: None,
-            segment: None,
-            parent: Some(parent),
-            relationship: Some(relationship),
-        },
-        SoqlPlace::Other => JsSoqlPlace {
-            kind: "other",
-            object: None,
-            path: None,
-            segment: None,
-            parent: None,
-            relationship: None,
-        },
-    }
-}
-
-fn js_range((start, end): (u32, u32)) -> [u32; 2] {
-    [start, end]
-}
-
-fn js_position_syntax(syntax: PositionSyntax) -> JsPositionSyntax {
-    let mut completion = JsCompletionSyntax {
-        kind: syntax.completion.kind(),
-        receiver: None,
-        clause: None,
-        object: None,
-        relationship_of: None,
-        is_relationship: None,
-        outer_object: None,
-    };
-    match syntax.completion {
-        CompletionSyntax::Member { receiver } => completion.receiver = Some(js_range(receiver)),
-        CompletionSyntax::SoqlField {
-            clause,
-            object,
-            relationship_of,
-        } => {
-            completion.clause = Some(clause);
-            completion.object = object.map(js_range);
-            completion.relationship_of = relationship_of.map(js_range);
-        }
-        CompletionSyntax::SoqlObject {
-            is_relationship,
-            outer_object,
-        } => {
-            completion.is_relationship = Some(is_relationship);
-            completion.outer_object = outer_object.map(js_range);
-        }
-        CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
-    }
-    JsPositionSyntax {
-        completion,
-        call: syntax.call.map(|call| JsCallSyntax {
-            is_new: call.is_new,
-            name: js_range(call.name),
-            type_range: call.type_range.map(js_range),
-            open: call.open,
-            active_parameter: call.active_parameter,
-            is_closed: call.is_closed,
-        }),
-        is_in_bind: syntax.is_in_bind,
-    }
-}
-
 /// The Apex documents an editor has open, each kept parsed across requests.
 /// Structured values cross as JSON.
 #[wasm_bindgen]
@@ -437,6 +178,7 @@ impl ApexDocuments {
     /// Opens a document, or replaces one open under the same name.
     // wasm-bindgen passes a JavaScript string to keep only as an owned `String`.
     pub fn open(&mut self, name: &str, version: i32, text: String) {
+        fault_point(name);
         self.documents.open(name, version, text);
     }
 
@@ -493,19 +235,20 @@ impl ApexDocuments {
         self.documents.version(name)
     }
 
+    /// The document's generation, when it is open; see
+    /// `Documents::generation`. Exact as a JavaScript number up to 2^53.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn generation(&self, name: &str) -> Option<f64> {
+        self.documents
+            .generation(name)
+            .map(|generation| generation as f64)
+    }
+
     /// The document's text, when it is open.
     #[must_use]
     pub fn text(&self, name: &str) -> Option<String> {
         self.documents.text(name).map(str::to_string)
-    }
-
-    /// The document's facts, encoded as a batch of one, when it is open.
-    #[must_use]
-    pub fn facts(&self, name: &str) -> Option<EncodedFacts> {
-        let facts = self.documents.facts(name)?;
-        Some(EncodedFacts {
-            encoded: batch::encode(std::slice::from_ref(facts)),
-        })
     }
 
     /// The document's syntax errors as JSON, in order, when it is open.
@@ -547,36 +290,6 @@ impl ApexDocuments {
         Some(serde_json::to_string(&declarations).expect("declarations serialize"))
     }
 
-    /// What completion and signature help need to know at a UTF-16 offset,
-    /// as core's `PositionSyntax` in JSON: undefined unless the document is
-    /// open at exactly `version`.
-    ///
-    /// # Panics
-    ///
-    /// Never: the value holds only numbers, booleans and strings.
-    #[wasm_bindgen(js_name = positionSyntax)]
-    #[must_use]
-    pub fn position_syntax(&self, name: &str, version: i32, offset: u32) -> Option<String> {
-        let syntax = self.documents.position_syntax(name, version, offset)?;
-        Some(
-            serde_json::to_string(&js_position_syntax(syntax)).expect("position syntax serializes"),
-        )
-    }
-
-    /// What a name at a UTF-16 offset stands for in SOQL, as core's
-    /// `SoqlPlace` in JSON: undefined unless the document is open at exactly
-    /// `version` and the offset lies in an inline query.
-    ///
-    /// # Panics
-    ///
-    /// Never: the value holds only strings and numbers.
-    #[wasm_bindgen(js_name = soqlPlace)]
-    #[must_use]
-    pub fn soql_place(&self, name: &str, version: i32, offset: u32) -> Option<String> {
-        let place = self.documents.soql_place(name, version, offset)?;
-        Some(serde_json::to_string(&js_soql_place(place)).expect("soql place serializes"))
-    }
-
     /// How many documents are open.
     #[wasm_bindgen(getter)]
     #[must_use]
@@ -592,4 +305,211 @@ impl ApexDocuments {
     pub fn heap_bytes(&self) -> f64 {
         self.documents.heap_bytes() as f64
     }
+}
+
+/// The host's objects, through its callback: called with a question's name
+/// and up to two names, it answers as JSON or not at all. The first failed
+/// call is kept, to fail the question that made it.
+struct HostSchema<'a> {
+    ask: &'a Function,
+    failure: RefCell<Option<JsValue>>,
+}
+
+impl HostSchema<'_> {
+    fn answer<T: DeserializeOwned>(&self, question: &str, name: &str, file: &str) -> Option<T> {
+        let answer = self
+            .ask
+            .call3(&JsValue::NULL, &question.into(), &name.into(), &file.into())
+            .and_then(|json| {
+                json.as_string()
+                    .map(|json| serde_json::from_str(&json).map_err(from_json_error))
+                    .transpose()
+            });
+        answer.unwrap_or_else(|error| {
+            self.failure.borrow_mut().get_or_insert(error);
+            None
+        })
+    }
+}
+
+impl Schema for HostSchema<'_> {
+    fn object(&self, name: &str, file: &str) -> Option<SchemaObject> {
+        self.answer("object", name, file)
+    }
+
+    fn child_relationship(&self, parent: &str, relationship: &str, file: &str) -> Option<String> {
+        self.answer(
+            "childRelationship",
+            &format!("{parent}.{relationship}"),
+            file,
+        )
+    }
+
+    fn object_names(&self, file: &str) -> Vec<String> {
+        self.answer("objectNames", "", file).unwrap_or_default()
+    }
+
+    fn child_relationship_names(&self, parent: &str, file: &str) -> Vec<String> {
+        self.answer("childRelationshipNames", parent, file)
+            .unwrap_or_default()
+    }
+}
+
+/// The declarations of a workspace's Apex files, and questions about them.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct SemanticWorkspace {
+    index: WorkspaceIndex,
+}
+
+#[wasm_bindgen]
+impl SemanticWorkspace {
+    /// A workspace without files or layout.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> SemanticWorkspace {
+        SemanticWorkspace::default()
+    }
+
+    /// Replaces the project layout, given as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the JSON is not a layout.
+    #[wasm_bindgen(js_name = setLayout)]
+    pub fn set_layout(&mut self, layout: &str) -> Result<(), JsValue> {
+        self.index
+            .set_layout(serde_json::from_str(layout).map_err(from_json_error)?);
+        Ok(())
+    }
+
+    /// Adds or replaces files: a path for each text.
+    ///
+    /// # Errors
+    ///
+    /// When there are not as many paths as texts.
+    #[wasm_bindgen(js_name = indexFiles)]
+    // wasm-bindgen passes a JavaScript array of strings only as an owned `Vec`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn index_files(&mut self, paths: Vec<String>, texts: Vec<String>) -> Result<(), JsValue> {
+        if paths.len() != texts.len() {
+            return Err(JsError::new("a path is needed for each text").into());
+        }
+        for path in &paths {
+            fault_point(path);
+        }
+        self.index.index_files(
+            paths
+                .iter()
+                .map(String::as_str)
+                .zip(texts.iter().map(String::as_str)),
+        );
+        Ok(())
+    }
+
+    /// Adds or replaces a file; returns what changed as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never: the report holds only strings.
+    #[wasm_bindgen(js_name = updateFile)]
+    pub fn update_file(&mut self, path: &str, text: &str) -> Result<String, JsValue> {
+        let report = self.index.update_file(path, text);
+        // After the change, as a defect inside it would be.
+        fault_point(path);
+        to_json(&report)
+    }
+
+    /// Like `updateFile`, from an open document of the same name, whose tree
+    /// is not parsed again.
+    ///
+    /// # Errors
+    ///
+    /// When the document is not open.
+    #[wasm_bindgen(js_name = updateFileFromDocument)]
+    pub fn update_file_from_document(
+        &mut self,
+        path: &str,
+        documents: &ApexDocuments,
+    ) -> Result<String, JsValue> {
+        let document = documents
+            .documents
+            .document(path)
+            .ok_or_else(|| JsError::new(&format!("{path} is not open")))?;
+        to_json(&self.index.update_file_from_document(path, document))
+    }
+
+    /// Forgets a file; returns what changed as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never: the report holds only strings.
+    #[wasm_bindgen(js_name = removeFile)]
+    pub fn remove_file(&mut self, path: &str) -> Result<String, JsValue> {
+        to_json(&self.index.remove_file(path))
+    }
+
+    /// Answers a question given as JSON, as `tatzeroko_core::semantic_db`'s
+    /// `answer` does; `schema` is called for the Salesforce objects it needs.
+    ///
+    /// # Errors
+    ///
+    /// When the question is not known, or `schema` throws or answers with
+    /// something else.
+    pub fn ask(&self, question: &str, text: &str, schema: &Function) -> Result<String, JsValue> {
+        fault_point(text);
+        self.answer(question, text.into(), schema)
+    }
+
+    /// Like `ask`, about the text of the document open under `name`, which
+    /// does not cross again; `undefined` unless it is open at `generation`
+    /// with `length` UTF-16 code units, for the caller to `ask` with its text.
+    ///
+    /// # Errors
+    ///
+    /// As `ask`.
+    #[wasm_bindgen(js_name = askDocument)]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn ask_document(
+        &self,
+        question: &str,
+        documents: &ApexDocuments,
+        name: &str,
+        generation: f64,
+        length: u32,
+        schema: &Function,
+    ) -> Result<Option<String>, JsValue> {
+        documents
+            .documents
+            .question_text(name, generation as u64, length)
+            .map(|text| self.answer(question, text, schema))
+            .transpose()
+    }
+
+    fn answer(
+        &self,
+        question: &str,
+        text: QuestionText,
+        schema: &Function,
+    ) -> Result<String, JsValue> {
+        let schema = HostSchema {
+            ask: schema,
+            failure: RefCell::default(),
+        };
+        let answer = answer(&self.index, &schema, question, text).map_err(from_json_error);
+        match schema.failure.into_inner() {
+            Some(failure) => Err(failure),
+            None => answer,
+        }
+    }
+}
+
+fn to_json(value: &impl Serialize) -> Result<String, JsValue> {
+    serde_json::to_string(value).map_err(from_json_error)
+}
+
+// `map_err` passes the error by value.
+#[allow(clippy::needless_pass_by_value)]
+fn from_json_error(error: serde_json::Error) -> JsValue {
+    JsError::new(&error.to_string()).into()
 }

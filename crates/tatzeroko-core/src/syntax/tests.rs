@@ -169,6 +169,21 @@ fn incremental_block_reparse_matches_full() {
 }
 
 #[test]
+fn incremental_edit_of_an_incomplete_method_matches_fresh_parse() {
+    // The missing method brace makes the original block uncertain. Repairing
+    // it must use the same recovered tree as a fresh parse, rather than
+    // retaining the old malformed method shape.
+    let source = "class C { void broken() { if (ready { work(); }";
+    let mut doc = Document::open(source.to_string());
+    let at = doc.text.len() as u32;
+    assert_eq!(edit(&mut doc, at, at, " }"), Reparse::Full);
+
+    let fresh = parse_tree(&doc.text);
+    assert_eq!(doc.tree.debug(&doc.text), fresh.debug(&doc.text));
+    assert_eq!(doc.tree.rebuild(&doc.text), doc.text);
+}
+
+#[test]
 fn corpus_grammar_gaps() {
     for s in [
         "x = (a * .01).setScale(2);",
@@ -197,7 +212,7 @@ fn recovery_keeps_later_structure() {
     );
     assert!(t.debug(src).contains("(DECLARATOR y"), "{}", t.debug(src));
     // An unclosed call, a missing `;` and a half-typed query do not hide the next statement.
-    // (A query missing `]` runs to the next `;` or `}`, as in core's reader: "[SELECT Id, FROM ;".)
+    // (A query missing `]` runs to the next `;` or `}`: "[SELECT Id, FROM ;".)
     for broken in [
         "foo(a, b",
         "Integer z = 1",
@@ -420,4 +435,38 @@ fn a_name_being_typed_that_spells_a_keyword_stays_an_argument() {
     let src = "class C {\n void m() {\n make(\n do { x(); } while (y);\n }\n}";
     let d = parse_tree(src).debug(src);
     assert!(d.contains("(DO_STMT do"), "{d}");
+}
+
+#[test]
+fn a_member_after_an_unfinished_expression_stays_a_member() {
+    for unfinished in ["if (x.", "if (", "if (a) { use(x.", "y = x.", "while (x."] {
+        let d = tree_of(&format!(
+            "class C {{ void m() {{ {unfinished}\n public void next() {{}} void last() {{}} }}"
+        ));
+        assert_eq!(d.matches("(METHOD_DECL").count(), 3, "{unfinished}: {d}");
+    }
+    // A member may be named like a modifier's word where no declaration follows.
+    assert!(stmt("x = y.global;").contains("(FIELD_EXPR (NAME_REF y) . global)"));
+}
+
+#[test]
+fn an_unclosed_query_ends_before_a_declaration_or_another_query() {
+    for next in [
+        "List<Contact> c = [SELECT Id FROM Contact];",
+        "Contact[] c = [SELECT Id FROM Contact];",
+        "Contact c = [SELECT Id FROM Contact];",
+        "c = [SELECT Id FROM Contact];",
+        "Map<Id, Contact> c = byId;",
+        "List<Contact> c;",
+    ] {
+        let d = tree_of(&body(&format!(
+            "x = [SELECT Name FROM Account WHERE\n{next}"
+        )));
+        assert!(!d.contains("(SOQL_GROUP"), "{next}: {d}");
+        assert_eq!(d.matches("_STMT").count(), 2, "{next}: {d}");
+    }
+    // A comparison is still the query's.
+    let d =
+        stmt("x = [SELECT Id FROM Account WHERE NOT Name = 'a' AND Size__c < 3 AND Total__c > 4];");
+    assert!(!d.contains("ERROR"), "{d}");
 }

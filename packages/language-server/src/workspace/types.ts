@@ -1,14 +1,18 @@
 import type {
 	ApexCompletion,
-	ApexFactsExtractor,
+	HostWorkspace,
 	ProjectTypings,
 	SchemaSnapshot,
-	SemanticWorkspace,
 	SignatureHelp,
 	Span,
 	TemplateCompletion,
 } from "@tatzeroko/core";
-import type { ApexDocuments, OffsetChange } from "@tatzeroko/native";
+import type {
+	ApexDocuments,
+	OffsetChange,
+	SemanticWorkspace,
+} from "@tatzeroko/native";
+import type { ApexBackend, ApexBackendFallback } from "../apex-backend";
 
 /** Stable dependencies of a workspace service, fixed at creation. */
 export type WorkspaceServiceOptions = {
@@ -22,36 +26,10 @@ export type WorkspaceServiceOptions = {
 	/** Called when indexing starts and ends. */
 	readonly onState?: (state: IndexState) => void;
 	/**
-	 * Extracts the Apex facts of files read from disk in batches, in place of
-	 * core's TypeScript one file at a time, and keeps open Apex documents
-	 * parsed when it has a store for them.
+	 * The engine that reads Apex. The service owns it and disposes it. Without
+	 * one, and where it could not start, Apex has no answers.
 	 */
-	readonly apexFacts?: ApexFactsBackend;
-};
-
-/** A build passed over while loading the requested one, and why. */
-export type ApexFactsFallback = {
-	readonly backend: string;
-	/** Without file paths: `missing: …`, `incompatible with …: …`, `failed to start: …`. */
-	readonly reason: string;
-};
-
-/** An experimental build that extracts Apex facts for indexing. */
-export type ApexFactsBackend = {
-	/** Its name in the status, such as `native (4 threads)`: the build in use. */
-	readonly name: string;
-	/** The build the setting asks for, which `name` differs from after a fallback. */
-	readonly requested?: string;
-	/** Builds tried before this one, in order, that did not load. */
-	readonly fallbacks?: ReadonlyArray<ApexFactsFallback>;
-	readonly extract: ApexFactsExtractor;
-	/** Stops the build's threads; the service calls it once, when it is disposed. */
-	readonly dispose: () => void;
-	/**
-	 * Open Apex documents, kept parsed between changes. The service owns it
-	 * and frees it on dispose.
-	 */
-	readonly documents?: ApexDocuments;
+	readonly apex?: ApexBackend;
 };
 
 /**
@@ -108,18 +86,19 @@ export type ServiceStatus = IndexState & {
 	readonly named: Readonly<Record<string, number>>;
 	readonly modules: number;
 	readonly lastScan?: ScanTimings;
-	/** Which build extracts Apex facts of files read from disk. */
-	readonly apexFacts: {
-		/** The build in use, or the last one tried when TypeScript took over. */
+	/** The engine that reads Apex. Absent when the server was given none. */
+	readonly apexEngine?: {
+		/** Its build, such as `native (4 threads)`. */
 		readonly backend: string;
-		/** The build the setting asks for. */
-		readonly requested?: string;
-		/** Builds that did not load before `backend`, and why. */
-		readonly fallbacks?: ReadonlyArray<ApexFactsFallback>;
-		/** Why TypeScript took over from `backend`, if it did. */
+		readonly requested: ApexBackend["requested"];
+		/** Builds that did not start, before this one. */
+		readonly fallbacks?: ReadonlyArray<ApexBackendFallback>;
+		/** Why Apex has no answers, when the engine did not start or failed. */
 		readonly failure?: string;
-		/** Open Apex documents the build keeps parsed, while it works. */
+		/** Open Apex documents kept parsed, while it works. */
 		readonly openDocuments?: number;
+		/** Estimated size of the declarations it holds. */
+		readonly memoryMB?: number;
 	};
 	readonly memoryMB: { readonly heap: number; readonly rss: number };
 };
@@ -137,8 +116,8 @@ export type ScriptSignature = {
 export type WorkspaceService = {
 	/** Scans and indexes everything, then publishes declarations. */
 	readonly initialize: () => Promise<void>;
-	/** Stops queued work and pending publication. */
-	readonly dispose: () => void;
+	/** Stops queued work and pending publication, then the Apex engine. */
+	readonly dispose: () => Promise<void>;
 	/**
 	 * Resolves when all work queued so far is done, publishing at once any
 	 * declarations still waiting for their debounce delay.
@@ -159,26 +138,18 @@ export type WorkspaceService = {
 	) => void;
 
 	/**
-	 * Targets of the name at an offset. With the editor's `version`, inline
-	 * SOQL around it comes from the Apex document store when it holds exactly
-	 * that version.
+	 * Targets of the name at an offset. `text`, here and below, is the file's
+	 * text as last given to `documentChanged`.
 	 */
-	readonly definitions: (
-		file: string,
-		text: string,
-		offset: number,
-		version?: number,
-	) => Span[];
+	readonly definitions: (file: string, text: string, offset: number) => Span[];
 	/**
 	 * Uses of the symbol at an offset. `readText`, when given, reads every
 	 * other file the search needs, so that a caller can keep the texts read.
-	 * `version` is as for `definitions`.
 	 */
 	readonly references: (
 		file: string,
 		text: string,
 		offset: number,
-		version?: number,
 		readText?: (file: string) => Promise<string | undefined>,
 	) => Promise<ReadonlyArray<Span>>;
 	readonly templateCompletion: (
@@ -186,36 +157,23 @@ export type WorkspaceService = {
 		text: string,
 		offset: number,
 	) => TemplateCompletion | undefined;
-	/**
-	 * Overloads of the call around an offset in Apex, as core answers them.
-	 * With the editor's `version`, the position's syntax comes from the Apex
-	 * document store when it holds exactly that version.
-	 */
+	/** Overloads of the call around an offset in Apex, as core answers them. */
 	readonly signatureHelp: (
 		file: string,
 		text: string,
 		offset: number,
-		version?: number,
 	) => SignatureHelp | undefined;
-	/**
-	 * Completion in Apex where Tatzeroko answers it, as core answers it; the
-	 * position's syntax as for `signatureHelp`.
-	 */
+	/** Completion in Apex where Tatzeroko answers it, as core answers it. */
 	readonly apexCompletion: (
 		file: string,
 		text: string,
 		offset: number,
-		version?: number,
 	) => ApexCompletion | undefined;
-	/**
-	 * Markdown for a label or a name in inline SOQL in Apex, as core answers
-	 * it; inline SOQL as for `signatureHelp`.
-	 */
+	/** Markdown for a label or a name in inline SOQL in Apex, as core answers it. */
 	readonly apexHover: (
 		file: string,
 		text: string,
 		offset: number,
-		version?: number,
 	) => string | undefined;
 	readonly templateHover: (
 		file: string,
@@ -265,7 +223,18 @@ export type WorkspaceState = {
 	/** Folders indexed, normalized: those at start, as folders come and go. */
 	roots: ReadonlyArray<string>;
 	/** Replaced as a whole by a rescan, updated in place otherwise. */
-	workspace: SemanticWorkspace;
+	workspace: HostWorkspace;
+	/** The workspace's Apex engine; undefined when there is none or it failed. */
+	engine?: SemanticWorkspace;
+	/** Why Apex is not answered; kept until a rescan starts a new engine. */
+	apexFailure?: string;
+	/**
+	 * Open Apex documents, kept parsed: the backend's first store, replaced
+	 * whenever the engine fails. Undefined without an engine.
+	 */
+	documents?: ApexDocuments;
+	/** Reference searches under way, which read an engine across awaits. */
+	readonly searches: Set<Promise<unknown>>;
 	/** Unsaved editor text, which outranks the file on disk. */
 	readonly openDocuments: Map<string, string>;
 	/** Org schema snapshots by project root, applied to every workspace built. */
@@ -284,13 +253,9 @@ export type WorkspaceState = {
 	/** Tail of the serialized task queue. */
 	queue: Promise<void>;
 	isDisposed: boolean;
+	disposal?: Promise<void>;
 	isIndexing: boolean;
 	lastScan?: ScanTimings;
-	/**
-	 * Set when the configured Apex facts backend failed: TypeScript extracts
-	 * from then on, so that every file is read the same way.
-	 */
-	apexFactsFailure?: string;
 };
 
 export type WorkspaceContext = {

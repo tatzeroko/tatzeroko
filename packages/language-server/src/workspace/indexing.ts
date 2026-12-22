@@ -1,12 +1,13 @@
 import * as fs from "node:fs/promises";
 import {
+	HostWorkspace,
 	isInside,
 	isNamedByPath,
 	namedKindOf,
-	SemanticWorkspace,
 	scanWorkspace,
 	type WorkspaceScan,
 } from "@tatzeroko/core";
+import type { SemanticWorkspace } from "@tatzeroko/native";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
 import type { WorkspaceContext, WorkspaceState } from "./types";
@@ -113,31 +114,85 @@ const indexWorkspace = async (
 	const { state } = context;
 
 	const scan = await scanWorkspace(state.roots);
-	const workspace = new SemanticWorkspace();
-	workspace.setModel(scan.model);
-	// Org snapshots belong to the service, not to one workspace instance.
-	for (const [root, snapshot] of state.schemaSnapshots) {
-		workspace.setSchemaSnapshot(root, snapshot);
-	}
-
+	const { workspace, engine } = createWorkspace(context);
 	let declarationsMs = 0;
-	const files = await loadScan(
-		context,
-		workspace,
-		scan,
-		() => true,
-		() => {
-			state.workspace = workspace;
-			publishTypings(context);
-			declarationsMs = Math.round(performance.now() - startedAt);
-		},
-	);
+	let files: number;
+	try {
+		workspace.setModel(scan.model);
+		// Org snapshots belong to the service, not to one workspace instance.
+		for (const [root, snapshot] of state.schemaSnapshots) {
+			workspace.setSchemaSnapshot(root, snapshot);
+		}
+
+		files = await loadScan(
+			context,
+			workspace,
+			scan,
+			() => true,
+			() => {
+				replaceWorkspace(state, workspace, engine);
+				publishTypings(context);
+				declarationsMs = Math.round(performance.now() - startedAt);
+			},
+		);
+	} finally {
+		if (state.workspace !== workspace) {
+			engine?.dispose();
+		}
+	}
 
 	state.lastScan = {
 		files,
 		declarationsMs,
 		totalMs: Math.round(performance.now() - startedAt),
 	};
+};
+
+/**
+ * An empty workspace over a new Apex engine. When the backend cannot make
+ * one, the workspace answers everything but Apex, and the status says why.
+ */
+const createWorkspace = (
+	context: WorkspaceContext,
+): {
+	readonly workspace: HostWorkspace;
+	readonly engine?: SemanticWorkspace;
+} => {
+	const { apex } = context.options;
+	if (!apex || "failure" in apex) {
+		return { workspace: new HostWorkspace() };
+	}
+
+	try {
+		let engine: SemanticWorkspace | undefined;
+		const workspace = new HostWorkspace((schema) => {
+			engine = apex.runtime.createSemanticWorkspace(schema);
+			return engine;
+		});
+		context.state.apexFailure = undefined;
+		return { workspace, ...(engine ? { engine } : {}) };
+	} catch (error) {
+		recordApexFailure(context, error);
+		return { workspace: new HostWorkspace() };
+	}
+};
+
+/**
+ * Makes a workspace the current one. The engine it replaces is freed once the
+ * searches still reading it have ended.
+ */
+const replaceWorkspace = (
+	state: WorkspaceState,
+	workspace: HostWorkspace,
+	engine: SemanticWorkspace | undefined,
+): void => {
+	const previous = state.engine;
+	state.workspace = workspace;
+	// An engine that failed while the scan loaded has been stopped.
+	state.engine = workspace.apex ? engine : undefined;
+	if (previous) {
+		void Promise.allSettled(state.searches).then(() => previous.dispose());
+	}
 };
 
 /**
@@ -149,7 +204,7 @@ const indexWorkspace = async (
  */
 export const loadScan = async (
 	context: WorkspaceContext,
-	workspace: SemanticWorkspace,
+	workspace: HostWorkspace,
 	scan: WorkspaceScan,
 	isScanned: (file: string) => boolean,
 	onDeclarationsLoaded: () => void,
@@ -189,12 +244,17 @@ export const loadScan = async (
  */
 const loadFiles = async (
 	context: WorkspaceContext,
-	workspace: SemanticWorkspace,
+	workspace: HostWorkspace,
 	files: ReadonlyArray<string>,
 	read: ReadText,
 ): Promise<void> => {
-	const { openDocuments } = context.state;
-	for (let start = 0; start < files.length; start += READ_CONCURRENCY) {
+	const { state } = context;
+	const { openDocuments } = state;
+	for (
+		let start = 0;
+		start < files.length && !state.isDisposed;
+		start += READ_CONCURRENCY
+	) {
 		const batch = files.slice(start, start + READ_CONCURRENCY);
 		const texts = await Promise.all(
 			batch.map((file) => (isNamedByPath(file) ? "" : read(file))),
@@ -213,48 +273,89 @@ const loadFiles = async (
 };
 
 /**
- * Gives loaded texts to the workspace, through the configured Apex facts
- * backend while it works. Its first failure is logged and kept for the
- * status, and TypeScript reads this batch and every later one: the two give
- * the same facts, so answers stay consistent.
+ * Gives loaded texts to a workspace. When its Apex engine fails, Apex is not
+ * answered until a rescan starts a new one; the other files are indexed.
  */
 export const updateFiles = (
 	context: WorkspaceContext,
-	workspace: SemanticWorkspace,
+	workspace: HostWorkspace,
 	files: ReadonlyArray<readonly [string, string]>,
 ): void => {
-	const backend = context.options.apexFacts;
-	// A disposed service's backend has stopped; a rescan can still finish.
-	if (
-		backend &&
-		!context.state.isDisposed &&
-		context.state.apexFactsFailure === undefined
-	) {
-		try {
-			workspace.updateAll(files, backend.extract);
-			return;
-		} catch (error) {
-			recordBackendFailure(context, error);
+	try {
+		workspace.updateAll(files);
+	} catch (error) {
+		if (!workspace.apex) {
+			throw error;
 		}
-	}
-
-	for (const [file, text] of files) {
-		workspace.update(file, text);
+		stopApex(context, workspace, error);
+		workspace.updateAll(files);
 	}
 };
 
 /**
- * Keeps the Apex facts backend's first failure for the status and logs it;
- * TypeScript indexes Apex from then on.
+ * Asks the current workspace something its Apex engine may answer. When the
+ * engine fails, there is no answer, and it is stopped.
  */
-export const recordBackendFailure = (
+export const answerApex = <Answer>(
+	context: WorkspaceContext,
+	ask: () => Answer,
+): Answer | undefined => {
+	const { workspace } = context.state;
+	try {
+		return ask();
+	} catch (error) {
+		if (!workspace.apex) {
+			throw error;
+		}
+		stopApex(context, workspace, error);
+		return undefined;
+	}
+};
+
+/**
+ * Stops a workspace's Apex engine after a failure, and reports it. The
+ * document store is replaced too: the failure may have left it half-changed,
+ * and in WebAssembly it shared the engine's memory. Open documents enter the
+ * new store with their next change.
+ */
+export const stopApex = (
+	context: WorkspaceContext,
+	workspace: HostWorkspace,
+	error: unknown,
+): void => {
+	const { options, state } = context;
+	workspace.stopApex();
+	if (workspace === state.workspace) {
+		state.engine?.dispose();
+		state.engine = undefined;
+	}
+	recordApexFailure(context, error);
+
+	if (
+		!state.documents ||
+		!options.apex ||
+		!("createDocuments" in options.apex)
+	) {
+		return;
+	}
+	state.documents.dispose();
+	state.documents = undefined;
+	try {
+		state.documents = options.apex.createDocuments();
+	} catch (storeError) {
+		options.log?.(
+			`[tatzeroko] no Apex document store after the failure; open documents are read whole: ${storeError instanceof Error ? storeError.message : String(storeError)}`,
+		);
+	}
+};
+
+const recordApexFailure = (
 	{ options, state }: WorkspaceContext,
 	error: unknown,
 ): void => {
-	state.apexFactsFailure =
-		error instanceof Error ? error.message : String(error);
+	state.apexFailure = error instanceof Error ? error.message : String(error);
 	options.log?.(
-		`[tatzeroko] the ${options.apexFacts?.name} Apex facts backend failed; TypeScript indexes Apex from now on: ${state.apexFactsFailure}`,
+		`[tatzeroko] the ${options.apex?.name} Apex engine failed; Apex is not answered: ${state.apexFailure}`,
 	);
 };
 
@@ -308,8 +409,9 @@ export const knownFilesBelow = (
  * Re-reads a file into the current workspace, or removes it when it no longer
  * exists. An open document's text, as it is once the file has been read, wins
  * over the disk. A file that exists but cannot be read keeps what was indexed
- * for it, and the failure is thrown for the queue to log. Must run inside the
- * task queue.
+ * for it, and the failure is thrown for the queue to log. When the Apex engine
+ * fails on the change, a rescan starts a new one. Must run inside the task
+ * queue.
  */
 export const refreshFile = async (
 	context: WorkspaceContext,
@@ -320,11 +422,32 @@ export const refreshFile = async (
 	const textRead = await readExistingText(state, file);
 	// The editor may have opened or changed the file while it was read.
 	const text = state.openDocuments.get(file) ?? textRead;
+	const hadApex = state.engine !== undefined;
 	if (text === undefined) {
-		state.workspace.remove(file);
+		removeFile(context, file);
 	} else {
 		updateFiles(context, state.workspace, [[file, text]]);
 	}
 
+	// A failed engine is replaced once: when it fails in the scan too, there
+	// is none left to fail here, and Apex stays unanswered.
+	if (hadApex && !state.engine) {
+		await rescan(context);
+	}
+
 	schedulePublish(context);
+};
+
+/** Forgets a file of the current workspace. */
+export const removeFile = (context: WorkspaceContext, file: string): void => {
+	const { workspace } = context.state;
+	try {
+		workspace.remove(file);
+	} catch (error) {
+		if (!workspace.apex) {
+			throw error;
+		}
+		stopApex(context, workspace, error);
+		workspace.remove(file);
+	}
 };

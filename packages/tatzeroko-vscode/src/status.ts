@@ -34,11 +34,10 @@ type ServerStatus = IndexState & {
 	};
 	readonly memoryMB?: { readonly heap: number; readonly rss: number };
 	/**
-	 * Which build extracts Apex facts: the one in use, the one the setting
-	 * asks for, the builds passed over on the way and why, and why TypeScript
-	 * took over if it did.
+	 * The Apex engine: the build in use, the one the setting asks for, the
+	 * builds that did not start, and why Apex is unanswered when it is.
 	 */
-	readonly apexFacts?: {
+	readonly apexEngine?: {
 		readonly backend: string;
 		readonly requested?: string;
 		readonly fallbacks?: ReadonlyArray<{
@@ -47,6 +46,7 @@ type ServerStatus = IndexState & {
 		}>;
 		readonly failure?: string;
 		readonly openDocuments?: number;
+		readonly memoryMB?: number;
 	};
 	readonly node?: string;
 	readonly options?: Readonly<Record<string, boolean>>;
@@ -187,23 +187,26 @@ const formatStatusReport = (
 		);
 	}
 
-	const { apexFacts } = status;
-	if (apexFacts && apexFacts.backend !== "typescript") {
+	const { apexEngine } = status;
+	if (apexEngine) {
 		const requested =
-			apexFacts.requested && !apexFacts.backend.startsWith(apexFacts.requested)
-				? `, in place of ${apexFacts.requested}`
+			apexEngine.requested &&
+			!apexEngine.backend.startsWith(apexEngine.requested)
+				? `, in place of ${apexEngine.requested}`
 				: "";
 		lines.push(
-			apexFacts.failure === undefined
-				? `  Apex facts: ${apexFacts.backend} (experimental)${requested}`
-				: `  Apex facts: TypeScript, as ${apexFacts.backend} failed: ${apexFacts.failure}`,
+			apexEngine.failure === undefined
+				? `  Apex engine: ${apexEngine.backend}${requested}, ${apexEngine.memoryMB ?? "?"} MB of declarations`
+				: `  Apex engine: not running, so Apex has no answers: ${apexEngine.backend} failed: ${apexEngine.failure}`,
 		);
-		for (const { backend, reason } of apexFacts.fallbacks ?? []) {
-			lines.push(`  Apex facts: ${backend} not loaded: ${reason}`);
+		for (const { backend, reason } of apexEngine.fallbacks ?? []) {
+			lines.push(`  Apex engine: ${backend} not loaded: ${reason}`);
 		}
 	}
-	if (apexFacts?.openDocuments !== undefined) {
-		lines.push(`  Open Apex documents kept parsed: ${apexFacts.openDocuments}`);
+	if (apexEngine?.openDocuments !== undefined) {
+		lines.push(
+			`  Open Apex documents kept parsed: ${apexEngine.openDocuments}`,
+		);
 	}
 
 	const enabledOptions = Object.entries(status.options ?? {})

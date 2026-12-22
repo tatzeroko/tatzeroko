@@ -20,11 +20,12 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::OnceLock;
 
 use rustc_hash::FxBuildHasher;
 
 use crate::facts::{self, Facts, Member, Type};
-use crate::positions::{self, CompletionSyntax, PositionSyntax};
+use crate::semantic_db::{Lexed, QuestionText};
 use crate::syntax::Document;
 use crate::syntax::incremental::{self, Reparse};
 use crate::syntax::kinds::SyntaxKind::{
@@ -112,7 +113,7 @@ pub struct Declaration {
 
 /// Where generated declarations put things and what doc comments say: with
 /// the interface, what decides whether they change. Lines are counted at
-/// `\n` only, as core counts them for declarations.
+/// `\n` only, as the host counts them in declarations.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct DeclarationView {
     /// Line and column of each type's name and end, and of each member's name,
@@ -125,8 +126,13 @@ struct DeclarationView {
 struct OpenDocument {
     doc: Document,
     version: i32,
+    /// Unique among the store's documents and their versions, so that a
+    /// document closed and opened again at the same version is told apart.
+    generation: u64,
     facts: Facts,
     view: DeclarationView,
+    /// The text as the semantic engine's questions read it, once one asks.
+    lexed: OnceLock<Lexed>,
 }
 
 /// The documents an editor has open, by name.
@@ -134,6 +140,8 @@ struct OpenDocument {
 pub struct Documents {
     open: HashMap<String, OpenDocument, FxBuildHasher>,
     verify: bool,
+    /// The last generation given.
+    generations: u64,
 }
 
 impl Documents {
@@ -145,6 +153,7 @@ impl Documents {
         Documents {
             open: HashMap::default(),
             verify,
+            generations: 0,
         }
     }
 
@@ -153,13 +162,16 @@ impl Documents {
         let doc = Document::open(text);
         let facts = facts::extract_from(&doc.text, &doc.tree, &doc.utf16);
         let view = declaration_view(&facts, &doc);
+        self.generations += 1;
         self.open.insert(
             name.to_string(),
             OpenDocument {
                 doc,
                 version,
+                generation: self.generations,
                 facts,
                 view,
+                lexed: OnceLock::new(),
             },
         );
     }
@@ -178,7 +190,10 @@ impl Documents {
         changes: &[Change<'_>],
     ) -> Result<Changed, ChangeError> {
         let verify = self.verify;
+        self.generations += 1;
+        let generation = self.generations;
         let open = self.open.get_mut(name).ok_or(ChangeError::NotOpen)?;
+        open.lexed = OnceLock::new();
         let applied = if version > open.version {
             apply(open, changes, verify)
         } else {
@@ -192,6 +207,7 @@ impl Documents {
         };
 
         open.version = version;
+        open.generation = generation;
         let facts = facts::extract_from(&open.doc.text, &open.doc.tree, &open.doc.utf16);
         let view = declaration_view(&facts, &open.doc);
         outcome.facts = facts != open.facts;
@@ -262,60 +278,36 @@ impl Documents {
         Some(found)
     }
 
-    /// What completion and signature help need to know at a UTF-16 offset of
-    /// a document, with every range in UTF-16: `None` unless the document is
-    /// open at exactly `version`, or past its end.
+    /// The document with its syntax tree, when it is open.
     #[must_use]
-    pub fn position_syntax(&self, name: &str, version: i32, offset: u32) -> Option<PositionSyntax> {
-        let open = self.open.get(name)?;
-        let doc = &open.doc;
-        if open.version != version || offset > doc.utf16.len_utf16() {
-            return None;
-        }
-        let mut syntax = positions::position_syntax(doc, doc.utf16.to_byte(offset));
-        let utf16 =
-            |(start, end): positions::Range| (doc.utf16.to_utf16(start), doc.utf16.to_utf16(end));
-        match &mut syntax.completion {
-            CompletionSyntax::Member { receiver } => *receiver = utf16(*receiver),
-            CompletionSyntax::SoqlField {
-                object,
-                relationship_of,
-                ..
-            } => {
-                *object = object.map(utf16);
-                *relationship_of = relationship_of.map(utf16);
-            }
-            CompletionSyntax::SoqlObject { outer_object, .. } => {
-                *outer_object = outer_object.map(utf16);
-            }
-            CompletionSyntax::Argument | CompletionSyntax::Statement | CompletionSyntax::None => {}
-        }
-        if let Some(call) = &mut syntax.call {
-            call.name = utf16(call.name);
-            call.type_range = call.type_range.map(utf16);
-            call.open = doc.utf16.to_utf16(call.open);
-        }
-        Some(syntax)
+    pub fn document(&self, name: &str) -> Option<&Document> {
+        self.open.get(name).map(|open| &open.doc)
     }
 
-    /// What a name at a UTF-16 offset stands for in SOQL, or `None` unless
-    /// the document is open at exactly `version` and the offset lies in an
-    /// inline query. The caller knows the version it asked for, so `None`
-    /// then means only "not in a query", as core's `soqlAt` answers
-    /// `undefined`.
+    /// The document's generation, when it is open: it changes whenever the
+    /// document is opened or changed, and is never given twice by one store.
     #[must_use]
-    pub fn soql_place(
+    pub fn generation(&self, name: &str) -> Option<u64> {
+        self.open.get(name).map(|open| open.generation)
+    }
+
+    /// The document's text for a semantic question, with its tree and its
+    /// tokens, which are read once per generation. `None` unless it is open
+    /// at `generation` with `length` UTF-16 code units: a caller that is not
+    /// sure of the text it means then passes that text instead.
+    #[must_use]
+    pub fn question_text(
         &self,
         name: &str,
-        version: i32,
-        offset: u32,
-    ) -> Option<positions::soql::SoqlPlace> {
-        let open = self.open.get(name)?;
-        let doc = &open.doc;
-        if open.version != version || offset > doc.utf16.len_utf16() {
-            return None;
-        }
-        positions::soql::soql_place(doc, doc.utf16.to_byte(offset))
+        generation: u64,
+        length: u32,
+    ) -> Option<QuestionText<'_>> {
+        let open = self
+            .open
+            .get(name)
+            .filter(|open| open.generation == generation && open.doc.utf16.len_utf16() == length)?;
+        let lexed = open.lexed.get_or_init(|| Lexed::new(&open.doc.text));
+        Some(QuestionText::kept(&open.doc, lexed))
     }
 
     /// How many documents are open.
@@ -330,11 +322,14 @@ impl Documents {
         self.open.is_empty()
     }
 
-    /// Bytes the open documents keep: texts, trees and offset maps. Facts
-    /// are not counted.
+    /// Bytes the open documents keep: texts, trees, offset maps and tokens
+    /// read for questions. Facts are not counted.
     #[must_use]
     pub fn heap_bytes(&self) -> usize {
-        self.open.values().map(|open| open.doc.heap_bytes()).sum()
+        self.open
+            .values()
+            .map(|open| open.doc.heap_bytes() + open.lexed.get().map_or(0, Lexed::heap_bytes))
+            .sum()
     }
 }
 
@@ -392,8 +387,8 @@ fn line_column(doc: &Document, line_starts: &[u32], offset: u32) -> (u32, u32) {
 }
 
 /// What decides generated declarations besides the interface. Their lines
-/// are counted as core's `positionAt` counts them, at `\n` only, which is
-/// not how LSP counts them.
+/// are counted at `\n` only, as the host's `positionAt` does, which is not
+/// how LSP counts them.
 fn declaration_view(facts: &Facts, doc: &Document) -> DeclarationView {
     let mut newline_starts = vec![0];
     newline_starts.extend(

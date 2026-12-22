@@ -1,8 +1,7 @@
-import { normalizePath, SemanticWorkspace } from "@tatzeroko/core";
+import { HostWorkspace, normalizePath } from "@tatzeroko/core";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
 import { changeWorkspaceFolders } from "./folders";
-import { readText, rescan } from "./indexing";
-import { storedPositionSyntax, storedSoqlPlace } from "./open-documents";
+import { answerApex, readText, rescan } from "./indexing";
 import {
 	declaresDependency,
 	definitions,
@@ -24,7 +23,7 @@ import { publishTypings } from "./typings";
 export type { DocumentVersion, WorkspaceService } from "./types";
 
 /**
- * Creates a service that keeps a semantic workspace in step with files and
+ * Creates a service that keeps a workspace in step with files and
  * editors and publishes TypeScript declarations for it. Nothing is indexed
  * until `initialize` is called. Never writes to the workspace.
  *
@@ -38,10 +37,14 @@ export const createWorkspaceService = (
 		options,
 		state: {
 			roots: options.roots.map(normalizePath),
-			workspace: new SemanticWorkspace(),
+			workspace: new HostWorkspace(),
 			openDocuments: new Map(),
 			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),
+			searches: new Set(),
+			...(options.apex && "documents" in options.apex
+				? { documents: options.apex.documents }
+				: {}),
 			publishedJson: "",
 			typings: [],
 			queue: Promise.resolve(),
@@ -55,10 +58,8 @@ export const createWorkspaceService = (
 		initialize: () => enqueue(context, () => rescan(context)),
 
 		dispose: () => {
-			state.isDisposed = true;
-			clearTimeout(state.publishTimer);
-			options.apexFacts?.documents?.dispose();
-			options.apexFacts?.dispose();
+			state.disposal ??= stop(context);
+			return state.disposal;
 		},
 
 		idle: async () => {
@@ -80,46 +81,22 @@ export const createWorkspaceService = (
 				changeWorkspaceFolders(context, added, removed),
 			),
 
-		definitions: (file, text, offset, version) =>
-			definitions(
-				state,
-				file,
-				text,
-				offset,
-				storedSoqlPlace(context, file, version, offset),
-			),
-		references: (file, text, offset, version, read) =>
-			references(
-				context,
-				file,
-				text,
-				offset,
-				storedSoqlPlace(context, file, version, offset),
-				read,
-			),
+		definitions: (file, text, offset) =>
+			answerApex(context, () => definitions(state, file, text, offset)) ?? [],
+		references: (file, text, offset, read) =>
+			references(context, file, text, offset, read),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
-		apexCompletion: (file, text, offset, version) =>
-			state.workspace.apexCompletion(
-				file,
-				text,
-				offset,
-				storedPositionSyntax(context, file, version, offset),
+		apexCompletion: (file, text, offset) =>
+			answerApex(context, () =>
+				state.workspace.apexCompletion(file, text, offset),
 			),
-		signatureHelp: (file, text, offset, version) =>
-			state.workspace.signatureHelp(
-				file,
-				text,
-				offset,
-				storedPositionSyntax(context, file, version, offset),
+		signatureHelp: (file, text, offset) =>
+			answerApex(context, () =>
+				state.workspace.signatureHelp(file, text, offset),
 			),
-		apexHover: (file, text, offset, version) =>
-			state.workspace.apexHover(
-				file,
-				text,
-				offset,
-				storedSoqlPlace(context, file, version, offset),
-			),
+		apexHover: (file, text, offset) =>
+			answerApex(context, () => state.workspace.apexHover(file, text, offset)),
 		templateHover: (file, text, offset) =>
 			templateHover(context, file, text, offset),
 		signature: (file, text, offset) =>
@@ -150,4 +127,20 @@ export const createWorkspaceService = (
 		readText: (file) => readText(context, file),
 		status: () => createStatus(context),
 	};
+};
+
+/**
+ * Stops a service: no queued task or publication starts any more, and the
+ * Apex engine stops once the task and searches under way have left it.
+ */
+const stop = async ({ options, state }: WorkspaceContext): Promise<void> => {
+	state.isDisposed = true;
+	clearTimeout(state.publishTimer);
+	await state.queue;
+	await Promise.allSettled(state.searches);
+	state.engine?.dispose();
+	state.documents?.dispose();
+	if (options.apex && "dispose" in options.apex) {
+		options.apex.dispose();
+	}
 };

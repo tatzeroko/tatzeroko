@@ -35,6 +35,23 @@ bindings and conformance contract stay.
 - Rust answers in editors only behind an explicit setting;
 - a native build that cannot load or fails falls back to TypeScript.
 
+## Apex: one engine (2026-12-21)
+
+All of Apex moved, on the migration branch: syntax, facts, resolution, inline SOQL and every question about them.
+The TypeScript implementation is removed, and [architecture](../architecture.md#the-apex-engine) describes what
+replaced it. For Apex this supersedes the section above and the fallback of
+[decision 8](0008-rust-workspace.md):
+- **Native, then WebAssembly, then nothing.** Where neither loads, or the engine fails, Apex questions get no answer
+  and the status says why. There is no second implementation to answer instead.
+- **The reference is a tag.** `rust-dual-engine-c15a5e9` holds the last revision with both engines.
+  `pnpm baseline:compare --base rust-dual-engine-c15a5e9` builds it and compares answers record by record.
+  The resolver's contract tests are recorded from it (`crates/tatzeroko-core/tests/data/`).
+- **No cache and no dependency graph.** An earlier Rust design kept every body in memory, and a graph of what depended
+  on what. Resolving at the question proved simpler and needs neither, so both were removed.
+
+This is **not a release decision**. The resource gate below, with the budgets in
+[benchmarking](../benchmarking.md#budgets), still decides whether this can be released.
+
 ## Reliability gates
 
 A subsystem's native build becomes the automatic default only when its evidence shows all of these. The

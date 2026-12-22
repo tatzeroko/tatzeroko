@@ -1,11 +1,39 @@
 import { join } from "node:path";
+import type { ApexSchema } from "@tatzeroko/core";
+import {
+	type RawDocuments,
+	type RawSemanticWorkspace,
+	type SemanticWorkspace,
+	wrapSemanticWorkspace,
+} from "./semantic-workspace";
+import { loadWasm } from "./wasm";
+
+export type {
+	AskedDocument,
+	SemanticWorkspace,
+	UpdateReport,
+} from "./semantic-workspace";
 
 /** Which build of tatzeroko-core answers: the Node-API addon or WebAssembly. */
 export type BackendKind = "native" | "wasm";
 
 /**
- * Tokens in the shape of core's `ReadonlyTokens`, without the text: offsets
- * are UTF-16 code units, as JavaScript counts them.
+ * Owns the threads that parse files and the workspaces made with it. In
+ * WebAssembly there are no threads, but its workspaces hold memory that only
+ * disposal returns.
+ */
+export type ComputeRuntime = {
+	readonly kind: BackendKind;
+	readonly threads: number;
+	/** Starts an empty workspace that asks `schema` for Salesforce objects. */
+	readonly createSemanticWorkspace: (schema: ApexSchema) => SemanticWorkspace;
+	/** Disposes its workspaces, waits for work under way and joins its threads. */
+	readonly dispose: () => void;
+};
+
+/**
+ * The tokens of one text. Offsets are UTF-16 code units, as JavaScript counts
+ * them.
  */
 export type NativeTokens = {
 	readonly count: number;
@@ -13,13 +41,13 @@ export type NativeTokens = {
 	readonly start: Uint32Array;
 	readonly end: Uint32Array;
 	/** Block comments as `[next token, start, end]` triples. */
-	readonly docs: ArrayLike<number>;
+	readonly docs: Uint32Array;
 };
 
 /** An annotation as written: `args` is the trimmed text inside its parentheses, or empty. */
 export type NativeAnnotation = { readonly name: string; readonly args: string };
 
-/** A member in the shape of core's `ApexMember`, without `exposed`. */
+/** A member as declared. */
 export type NativeMember = {
 	readonly kind: "method" | "constructor" | "field" | "property" | "enumValue";
 	readonly name: string;
@@ -38,7 +66,7 @@ export type NativeMember = {
 	readonly doc?: readonly [number, number];
 };
 
-/** A type in the shape of core's `ApexType`. */
+/** A type as declared. */
 export type NativeType = {
 	readonly kind: "class" | "interface" | "enum" | "trigger";
 	readonly name: string;
@@ -54,36 +82,12 @@ export type NativeType = {
 };
 
 /**
- * One file's facts in the shape of core's `extractApexFacts` before
- * interning: identifiers are strings, lower case and unique, in order of
- * first appearance, where core gives their symbol ids.
+ * What one file declares and mentions: identifiers are lower case and unique,
+ * in order of first appearance.
  */
 export type NativeFacts = {
 	readonly types: ReadonlyArray<NativeType>;
 	readonly identifiers: ReadonlyArray<string>;
-};
-
-/**
- * Facts of a batch of files as `crates/tatzeroko-core/src/batch.rs` encodes
- * them; core's `decodeApexFacts` reads them.
- */
-export type EncodedFacts = {
-	readonly text: string;
-	readonly lengths: Uint32Array;
-	readonly data: Uint32Array;
-};
-
-/** Extracts facts of many files in one call. */
-export type FactsExtractor = {
-	/** How many threads it extracts on; 1 for WebAssembly. */
-	readonly threads: number;
-	/** The facts of every text, in order; blocks until the batch is done. */
-	extract(texts: ReadonlyArray<string>): EncodedFacts;
-	/**
-	 * Stops its threads and waits for them; it must not extract afterwards.
-	 * Collection does the same, but only disposing says when.
-	 */
-	dispose(): void;
 };
 
 /**
@@ -140,155 +144,6 @@ export type EnclosingDeclaration = {
 	readonly end: number;
 };
 
-/** A range of the text in UTF-16 offsets: start inclusive, end exclusive. */
-export type TextRange = readonly [start: number, end: number];
-
-/** The call whose argument list holds a position, as core's `CallSyntax`. */
-export type CallSyntax = {
-	readonly isNew: boolean;
-	/** The callee's name; for `new`, the type's last token. */
-	readonly name: TextRange;
-	/** For `new`, the type's dotted names, when it ends in a name. */
-	readonly type?: TextRange;
-	/** Offset of the `(`. */
-	readonly open: number;
-	readonly activeParameter: number;
-	readonly isClosed: boolean;
-};
-
-/** What kind of completion applies at a position, as core's `CompletionSyntax`. */
-export type CompletionSyntax =
-	| { readonly kind: "member"; readonly receiver: TextRange }
-	| { readonly kind: "argument" }
-	| {
-			readonly kind: "soql-field";
-			readonly clause: number;
-			readonly object?: TextRange;
-			readonly relationshipOf?: TextRange;
-	  }
-	| {
-			readonly kind: "soql-object";
-			readonly isRelationship: boolean;
-			readonly outerObject?: TextRange;
-	  }
-	| { readonly kind: "statement" }
-	| { readonly kind: "none" };
-
-/**
- * What completion and signature help need to know about a position, as
- * core's `PositionSyntax`, read from the document's tree.
- */
-export type PositionSyntax = {
-	readonly completion: CompletionSyntax;
-	readonly call?: CallSyntax;
-	readonly isInBind: boolean;
-};
-
-/** What a name in an inline SOQL query stands for, as core's `SoqlPlace`. */
-export type SoqlPlace =
-	| {
-			readonly kind: "field";
-			/** The queried object, as written after FROM; in a subquery, the relationship. */
-			readonly object: string;
-			/** Relationships then the field: `Owner.Manager.Name`. */
-			readonly path: ReadonlyArray<string>;
-			/** Which part of the path the offset is in. */
-			readonly segment: number;
-			/** In a child-relationship subquery, the parent object. */
-			readonly parent?: string;
-	  }
-	| { readonly kind: "object"; readonly object: string }
-	| {
-			readonly kind: "relationship";
-			readonly parent: string;
-			readonly relationship: string;
-	  }
-	| { readonly kind: "other" };
-
-/** Every kind's fields in one object, as both builds give them. */
-type FlatPositionSyntax = {
-	readonly completion: {
-		readonly kind: CompletionSyntax["kind"];
-		readonly receiver?: TextRange | null;
-		readonly clause?: number | null;
-		readonly object?: TextRange | null;
-		readonly relationshipOf?: TextRange | null;
-		readonly isRelationship?: boolean | null;
-		readonly outerObject?: TextRange | null;
-	};
-	readonly call?:
-		| (Omit<CallSyntax, "type"> & { type?: TextRange | null })
-		| null;
-	readonly isInBind: boolean;
-};
-
-/** Core's shape: one kind's fields, and no field that is absent. */
-function toPositionSyntax(flat: FlatPositionSyntax): PositionSyntax {
-	const { completion: c, call, isInBind } = flat;
-	let completion: CompletionSyntax;
-	switch (c.kind) {
-		case "member":
-			completion = { kind: "member", receiver: c.receiver ?? [0, 0] };
-			break;
-		case "soql-field":
-			completion = {
-				kind: "soql-field",
-				clause: c.clause ?? 0,
-				...(c.object ? { object: c.object } : {}),
-				...(c.relationshipOf ? { relationshipOf: c.relationshipOf } : {}),
-			};
-			break;
-		case "soql-object":
-			completion = {
-				kind: "soql-object",
-				isRelationship: c.isRelationship ?? false,
-				...(c.outerObject ? { outerObject: c.outerObject } : {}),
-			};
-			break;
-		default:
-			completion = { kind: c.kind };
-	}
-	if (!call) {
-		return { completion, isInBind };
-	}
-	const { type, ...rest } = call;
-	return { completion, call: type ? { ...rest, type } : rest, isInBind };
-}
-
-/** Every kind's fields in one object, as both builds give them. */
-type FlatSoqlPlace = {
-	readonly kind: SoqlPlace["kind"];
-	readonly object?: string | null;
-	readonly path?: ReadonlyArray<string> | null;
-	readonly segment?: number | null;
-	readonly parent?: string | null;
-	readonly relationship?: string | null;
-};
-
-/** Core's shape: one kind's fields, and no field that is absent. */
-function toSoqlPlace(flat: FlatSoqlPlace): SoqlPlace {
-	switch (flat.kind) {
-		case "field":
-			return {
-				kind: "field",
-				object: flat.object ?? "",
-				path: flat.path ?? [],
-				segment: flat.segment ?? 0,
-				...(flat.parent ? { parent: flat.parent } : {}),
-			};
-		case "object":
-			return { kind: "object", object: flat.object ?? "" };
-		case "relationship":
-			return {
-				kind: "relationship",
-				parent: flat.parent ?? "",
-				relationship: flat.relationship ?? "",
-			};
-		default:
-			return { kind: "other" };
-	}
-}
-
 /**
  * The Apex documents an editor has open, each kept with its syntax tree and
  * facts across requests and changed in place.
@@ -311,53 +166,34 @@ export type ApexDocuments = {
 	/** Closes a document; false when it was not open. */
 	close(name: string): boolean;
 	version(name: string): number | undefined;
+	/**
+	 * Changes whenever the document opens or changes; never repeats in one
+	 * store.
+	 */
+	generation(name: string): number | undefined;
 	text(name: string): string | undefined;
-	/** The document's facts, encoded as a batch of one. */
-	facts(name: string): EncodedFacts | undefined;
 	/** Syntax errors in order of offset. */
 	diagnostics(name: string): SyntaxDiagnostic[] | undefined;
 	/** The declarations around an offset, innermost first. */
 	enclosing(name: string, offset: number): EnclosingDeclaration[] | undefined;
-	/**
-	 * What completion and signature help need to know at an offset; undefined
-	 * unless the document is open at exactly `version`.
-	 */
-	positionSyntax(
-		name: string,
-		version: number,
-		offset: number,
-	): PositionSyntax | undefined;
-	/**
-	 * What a name at an offset stands for in SOQL; undefined unless the
-	 * document is open at exactly `version` and the offset lies in an
-	 * inline query.
-	 */
-	soqlPlace(
-		name: string,
-		version: number,
-		offset: number,
-	): SoqlPlace | undefined;
 	/** How many documents are open. */
 	readonly size: number;
 	/** Bytes the documents keep: texts, trees and offset maps. */
 	readonly heapBytes: number;
-	/** Frees the store; it must not be used afterwards. */
+	/** Frees the store; every later call throws. A second call does nothing. */
 	dispose(): void;
 };
 
-/** The operations both builds offer, with identical results. */
+/** A build of `tatzeroko-core`, loaded. */
 export type Backend = {
 	readonly kind: BackendKind;
-	tokenize(text: string): NativeTokens;
-	/** One file's facts, for conformance: indexing uses `createFactsExtractor`. */
-	extractFacts(text: string): NativeFacts;
-	/**
-	 * An extractor with its own threads: `threads` of them, or one per core
-	 * when absent. WebAssembly always uses one.
-	 */
-	createFactsExtractor(threads?: number): FactsExtractor;
+	/** Lexes one file. */
+	readonly tokenize: (text: string) => NativeTokens;
+	readonly extractFacts: (text: string) => NativeFacts;
+	/** `threads` parse files together; by default, one per processor. */
+	readonly createRuntime: (threads?: number) => ComputeRuntime;
 	/** An empty store; with `verify`, every edit is checked against a fresh parse. */
-	createDocuments(verify?: boolean): ApexDocuments;
+	readonly createDocuments: (verify?: boolean) => ApexDocuments;
 };
 
 /** Where `build:rust` puts the addon and the WebAssembly module. */
@@ -390,13 +226,13 @@ export const addonName = (
 
 type AddonExports = {
 	tokenize(text: string): NativeTokens;
-	extractFacts(text: string): NativeFacts;
-	FactsExtractor: new (
+	extractFacts(text: string): string;
+	ComputeRuntime: new (
 		threads?: number,
 	) => {
 		readonly threads: number;
-		extract(texts: ReadonlyArray<string>): EncodedFacts;
 		dispose(): void;
+		createSemanticWorkspace(): RawSemanticWorkspace & { dispose(): void };
 	};
 	ApexDocuments: new (
 		verify?: boolean,
@@ -409,74 +245,18 @@ type AddonExports = {
 		): DocumentChange;
 		close(name: string): boolean;
 		version(name: string): number | null;
+		generation(name: string): number | null;
 		text(name: string): string | null;
-		facts(name: string): EncodedFacts | null;
 		diagnostics(name: string): SyntaxDiagnostic[] | null;
 		enclosing(name: string, offset: number): EnclosingDeclaration[] | null;
-		positionSyntax(
-			name: string,
-			version: number,
-			offset: number,
-		): FlatPositionSyntax | null;
-		soqlPlace(
-			name: string,
-			version: number,
-			offset: number,
-		): FlatSoqlPlace | null;
 		readonly size: number;
 		readonly heapBytes: number;
+		dispose(): void;
 	};
 };
 
-/** What wasm-bindgen generates: the result owns WebAssembly memory until freed. */
-type WasmExports = {
-	tokenize(text: string): NativeTokens & { free(): void };
-	/** JSON: one string crosses the boundary instead of a call per value. */
-	extractFacts(text: string): string;
-	extractEncodedFacts(texts: ReadonlyArray<string>): {
-		readonly text: string;
-		readonly lengths: Uint32Array;
-		readonly data: Uint32Array;
-		free(): void;
-	};
-	ApexDocuments: new (
-		verify?: boolean,
-	) => {
-		open(name: string, version: number, text: string): void;
-		/** JSON in and out. */
-		change(name: string, version: number, changes: string): string;
-		close(name: string): boolean;
-		version(name: string): number | undefined;
-		text(name: string): string | undefined;
-		facts(name: string):
-			| {
-					readonly text: string;
-					readonly lengths: Uint32Array;
-					readonly data: Uint32Array;
-					free(): void;
-			  }
-			| undefined;
-		/** JSON. */
-		diagnostics(name: string): string | undefined;
-		/** JSON. */
-		enclosing(name: string, offset: number): string | undefined;
-		/** JSON. */
-		positionSyntax(
-			name: string,
-			version: number,
-			offset: number,
-		): string | undefined;
-		/** JSON. */
-		soqlPlace(
-			name: string,
-			version: number,
-			offset: number,
-		): string | undefined;
-		readonly size: number;
-		readonly heapBytes: number;
-		free(): void;
-	};
-};
+/** The raw store behind each wrapped one, for the workspace that reads it. */
+const rawDocuments = new WeakMap<ApexDocuments, RawDocuments>();
 
 /**
  * Loads one build from `artifacts`.
@@ -487,142 +267,64 @@ export function loadBackend(
 	kind: BackendKind,
 	artifacts: string = ARTIFACTS,
 ): Backend {
-	if (kind === "native") {
-		const addon = require(join(artifacts, addonName())) as AddonExports;
-		return {
-			kind,
-			tokenize: (text) => addon.tokenize(text),
-			extractFacts: (text) => addon.extractFacts(text),
-			createFactsExtractor(threads) {
-				const extractor = new addon.FactsExtractor(threads);
-				return {
-					threads: extractor.threads,
-					extract: (texts) => extractor.extract(texts),
-					dispose: () => extractor.dispose(),
-				};
-			},
-			createDocuments(verify) {
-				const documents = new addon.ApexDocuments(verify);
-				return {
-					open: (name, version, text) => documents.open(name, version, text),
-					change: (name, version, changes) =>
-						documents.change(name, version, changes),
-					close: (name) => documents.close(name),
-					version: (name) => documents.version(name) ?? undefined,
-					text: (name) => documents.text(name) ?? undefined,
-					facts: (name) => documents.facts(name) ?? undefined,
-					diagnostics: (name) => documents.diagnostics(name) ?? undefined,
-					enclosing: (name, offset) =>
-						documents.enclosing(name, offset) ?? undefined,
-					positionSyntax(name, version, offset) {
-						const flat = documents.positionSyntax(name, version, offset);
-						return flat ? toPositionSyntax(flat) : undefined;
-					},
-					soqlPlace(name, version, offset) {
-						const flat = documents.soqlPlace(name, version, offset);
-						return flat ? toSoqlPlace(flat) : undefined;
-					},
-					get size() {
-						return documents.size;
-					},
-					get heapBytes() {
-						return documents.heapBytes;
-					},
-					// The addon's store is freed when it is collected.
-					dispose: () => {},
-				};
-			},
-		};
-	}
+	return kind === "native"
+		? loadAddon(artifacts)
+		: loadWasm(artifacts, rawDocuments);
+}
 
-	const wasm = require(
-		join(artifacts, "wasm", "tatzeroko_wasm.js"),
-	) as WasmExports;
+function loadAddon(artifacts: string): Backend {
+	const addon = require(join(artifacts, addonName())) as AddonExports;
+	const extractFacts = (text: string) =>
+		JSON.parse(addon.extractFacts(text)) as NativeFacts;
 	return {
-		kind,
-		tokenize(text) {
-			const tokens = wasm.tokenize(text);
-			try {
-				// Each getter copies its array out of WebAssembly memory.
-				const { count, kind, start, end, docs } = tokens;
-				return { count, kind, start, end, docs };
-			} finally {
-				tokens.free();
-			}
-		},
-		extractFacts: (text) => JSON.parse(wasm.extractFacts(text)) as NativeFacts,
-		createFactsExtractor: () => ({
-			threads: 1,
-			extract(texts) {
-				const encoded = wasm.extractEncodedFacts(texts);
-				try {
-					// Each getter copies its value out of WebAssembly memory.
-					const { text, lengths, data } = encoded;
-					return { text, lengths, data };
-				} finally {
-					encoded.free();
-				}
-			},
-			// One WebAssembly instance, on the calling thread: nothing to stop.
-			dispose: () => {},
-		}),
-		createDocuments(verify) {
-			const documents = new wasm.ApexDocuments(verify);
+		kind: "native",
+		tokenize: (text) => addon.tokenize(text),
+		extractFacts,
+		createRuntime(threads) {
+			const runtime = new addon.ComputeRuntime(threads);
 			return {
+				kind: "native",
+				threads: runtime.threads,
+				createSemanticWorkspace(schema) {
+					const workspace = runtime.createSemanticWorkspace();
+					return wrapSemanticWorkspace(workspace, {
+						schema,
+						extractFacts,
+						rawDocuments,
+						dispose: () => workspace.dispose(),
+					});
+				},
+				dispose: () => runtime.dispose(),
+			};
+		},
+		createDocuments(verify) {
+			const documents = new addon.ApexDocuments(verify);
+			const wrapped: ApexDocuments = {
 				open: (name, version, text) => documents.open(name, version, text),
 				change: (name, version, changes) =>
-					JSON.parse(
-						documents.change(name, version, JSON.stringify(changes)),
-					) as DocumentChange,
+					documents.change(name, version, changes),
 				close: (name) => documents.close(name),
-				version: (name) => documents.version(name),
-				text: (name) => documents.text(name),
-				facts(name) {
-					const encoded = documents.facts(name);
-					if (!encoded) {
-						return undefined;
-					}
-					try {
-						// Each getter copies its value out of WebAssembly memory.
-						const { text, lengths, data } = encoded;
-						return { text, lengths, data };
-					} finally {
-						encoded.free();
-					}
-				},
-				diagnostics(name) {
-					const json = documents.diagnostics(name);
-					return json === undefined
-						? undefined
-						: (JSON.parse(json) as SyntaxDiagnostic[]);
-				},
-				enclosing(name, offset) {
-					const json = documents.enclosing(name, offset);
-					return json === undefined
-						? undefined
-						: (JSON.parse(json) as EnclosingDeclaration[]);
-				},
-				positionSyntax(name, version, offset) {
-					const json = documents.positionSyntax(name, version, offset);
-					return json === undefined
-						? undefined
-						: toPositionSyntax(JSON.parse(json) as FlatPositionSyntax);
-				},
-				soqlPlace(name, version, offset) {
-					const json = documents.soqlPlace(name, version, offset);
-					return json === undefined
-						? undefined
-						: toSoqlPlace(JSON.parse(json) as FlatSoqlPlace);
-				},
+				version: (name) => documents.version(name) ?? undefined,
+				generation: (name) => documents.generation(name) ?? undefined,
+				text: (name) => documents.text(name) ?? undefined,
+				diagnostics: (name) => documents.diagnostics(name) ?? undefined,
+				enclosing: (name, offset) =>
+					documents.enclosing(name, offset) ?? undefined,
 				get size() {
 					return documents.size;
 				},
 				get heapBytes() {
 					return documents.heapBytes;
 				},
-				// WebAssembly memory is not collected: the store must be freed.
-				dispose: () => documents.free(),
+				// Freed now rather than when JavaScript collects the store; the
+				// addon ignores a second call.
+				dispose: () => {
+					rawDocuments.delete(wrapped);
+					documents.dispose();
+				},
 			};
+			rawDocuments.set(wrapped, documents);
+			return wrapped;
 		},
 	};
 }

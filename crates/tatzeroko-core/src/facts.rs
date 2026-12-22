@@ -1,11 +1,10 @@
-//! What one Apex file declares, read from its syntax tree: the contract of
-//! `extractApexFacts` in `packages/core/src/apex/facts.ts`, before the
-//! TypeScript side interns names and adds what `@AuraEnabled` members need.
+//! What one Apex file declares, read from its syntax tree.
 //!
 //! Offsets are UTF-16 code units. Names keep their spelling; modifiers are
-//! lower case. Where the tree and core's declaration reader could disagree
-//! (malformed or unusual source), this follows core, and each rule that does
-//! so says why.
+//! lower case. Malformed or unusual source is read by rules of its own, and
+//! each says why.
+
+use serde::Serialize;
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -23,7 +22,8 @@ use crate::syntax::lexer::lex;
 use crate::syntax::tree::{NodeId, Tree, build_tree};
 
 /// Which kind of declaration a type is; triggers count as types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum TypeKind {
     /// `class`.
     Class,
@@ -36,7 +36,8 @@ pub enum TypeKind {
 }
 
 /// Which kind of declaration a member is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum MemberKind {
     /// A method.
     Method,
@@ -51,7 +52,7 @@ pub enum MemberKind {
 }
 
 impl TypeKind {
-    /// The name core's `ApexTypeKind` gives this kind.
+    /// The name hosts know this kind by.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -64,7 +65,7 @@ impl TypeKind {
 }
 
 impl MemberKind {
-    /// The name core's `ApexMemberKind` gives this kind.
+    /// The name hosts know this kind by.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -78,7 +79,7 @@ impl MemberKind {
 }
 
 /// An annotation as written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Annotation {
     /// The name after `@`.
     pub name: String,
@@ -87,22 +88,24 @@ pub struct Annotation {
 }
 
 /// A method or constructor parameter.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Param {
     /// Its name.
     pub name: String,
     /// Its type as written, whitespace and comments removed.
+    #[serde(rename = "type")]
     pub type_name: String,
 }
 
 /// A member declared directly in a type body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Member {
     /// What it is.
     pub kind: MemberKind,
     /// Its name.
     pub name: String,
     /// Its declared type; empty for constructors and enum values.
+    #[serde(rename = "type")]
     pub type_name: String,
     /// Parameters of methods and constructors.
     pub params: Vec<Param>,
@@ -113,17 +116,20 @@ pub struct Member {
     /// Offset of the name.
     pub offset: u32,
     /// Range of the block comment directly before the declaration.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub doc: Option<(u32, u32)>,
 }
 
 /// A class, interface, enum or trigger, inner types included.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Type {
     /// What it is.
     pub kind: TypeKind,
     /// Its name.
     pub name: String,
     /// The enclosing type's name, for inner types.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub outer: Option<String>,
     /// Lower case, in source order.
     pub modifiers: Vec<String>,
@@ -140,17 +146,17 @@ pub struct Type {
 }
 
 /// What one file declares and which identifiers it mentions.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Facts {
     /// Every type in source order, each outer type before its inner ones.
     pub types: Vec<Type>,
     /// Every identifier in the file, lower case and unique, in order of first
-    /// appearance: the order in which core's symbol pool assigns their ids.
+    /// appearance.
     pub identifiers: Vec<String>,
 }
 
-/// Core reads inner types to this depth and skips deeper ones whole
-/// (`MAX_CLASS_DEPTH` in `facts.ts`): Apex allows one level.
+/// Inner types are read to this depth and deeper ones are skipped whole:
+/// Apex allows one level.
 pub const MAX_CLASS_DEPTH: usize = 8;
 
 /// Extracts the facts of one file.

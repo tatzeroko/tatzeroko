@@ -2,7 +2,7 @@
 
 use super::{Kw, Parser, exprs, items};
 use crate::syntax::kinds::SyntaxKind::{
-    BLOCK, BREAK_STMT, CALL_EXPR, CATCH_CLAUSE, COLON, COMMA, CONTINUE_STMT, DML_STMT, DO_STMT,
+    AT, BLOCK, BREAK_STMT, CALL_EXPR, CATCH_CLAUSE, COLON, COMMA, CONTINUE_STMT, DML_STMT, DO_STMT,
     DOT, ELSE_CLAUSE, ELSE_IF_CLAUSE, EMPTY_STMT, EOF, EQ, EXPR_STMT, FINALLY_CLAUSE,
     FOR_EACH_STMT, FOR_STMT, IDENT, IF_STMT, L_BRACE, L_BRACK, L_PAREN, LOCAL_VAR_DECL,
     LOCAL_VAR_STMT, LT, MODIFIERS, R_BRACE, R_PAREN, RETURN_STMT, RUN_AS_STMT, SEMI, SWITCH_STMT,
@@ -135,6 +135,11 @@ fn statement_inner(p: &mut Parser) {
             return;
         }
         R_BRACE | EOF => {
+            p.error("expected statement");
+            return;
+        }
+        // The next member, after an unfinished `if (`: a `}` is missing.
+        IDENT | AT if items::starts_declaration(p) => {
             p.error("expected statement");
             return;
         }

@@ -2,8 +2,8 @@
 //!
 //! Every byte of the input belongs to exactly one token: trivia (whitespace,
 //! line and block comments) and invalid characters are tokens too. Offsets are
-//! UTF-8 byte offsets. Word, number and string rules follow core's `lexer.ts`
-//! (so token boundaries agree with the TypeScript lexer), except that
+//! UTF-8 byte offsets. Word, number and string rules are those of
+//! [`crate::lexer`], so that token boundaries agree, except that
 //! multi-character operators other than those starting with `>` are joined.
 
 use crate::syntax::kinds::SyntaxKind::{
@@ -58,8 +58,8 @@ fn utf8_len(lead: u8) -> usize {
         _ => 4,
     }
 }
-/// Width of a whitespace character at `i`, as `lexer.ts` counts whitespace:
-/// code points up to U+0020, U+00A0 and U+FEFF.
+/// Width of a whitespace character at `i`, or 0 when there is none.
+/// Whitespace is the code points up to U+0020, U+00A0 and U+FEFF.
 #[inline]
 fn whitespace_at(b: &[u8], i: usize) -> usize {
     let c = b[i];

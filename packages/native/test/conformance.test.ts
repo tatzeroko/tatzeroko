@@ -1,17 +1,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ARTIFACTS, addonName, type BackendKind, loadBackend } from "../src";
 import {
-	expectBatchesAsCore,
-	plain,
-	reference,
-	referenceFacts,
-} from "./reference";
+	ARTIFACTS,
+	addonName,
+	type BackendKind,
+	loadBackend,
+	type NativeTokens,
+} from "../src";
 
 /**
- * Both builds against core's TypeScript, which is the reference: tokens,
- * facts and batches. Run after `build:rust`; a missing build fails here
+ * Both builds against each other, and against the tokens recorded from the
+ * TypeScript lexer they replaced; the crate's own tests compare the facts
+ * recorded with them. Run after `build:rust`; a missing build fails here
  * rather than being skipped. `test:corpora` compares whole projects.
  */
 const CONFORMANCE = join(__dirname, "..", "conformance", "apex");
@@ -25,9 +26,7 @@ const ALPHABET = "ab_$09 .\n'\\/*<>=(){};é";
 
 /**
  * Damaged versions of a text: cut at regular points, and with a brace,
- * parenthesis, quote or annotation sign inserted there. Core and the parser
- * recover from damage differently (classified in decision 8), so these are
- * compared across builds and with invariants, not with core.
+ * parenthesis, quote or annotation sign inserted there.
  */
 function* damaged(text: string): Generator<string> {
 	const step = Math.max(1, Math.floor(text.length / DAMAGE_POINTS));
@@ -63,7 +62,19 @@ function* randomTexts(): Generator<string> {
 	}
 }
 
-/** The conformance inputs, without core's recordings of them. */
+/** Tokens as `record-conformance` wrote them. */
+const tokenLines = ({ count, kind, start, end, docs }: NativeTokens) => {
+	const lines: string[] = [];
+	for (let i = 0; i < count; i++) {
+		lines.push(`${kind[i]} ${start[i]} ${end[i]}`);
+	}
+	for (let i = 0; i < docs.length; i += 3) {
+		lines.push(`doc ${docs[i]} ${docs[i + 1]} ${docs[i + 2]}`);
+	}
+	return lines.map((line) => `${line}\n`).join("");
+};
+
+/** The conformance inputs, without what was recorded of them. */
 const inputs = () => {
 	const names = readdirSync(CONFORMANCE).filter(
 		(name) => !/\.(tokens|facts)$/.test(name),
@@ -93,18 +104,21 @@ const artifacts = process.env.TATZEROKO_ARTIFACTS ?? ARTIFACTS;
 
 describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 	const backend = loadBackend(kind, artifacts);
+	const other = loadBackend(kind === "native" ? "wasm" : "native", artifacts);
 
-	it("tokenizes every conformance input as core does", () => {
+	it("tokenizes every conformance input as recorded", () => {
 		for (const name of inputs()) {
 			const text = readFileSync(join(CONFORMANCE, name), "utf8");
-			expect(plain(backend.tokenize(text)), name).toEqual(reference(text));
+			expect(tokenLines(backend.tokenize(text)), name).toBe(
+				readFileSync(join(CONFORMANCE, `${name}.tokens`), "utf8"),
+			);
 		}
 	});
 
-	it("tokenizes random text as core does, lone surrogates included", () => {
+	it("tokenizes random text as the other build does, lone surrogates included", () => {
 		for (const text of randomTexts()) {
-			expect(plain(backend.tokenize(text)), JSON.stringify(text)).toEqual(
-				reference(text),
+			expect(tokenLines(backend.tokenize(text)), JSON.stringify(text)).toBe(
+				tokenLines(other.tokenize(text)),
 			);
 		}
 	});
@@ -114,15 +128,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		expect(Array.from(tokens.start)).toEqual([0, 2, 3, 5]);
 	});
 
-	it("extracts the facts core extracts from every conformance input", () => {
-		for (const name of inputs()) {
-			const text = readFileSync(join(CONFORMANCE, name), "utf8");
-			expect(backend.extractFacts(text), name).toEqual(referenceFacts(text));
-		}
-	});
-
 	it("extracts facts from damaged text as the other build does, names in place", () => {
-		const other = loadBackend(kind === "native" ? "wasm" : "native", artifacts);
 		let texts = 0;
 		for (const name of inputs()) {
 			for (const text of damaged(
@@ -143,26 +149,6 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			}
 		}
 		expect(texts).toBeGreaterThan(1000);
-	});
-
-	it("decodes a batch into core's facts, symbol ids included", () => {
-		const texts = inputs().map((name) =>
-			readFileSync(join(CONFORMANCE, name), "utf8"),
-		);
-		expectBatchesAsCore(backend, [...texts, ...texts.toReversed()], 4);
-	});
-
-	it("refuses to extract once disposed, and disposes once", () => {
-		const extractor = backend.createFactsExtractor(2);
-		expect(extractor.extract(["class A {}"]).lengths.length).toBeGreaterThan(0);
-		extractor.dispose();
-		extractor.dispose();
-		// WebAssembly runs on the calling thread and has nothing to stop.
-		if (backend.kind === "native") {
-			expect(() => extractor.extract(["class A {}"])).toThrow(
-				"the extractor is disposed",
-			);
-		}
 	});
 
 	it("gives the same facts on every call", () => {

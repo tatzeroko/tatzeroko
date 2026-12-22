@@ -12,7 +12,7 @@ export const publishTypings = ({ options, state }: WorkspaceContext): void => {
 
 	const { model, apex, lwc, sobjects, named } = state.workspace;
 	const projects = model.projects.map((project) =>
-		generateTypings({ model, index: apex, lwc, sobjects, named }, project),
+		generateTypings({ model, apex, lwc, sobjects, named }, project),
 	);
 
 	const projectsJson = JSON.stringify(projects);

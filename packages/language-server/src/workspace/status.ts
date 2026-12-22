@@ -63,36 +63,44 @@ const dependenciesOf = (
 		}),
 	);
 
-/** Counts, timings and manifest problems, for people diagnosing a problem. */
-/** The facts backend: why TypeScript took over, or the documents it keeps parsed. */
-const apexFactsStatus = ({
-	options,
+/** The Apex engine: the build it runs on, and why it does not when it failed. */
+const apexStatus = ({
+	options: { apex },
 	state,
-}: WorkspaceContext): ServiceStatus["apexFacts"] => {
-	const backend = options.apexFacts?.name ?? "typescript";
-	const requested = options.apexFacts?.requested;
-	const fallbacks = options.apexFacts?.fallbacks;
-	const chosen = {
-		backend,
-		...(requested ? { requested } : {}),
-		...(fallbacks ? { fallbacks } : {}),
-	};
-	if (state.apexFactsFailure) {
-		return { ...chosen, failure: state.apexFactsFailure };
+}: WorkspaceContext): ServiceStatus["apexEngine"] => {
+	if (!apex) {
+		return undefined;
 	}
 
-	const documents = options.apexFacts?.documents;
-	return documents && !state.isDisposed
-		? { ...chosen, openDocuments: documents.size }
-		: chosen;
+	const { name, requested, fallbacks } = apex;
+	const failure = "failure" in apex ? apex.failure : state.apexFailure;
+	return {
+		backend: name,
+		requested,
+		...(fallbacks.length > 0 ? { fallbacks } : {}),
+		...(failure !== undefined ? { failure } : {}),
+		...(state.documents && state.engine && !state.isDisposed
+			? {
+					openDocuments: state.documents.size,
+					memoryMB: toMegabytes(
+						Object.values(state.engine.memory()).reduce(
+							(sum, bytes) => sum + bytes,
+							0,
+						),
+					),
+				}
+			: {}),
+	};
 };
 
+/** Counts, timings and manifest problems, for people diagnosing a problem. */
 export const createStatus = ({
 	options,
 	state,
 }: WorkspaceContext): ServiceStatus => {
 	const { model, named } = state.workspace;
 	const memory = process.memoryUsage();
+	const apex = apexStatus({ options, state });
 
 	const moduleCount = state.typings.reduce(
 		(sum, { modules }) => sum + Object.keys(modules).length,
@@ -113,7 +121,7 @@ export const createStatus = ({
 		named: countBy(named.all(), ({ kind }) => kind),
 		modules: moduleCount,
 		...(state.lastScan ? { lastScan: state.lastScan } : {}),
-		apexFacts: apexFactsStatus({ options, state }),
+		...(apex ? { apexEngine: apex } : {}),
 		memoryMB: {
 			heap: toMegabytes(memory.heapUsed),
 			rss: toMegabytes(memory.rss),

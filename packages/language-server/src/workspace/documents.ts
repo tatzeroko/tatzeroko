@@ -27,6 +27,9 @@ export const documentChanged = (
 	text: string,
 	version?: DocumentVersion,
 ): void => {
+	if (context.state.isDisposed) {
+		return;
+	}
 	const file = normalizePath(path);
 	if (!isRelevant(context, file)) {
 		forgetOpenDocument(context, file);

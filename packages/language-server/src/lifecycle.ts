@@ -9,10 +9,10 @@ import {
 	WatchKind,
 } from "vscode-languageserver/node";
 import {
-	APEX_FACTS_BACKEND_KINDS,
-	type ApexFactsBackendKind,
-	loadApexFactsBackend,
-} from "./apex-facts-backend";
+	APEX_BACKEND_KINDS,
+	DEFAULT_APEX_BACKEND,
+	loadApexBackend,
+} from "./apex-backend";
 import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
@@ -138,6 +138,15 @@ const decorateInitialize = ({
 
 		const roots = workspaceRoots(params, options);
 		state.salesforceRoot = roots[0] && normalizePath(roots[0]);
+		const apex = loadApexBackend(
+			options.apexBackend ?? DEFAULT_APEX_BACKEND,
+			options.nativeArtifacts,
+		);
+		if ("failure" in apex) {
+			connection.console.error(
+				`[tatzeroko] Apex is not answered: the ${apex.name} build of its engine ${apex.failure}`,
+			);
+		}
 		state.service = createWorkspaceService({
 			roots,
 			onTypings: (projects) => {
@@ -147,10 +156,7 @@ const decorateInitialize = ({
 			log: (message) => connection.console.error(message),
 			onState: (indexState) =>
 				void connection.sendNotification("tatzeroko/state", indexState),
-			apexFacts: loadApexFactsBackend(
-				options.apexFactsBackend ?? "typescript",
-				options.nativeArtifacts,
-			),
+			apex,
 		});
 
 		if (options.nativeTypeScript) {
@@ -235,9 +241,9 @@ const decorateInitialized = ({ connection, state }: ServerContext) => {
 };
 
 const decorateShutdown = ({ connection, state }: ServerContext) => {
-	connection.onShutdown(() => {
+	connection.onShutdown(async () => {
 		state.overlay?.dispose();
-		state.service?.dispose();
+		await state.service?.dispose();
 		state.service = undefined;
 	});
 };
@@ -316,8 +322,8 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
 		crossProjectApex: options.crossProjectApex === true,
-		apexFactsBackend: APEX_FACTS_BACKEND_KINDS.find(
-			(kind): kind is ApexFactsBackendKind => kind === options.apexFactsBackend,
+		apexBackend: APEX_BACKEND_KINDS.find(
+			(kind) => kind === options.apexBackend,
 		),
 		...readFeatureSettings(options),
 	};

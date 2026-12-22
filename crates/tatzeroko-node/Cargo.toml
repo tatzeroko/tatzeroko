@@ -10,15 +10,25 @@ repository.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
+# Node.js defines the functions the addon calls, so a test executable cannot
+# link. packages/native tests the bindings, loaded into Node.js.
+test = false
 
 [lints]
 workspace = true
 
 [dependencies]
 tatzeroko-core = { path = "../tatzeroko-core", features = ["parallel"] }
-rayon = "1"
-napi = { version = "3", default-features = false, features = ["napi4"] }
+# 3.17 refuses a call that would change an object another call is reading.
+napi = { version = "3.17", default-features = false, features = ["napi4"] }
 napi-derive = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# Panics on a reserved name, for tests of containment and recovery; see
+# `calls::fault_point`. Never in a shipped build.
+fault-injection = []
 
 [build-dependencies]
 napi-build = "2"

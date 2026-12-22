@@ -27,6 +27,14 @@ suite("TypeScript 7", () => {
 			"TypeScriptTeam.native-preview",
 		);
 		assert.ok(native, "TypeScript 7 extension is not installed");
+		// None with TZ_EXTENSIONS=latest: that run takes what is current.
+		const pins: string[] = JSON.parse(process.env.TZ_EXTENSION_PINS ?? "[]");
+		for (const pin of pins) {
+			assert.strictEqual(
+				`${native.id}@${native.packageJSON.version}`.toLowerCase(),
+				pin.toLowerCase(),
+			);
+		}
 		document = await vscode.workspace.openTextDocument(file);
 		await vscode.window.showTextDocument(document);
 		await vscode.extensions

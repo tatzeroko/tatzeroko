@@ -1,14 +1,13 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { encodeApexFacts, type ProjectTypings } from "@tatzeroko/core";
-import type { ApexDocuments, OffsetChange } from "@tatzeroko/native";
+import type { ProjectTypings } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	createWorkspaceService,
 	type WorkspaceService,
 } from "../src/workspace";
-import type { ApexFactsBackend } from "../src/workspace/types";
+import { loadApex } from "./apex";
 
 const CLASS = `public with sharing class Ctl implements Schedulable {
 	/**
@@ -49,14 +48,15 @@ describe("WorkspaceService", () => {
 		write("app/classes/Ctl.cls", CLASS);
 		write("app/lwc/btn/btn.js", "export const a = 1;");
 		service = createWorkspaceService({
+			apex: loadApex(),
 			roots: [root],
 			onTypings: (projects) => published.push(projects),
 		});
 		await service.initialize();
 	});
 
-	afterEach(() => {
-		service.dispose();
+	afterEach(async () => {
+		await service.dispose();
 		fs.rmSync(path.dirname(root), { recursive: true, force: true });
 	});
 
@@ -178,6 +178,7 @@ describe("WorkspaceService", () => {
 		);
 		write("other/src/classes/Guess.cls", "public class Guess { Util u; }");
 		const again = createWorkspaceService({
+			apex: loadApex(),
 			roots: [root],
 			onTypings: () => {},
 		});
@@ -218,6 +219,7 @@ describe("WorkspaceService", () => {
 			'{"packageDirectories":[{"path":"src","package":"user","dependencies":[{"package":"base","versionNumber":"1.2.0.LATEST"},{"package":"absent@2.0.0-1"}]}],"packageAliases":{"absent@2.0.0-1":"04t000000000001AAA"}}',
 		);
 		const again = createWorkspaceService({
+			apex: loadApex(),
 			roots: [root],
 			onTypings: () => {},
 		});
@@ -252,6 +254,7 @@ describe("WorkspaceService", () => {
 		);
 		const states: boolean[] = [];
 		const again = createWorkspaceService({
+			apex: loadApex(),
 			roots: [root],
 			onTypings: () => {},
 			onState: ({ indexing }) => states.push(indexing),
@@ -550,6 +553,7 @@ describe("WorkspaceService", () => {
 		async () => {
 			const logs: string[] = [];
 			const logged = createWorkspaceService({
+				apex: loadApex(),
 				roots: [root],
 				onTypings: () => {},
 				log: (message) => logs.push(message),
@@ -589,6 +593,7 @@ describe("WorkspaceService", () => {
 		async () => {
 			const logs: string[] = [];
 			const logged = createWorkspaceService({
+				apex: loadApex(),
 				roots: [root],
 				onTypings: () => {},
 				log: (message) => logs.push(message),
@@ -687,6 +692,7 @@ describe("WorkspaceService and editor text changed while a scan reads", () => {
 		write("app/flows/Other.flow-meta.xml", SAVED);
 		onDeclarations = undefined;
 		service = createWorkspaceService({
+			apex: loadApex(),
 			roots: [base],
 			onTypings: () => {
 				const edit = onDeclarations;
@@ -761,6 +767,7 @@ describe("WorkspaceService and files outside its folders", () => {
 		write("workspace/force-app/classes/Foo.cls", FOO);
 		write("workspace/force-app/classes/Caller.cls", CALLER);
 		service = createWorkspaceService({
+			apex: loadApex(),
 			roots: [path.join(base, "workspace")],
 			onTypings: () => {},
 		});
@@ -795,508 +802,5 @@ describe("WorkspaceService and files outside its folders", () => {
 		await service.idle();
 		expect(ask()).toEqual(before);
 		expect(service.openText(outside)).toBeUndefined();
-	});
-});
-
-describe("WorkspaceService with an Apex facts backend", () => {
-	const CALLER = "public class Caller { void go() { Ctl.search('x'); } }";
-	let root: string;
-
-	beforeEach(() => {
-		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz facts ")));
-		const write = (file: string, text: string) => {
-			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-			fs.writeFileSync(path.join(root, file), text);
-		};
-		write("sfdx-project.json", '{"packageDirectories":[{"path":"app"}]}');
-		write("app/classes/Ctl.cls", CLASS);
-		write("app/classes/Caller.cls", CALLER);
-	});
-
-	afterEach(() => {
-		fs.rmSync(root, { recursive: true, force: true });
-	});
-
-	/** What a service answers about the workspace, and its status. */
-	const indexWith = async (apexFacts?: ApexFactsBackend) => {
-		const logged: string[] = [];
-		const published: ReadonlyArray<ProjectTypings>[] = [];
-		const service = createWorkspaceService({
-			roots: [root],
-			onTypings: (projects) => published.push(projects),
-			log: (message) => logged.push(message),
-			apexFacts,
-		});
-		await service.initialize();
-		const caller = path.join(root, "app/classes/Caller.cls");
-		const answers = {
-			definitions: service.definitions(
-				caller,
-				CALLER,
-				CALLER.indexOf("search"),
-			),
-			typings: published.at(-1),
-		};
-		const status = service.status();
-		service.dispose();
-		return { answers, status, logged };
-	};
-
-	it("answers as TypeScript does, extracting files read in batches", async () => {
-		const batches: number[] = [];
-		const typescript = await indexWith();
-		const batched = await indexWith({
-			name: "reference",
-			extract: (texts) => {
-				batches.push(texts.length);
-				return encodeApexFacts(texts);
-			},
-			dispose: () => {},
-		});
-
-		expect(batches).toEqual([2]);
-		expect(batched.answers).toEqual(typescript.answers);
-		expect(typescript.answers.definitions).toHaveLength(1);
-		expect(batched.status.apexFacts).toEqual({ backend: "reference" });
-		expect(typescript.status.apexFacts).toEqual({ backend: "typescript" });
-		expect(batched.logged).toEqual([]);
-	});
-
-	it("reports a failing backend and indexes with TypeScript from then on", async () => {
-		const typescript = await indexWith();
-		let calls = 0;
-		const failing = await indexWith({
-			name: "broken",
-			extract: () => {
-				calls++;
-				throw new Error("addon refused");
-			},
-			dispose: () => {},
-		});
-
-		expect(calls).toBe(1);
-		expect(failing.answers).toEqual(typescript.answers);
-		expect(failing.status.apexFacts).toEqual({
-			backend: "broken",
-			failure: "addon refused",
-		});
-		expect(failing.logged).toEqual([
-			"[tatzeroko] the broken Apex facts backend failed; TypeScript indexes Apex from now on: addon refused",
-		]);
-	});
-
-	it("reports the build asked for and the builds passed over, beside the one in use", async () => {
-		const typescript = await indexWith();
-		const fallbacks = [
-			{ backend: "native", reason: "missing: no build for linux-arm" },
-		];
-		const fallen = await indexWith({
-			name: "reference",
-			requested: "native",
-			fallbacks,
-			extract: encodeApexFacts,
-			dispose: () => {},
-		});
-		expect(fallen.answers).toEqual(typescript.answers);
-		expect(fallen.status.apexFacts).toEqual({
-			backend: "reference",
-			requested: "native",
-			fallbacks,
-		});
-
-		// And when the last build fails too, TypeScript's takeover with all of it.
-		const failing = await indexWith({
-			name: "wasm",
-			requested: "native",
-			fallbacks,
-			extract: () => {
-				throw new Error("cannot load: missing: no build for linux-arm");
-			},
-			dispose: () => {},
-		});
-		expect(failing.answers).toEqual(typescript.answers);
-		expect(failing.status.apexFacts).toEqual({
-			backend: "wasm",
-			requested: "native",
-			fallbacks,
-			failure: "cannot load: missing: no build for linux-arm",
-		});
-	});
-
-	it("disposes the backend with the service, and does not extract after", async () => {
-		const events: string[] = [];
-		const service = createWorkspaceService({
-			roots: [root],
-			onTypings: () => {},
-			// Disposed as the first scan starts: the scan still runs to its end.
-			onState: ({ indexing }) => {
-				if (indexing) {
-					service.dispose();
-				}
-			},
-			apexFacts: {
-				name: "reference",
-				extract: (texts) => {
-					events.push("extract");
-					return encodeApexFacts(texts);
-				},
-				dispose: () => events.push("dispose"),
-			},
-		});
-		await service.initialize();
-
-		expect(events).toEqual(["dispose"]);
-		expect(service.status().apexFacts).toEqual({ backend: "reference" });
-	});
-});
-
-/**
- * A stand-in for the Rust store of open documents, which the unit tests run
- * without: a JavaScript string's indexes are the UTF-16 offsets the store
- * takes. `declarations` decides what a change reports.
- */
-const fakeDocuments = (
-	declarations: (before: string, after: string) => boolean,
-) => {
-	const texts = new Map<string, { version: number; text: string }>();
-	const calls: string[] = [];
-	const splice = (text: string, changes: ReadonlyArray<OffsetChange>) =>
-		changes.reduce(
-			(current, { range, text: inserted }) =>
-				range
-					? current.slice(0, range[0]) + inserted + current.slice(range[1])
-					: inserted,
-			text,
-		);
-	const store: ApexDocuments = {
-		open: (name, version, text) => {
-			calls.push(`open ${version}`);
-			texts.set(name, { version, text });
-		},
-		change: (name, version, changes) => {
-			const before = texts.get(name);
-			if (!before || version <= before.version) {
-				texts.delete(name);
-				throw new Error(before ? "version 3 is not newer than 5" : "not open");
-			}
-			calls.push(`change ${version}`);
-			const text = splice(before.text, changes);
-			texts.set(name, { version, text });
-			return {
-				blockReparses: 1,
-				fullReparses: 0,
-				facts: true,
-				interface: false,
-				declarations: declarations(before.text, text),
-				mismatches: 0,
-			};
-		},
-		close: (name) => {
-			calls.push("close");
-			return texts.delete(name);
-		},
-		version: (name) => texts.get(name)?.version,
-		text: (name) => texts.get(name)?.text,
-		facts: (name) => {
-			const document = texts.get(name);
-			return document && encodeApexFacts([document.text]);
-		},
-		diagnostics: () => [],
-		enclosing: () => [],
-		// Reads nothing at any position: a test sees whether its answer is used.
-		positionSyntax: (name, version) => {
-			calls.push(`syntax ${version}`);
-			return texts.get(name)?.version === version
-				? { completion: { kind: "none" }, isInBind: false }
-				: undefined;
-		},
-		// Claims every offset is in a query but not on a name: a test sees
-		// whether this reading is used instead of core's own.
-		soqlPlace: (name, version) => {
-			calls.push(`soql ${version}`);
-			return texts.get(name)?.version === version
-				? { kind: "other" }
-				: undefined;
-		},
-		get size() {
-			return texts.size;
-		},
-		heapBytes: 0,
-		dispose: () => calls.push("dispose"),
-	};
-	return { store, calls, texts };
-};
-
-describe("WorkspaceService with a store of open Apex documents", () => {
-	const EDITED = CLASS.replace("string query", "Id[] query");
-	// `null` suits either parameter type, so the call resolves before and after the edit.
-	const CALLER = "public class Caller { void go() { Ctl.search(null); } }";
-	let root: string;
-	let file: string;
-	let published: ReadonlyArray<ProjectTypings>[];
-	let logged: string[];
-
-	beforeEach(() => {
-		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz store ")));
-		fs.mkdirSync(path.join(root, "app/classes"), { recursive: true });
-		fs.writeFileSync(
-			path.join(root, "sfdx-project.json"),
-			'{"packageDirectories":[{"path":"app"}]}',
-		);
-		file = path.join(root, "app/classes/Ctl.cls");
-		fs.writeFileSync(file, CLASS);
-		fs.writeFileSync(path.join(root, "app/classes/Caller.cls"), CALLER);
-		published = [];
-		logged = [];
-	});
-
-	afterEach(() => {
-		fs.rmSync(root, { recursive: true, force: true });
-	});
-
-	const start = async (documents: ApexDocuments, extract = encodeApexFacts) => {
-		const service = createWorkspaceService({
-			roots: [root],
-			onTypings: (projects) => published.push(projects),
-			log: (message) => logged.push(message),
-			apexFacts: { name: "store", extract, documents, dispose: () => {} },
-		});
-		await service.initialize();
-		return service;
-	};
-	const declaration = () => {
-		const project = published.at(-1)?.[0];
-		return project?.files[project.modules["@salesforce/apex/Ctl.search"]] ?? "";
-	};
-	/** Where `Ctl.search` in the calling class leads: Ctl's indexed facts. */
-	const searchFromCaller = (service: WorkspaceService) =>
-		service
-			.definitions(
-				path.join(root, "app/classes/Caller.cls"),
-				CALLER,
-				CALLER.indexOf("search"),
-			)
-			.map(({ file: target, offset }) => ({ target, offset }));
-	/** The change that turns CLASS into EDITED, as offsets. */
-	const edit = (): OffsetChange[] => {
-		const start = CLASS.indexOf("string query");
-		return [{ range: [start, start + "string".length], text: "Id[]" }];
-	};
-
-	it("applies the editor's changes to the store and indexes its facts", async () => {
-		const { store, calls, texts } = fakeDocuments(() => true);
-		const service = await start(store);
-
-		service.documentChanged(file, CLASS, { version: 1 });
-		service.documentChanged(file, EDITED, { version: 2, changes: edit() });
-		await service.idle();
-
-		expect(calls).toEqual(["open 1", "change 2"]);
-		expect([...texts.values()]).toEqual([{ version: 2, text: EDITED }]);
-		expect(declaration()).toContain("query?: string[]");
-		expect(searchFromCaller(service)).toEqual([
-			{ target: file, offset: EDITED.indexOf("search(") },
-		]);
-		service.dispose();
-		expect(calls.at(-1)).toBe("dispose");
-	});
-
-	it("republishes declarations only when the store says they changed", async () => {
-		// The store is believed: told nothing changed, the service keeps what it published.
-		const unchanged = fakeDocuments(() => false);
-		const service = await start(unchanged.store);
-		service.documentChanged(file, CLASS, { version: 1 });
-		await service.idle();
-		service.documentChanged(file, EDITED, { version: 2, changes: edit() });
-		await service.idle();
-		expect(declaration()).toContain("query?: string | null");
-
-		service.documentChanged(file, CLASS, {
-			version: 3,
-			changes: [{ text: CLASS }],
-		});
-		service.documentChanged(file, EDITED, { version: 4 });
-		await service.idle();
-		expect(declaration()).toContain("query?: string[]");
-		service.dispose();
-	});
-
-	it("opens a document again with its whole text when the store refuses a change", async () => {
-		const { store, calls, texts } = fakeDocuments(() => true);
-		const service = await start(store);
-
-		service.documentChanged(file, CLASS, { version: 5 });
-		service.documentChanged(file, EDITED, { version: 3, changes: edit() });
-
-		expect(calls).toEqual(["open 5", "open 3"]);
-		expect([...texts.values()]).toEqual([{ version: 3, text: EDITED }]);
-		expect(logged).toEqual([
-			`[tatzeroko] reopening ${file} in the Apex document store: version 3 is not newer than 5`,
-		]);
-		expect(service.status().apexFacts).toEqual({
-			backend: "store",
-			openDocuments: 1,
-		});
-		service.dispose();
-	});
-
-	it("closes a document in the store when the editor closes it or it leaves the folders", async () => {
-		const { store, calls } = fakeDocuments(() => true);
-		const service = await start(store);
-		const outside = path.join(os.tmpdir(), "elsewhere", "Ctl.cls");
-
-		service.documentChanged(file, CLASS, { version: 1 });
-		service.documentClosed(file);
-		service.documentChanged(outside, CLASS, { version: 1 });
-		await service.idle();
-
-		expect(calls).toEqual(["open 1", "close", "close"]);
-		service.dispose();
-	});
-
-	it("reads completion and signature help syntax from the store at the editor's version", async () => {
-		const { store, calls } = fakeDocuments(() => true);
-		const service = await start(store);
-		const offset = CLASS.indexOf("return null") + "return ".length;
-		const call = CALLER.indexOf("(null") + 1;
-		const caller = path.join(root, "app/classes/Caller.cls");
-		service.documentChanged(file, CLASS, { version: 2 });
-		service.documentChanged(caller, CALLER, { version: 1 });
-		await service.idle();
-		calls.length = 0;
-
-		// Core's own reading answers; the store's, which reads nothing, is used only at version 2.
-		expect(service.apexCompletion(file, CLASS, offset)?.context).toBe(
-			"apex-name",
-		);
-		expect(service.apexCompletion(file, CLASS, offset, 1)?.context).toBe(
-			"apex-name",
-		);
-		expect(service.apexCompletion(file, CLASS, offset, 2)).toBeUndefined();
-		expect(service.signatureHelp(caller, CALLER, call, 1)).toBeUndefined();
-		expect(service.signatureHelp(caller, CALLER, call)).toBeDefined();
-		expect(calls).toEqual(["syntax 1", "syntax 2", "syntax 1"]);
-		service.dispose();
-	});
-
-	it("finds the store's syntax when the request's path is not the store's key", async () => {
-		// A request's path is the editor's URI as fileURLToPath gives it —
-		// backslashes and either drive-letter case on Windows — while the
-		// store is keyed by normalizePath. Without normalizing the lookup,
-		// every Windows request falls back to core's own reading.
-		const { store, calls } = fakeDocuments(() => true);
-		const service = await start(store);
-		const offset = CLASS.indexOf("return null") + "return ".length;
-		const call = CALLER.indexOf("(null") + 1;
-		const caller = path.join(root, "app/classes/Caller.cls");
-		const asEditorPath = (value: string) => value.replaceAll("/", "\\");
-		service.documentChanged(file, CLASS, { version: 2 });
-		service.documentChanged(caller, CALLER, { version: 1 });
-		await service.idle();
-		calls.length = 0;
-
-		// The store's syntax reads nothing, so its answer is no completion;
-		// core's own reading would answer "apex-name" and a signature.
-		expect(
-			service.apexCompletion(asEditorPath(file), CLASS, offset, 2),
-		).toBeUndefined();
-		expect(
-			service.signatureHelp(asEditorPath(caller), CALLER, call, 1),
-		).toBeUndefined();
-		expect(calls).toEqual(["syntax 2", "syntax 1"]);
-		service.dispose();
-	});
-
-	it("reads syntax itself when the store fails to answer or has failed", async () => {
-		const { store } = fakeDocuments(() => true);
-		const failing: ApexDocuments = {
-			...store,
-			positionSyntax: () => {
-				throw new Error("addon refused");
-			},
-		};
-		const service = await start(failing);
-		const offset = CLASS.indexOf("return null") + "return ".length;
-		service.documentChanged(file, CLASS, { version: 2 });
-		await service.idle();
-
-		expect(service.apexCompletion(file, CLASS, offset, 2)?.context).toBe(
-			"apex-name",
-		);
-		expect(logged).toEqual([
-			`[tatzeroko] reading ${file}'s syntax from the Apex document store: addon refused`,
-		]);
-		service.dispose();
-	});
-
-	it("reads the SOQL place from the store at the asked version", async () => {
-		const { store, calls } = fakeDocuments(() => true);
-		const service = await start(store);
-		const caller = path.join(root, "app/classes/Caller.cls");
-		const offset = CALLER.indexOf("search");
-		service.documentChanged(caller, CALLER, { version: 1 });
-		await service.idle();
-		calls.length = 0;
-
-		// The store says the offset is in a query but not on a name, so no
-		// symbol is answered although `search` resolves in the text itself.
-		expect(service.definitions(caller, CALLER, offset, 1)).toEqual([]);
-		expect(calls).toEqual(["soql 1"]);
-
-		// Another revision: the store is not asked at all, and core reads
-		// the text, where `search` is the method's use.
-		expect(service.definitions(caller, CALLER, offset, 4)).not.toEqual([]);
-		expect(calls).toEqual(["soql 1"]);
-		service.dispose();
-	});
-
-	it("reads the SOQL place itself when the store fails to answer", async () => {
-		const { store } = fakeDocuments(() => true);
-		const failing: ApexDocuments = {
-			...store,
-			soqlPlace: () => {
-				throw new Error("addon refused");
-			},
-		};
-		const service = await start(failing);
-		const caller = path.join(root, "app/classes/Caller.cls");
-		const offset = CALLER.indexOf("search");
-		service.documentChanged(caller, CALLER, { version: 1 });
-		await service.idle();
-
-		expect(service.definitions(caller, CALLER, offset, 1)).not.toEqual([]);
-		expect(logged).toEqual([
-			`[tatzeroko] reading ${caller}'s SOQL place from the Apex document store: addon refused`,
-		]);
-		service.dispose();
-	});
-
-	it("indexes with TypeScript from the store's first failure on", async () => {
-		const { store, calls } = fakeDocuments(() => true);
-		const failing: ApexDocuments = {
-			...store,
-			facts: () => {
-				throw new Error("addon refused");
-			},
-		};
-		const service = await start(failing);
-
-		service.documentChanged(file, EDITED, { version: 1 });
-		service.documentChanged(file, CLASS, {
-			version: 2,
-			changes: [{ text: CLASS }],
-		});
-		await service.idle();
-
-		expect(calls).toEqual(["open 1"]);
-		expect(service.status().apexFacts).toEqual({
-			backend: "store",
-			failure: "addon refused",
-		});
-		expect(declaration()).toContain("query?: string | null");
-		expect(searchFromCaller(service)).toEqual([
-			{ target: file, offset: CLASS.indexOf("search(") },
-		]);
-		service.dispose();
 	});
 });

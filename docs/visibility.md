@@ -46,7 +46,7 @@ The server's status lists each dependency with its pin and source.
 
 Dependencies say which packages are installed together. Whether code may use
 something in them is a separate question, answered by the index (and, for Apex
-members, by `ApexIndex.memberAccess`).
+members, by the resolver's `is_accessible`).
 
 ## Rules by index
 
@@ -60,8 +60,8 @@ The five cases asked are:
 
 | Index | Own | Declared | Same namespace, unrelated | Other namespace | Several |
 |---|---|---|---|---|---|
-| Apex types: `ApexIndex.resolveType` (`index/apex-index.ts`) | `own`; a sibling package it does not declare is `undeclared` | `declared` | `undeclared`, and only `global` or `@NamespaceAccessible` types, an inner type also within its outer types' modifiers | written `ns.Name`, `global` types only (and inner types only within `global` outer types); `declared` or `undeclared` | all of the best rank (`own`, then `declared`, then `undeclared`); callers must not pick |
-| Apex members: `ApexIndex.memberAccess` | the access modifier decides | the type's rule, then the modifier | as declared | `global` members only | overloads the compiler would see; then `selectOverloads` |
+| Apex types: `Declarations::resolve` (`crates/tatzeroko-core/src/semantic_db/declarations.rs`) | `own`; a sibling package it does not declare is `undeclared` | `declared` | `undeclared`, and only `global` or `@NamespaceAccessible` types, an inner type also within its outer types' modifiers | written `ns.Name`, `global` types only (and inner types only within `global` outer types); `declared` or `undeclared` | all of the best rank (`own`, then `declared`, then `undeclared`); callers must not pick |
+| Apex members: `Resolver::is_accessible` (`semantic_db/resolver.rs`) | the access modifier decides | the type's rule, then the modifier | as declared | `global` members only | overloads the compiler would see; then those the arguments fit |
 | SObjects and fields: `SObjectIndex.object` (`metadata/sobject-index.ts`) | yes | yes, through `reaches` | no | yes, prefixed `ns__`, no dependency needed | merged into one view |
 | Child relationships: `SObjectIndex.childRelationship` | yes | **no** (see below) | no | no | none unless exactly one |
 | LWC modules: `LwcIndex.components` (`lwc/lwc-index.ts`) | `c/name`, preferred | `c/name` | no | `ns/name` from any project of that namespace, when the component's bundle is exposed; never from a project without one | the own project's; otherwise none |
@@ -69,7 +69,7 @@ The five cases asked are:
 | Apex in generated typings (`typings/generate.ts`, `typings/apex-types.ts`) | unprefixed | unprefixed, through `reaches` | no | `ns.` when class and method are `global`; no dependency needed | the own project's; otherwise none |
 
 Notes:
-- Only `ApexIndex` asks which package directory a file is in. The other indexes
+- Only the Apex engine asks which package directory a file is in. The other indexes
   work per project, and `reaches` counts a dependency declared by any package
   directory of it.
 - An LWC component of another namespace counts only when its `.js-meta.xml`

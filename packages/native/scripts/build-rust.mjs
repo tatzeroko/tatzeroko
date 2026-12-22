@@ -4,10 +4,14 @@
 // the version Cargo.lock pins.
 //
 //   node scripts/build-rust.mjs [--target <rust target>] [--addon-only]
+//                               [--fault-injection]
 //
 // Without --target the addon is built for this machine. --addon-only skips
 // WebAssembly and keeps what artifacts/ already holds, so that addons built
-// for several targets can be collected in one folder.
+// for several targets can be collected in one folder. --fault-injection
+// builds both bindings with the `fault-injection` feature into
+// fault-artifacts/ instead, for test:faults; that build panics on demand and
+// never ships.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -33,11 +37,23 @@ const { values } = parseArgs({
 	options: {
 		target: { type: "string" },
 		"addon-only": { type: "boolean", default: false },
+		"fault-injection": { type: "boolean", default: false },
 	},
 });
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const artifacts = join(root, "packages", "native", "artifacts");
+const faults = values["fault-injection"];
+const artifacts = join(
+	root,
+	"packages",
+	"native",
+	faults ? "fault-artifacts" : "artifacts",
+);
+// Its own profile, so that it never replaces the release build's output.
+const profile = faults ? "fault-injection" : "release";
+const cargoBuild = ["build", "--profile", profile, "--locked"].concat(
+	faults ? ["--features", "fault-injection"] : [],
+);
 const output = join(root, "target");
 const run = (command, args, env = process.env) =>
 	execFileSync(command, args, { cwd: root, stdio: "inherit", env });
@@ -60,19 +76,10 @@ const rustflags = [
 ]
 	.filter(Boolean)
 	.join(" ");
-run(
-	"cargo",
-	[
-		"build",
-		"--release",
-		"--locked",
-		"-p",
-		"tatzeroko-node",
-		"--target",
-		target,
-	],
-	{ ...process.env, RUSTFLAGS: rustflags },
-);
+run("cargo", [...cargoBuild, "-p", "tatzeroko-node", "--target", target], {
+	...process.env,
+	RUSTFLAGS: rustflags,
+});
 
 if (!values["addon-only"]) {
 	rmSync(artifacts, { recursive: true, force: true });
@@ -85,15 +92,13 @@ if (target.includes("-apple-")) {
 	library = "tatzeroko_node.dll";
 }
 copyFileSync(
-	join(output, target, "release", library),
+	join(output, target, profile, library),
 	join(artifacts, `tatzeroko.${name}.node`),
 );
 
 if (!values["addon-only"]) {
 	run("cargo", [
-		"build",
-		"--release",
-		"--locked",
+		...cargoBuild,
 		"-p",
 		"tatzeroko-wasm",
 		"--target",
@@ -104,6 +109,6 @@ if (!values["addon-only"]) {
 		"nodejs",
 		"--out-dir",
 		join(artifacts, "wasm"),
-		join(output, "wasm32-unknown-unknown", "release", "tatzeroko_wasm.wasm"),
+		join(output, "wasm32-unknown-unknown", profile, "tatzeroko_wasm.wasm"),
 	]);
 }

@@ -1,6 +1,5 @@
-//! Rust facts against what core's `extractApexFacts` recorded for each input
-//! in `packages/native/conformance/apex` (see `record-conformance.mjs`, whose
-//! `factsLines` writes the same format).
+//! Facts against what the TypeScript engine this one replaced recorded for
+//! each input in `packages/native/conformance/apex`.
 
 use std::fmt::Write as _;
 use std::fs;

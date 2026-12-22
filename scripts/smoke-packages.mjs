@@ -1,5 +1,6 @@
 // Packs the publishable packages, installs them the way users do, outside the
-// workspace, and checks that the installed server generates declarations and
+// workspace, and checks that the installed server, with the Apex engine it
+// carries, generates declarations and
 // that the org sync process starts.
 //
 //   node scripts/smoke-packages.mjs                      pack the workspace's packages

@@ -267,7 +267,7 @@ fn unary(p: &mut Parser) -> Option<Completed> {
 
 fn primary(p: &mut Parser) -> Option<Completed> {
     match p.current() {
-        // `.5`: the lexer reads `.` and `5`, as core's lexer does; the literal is joined here.
+        // `.5`: the lexer reads `.` and `5`; the literal is joined here.
         DOT if p.joint(0) && p.nth(1) == NUMBER => {
             let m = p.start();
             p.bump_joined(NUMBER, 2);
@@ -287,6 +287,9 @@ fn primary(p: &mut Parser) -> Option<Completed> {
                     return Some(m.complete(p, LITERAL));
                 }
                 Kw::New => return Some(new_expr(p)),
+                Kw::None => {}
+                // The next member, where an expression is still missing.
+                _ if items::starts_declaration(p) => return None,
                 _ => {}
             }
             // `List<String>.class`, `String[].class`: a type in expression position.
@@ -326,7 +329,8 @@ fn postfix(p: &mut Parser, mut lhs: Completed) -> Completed {
         lhs = match k {
             DOT | QDOT => {
                 p.bump();
-                if !p.eat(IDENT) {
+                // While `x.` is typed above a member, `public` is not its name.
+                if items::starts_declaration(p) || !p.eat(IDENT) {
                     p.error("expected member name");
                 }
                 m.complete(p, FIELD_EXPR)
@@ -432,7 +436,7 @@ fn arg_list(p: &mut Parser, field_assignments: bool) {
         if matches!(p.current(), SEMI | L_BRACE | R_BRACE | EOF) {
             break;
         }
-        if starts_statement_here(p) {
+        if starts_statement_here(p) || items::starts_declaration(p) {
             break;
         }
         let is_field_assignment = field_assignments && p.at(IDENT) && p.nth(1) == EQ;

@@ -12,6 +12,7 @@ import {
 	knownFilesBelow,
 	loadScan,
 	refreshFile,
+	removeFile,
 } from "./indexing";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
@@ -175,7 +176,7 @@ export const changeWorkspaceFolders = async (
 
 	for (const file of [...state.workspace.paths()]) {
 		if (!isBelowRoots(state.roots, file)) {
-			state.workspace.remove(file);
+			removeFile(context, file);
 		}
 	}
 	for (const file of state.openDocuments.keys()) {

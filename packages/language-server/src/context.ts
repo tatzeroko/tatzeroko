@@ -9,7 +9,7 @@ import type {
 	TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import type { ApexFactsBackendKind } from "./apex-facts-backend";
+import type { ApexBackendKind } from "./apex-backend";
 import type { ConnectedSchemas } from "./connected";
 import type { NativeOverlay } from "./native-overlay";
 import type { RoutingOptions } from "./routing";
@@ -18,9 +18,9 @@ import type { DocumentVersion, WorkspaceService } from "./workspace";
 /** Initialization options the client sends. */
 export type ServerOptions = RoutingOptions & {
 	readonly workspaceRoot?: string;
-	/** Which build extracts Apex facts of files read from disk; TypeScript when absent. */
-	readonly apexFactsBackend?: ApexFactsBackendKind;
-	/** Folder of the Rust builds `apexFactsBackend` loads, laid out as `build:rust` does. */
+	/** Which build of the Rust engine reads Apex; the default when absent. */
+	readonly apexBackend?: ApexBackendKind;
+	/** Folder of the Rust builds `apexBackend` loads, laid out as `build:rust` does. */
 	readonly nativeArtifacts?: string;
 	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
 	readonly nativeTypeScript?: string;
@@ -62,8 +62,6 @@ export type DocumentPosition = {
 	readonly file: string;
 	readonly text: string;
 	readonly offset: number;
-	/** The editor's version of the text. */
-	readonly version: number;
 };
 
 /** The file path of a `file:` URI, or undefined for any other URI. */
@@ -95,7 +93,6 @@ export const resolveDocumentPosition = (
 		file,
 		text: document.getText(),
 		offset: document.offsetAt(position),
-		version: document.version,
 	};
 };
 

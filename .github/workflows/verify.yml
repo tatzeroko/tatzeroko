@@ -32,6 +32,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/apex-engine
       - run: pnpm -r --filter "@tatzeroko/*" --if-present run build
       - run: pnpm test
       - run: node scripts/smoke-packages.mjs
@@ -47,7 +48,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/package-vsix.mjs --version 0.0.0 --no-rust --out vsix/tatzeroko-vscode.vsix
+      - uses: ./.github/actions/apex-engine
+      - run: node scripts/package-vsix.mjs --version 0.0.0 --out vsix/tatzeroko-vscode.vsix
       - uses: actions/upload-artifact@v4
         with:
           name: vsix
@@ -65,9 +67,11 @@ jobs:
           - { os: macos-latest, suite: default }
           - { os: windows-latest, suite: default }
           - { os: ubuntu-latest, suite: coexistence }
+          # TypeScript 7 at its pinned version, and at its current release, to
+          # see a new release break first.
           - { os: ubuntu-latest, suite: native }
-          # Pinned Salesforce extensions and TypeScript 7 on every system, and
-          # their current releases, to see a new release of theirs break first.
+          - { os: ubuntu-latest, suite: native, extensions: latest }
+          # Salesforce's extensions and TypeScript 7 together, likewise.
           - { os: ubuntu-latest, suite: salesforce-native }
           - { os: macos-latest, suite: salesforce-native }
           - { os: windows-latest, suite: salesforce-native }

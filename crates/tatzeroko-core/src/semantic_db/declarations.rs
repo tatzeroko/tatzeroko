@@ -1,0 +1,928 @@
+//! Questions about declared types by identity: which type a name means from a
+//! file, what a type inherits, who may use a member, and which declarations a
+//! call may reach.
+//!
+//! [`Declarations`] borrows the index for one request and keeps what it works
+//! out about inheritance until the request ends, so nothing it remembers can
+//! outlive an edit. Every answer that the files do not decide is left open:
+//! ambiguous names return every candidate, and incomplete hierarchies say so.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+
+use super::{
+    IndexedType, MemberItem, MemberKind, PackageUnit, TypeId, TypeItem, TypeKind, Visibility,
+    WorkspaceIndex, WorkspaceLayout, dependency_matches, is_inside,
+};
+
+/// A package directory: its project's index in the layout, then its own.
+pub(super) type UnitId = (usize, usize);
+
+/// The project and package directory a file belongs to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Owner {
+    pub project: Option<usize>,
+    /// Absent outside every package directory of the project.
+    pub unit: Option<UnitId>,
+}
+
+/// A member of an indexed type: its position in the type's members.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct MemberRef {
+    pub owner: TypeId,
+    pub index: usize,
+}
+
+/// Supertypes of a type, nearest first and classes before interfaces at each
+/// level.
+#[derive(Debug, Default)]
+pub(super) struct Ancestors {
+    pub types: Vec<TypeId>,
+    /// Supertypes that did not resolve to one workspace type, ambiguous ones
+    /// included, as [`platform_name`] spells them.
+    pub outside: HashSet<String>,
+}
+
+impl Ancestors {
+    /// Whether every supertype is a known workspace type.
+    pub fn is_complete(&self) -> bool {
+        self.outside.is_empty()
+    }
+}
+
+/// Whether code may use a member, as the compiler judges it. `Unknown` where
+/// the rule is not established or the files do not decide it; callers treat it
+/// as accessible, so no valid member is rejected for want of evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Access {
+    Accessible,
+    Inaccessible,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Modifier {
+    Private,
+    Protected,
+    Public,
+    Global,
+}
+
+/// The declarations a call may reach.
+#[derive(Debug, Default)]
+pub(super) struct OverrideFamily {
+    pub members: Vec<MemberRef>,
+    /// False when a platform type may declare the method too.
+    pub complete: bool,
+}
+
+/// Platform types that projects replace with test doubles. An unrelated
+/// package's double must not hide the real one. Sorted for binary search.
+const PLATFORM_NAMES: &[&str] = &[
+    "apexclass",
+    "apexpages",
+    "approval",
+    "assert",
+    "auth",
+    "blob",
+    "boolean",
+    "cache",
+    "callable",
+    "comparable",
+    "connectapi",
+    "continuation",
+    "crypto",
+    "database",
+    "date",
+    "datetime",
+    "decimal",
+    "dom",
+    "double",
+    "encodingutil",
+    "event",
+    "eventbus",
+    "exception",
+    "flow",
+    "http",
+    "httpcalloutmock",
+    "httprequest",
+    "httpresponse",
+    "id",
+    "integer",
+    "iterable",
+    "iterator",
+    "json",
+    "label",
+    "limits",
+    "list",
+    "logginglevel",
+    "long",
+    "map",
+    "matcher",
+    "math",
+    "messaging",
+    "metadata",
+    "network",
+    "object",
+    "organization",
+    "page",
+    "pagereference",
+    "pattern",
+    "process",
+    "profile",
+    "queryexception",
+    "queueable",
+    "queueablecontext",
+    "quiddity",
+    "reports",
+    "request",
+    "restcontext",
+    "schedulable",
+    "schema",
+    "search",
+    "security",
+    "set",
+    "site",
+    "sobject",
+    "sobjecttype",
+    "string",
+    "system",
+    "test",
+    "time",
+    "timezone",
+    "trigger",
+    "triggeroperation",
+    "type",
+    "url",
+    "user",
+    "userinfo",
+    "uuid",
+    "version",
+];
+
+impl WorkspaceIndex {
+    /// The innermost project and package directory holding a normalized path.
+    pub(super) fn owner_of(&self, file: &str) -> Owner {
+        let deepest = |roots: &mut dyn Iterator<Item = (usize, &str)>| {
+            roots
+                .filter(|(_, root)| is_inside(file, root))
+                .max_by_key(|(_, root)| root.len())
+                .map(|(index, _)| index)
+        };
+        let project = deepest(
+            &mut self
+                .layout
+                .projects
+                .iter()
+                .enumerate()
+                .map(|(index, project)| (index, project.root.as_str())),
+        );
+        let unit = project.and_then(|project| {
+            deepest(
+                &mut self.layout.projects[project]
+                    .units
+                    .iter()
+                    .enumerate()
+                    .map(|(index, unit)| (index, unit.root.as_str())),
+            )
+            .map(|unit| (project, unit))
+        });
+        Owner { project, unit }
+    }
+
+    fn unit(&self, id: UnitId) -> &PackageUnit {
+        &self.layout.projects[id.0].units[id.1]
+    }
+
+    /// A project's namespace; empty for none and outside every project.
+    fn namespace(&self, project: Option<usize>) -> &str {
+        project.map_or("", |project| {
+            self.layout.projects[project].namespace.as_str()
+        })
+    }
+}
+
+/// Every pair of units where the first reaches the second along declared
+/// dependencies: direct ones, or transitively where the unit asks for it.
+pub(super) fn reaching_units(layout: &WorkspaceLayout) -> HashSet<(UnitId, UnitId)> {
+    let units: Vec<(UnitId, &PackageUnit)> = layout
+        .projects
+        .iter()
+        .enumerate()
+        .flat_map(|(project, spec)| {
+            spec.units
+                .iter()
+                .enumerate()
+                .map(move |(unit, package)| ((project, unit), package))
+        })
+        .collect();
+    let mut reaches = HashSet::new();
+    for &(from, source) in &units {
+        let mut pending: VecDeque<_> = source.dependencies.iter().collect();
+        while let Some(dependency) = pending.pop_front() {
+            for &(to, candidate) in &units {
+                if to != from
+                    && dependency_matches(dependency, candidate)
+                    && reaches.insert((from, to))
+                    && source.transitive_dependencies
+                {
+                    pending.extend(&candidate.dependencies);
+                }
+            }
+        }
+    }
+    reaches
+}
+
+/// Answers about declarations for one request.
+pub(super) struct Declarations<'a> {
+    pub index: &'a WorkspaceIndex,
+    ancestors: RefCell<HashMap<TypeId, Rc<Ancestors>>>,
+    /// Types each supertype is directly extended or implemented by, in key
+    /// order.
+    children: OnceCell<HashMap<TypeId, Vec<TypeId>>>,
+}
+
+impl<'a> Declarations<'a> {
+    pub fn new(index: &'a WorkspaceIndex) -> Self {
+        Self {
+            index,
+            ancestors: RefCell::default(),
+            children: OnceCell::new(),
+        }
+    }
+
+    /// The record of a type this request got from the index, which holds it
+    /// for as long as the request borrows the index.
+    fn record(&self, id: TypeId) -> &'a IndexedType {
+        self.index
+            .record(id)
+            .expect("a resolved type stays indexed while the index is borrowed")
+    }
+
+    pub fn item(&self, id: TypeId) -> &'a TypeItem {
+        &self.record(id).item
+    }
+
+    pub fn file(&self, id: TypeId) -> &'a str {
+        &self.record(id).file
+    }
+
+    pub fn member(&self, member: MemberRef) -> &'a MemberItem {
+        &self.item(member.owner).members[member.index]
+    }
+
+    pub fn members(&self, owner: TypeId) -> impl Iterator<Item = MemberRef> + use<'a> {
+        (0..self.item(owner).members.len()).map(move |index| MemberRef { owner, index })
+    }
+
+    /// Offset of a type's name.
+    pub fn type_offset(&self, id: TypeId) -> u32 {
+        let item = self.item(id);
+        self.index.files[self.file(id)].positions.types[&item.key]
+    }
+
+    /// End of a type's declaration.
+    pub fn type_end(&self, id: TypeId) -> u32 {
+        let item = self.item(id);
+        self.index.files[self.file(id)].positions.type_ends[&item.key]
+    }
+
+    /// Offset of a member's name.
+    pub fn member_offset(&self, member: MemberRef) -> u32 {
+        self.index.files[self.file(member.owner)].positions.members[&self.member(member).key]
+    }
+
+    /// Types declared in a normalized path, inner types included.
+    pub fn types_in(&self, file: &str) -> &'a [TypeId] {
+        self.index
+            .files
+            .get(file)
+            .map_or(&[], |state| state.types.as_slice())
+    }
+
+    /// The name of the type that encloses a type, as written.
+    pub fn outer_name(&self, id: TypeId) -> Option<&'a str> {
+        self.enclosing(id)
+            .map(|outer| self.item(outer).name.as_str())
+    }
+
+    /// The type directly around an inner type.
+    pub fn enclosing(&self, id: TypeId) -> Option<TypeId> {
+        let key = &self.item(id).key;
+        let (_, outer) = key.qualified_name.split_last()?;
+        self.types_in(&key.file)
+            .iter()
+            .copied()
+            .find(|&candidate| self.item(candidate).key.qualified_name == outer)
+    }
+
+    /// Resolves `Name`, `Outer.Inner`, `ns.Name` or `ns.Outer.Inner` as seen
+    /// from a file, to the best-ranked candidates only: more than one means the
+    /// reference is ambiguous, and callers must not pick silently.
+    ///
+    /// Type arguments and a trailing `[]` are ignored. A simple name first
+    /// means an inner type of the referring file. Of the other declarations the
+    /// file may see, its own beat declared dependencies', which beat undeclared
+    /// ones. Candidates come in key order.
+    pub fn resolve(&self, reference: &str, from_file: &str) -> Vec<(TypeId, Visibility)> {
+        let name = reference.split('<').next().unwrap_or_default();
+        let name = name.strip_suffix("[]").unwrap_or(name);
+        let parts: Vec<String> = name
+            .split('.')
+            .map(|part| part.trim().to_ascii_lowercase())
+            .collect();
+        if let [simple] = parts.as_slice()
+            && let Some(inner) = self.types_in(from_file).iter().copied().find(|&id| {
+                let path = &self.item(id).key.qualified_name;
+                path.len() > 1 && path.last() == Some(simple)
+            })
+        {
+            return vec![(inner, Visibility::Own)];
+        }
+
+        let from = self.index.owner_of(from_file);
+        let wanted = parts.last().and_then(|name| self.index.names.lookup(name));
+        let declared = wanted.and_then(|name| self.index.by_name.get(&name));
+        let mut candidates: Vec<(TypeId, Visibility)> = Vec::new();
+        for &id in declared.into_iter().flatten() {
+            if !self.is_named(id, &parts, self.index.namespace(from.project)) {
+                continue;
+            }
+            let Some(visibility) = self.visibility(from, id) else {
+                continue;
+            };
+            // A class named like a platform type shadows it only where it is
+            // surely deployed: not from undeclared packages, nor into code
+            // outside package directories, which is deployed on its own.
+            let is_unsure = visibility == Visibility::Undeclared
+                || (from.unit.is_none() && self.record(id).owner.unit.is_some());
+            if is_unsure && PLATFORM_NAMES.binary_search(&parts[0].as_str()).is_ok() {
+                continue;
+            }
+            candidates.push((id, visibility));
+        }
+        if let Some(best) = candidates.iter().map(|&(_, visibility)| visibility).min() {
+            candidates.retain(|&(_, visibility)| visibility == best);
+        }
+        candidates
+    }
+
+    /// The one type a reference means, or `None` when there is none or several.
+    pub fn resolve_one(&self, reference: &str, from_file: &str) -> Option<TypeId> {
+        match self.resolve(reference, from_file).as_slice() {
+            &[(id, _)] => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether lower-case reference parts name a type: `Outer.Inner` exactly,
+    /// or prefixed with the type's namespace. Triggers are never types.
+    fn is_named(&self, id: TypeId, parts: &[String], from_namespace: &str) -> bool {
+        let record = self.record(id);
+        if record.item.kind == TypeKind::Trigger {
+            return false;
+        }
+        let path = record.item.key.qualified_name.as_slice();
+        let namespace = self.index.namespace(record.owner.unit.map(|unit| unit.0));
+        if !namespace.is_empty()
+            && let Some((first, rest)) = parts.split_first()
+            && first.eq_ignore_ascii_case(namespace)
+            && rest == path
+        {
+            return true;
+        }
+        // Unqualified names never cross into a foreign namespace.
+        parts == path && (namespace.is_empty() || namespace.eq_ignore_ascii_case(from_namespace))
+    }
+
+    /// How code owned by `from` sees a type, or `None` when it cannot.
+    ///
+    /// An inner type is never more visible than the types that enclose it, and
+    /// managed code exposes only what is `global`, or `@NamespaceAccessible`
+    /// within its namespace.
+    pub fn visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
+        let owner = self.record(id).owner;
+        let Some(from_unit) = from.unit else {
+            // Code outside package directories belongs to its project as a
+            // whole, as unpackaged source does.
+            if owner.project == from.project {
+                return Some(Visibility::Own);
+            }
+            return match owner.unit {
+                None => Some(Visibility::Undeclared),
+                Some(unit) => self
+                    .is_exposed(from, id, unit)
+                    .then_some(Visibility::Undeclared),
+            };
+        };
+        let Some(unit) = owner.unit else {
+            return Some(Visibility::Undeclared);
+        };
+        let from_package = &self.index.unit(from_unit).package_name;
+        if from_unit == unit || (from_unit.0 == unit.0 && from_package.is_none()) {
+            return Some(Visibility::Own);
+        }
+        // A package never contains or depends on unpackaged source.
+        if from_package.is_some() && self.index.unit(unit).package_name.is_none() {
+            return None;
+        }
+        if !self.is_exposed(from, id, unit) {
+            return None;
+        }
+        Some(if self.index.reaches.contains(&(from_unit, unit)) {
+            Visibility::Declared
+        } else {
+            Visibility::Undeclared
+        })
+    }
+
+    /// Whether a type of another package is exposed to code owned by `from`.
+    fn is_exposed(&self, from: Owner, id: TypeId, unit: UnitId) -> bool {
+        let namespace = self.index.namespace(Some(unit.0));
+        if namespace.is_empty() {
+            return true;
+        }
+        let chain: Vec<&TypeItem> = std::iter::successors(Some(id), |&inner| self.enclosing(inner))
+            .map(|id| self.item(id))
+            .collect();
+        chain.iter().all(|item| has(&item.modifiers, "global"))
+            || (namespace.eq_ignore_ascii_case(self.index.namespace(from.project))
+                && chain
+                    .iter()
+                    .all(|item| has_annotation(&item.annotations, "namespaceaccessible")))
+    }
+
+    /// Supertypes breadth first, one inheritance level at a time, each resolved
+    /// from the file that declares it. A supertype that is not exactly one
+    /// workspace type ends its branch and is recorded as outside.
+    pub fn ancestors(&self, owner: TypeId) -> Rc<Ancestors> {
+        if let Some(known) = self.ancestors.borrow().get(&owner) {
+            return Rc::clone(known);
+        }
+        let mut seen = HashSet::from([owner]);
+        let mut found = Ancestors::default();
+        let mut level = vec![owner];
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for current in level {
+                for super_type in &self.item(current).super_types {
+                    match self.resolve_one(&super_type.written, self.file(current)) {
+                        Some(id) => {
+                            if seen.insert(id) {
+                                next.push(id);
+                            }
+                        }
+                        None => {
+                            found.outside.insert(platform_name(&super_type.written));
+                        }
+                    }
+                }
+            }
+            // Stable, so declaration order holds within classes and interfaces.
+            next.sort_by_key(|&id| self.item(id).kind == TypeKind::Interface);
+            found.types.extend(&next);
+            level = next;
+        }
+        let found = Rc::new(found);
+        self.ancestors.borrow_mut().insert(owner, Rc::clone(&found));
+        found
+    }
+
+    /// A type, then its supertypes.
+    fn lineage(&self, owner: TypeId) -> Vec<TypeId> {
+        let mut types = vec![owner];
+        types.extend(&self.ancestors(owner).types);
+        types
+    }
+
+    fn children(&self) -> &HashMap<TypeId, Vec<TypeId>> {
+        self.children.get_or_init(|| {
+            let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
+            for &id in self.index.type_ids.values() {
+                let record = self.record(id);
+                for super_type in &record.item.super_types {
+                    if let Some(parent) = self.resolve_one(&super_type.written, &record.file) {
+                        children.entry(parent).or_default().push(id);
+                    }
+                }
+            }
+            children
+        })
+    }
+
+    /// Every workspace type that extends or implements a type, at any depth.
+    pub fn descendants(&self, owner: TypeId) -> Vec<TypeId> {
+        let mut seen = HashSet::from([owner]);
+        let mut found = Vec::new();
+        let mut pending = vec![owner];
+        while let Some(current) = pending.pop() {
+            for &child in self.children().get(&current).into_iter().flatten() {
+                if seen.insert(child) {
+                    found.push(child);
+                    pending.push(child);
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether `subtype` is `supertype` or inherits from it; `None` when an
+    /// unresolved supertype might still lead there.
+    pub fn is_subtype(&self, subtype: TypeId, supertype: TypeId) -> Option<bool> {
+        if subtype == supertype {
+            return Some(true);
+        }
+        let ancestors = self.ancestors(subtype);
+        if ancestors.types.contains(&supertype) {
+            return Some(true);
+        }
+        ancestors.is_complete().then_some(false)
+    }
+
+    /// Members of a name on a type and its known supertypes. Of members with
+    /// one signature only the nearest is returned, so all overloads are.
+    pub fn resolve_member(&self, owner: TypeId, name: &str) -> Vec<MemberRef> {
+        self.nearest_members(owner, |member| member.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Every member of a type and its known supertypes, the nearest of each
+    /// signature.
+    pub fn members_of(&self, owner: TypeId) -> Vec<MemberRef> {
+        self.nearest_members(owner, |_| true)
+    }
+
+    fn nearest_members(
+        &self,
+        owner: TypeId,
+        is_wanted: impl Fn(&MemberItem) -> bool,
+    ) -> Vec<MemberRef> {
+        let mut signatures = HashSet::new();
+        let mut found = Vec::new();
+        for current in self.lineage(owner) {
+            for member in self.members(current) {
+                if is_wanted(self.member(member)) && signatures.insert(self.signature(member)) {
+                    found.push(member);
+                }
+            }
+        }
+        found
+    }
+
+    /// Lower-case name, plus canonical parameter types for methods and
+    /// constructors, so equal signatures compare equal across files.
+    pub fn signature(&self, member: MemberRef) -> String {
+        let item = self.member(member);
+        let name = item.name.to_ascii_lowercase();
+        if !matches!(item.key.kind, MemberKind::Method | MemberKind::Constructor) {
+            return name;
+        }
+        let file = self.file(member.owner);
+        let types: Vec<_> = item
+            .params
+            .iter()
+            .map(|(_, ty)| self.canonical_type(&ty.written, file))
+            .collect();
+        format!("{name}({})", types.join(","))
+    }
+
+    /// One spelling per type, in lower case: `List<X>` for `X[]`, a workspace
+    /// type as its unit and path, any other without `System.` or `Schema.`.
+    pub fn canonical_type(&self, written: &str, file: &str) -> String {
+        let lists = arrays_as_lists(written);
+        let mut canonical = String::with_capacity(lists.len());
+        let mut rest = lists.as_str();
+        while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+            let name = &rest[start..];
+            let end = name
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                .unwrap_or(name.len());
+            canonical.push_str(&rest[..start]);
+            let name = &name[..end];
+            if let Some(id) = self.resolve_one(name, file) {
+                let record = self.record(id);
+                let unit = record.owner.unit.map(|unit| &self.index.unit(unit).root);
+                canonical.push_str(unit.map_or("", String::as_str));
+                canonical.push(':');
+                canonical.push_str(&record.item.key.qualified_name.join("."));
+            } else {
+                canonical.push_str(strip_namespace(name, &["system.", "schema."]));
+            }
+            rest = &rest[start + end..];
+        }
+        canonical.push_str(rest);
+        canonical.make_ascii_lowercase();
+        canonical
+    }
+
+    /// Declarations a call to this member may reach, itself included: what it
+    /// overrides or implements, and what overrides or implements any of those.
+    ///
+    /// Only instance methods and properties that are not private take part;
+    /// anything else is its own family.
+    pub fn override_family(&self, member: MemberRef) -> OverrideFamily {
+        if !is_overridable(self.member(member)) {
+            return OverrideFamily {
+                members: vec![member],
+                complete: true,
+            };
+        }
+        let wanted = self.signature(member);
+        let declares = |owner: TypeId| {
+            self.members(owner)
+                .filter(|&candidate| {
+                    is_overridable(self.member(candidate)) && self.signature(candidate) == wanted
+                })
+                .collect::<Vec<_>>()
+        };
+        let declaring_ancestors = |owner: TypeId| {
+            let ancestors = self.ancestors(owner);
+            ancestors
+                .types
+                .iter()
+                .copied()
+                .filter(|&ancestor| !declares(ancestor).is_empty())
+                .collect::<Vec<_>>()
+        };
+
+        let mut family = OverrideFamily {
+            members: Vec::new(),
+            complete: true,
+        };
+        let mut visited = HashSet::new();
+        let mut pending = vec![member.owner];
+        while let Some(current) = pending.pop() {
+            if !visited.insert(current) {
+                continue;
+            }
+            let own_members = declares(current);
+            pending.extend(declaring_ancestors(current));
+            if own_members.is_empty() {
+                continue;
+            }
+            family.members.extend(own_members);
+            // An unresolved supertype may declare it too.
+            family.complete &= self.ancestors(current).is_complete();
+            for below in self.descendants(current) {
+                pending.push(below);
+                // A class may inherit the method for an interface it implements.
+                pending.extend(declaring_ancestors(below));
+            }
+        }
+        family
+    }
+
+    /// Whether code in `from_file`, inside `from` (its enclosing types,
+    /// innermost first; empty outside any type), may use a member.
+    ///
+    /// Within the top-level type that declares it, everything is accessible.
+    /// `private`, the default, is accessible nowhere else and `protected` only
+    /// in subclasses, except to test classes when `@TestVisible`. Across a
+    /// managed package's boundary only `global` members are, or
+    /// `@NamespaceAccessible` ones within the namespace.
+    pub fn access(&self, from_file: &str, from: &[TypeId], member: MemberRef) -> Access {
+        let item = self.member(member);
+        let owner = self.record(member.owner);
+        let modifier = modifier_of(owner.item.kind, item);
+        if modifier == Some(Modifier::Global) {
+            return Access::Accessible;
+        }
+        let outermost = from.last().map(|&id| self.record(id));
+        if outermost.is_some_and(|outermost| {
+            outermost.file == owner.file
+                && outermost.item.key.qualified_name.first()
+                    == owner.item.key.qualified_name.first()
+        }) {
+            return Access::Accessible;
+        }
+        let Some(modifier) = modifier else {
+            return Access::Unknown;
+        };
+
+        let from_owner = self.index.owner_of(from_file);
+        let namespace = self.index.namespace(owner.owner.unit.map(|unit| unit.0));
+        let crosses_package = !namespace.is_empty()
+            && self.visibility(from_owner, member.owner) != Some(Visibility::Own);
+        if modifier == Modifier::Public {
+            let is_shared = namespace
+                .eq_ignore_ascii_case(self.index.namespace(from_owner.project))
+                && has_annotation(&item.annotations, "namespaceaccessible");
+            return if !crosses_package || is_shared {
+                Access::Accessible
+            } else {
+                Access::Inaccessible
+            };
+        }
+        let is_test_visible = has_annotation(&item.annotations, "testvisible")
+            && outermost
+                .is_some_and(|outermost| has_annotation(&outermost.item.annotations, "istest"));
+        if is_test_visible {
+            return if crosses_package {
+                Access::Unknown
+            } else {
+                Access::Accessible
+            };
+        }
+        if modifier == Modifier::Private {
+            return Access::Inaccessible;
+        }
+        match self.is_subclass(from, member.owner) {
+            Some(false) => Access::Inaccessible,
+            Some(true) if !crosses_package => Access::Accessible,
+            _ => Access::Unknown,
+        }
+    }
+
+    /// Whether any of the types extends `owner`; `None` when no known supertype
+    /// does but one did not resolve.
+    fn is_subclass(&self, types: &[TypeId], owner: TypeId) -> Option<bool> {
+        let mut is_complete = true;
+        for &id in types {
+            let ancestors = self.ancestors(id);
+            if ancestors.types.contains(&owner) {
+                return Some(true);
+            }
+            is_complete &= ancestors.is_complete();
+        }
+        is_complete.then_some(false)
+    }
+
+    /// Types code in a file can name, each spelled as it would: its own inner
+    /// types and its namespace's top-level types by name, others' as
+    /// `ns.Name`. Ambiguous types and those of projects the file does not
+    /// depend on are left out. Inner types come first, in declaration order,
+    /// then the others in key order.
+    pub fn types_named_from(&self, from_file: &str) -> Vec<(String, TypeId)> {
+        let from = self.index.owner_of(from_file);
+        let own_namespace = self.index.namespace(from.project);
+        let mut named: Vec<(String, TypeId)> = self
+            .types_in(from_file)
+            .iter()
+            .filter(|&&id| self.item(id).key.qualified_name.len() > 1)
+            .map(|&id| (self.item(id).name.clone(), id))
+            .collect();
+        for &candidate in self.index.type_ids.values() {
+            let record = self.record(candidate);
+            if record.item.key.qualified_name.len() > 1 {
+                continue;
+            }
+            let namespace = self.index.namespace(record.owner.unit.map(|unit| unit.0));
+            let label = if namespace.is_empty() || namespace.eq_ignore_ascii_case(own_namespace) {
+                record.item.name.clone()
+            } else {
+                format!("{namespace}.{}", record.item.name)
+            };
+            if let [(id, visibility)] = self.resolve(&label, from_file).as_slice()
+                && *id == candidate
+                && *visibility != Visibility::Undeclared
+            {
+                named.push((label, *id));
+            }
+        }
+        named
+    }
+
+    /// Files mentioning an identifier, in path order.
+    pub fn files_mentioning(&self, identifier: &str) -> Vec<&'a str> {
+        let Some(name) = self.index.names.lookup(identifier) else {
+            return Vec::new();
+        };
+        let mut files: Vec<&str> = self
+            .index
+            .files
+            .iter()
+            .filter(|(_, state)| state.mentions.binary_search(&name).is_ok())
+            .map(|(file, _)| file.as_str())
+            .collect();
+        files.sort_unstable();
+        files
+    }
+}
+
+/// A platform type without qualifier, type arguments or letter case.
+pub(super) fn platform_name(written: &str) -> String {
+    let name = written.split('<').next().unwrap_or_default();
+    strip_namespace(name, &["system.", "database.", "schema."])
+        .trim()
+        .to_ascii_lowercase()
+}
+
+pub(super) fn strip_namespace<'n>(name: &'n str, namespaces: &[&str]) -> &'n str {
+    namespaces
+        .iter()
+        .find_map(|namespace| {
+            let head = name.get(..namespace.len())?;
+            head.eq_ignore_ascii_case(namespace)
+                .then(|| &name[namespace.len()..])
+        })
+        .unwrap_or(name)
+}
+
+/// A type without whitespace and with every `X[]` written `List<X>`, so
+/// `X[][]` is `List<List<X>>`.
+fn arrays_as_lists(written: &str) -> String {
+    let mut lists: String = written.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut from = 0;
+    while let Some(brackets) = lists[from..].find("[]").map(|found| from + found) {
+        if let Some(start) = element_start(&lists[..brackets]) {
+            let element = &lists[start..brackets];
+            let list = format!("List<{element}>");
+            lists.replace_range(start..brackets + 2, &list);
+            from = start;
+        } else {
+            from = brackets + 2;
+        }
+    }
+    lists
+}
+
+/// Where the type that ends a text starts: a dotted name with balanced type
+/// arguments, or `None` when the text ends in something else.
+fn element_start(text: &str) -> Option<usize> {
+    let mut name_end = text.len();
+    if text.ends_with('>') {
+        let mut depth = 0i32;
+        name_end = text
+            .char_indices()
+            .rev()
+            .find(|&(_, c)| {
+                depth += match c {
+                    '>' => 1,
+                    '<' => -1,
+                    _ => 0,
+                };
+                depth == 0
+            })?
+            .0;
+    }
+    let start = text[..name_end]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+        .map_or(0, |before| {
+            before + text[before..].chars().next().map_or(1, char::len_utf8)
+        });
+    (start < name_end).then_some(start)
+}
+
+/// Whether modifiers, which are lower case, include one.
+pub(super) fn has(modifiers: &[String], wanted: &str) -> bool {
+    modifiers.iter().any(|modifier| modifier == wanted)
+}
+
+pub(super) fn has_annotation(annotations: &[(String, String)], wanted: &str) -> bool {
+    annotations
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(wanted))
+}
+
+/// A member's access, or `None` where its default is not established. Enum
+/// values share their enum's, which type resolution has judged.
+fn modifier_of(owner: TypeKind, member: &MemberItem) -> Option<Modifier> {
+    let modifiers = &member.modifiers;
+    if member.key.kind == MemberKind::EnumValue
+        || has(modifiers, "global")
+        || has(modifiers, "webservice")
+    {
+        return Some(Modifier::Global);
+    }
+    for (name, modifier) in [
+        ("public", Modifier::Public),
+        ("protected", Modifier::Protected),
+        ("private", Modifier::Private),
+    ] {
+        if has(modifiers, name) {
+            return Some(modifier);
+        }
+    }
+    let may_dispatch = ["override", "virtual", "abstract"]
+        .iter()
+        .any(|modifier| has(modifiers, modifier));
+    (owner != TypeKind::Interface && !may_dispatch).then_some(Modifier::Private)
+}
+
+/// Instance methods and properties that are not private.
+pub(super) fn is_overridable(member: &MemberItem) -> bool {
+    matches!(member.key.kind, MemberKind::Method | MemberKind::Property)
+        && !has(&member.modifiers, "static")
+        && !has(&member.modifiers, "private")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PLATFORM_NAMES, arrays_as_lists};
+
+    #[test]
+    fn platform_names_are_sorted_for_binary_search() {
+        assert!(PLATFORM_NAMES.is_sorted());
+    }
+
+    #[test]
+    fn arrays_are_written_as_lists() {
+        assert_eq!(arrays_as_lists("X [] []"), "List<List<X>>");
+        assert_eq!(
+            arrays_as_lists("Map<Id, a.B[]>[]"),
+            "List<Map<Id,List<a.B>>>"
+        );
+        assert_eq!(arrays_as_lists("[]"), "[]");
+    }
+}

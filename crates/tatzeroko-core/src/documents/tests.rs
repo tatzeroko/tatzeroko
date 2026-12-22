@@ -173,24 +173,3 @@ fn counts_declaration_lines_at_newlines_only_as_core_does() {
     let changed = change(&mut documents, 2, &[edit(at(1, 16), at(1, 16), "\r")]);
     assert!(changed.facts && !changed.declarations);
 }
-
-#[test]
-fn soql_place_counts_in_utf16_and_only_answers_for_the_open_version() {
-    let text = "// ünïcödé 😀\nclass C { void m() { r = [SELECT Id FROM Account]; } }";
-    let documents = opened(text);
-    // The object's offset in UTF-16 code units, past the astral char.
-    let cursor = u32::try_from(
-        text[..text.find("Account").expect("the object")]
-            .encode_utf16()
-            .count(),
-    )
-    .expect("a short text");
-    assert!(matches!(
-        documents.soql_place(FILE, 1, cursor),
-        Some(crate::positions::soql::SoqlPlace::Object { .. })
-    ));
-    // Another version's document, and an offset past the end, answer nothing.
-    assert!(documents.soql_place(FILE, 2, cursor).is_none());
-    let end = u32::try_from(text.encode_utf16().count()).expect("a short text");
-    assert!(documents.soql_place(FILE, 1, end + 1).is_none());
-}

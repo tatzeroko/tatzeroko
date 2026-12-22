@@ -4,7 +4,7 @@ import esbuild from "esbuild";
 /**
  * The Rust builds of packages/native, when `build:rust` made them, copied to
  * where the extension passes the language server to load them from. Without
- * them the experimental Apex facts backends report that they cannot load.
+ * them nothing about Apex is answered, and the status says so.
  */
 const copyNativeArtifacts = () => {
 	rmSync("artifacts", { recursive: true, force: true });

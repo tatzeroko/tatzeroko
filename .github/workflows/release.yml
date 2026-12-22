@@ -142,6 +142,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The language server's package carries the WebAssembly build.
+      - uses: ./.github/actions/apex-engine
       - run: pnpm build
       - name: Pack
         run: |

@@ -1,12 +1,30 @@
-// Accuracy on pinned public projects, with limits that may only be tightened.
-// Needs nothing but git and npm.
-// node scripts/accuracy.mjs <folder for clones>
+// How accurately Apex names resolve on pinned public projects, with limits
+// that may only be tightened: member accesses resolved, bare names resolved,
+// and accesses that contradict valid code. The limits were set by the
+// TypeScript engine; the Rust one is held to them.
+//
+//   node scripts/accuracy.mjs <folder for clones>
+//
+// Scans each project as the language server does, then has the crate's
+// `accuracy` test count. Needs git, cargo, and core and native built.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-const core = createRequire(import.meta.url)("../packages/core/dist/index.js");
+const require = createRequire(import.meta.url);
+const core = require("../packages/core/dist/index.js");
+const native = require("../packages/native/dist/index.js");
+const repositoryRoot = path.resolve(import.meta.dirname, "..");
+const runtime = native.loadBackend("wasm").createRuntime();
 const CORPORA = [
 	{
 		name: "NPSP",
@@ -47,11 +65,86 @@ const CORPORA = [
 		bareNames: 1828,
 	},
 ];
-const BUILT_IN =
-	/^(tostring|equals|hashcode|clone|name|ordinal|values|valueof|getmessage|class|this|adderror|gettypename|getstacktracestring|getcause|getlinenumber|setmessage|initcause)$/i;
 const folder = path.resolve(process.argv[2] ?? ".corpora");
 mkdirSync(folder, { recursive: true });
+const scratch = mkdtempSync(path.join(tmpdir(), "tatzeroko-accuracy-"));
 let failed = false;
+
+/** What a project's files see of its objects, as the engine would ask. */
+function objectView(schema, file) {
+	const objects = {};
+	const childRelationships = {};
+	for (const name of schema.objectNames(file)) {
+		const object = schema.object(name, file);
+		if (object) {
+			objects[name.toLowerCase()] = object;
+		}
+		for (const relationship of schema.childRelationshipNames(name, file)) {
+			const child = schema.childRelationship(name, relationship, file);
+			if (child !== undefined) {
+				childRelationships[`${name}.${relationship}`.toLowerCase()] = child;
+			}
+		}
+	}
+	return { objects, childRelationships };
+}
+
+/** Scans a project and writes what the crate needs to resolve its names. */
+async function scan(root, output) {
+	const found = await core.scanWorkspace([root]);
+	let schema;
+	let layout;
+	const workspace = new core.HostWorkspace((asked) => {
+		schema = asked;
+		const engine = runtime.createSemanticWorkspace(asked);
+		return {
+			...engine,
+			setLayout: (given) => {
+				layout = given;
+				engine.setLayout(given);
+			},
+		};
+	});
+	workspace.setModel(found.model);
+	workspace.updateAll(
+		found.sobjectFiles.map((file) => [file, readFileSync(file, "utf8")]),
+	);
+	const views = [];
+	const viewOf = new Map();
+	const files = {};
+	for (const file of found.apexFiles) {
+		const project = found.model.projectOf(file);
+		if (!viewOf.has(project)) {
+			viewOf.set(project, views.length);
+			views.push(objectView(schema, file));
+		}
+		files[file] = viewOf.get(project);
+	}
+	writeFileSync(output, JSON.stringify({ layout, files, views }));
+}
+
+/** Counts by the crate's `accuracy` test, in an optimised build. */
+function count(input) {
+	const output = execFileSync(
+		"cargo",
+		[
+			..."test --release --locked -p tatzeroko-core --lib --".split(" "),
+			..."--ignored --exact --nocapture".split(" "),
+			"semantic_db::resolver::accuracy::accuracy",
+		],
+		{
+			cwd: repositoryRoot,
+			encoding: "utf8",
+			env: { ...process.env, TATZEROKO_ACCURACY: input },
+			stdio: ["ignore", "pipe", "inherit"],
+		},
+	);
+	const counted = /^ACCURACY (.*)$/m.exec(output);
+	if (!counted) {
+		throw new Error(`the accuracy test counted nothing:\n${output}`);
+	}
+	return JSON.parse(counted[1]);
+}
 
 for (const corpus of CORPORA) {
 	const root = path.join(folder, corpus.name);
@@ -81,64 +174,9 @@ for (const corpus of CORPORA) {
 		git("checkout", "-q", corpus.commit);
 
 	const started = performance.now();
-	const scan = await core.scanWorkspace([root]);
-	const ws = new core.SemanticWorkspace();
-	ws.setModel(scan.model);
-	for (const f of [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles])
-		ws.update(f, readFileSync(f, "utf8"));
-	const complete = (owner) => ws.apex.ancestors(owner).complete;
-	const found = { contradictions: 0, resolved: 0, bareNames: 0 };
-	for (const file of scan.apexFiles) {
-		const text = readFileSync(file, "utf8");
-		const resolver = new core.FileResolver(ws.apex, file, text);
-		const { tokens } = resolver;
-		for (const token of resolver.memberAccesses()) {
-			const { references, receiver } = resolver.resolveToken(token);
-			if (references[0]?.kind === "member") found.resolved++;
-			if (references.length > 0 || !receiver || receiver.type.endsWith("[]"))
-				continue;
-			const target = ws.apex.resolveType(receiver.type, receiver.file);
-			// Valid code has no member that its receiver's type lacks.
-			if (
-				target.length === 1 &&
-				complete(target[0]) &&
-				!BUILT_IN.test(text.slice(tokens.start[token], tokens.end[token]))
-			)
-				found.contradictions++;
-		}
-		const full = ws.resolver(file, text);
-		const word = (i) =>
-			i >= 0 && i < tokens.count
-				? text.slice(tokens.start[i], tokens.end[i])
-				: "";
-		const types = ws.apex.typesIn(file);
-		for (let i = 0; i < tokens.count; i++) {
-			if (tokens.kind[i] !== 1 || tokens.kind[i - 1] === 46) continue;
-			if (word(i + 1) === "=" && /[(,]/.test(word(i - 1))) continue;
-			const name = word(i).toLowerCase();
-			const called = word(i + 1) === "(";
-			const inside = types.filter(
-				({ type }) =>
-					type.offset < tokens.start[i] && tokens.start[i] < type.end,
-			);
-			const isMember = inside.some(({ type }) =>
-				type.members.some(
-					(m) =>
-						m.name.toLowerCase() === name &&
-						(m.kind === "method") === called &&
-						m.kind !== "constructor" &&
-						m.kind !== "enumValue",
-				),
-			);
-			if (
-				isMember &&
-				full
-					.resolveToken(i)
-					.references.some((r) => r.kind === "member" || r.kind === "variable")
-			)
-				found.bareNames++;
-		}
-	}
+	const input = path.join(scratch, `${corpus.name}.json`);
+	await scan(root, input);
+	const found = count(input);
 	const problems = [];
 	if (found.contradictions > corpus.contradictions)
 		problems.push(
@@ -157,4 +195,6 @@ for (const corpus of CORPORA) {
 		problems.join("; "),
 	);
 }
+runtime.dispose();
+rmSync(scratch, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

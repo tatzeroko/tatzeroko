@@ -1,5 +1,7 @@
 # Concluded research
 
+The notes of the Rust engine's migration are in [rust-engine](rust-engine/README.md).
+
 Experiments from the v0.3.0 cycle whose questions are answered. Their code is no longer in the repository; each link
 below leads to it as it was on `main` at `7a4801f`, the commit that brought v0.3.0's functionality into `main`, or,
 for the last two rows, on `release/v0.3.0` at `1c35d90`. Their findings are recorded where listed.

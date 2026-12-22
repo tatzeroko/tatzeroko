@@ -1,4 +1,4 @@
-//! Cases from core's `syntax-positions` tests, answered from this tree.
+//! What a position's syntax is, on complete and half-typed code.
 
 use super::soql::{self, SoqlPlace};
 use super::{CallSyntax, CompletionSyntax, PositionSyntax, Range, clause, position_syntax};
@@ -185,6 +185,49 @@ fn outside_bodies_there_is_nothing_to_complete() {
     );
 }
 
+/// The completion at `|` in a whole file.
+fn completion_in_file(marked: &str) -> CompletionSyntax {
+    let offset = u32::try_from(marked.find('|').expect("a cursor")).expect("a short text");
+    position_syntax(&Document::open(marked.replacen('|', "", 1)), offset).completion
+}
+
+#[test]
+fn statements_of_anonymous_apex_are_a_body() {
+    for text in [
+        "Integer a = |1;",
+        "Integer a = 1;\nb|",
+        "for (Account a : all) { b| }",
+        "void m() {}\nb|",
+    ] {
+        assert_eq!(
+            completion_in_file(text),
+            CompletionSyntax::Statement,
+            "{text}"
+        );
+    }
+    assert!(matches!(
+        completion_in_file("a.b.|"),
+        CompletionSyntax::Member { .. }
+    ));
+    assert!(matches!(
+        completion_in_file("List<Account> a = [SELECT Na| FROM Account];"),
+        CompletionSyntax::SoqlField { .. }
+    ));
+}
+
+#[test]
+fn a_file_with_a_type_or_only_its_first_word_has_no_anonymous_statements() {
+    for text in [
+        "// a new file\ncla|",
+        "class C {} b|",
+        "class C { void m() {} } }\nb = c|;",
+        "trigger T on Account (before insert) {} b|",
+        "public static Integer m(Integer |a) ;",
+    ] {
+        assert_eq!(completion_in_file(text), CompletionSyntax::None, "{text}");
+    }
+}
+
 #[test]
 fn a_trigger_body_is_a_body() {
     let doc = Document::open("trigger T on Account (before insert) { x }".to_owned());
@@ -221,8 +264,7 @@ fn after_a_bodys_closing_brace_is_between_members() {
     );
 }
 
-/// The place at `|`, read as core's `soqlAt` answers it (ground truth from
-/// `packages/core`).
+/// The place at `|`, in the document's first query.
 fn place(marked: &str) -> Option<SoqlPlace> {
     let offset = u32::try_from(marked.find('|').expect("a cursor")).expect("a short text");
     let text = marked.replace('|', "");
@@ -367,8 +409,7 @@ fn a_query_left_unclosed_is_read_to_the_end_of_its_statement() {
             object: "Account".to_owned(),
         })
     );
-    // The next statement does not join the query's extent, as core's body
-    // reader ends it.
+    // The next statement does not join the query's extent.
     assert_eq!(
         place("class C { void m() { r = [SELECT Id FROM Acco|unt\n Integer x = 1; } }"),
         Some(SoqlPlace::Object {
@@ -399,7 +440,7 @@ fn a_field_in_a_nested_subquery_is_read_through_its_relationships() {
 #[test]
 fn the_cursor_at_a_nodes_own_start_belongs_to_the_query() {
     // The subquery's `(`: a node holds the cursor only strictly after its
-    // own start, as core's innermostAt reads it.
+    // own start.
     assert_eq!(
         place("class C { void m() { r = [SELECT Id, (|SELECT Id FROM Contacts) FROM Account]; } }"),
         Some(SoqlPlace::Other)
@@ -419,4 +460,59 @@ fn nothing_inside_a_subquery_left_unclosed_is_certain() {
     ] {
         assert_eq!(place(marked), None, "{marked}");
     }
+}
+
+/// Places recorded from the TypeScript reader this one replaced, by the
+/// tests that specified it. One answer differs: that reader said nothing about
+/// a name after an unclosed bind index.
+#[test]
+fn soql_places_are_read_as_the_reader_it_replaced() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        text: String,
+        answer: Option<serde_json::Value>,
+    }
+    let cases: Vec<Case> = serde_json::from_str(include_str!("../../tests/data/soql_places.json"))
+        .expect("the recorded cases");
+    let mut wrong = Vec::new();
+    for Case { name, text, answer } in cases {
+        let found = place(&text).map(|place| match place {
+            SoqlPlace::Field {
+                object,
+                path,
+                segment,
+                parent,
+            } => {
+                let mut field = serde_json::json!({
+                    "kind": "field", "object": object, "path": path, "segment": segment,
+                });
+                if let Some(parent) = parent {
+                    field["parent"] = parent.into();
+                }
+                field
+            }
+            SoqlPlace::Object { object } => {
+                serde_json::json!({ "kind": "object", "object": object })
+            }
+            SoqlPlace::Relationship {
+                parent,
+                relationship,
+            } => serde_json::json!({
+                "kind": "relationship", "parent": parent, "relationship": relationship,
+            }),
+            SoqlPlace::Other => serde_json::json!({ "kind": "other" }),
+        });
+        if found != answer {
+            wrong.push(format!(
+                "{name}: {text:?}\n  gave {found:?}, not {answer:?}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }

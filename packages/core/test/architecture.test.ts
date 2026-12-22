@@ -3,15 +3,15 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const source = path.resolve(__dirname, "../src");
-const LAYERS = ["workspace", "apex", "lwc", "metadata", "index", "typings"];
+const LAYERS = ["workspace", "apex", "lwc", "metadata", "typings"];
 /** Lower layers may not import higher ones; files at the top may use all. */
 const ALLOWED: Record<string, ReadonlyArray<string>> = {
 	workspace: ["workspace", "metadata"],
-	apex: ["apex"],
+	// The engine's contract names the workspace's visibility.
+	apex: ["apex", "workspace"],
 	// The component index sits beside the component facts.
 	lwc: ["lwc", "workspace"],
 	metadata: ["metadata", "apex", "lwc", "workspace"],
-	index: ["index", "apex", "workspace"],
 	typings: LAYERS,
 };
 

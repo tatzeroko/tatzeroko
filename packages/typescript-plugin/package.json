@@ -37,11 +37,13 @@
 	},
 	"scripts": {
 		"build": "tsc",
+		"typecheck": "tsc -p tsconfig.test.json",
 		"prepublishOnly": "pnpm build",
 		"test": "vitest run"
 	},
 	"devDependencies": {
 		"@tatzeroko/core": "workspace:*",
+		"@tatzeroko/native": "workspace:*",
 		"@types/node": "^25.0.3",
 		"typescript": "^5.9.3"
 	}

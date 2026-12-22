@@ -2,11 +2,10 @@ import {
 	completeInTemplate,
 	lwcImports,
 	normalizePath,
-	type SoqlAnswer,
 	type Span,
 	type TemplateCompletion,
 } from "@tatzeroko/core";
-import { readText } from "./indexing";
+import { readText, stopApex } from "./indexing";
 import type {
 	ScriptSignature,
 	WorkspaceContext,
@@ -21,26 +20,30 @@ export const definitions = (
 	file: string,
 	text: string,
 	offset: number,
-	soql?: SoqlAnswer,
-): Span[] => state.workspace.definitions(file, text, offset, soql);
+): Span[] => state.workspace.definitions(file, text, offset);
 
 export const references = async (
 	context: WorkspaceContext,
 	file: string,
 	text: string,
 	offset: number,
-	soql?: SoqlAnswer,
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
 ): Promise<ReadonlyArray<Span>> => {
-	const report = await context.state.workspace.references(
-		file,
-		text,
-		offset,
-		read,
-		soql,
-	);
-	return report.references;
+	const { searches, workspace } = context.state;
+	const search = workspace.references(file, text, offset, read);
+	searches.add(search);
+	try {
+		return (await search).references;
+	} catch (error) {
+		// Another question may have stopped the engine during this search.
+		if (workspace.apex) {
+			stopApex(context, workspace, error);
+		}
+		return [];
+	} finally {
+		searches.delete(search);
+	}
 };
 
 export const templateCompletion = (

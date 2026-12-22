@@ -5,15 +5,17 @@ import {
 	generateTypings,
 	normalizePath,
 	parseProject,
-	SemanticWorkspace,
 	WorkspaceModel,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNativeOverlay, type NativeOverlay } from "../src/native-overlay";
+import { createWorkspace } from "./apex";
 
-const typescript = path.dirname(
-	require.resolve("typescript-native/package.json"),
-);
+// TATZEROKO_NATIVE_TYPESCRIPT runs the suite against another TypeScript 7
+// package, such as the one inside a newer TypeScript 7 extension.
+const typescript =
+	process.env.TATZEROKO_NATIVE_TYPESCRIPT ??
+	path.dirname(require.resolve("typescript-native/package.json"));
 
 const APEX = `public class Ctl {
 	public class Row { @AuraEnabled public String name; @AuraEnabled public List<Row> kids; }
@@ -39,7 +41,7 @@ describe("NativeOverlay", () => {
 		return at(file);
 	};
 	const typings = (apex: string) => {
-		const ws = new SemanticWorkspace();
+		const ws = createWorkspace();
 		const manifest = '{"packageDirectories":[{"path":"app"}]}';
 		ws.setModel(
 			new WorkspaceModel([parseProject(at("sfdx-project.json"), manifest)]),
@@ -47,7 +49,7 @@ describe("NativeOverlay", () => {
 		ws.update(at("app/Ctl.cls"), apex);
 		return ws.model.projects.map((project) =>
 			generateTypings(
-				{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+				{ model: ws.model, apex: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
 				project,
 			),
 		);

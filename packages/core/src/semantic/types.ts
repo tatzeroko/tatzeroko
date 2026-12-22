@@ -1,4 +1,4 @@
-import type { ApexIndex } from "../index/apex-index";
+import type { ApexEngine } from "../apex/engine";
 import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
 import type { NamedIndex } from "../metadata/named-index";
@@ -46,13 +46,15 @@ export type ReferenceReport = {
 export type ReadText = (file: string) => Promise<string | undefined>;
 
 /**
- * What questions read: the model and the indexes built from it. The indexes
+ * What questions read: the model, the indexes built from it and the Apex
+ * engine. The indexes
  * are fixed for a workspace's life, but setting a new model replaces `model`,
  * so an async question must not hold `model` across an `await`.
  */
 export type WorkspaceIndexes = {
 	readonly model: WorkspaceModel;
-	readonly apex: ApexIndex;
+	/** Undefined when no Apex engine could be loaded. */
+	readonly apex: ApexEngine | undefined;
 	readonly lwc: LwcIndex;
 	readonly sobjects: SObjectIndex;
 	readonly links: LinkIndex;
