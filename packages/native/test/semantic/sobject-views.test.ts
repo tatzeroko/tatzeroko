@@ -241,6 +241,107 @@ describe("SObject views kept between questions", () => {
 	});
 });
 
+describe("fields that package directories in reach declare differently", () => {
+	const sameProject = () =>
+		new WorkspaceModel([
+			project("/p", {
+				packageDirectories: [
+					{ path: "app", package: "App" },
+					{ path: "core", package: "Core" },
+				],
+			}),
+		]);
+	const from = "/p/app/classes/X.cls";
+	const inApp = "/p/app/objects/Account/fields/Parent__c.field-meta.xml";
+	const inCore = "/p/core/objects/Account/fields/Parent__c.field-meta.xml";
+	const describeFile = "/p/.sfdx/tools/sobjects/standardObjects/Account.cls";
+	const lookup = (to: string) =>
+		`<CustomField><fullName>Parent__c</fullName><type>Lookup</type><referenceTo>${to}</referenceTo></CustomField>`;
+
+	/** An index of these files, read in this order, through this build's engine. */
+	const indexOf = (files: [string, string][]) => {
+		const sobjects = new SObjectIndex(
+			sameProject(),
+			loadBackend(BUILD, process.env.TATZEROKO_ARTIFACTS).extractFacts,
+		);
+		for (const [path, text] of files) {
+			sobjects.update(path, text);
+		}
+		return sobjects;
+	};
+	const parentOf = (sobjects: SObjectIndex) =>
+		sobjects.object("Account", from)?.fields.get("parent__c");
+
+	it("keep a field whose declarations differ only in letter case", () => {
+		for (const files of [
+			[
+				[inApp, lookup("Thing__c")],
+				[inCore, lookup("thing__c")],
+			],
+			[
+				[inCore, lookup("thing__c")],
+				[inApp, lookup("Thing__c")],
+			],
+		] as [string, string][][]) {
+			const parent = parentOf(indexOf(files));
+			// The first file in sorted order gives the spelling and the place.
+			expect(parent?.referenceTo).toBe("Thing__c");
+			expect(parent?.file).toBe(inApp);
+		}
+	});
+
+	it("keep identical duplicates, from the first file in sorted order", () => {
+		const parent = parentOf(
+			indexOf([
+				[inCore, lookup("Thing__c")],
+				[inApp, lookup("Thing__c")],
+			]),
+		);
+		expect(parent?.file).toBe(inApp);
+	});
+
+	it("do not let the describe file fill in a conflicting field", () => {
+		const sobjects = indexOf([
+			[describeFile, describeClass("Account", ["Parent__c", "Name"])],
+			[inApp, field("Parent__c", "Checkbox")],
+			[inCore, lookup("Thing__c")],
+		]);
+		expect(fieldsOf(sobjects, "Account", from)).toEqual(["name"]);
+	});
+
+	it("follow saves and removals as a fresh index would", () => {
+		const checkbox = field("Parent__c", "Checkbox");
+		const sobjects = indexOf([
+			[inApp, checkbox],
+			[inCore, lookup("Thing__c")],
+		]);
+		expect(parentOf(sobjects)).toBeUndefined();
+
+		sobjects.update(inApp, checkbox);
+		expect(parentOf(sobjects)).toBeUndefined();
+
+		sobjects.remove(inApp);
+		expect(parentOf(sobjects)).toEqual(
+			parentOf(indexOf([[inCore, lookup("Thing__c")]])),
+		);
+		expect(parentOf(sobjects)?.type).toBe("Lookup");
+
+		sobjects.update(inApp, checkbox);
+		expect(parentOf(sobjects)).toBeUndefined();
+
+		sobjects.update(inApp, lookup("THING__C"));
+		expect(parentOf(sobjects)).toEqual(
+			parentOf(
+				indexOf([
+					[inCore, lookup("Thing__c")],
+					[inApp, lookup("THING__C")],
+				]),
+			),
+		);
+		expect(parentOf(sobjects)?.referenceTo).toBe("THING__C");
+	});
+});
+
 describe("child relationships", () => {
 	const LOOKUP = "/b/src/objects/Line__c/fields/Order__c.field-meta.xml";
 	const lookup =

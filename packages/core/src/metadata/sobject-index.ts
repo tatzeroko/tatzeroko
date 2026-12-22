@@ -177,19 +177,23 @@ export const isSObjectFile = (path: string) =>
 const tagValue = (xml: string, name: string) =>
 	new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(xml)?.[1];
 
+/** Whether two optional names are equal, ignoring case as Salesforce does. */
+const sameName = (a: string | undefined, b: string | undefined) =>
+	a?.toLowerCase() === b?.toLowerCase();
+
 /**
  * Whether two declarations of one field say the same thing, whatever file or
- * position they come from. Field names are compared without case, as the
- * keys are.
+ * position they come from. Names are compared without case, as Salesforce
+ * compares API names: a lookup to `Thing__c` and one to `thing__c` agree.
  */
 function sameDeclaration(a: SObjectField, b: SObjectField): boolean {
 	return (
-		a.name.toLowerCase() === b.name.toLowerCase() &&
-		a.type === b.type &&
-		a.referenceTo === b.referenceTo &&
-		a.relationshipName === b.relationshipName &&
-		a.summary?.operation === b.summary?.operation &&
-		a.summary?.summarizedField === b.summary?.summarizedField
+		sameName(a.name, b.name) &&
+		sameName(a.type, b.type) &&
+		sameName(a.referenceTo, b.referenceTo) &&
+		sameName(a.relationshipName, b.relationshipName) &&
+		sameName(a.summary?.operation, b.summary?.operation) &&
+		sameName(a.summary?.summarizedField, b.summary?.summarizedField)
 	);
 }
 
@@ -431,9 +435,11 @@ export class SObjectIndex {
 	 * An object as code in `fromFile` can name it, or undefined if unknown.
 	 * Metadata of every project contributes, its names prefixed with the
 	 * namespace unless that is the asker's own; in the asker's own namespace,
-	 * only its project and those it declares a dependency on count. The
-	 * asker's describe file fills in fields that no metadata declares, and the
-	 * types of fields whose metadata gives none.
+	 * only its project and those it declares a dependency on count. A field
+	 * that files in reach declare differently, such as a lookup in one package
+	 * directory and a checkbox in another, is left out, and the describe file
+	 * does not fill it in. The asker's describe file fills in fields that no
+	 * metadata declares, and the types of fields whose metadata gives none.
 	 */
 	object(name: string, fromFile: string): SObjectView | undefined {
 		const from = this.model.projectOf(fromFile);
