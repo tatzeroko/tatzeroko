@@ -667,8 +667,12 @@ export class SObjectIndex {
 			) {
 				continue;
 			}
+			// Named as the lookup that answers writes it, once.
 			const name = `${prefix}${field.relationshipName}__r`;
-			if (this.childRelationship(object, name, fromFile)) {
+			if (
+				this.childRelationship(object, name, fromFile)?.field.file ===
+				field.file
+			) {
 				names.add(name);
 			}
 		}
@@ -779,7 +783,10 @@ export class SObjectIndex {
 	 * reaches gives the parent that relationship, named as the asker writes
 	 * it: unprefixed from its project or a dependency of its namespace, and
 	 * with the namespace prefix from a dependency of another one
-	 * ({@link namePrefix}).
+	 * ({@link namePrefix}). A lookup counts only where the child's
+	 * {@link object} view answers that field from the same file, so a field
+	 * declared differently in reach gives no relationship, and identical
+	 * duplicates give one.
 	 */
 	childRelationship(
 		object: string,
@@ -810,10 +817,16 @@ export class SObjectIndex {
 			) {
 				continue;
 			}
-			found.push({
-				object: prefix && /__\w+$/.test(child) ? prefix + child : child,
-				field: this.namedField(field, prefix),
-			});
+			const childObject =
+				prefix && /__\w+$/.test(child) ? prefix + child : child;
+			const named = this.namedField(field, prefix);
+			const answered = this.object(childObject, fromFile)?.fields.get(
+				named.name.toLowerCase(),
+			);
+			if (answered?.file !== field.file) {
+				continue;
+			}
+			found.push({ object: childObject, field: named });
 		}
 		// Two lookups with the same relationship name cannot both be meant,
 		// whether on two objects or on one.
