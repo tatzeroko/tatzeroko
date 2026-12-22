@@ -199,8 +199,8 @@ const replaceWorkspace = (
  * Loads a scan's files into a workspace in two stages: files declarations
  * depend on, with the text of open editors `isScanned` accepts over them, then
  * the remaining metadata references, which nothing published depends on.
- * `onDeclarationsLoaded` runs between the stages. Returns how many files were
- * loaded.
+ * `onDeclarationsLoaded` runs between the stages, unless the service was
+ * disposed during the first. Returns how many files were loaded.
  */
 export const loadScan = async (
 	context: WorkspaceContext,
@@ -219,6 +219,11 @@ export const loadScan = async (
 		...scan.linkFiles.filter((file) => namedKindOf(file) !== undefined),
 	];
 	await loadFiles(context, workspace, declarationFiles, read);
+	// A service disposed while it read takes nothing more: a fresh workspace
+	// is then never made current, and its engine is freed.
+	if (context.state.isDisposed) {
+		return declarationFiles.length;
+	}
 
 	// Editors may have changed files while they were read from disk, or hold
 	// files not saved there yet.
@@ -237,10 +242,13 @@ export const loadScan = async (
 };
 
 /**
- * Reads files into a workspace in batches of {@link READ_CONCURRENCY}.
+ * Reads files into a workspace in batches of {@link READ_CONCURRENCY}, in
+ * order. The next batch is read while one is indexed, so the disk and the
+ * indexes work at the same time; at most one batch is read ahead.
  * Files whose path alone declares them are indexed without being read. An
  * open document's text, as it is once its batch has been read, wins over
- * what was read: the editor may have changed it meanwhile.
+ * what was read: the editor may have changed it meanwhile. Nothing is
+ * read once the service is disposed, and nothing read after it is indexed.
  */
 const loadFiles = async (
 	context: WorkspaceContext,
@@ -250,16 +258,27 @@ const loadFiles = async (
 ): Promise<void> => {
 	const { state } = context;
 	const { openDocuments } = state;
-	for (
-		let start = 0;
-		start < files.length && !state.isDisposed;
-		start += READ_CONCURRENCY
-	) {
-		const batch = files.slice(start, start + READ_CONCURRENCY);
-		const texts = await Promise.all(
-			batch.map((file) => (isNamedByPath(file) ? "" : read(file))),
+	// `read` never rejects; every batch started is awaited before this
+	// returns, so no read outlives the task that loads the files.
+	const readBatch = (start: number) =>
+		Promise.all(
+			files
+				.slice(start, start + READ_CONCURRENCY)
+				.map((file) => (isNamedByPath(file) ? "" : read(file))),
 		);
 
+	let nextTexts =
+		files.length > 0 && !state.isDisposed ? readBatch(0) : undefined;
+	for (let start = 0; nextTexts; start += READ_CONCURRENCY) {
+		const texts = await nextTexts;
+		// Disposal can only happen while this waits.
+		if (state.isDisposed) {
+			return;
+		}
+		const following = start + READ_CONCURRENCY;
+		nextTexts = following < files.length ? readBatch(following) : undefined;
+
+		const batch = files.slice(start, following);
 		const loaded: [string, string][] = [];
 		for (const [index, textRead] of texts.entries()) {
 			const file = batch[index];
@@ -268,7 +287,12 @@ const loadFiles = async (
 				loaded.push([file, text]);
 			}
 		}
-		updateFiles(context, workspace, loaded);
+		try {
+			updateFiles(context, workspace, loaded);
+		} catch (error) {
+			await nextTexts;
+			throw error;
+		}
 	}
 };
 
