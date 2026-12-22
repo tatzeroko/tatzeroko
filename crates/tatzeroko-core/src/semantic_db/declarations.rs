@@ -239,7 +239,8 @@ pub(super) fn reaching_units(layout: &WorkspaceLayout) -> HashSet<(UnitId, UnitI
 pub(super) struct Declarations<'a> {
     pub index: &'a WorkspaceIndex,
     ancestors: RefCell<HashMap<TypeId, Rc<Ancestors>>>,
-    /// Types each supertype is directly extended or implemented by.
+    /// Types each supertype is directly extended or implemented by, in key
+    /// order.
     children: OnceCell<HashMap<TypeId, Vec<TypeId>>>,
 }
 
@@ -324,7 +325,7 @@ impl<'a> Declarations<'a> {
     /// Type arguments and a trailing `[]` are ignored. A simple name first
     /// means an inner type of the referring file. Of the other declarations the
     /// file may see, its own beat declared dependencies', which beat undeclared
-    /// ones.
+    /// ones. Candidates come in key order.
     pub fn resolve(&self, reference: &str, from_file: &str) -> Vec<(TypeId, Visibility)> {
         let name = reference.split('<').next().unwrap_or_default();
         let name = name.strip_suffix("[]").unwrap_or(name);
@@ -499,13 +500,11 @@ impl<'a> Declarations<'a> {
     fn children(&self) -> &HashMap<TypeId, Vec<TypeId>> {
         self.children.get_or_init(|| {
             let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
-            for (position, record) in self.index.types.iter().enumerate() {
-                let Some(record) = record else {
-                    continue;
-                };
+            for &id in self.index.type_ids.values() {
+                let record = self.record(id);
                 for super_type in &record.item.super_types {
                     if let Some(parent) = self.resolve_one(&super_type.written, &record.file) {
-                        children.entry(parent).or_default().push(TypeId(position));
+                        children.entry(parent).or_default().push(id);
                     }
                 }
             }
@@ -752,7 +751,8 @@ impl<'a> Declarations<'a> {
     /// Types code in a file can name, each spelled as it would: its own inner
     /// types and its namespace's top-level types by name, others' as
     /// `ns.Name`. Ambiguous types and those of projects the file does not
-    /// depend on are left out.
+    /// depend on are left out. Inner types come first, in declaration order,
+    /// then the others in key order.
     pub fn types_named_from(&self, from_file: &str) -> Vec<(String, TypeId)> {
         let from = self.index.owner_of(from_file);
         let own_namespace = self.index.namespace(from.project);
@@ -762,10 +762,8 @@ impl<'a> Declarations<'a> {
             .filter(|&&id| self.item(id).key.qualified_name.len() > 1)
             .map(|&id| (self.item(id).name.clone(), id))
             .collect();
-        for (position, record) in self.index.types.iter().enumerate() {
-            let Some(record) = record else {
-                continue;
-            };
+        for &candidate in self.index.type_ids.values() {
+            let record = self.record(candidate);
             if record.item.key.qualified_name.len() > 1 {
                 continue;
             }
@@ -776,7 +774,7 @@ impl<'a> Declarations<'a> {
                 format!("{namespace}.{}", record.item.name)
             };
             if let [(id, visibility)] = self.resolve(&label, from_file).as_slice()
-                && *id == TypeId(position)
+                && *id == candidate
                 && *visibility != Visibility::Undeclared
             {
                 named.push((label, *id));

@@ -11,7 +11,7 @@
 #![allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::size_of;
 
 use serde::{Deserialize, Serialize};
@@ -332,11 +332,14 @@ pub struct WorkspaceIndex {
     /// dependencies; derived from `layout`.
     reaches: HashSet<(UnitId, UnitId)>,
     names: NameInterner,
-    /// Types declared now, by key.
-    type_ids: HashMap<TypeKey, TypeId>,
+    /// Types declared now, in key order. Questions that go through every type
+    /// use this order, so neither a type's slot nor earlier edits change the
+    /// order of their answers.
+    type_ids: BTreeMap<TypeKey, TypeId>,
     /// Empty slots are given to the next new types.
     types: Vec<Option<IndexedType>>,
     vacant_types: Vec<TypeId>,
+    /// Types by their simple name, each list in key order.
     by_name: HashMap<NameId, Vec<TypeId>>,
     files: HashMap<String, FileState>,
 }
@@ -652,7 +655,7 @@ impl WorkspaceIndex {
                 .values()
                 .map(|file| positions(&file.positions))
                 .sum(),
-            index_bytes: self.type_ids.capacity() * size_of::<(TypeKey, TypeId)>()
+            index_bytes: self.type_ids.len() * size_of::<(TypeKey, TypeId)>()
                 + self
                     .type_ids
                     .keys()
@@ -794,7 +797,11 @@ impl WorkspaceIndex {
                 continue;
             }
             stored.push(id);
-            self.by_name.entry(name).or_default().push(id);
+            let types = &self.types;
+            let key = |id: TypeId| &types[id.0].as_ref().expect("a stored type").item.key;
+            let named = self.by_name.entry(name).or_default();
+            let at = named.partition_point(|&candidate| key(candidate) < key(id));
+            named.insert(at, id);
         }
         stored
     }

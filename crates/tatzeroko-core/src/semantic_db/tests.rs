@@ -418,6 +418,7 @@ fn an_updated_index_equals_a_fresh_one() {
 
     let fresh = index(&[(CLIENT, child), (base, second)]);
     assert_eq!(updated.snapshot(), fresh.snapshot());
+    assert_answers_alike(&updated, &fresh, &[(base, second), (CLIENT, child)]);
     for name in ["run", "go"] {
         let offset = child.rfind(name).unwrap() as u32;
         assert_eq!(
@@ -641,8 +642,8 @@ fn an_open_document_answers_as_its_text() {
 
 impl WorkspaceIndex {
     /// Panics unless every name is held exactly as often as files and types
-    /// hold it, forgotten names are unheld, and every type slot is live or
-    /// vacant.
+    /// hold it, forgotten names are unheld, every type slot is live or
+    /// vacant, and every live type is listed under its name in key order.
     fn check_holders(&self) {
         let mut held = vec![0_u32; self.names.names.len()];
         for file in self.files.values() {
@@ -667,8 +668,127 @@ impl WorkspaceIndex {
         );
         let live = self.types.iter().flatten().count();
         assert_eq!(live, self.type_ids.len());
+        let named: usize = self.by_name.values().map(Vec::len).sum();
+        assert_eq!(named, live, "every type is listed by its name once");
+        for (name, ids) in &self.by_name {
+            let records: Vec<_> = ids.iter().map(|&id| self.record(id).unwrap()).collect();
+            assert!(records.iter().all(|record| record.name == *name));
+            assert!(
+                records.is_sorted_by(|left, right| left.item.key < right.item.key),
+                "{name:?} in key order"
+            );
+        }
         assert_eq!(live + self.vacant_types.len(), self.types.len());
     }
+}
+
+/// Asserts that two indexes of the same files give the same answers, in the
+/// same order, to every question about the files: at each offset, about each
+/// identifier they contain, and about each project.
+#[track_caller]
+fn assert_answers_alike(index: &WorkspaceIndex, fresh: &WorkspaceIndex, files: &[(&str, &str)]) {
+    let mut identifiers: Vec<&str> = files
+        .iter()
+        .flat_map(|(_, text)| text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')))
+        .filter(|word| word.starts_with(|c: char| c.is_ascii_alphabetic()))
+        .collect();
+    identifiers.sort_unstable();
+    identifiers.dedup();
+
+    let mut questions: Vec<(String, &str)> = Vec::new();
+    for &(file, text) in files {
+        for offset in 0..=text.encode_utf16().count() {
+            for kind in ["namesAt", "completionAt", "signatureHelpAt"] {
+                questions.push((
+                    format!(r#"{{"kind":"{kind}","file":"{file}","offset":{offset}}}"#),
+                    text,
+                ));
+            }
+            questions.push((
+                format!(
+                    r#"{{"kind":"relations","members":[{{"file":"{file}","offset":{offset}}}]}}"#
+                ),
+                "",
+            ));
+        }
+        for name in &identifiers {
+            for kind in ["typesNamed", "resolveDeclarationTypes"] {
+                questions.push((
+                    format!(r#"{{"kind":"{kind}","reference":"{name}","fromFile":"{file}"}}"#),
+                    "",
+                ));
+            }
+            for is_type in [false, true] {
+                questions.push((
+                    format!(
+                        r#"{{"kind":"occurrences","file":"{file}","name":"{name}","isType":{is_type}}}"#
+                    ),
+                    text,
+                ));
+            }
+        }
+    }
+    for name in &identifiers {
+        questions.push((
+            format!(r#"{{"kind":"filesMentioning","name":"{name}"}}"#),
+            "",
+        ));
+    }
+    for project in &index.layout.projects {
+        questions.push((
+            format!(
+                r#"{{"kind":"importableMethods","projectRoot":"{}"}}"#,
+                project.root
+            ),
+            "",
+        ));
+    }
+    for (question, text) in questions {
+        assert_eq!(
+            answer(index, &Accounts, &question, text.into()).unwrap(),
+            answer(fresh, &Accounts, &question, text.into()).unwrap(),
+            "{question}"
+        );
+    }
+}
+
+#[test]
+fn answers_do_not_depend_on_edit_history() {
+    const BASE: &str = "/consumer/app/Base.cls";
+    const GATE_A: &str = "/consumer/app/a/Gate.cls";
+    const GATE_B: &str = "/consumer/app/b/Gate.cls";
+    const LAMP: &str = "/consumer/app/Lamp.cls";
+    const SCRATCH: &str = "/consumer/app/Scratch.cls";
+    let base = "public virtual class Base { public virtual void open() {} }";
+    let gate = "public class Gate extends Base { public override void open() {} }";
+    let lamp = "public class Lamp extends Base { public override void open() {} }";
+    let client =
+        "class Client { void run(Gate g, Base b, Lamp l) { g.open(); b.open(); l.open(); L } }";
+    let files = [
+        (BASE, base),
+        (CLIENT, client),
+        (LAMP, lamp),
+        (GATE_A, gate),
+        (GATE_B, gate),
+    ];
+    let fresh = index(&files);
+
+    // Two files are removed, their slots given to another file's types, and
+    // they come back: in new slots, and after the files they came before.
+    let mut index = index(&files);
+    index.remove_file(GATE_A);
+    index.remove_file(LAMP);
+    index.update_file(SCRATCH, "class Scratch {} class Scratch2 {}");
+    index.update_file(LAMP, lamp);
+    index.update_file(GATE_A, gate);
+    index.remove_file(SCRATCH);
+    index.check_holders();
+    assert_eq!(index.snapshot(), fresh.snapshot());
+    assert_answers_alike(&index, &fresh, &files);
+
+    // Nor on the order in which the host passes the files.
+    let reversed: Vec<_> = files.iter().rev().copied().collect();
+    assert_answers_alike(&self::index(&reversed), &fresh, &files);
 }
 
 #[test]
@@ -717,8 +837,10 @@ fn names_and_types_typed_and_deleted_do_not_accumulate() {
     assert!(highest.0 < 20 && highest.1 < 8, "{highest:?}");
 
     // A fresh index of the same files answers alike.
-    let fresh = self::index(&[(KEPT, kept), (CLIENT, "class Client { Kept k; }")]);
+    let files = [(KEPT, kept), (CLIENT, "class Client { Kept k; }")];
+    let fresh = self::index(&files);
     assert_eq!(index.snapshot(), fresh.snapshot());
+    assert_answers_alike(&index, &fresh, &files);
     assert_eq!(
         index.files_mentioning("kept"),
         fresh.files_mentioning("kept")
