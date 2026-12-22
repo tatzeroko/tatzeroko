@@ -84,9 +84,12 @@ fn read_label(source: &Source, label: isize, found: &mut LabelUses) {
 /// The label that literal arguments `'namespace', 'Name'` name. The name must
 /// be the whole argument: `'Prefix' + suffix` is computed.
 fn named_by_arguments(source: &Source, first: isize) -> Option<LabelUse> {
+    // An unterminated literal names nothing, and may end inside a character.
     let literal = |token: isize| {
-        let text = source.raw(token);
-        (source.is(token, STRING) && text.len() >= 2).then(|| &text[1..text.len() - 1])
+        source
+            .is(token, STRING)
+            .then(|| source.raw(token).strip_prefix('\'')?.strip_suffix('\''))
+            .flatten()
     };
     let namespace = literal(first)?;
     if !source.is(first + 1, b',') || !matches!(source.kind(first + 3), b')' | b',') {
@@ -176,5 +179,17 @@ mod tests {
             ]
         );
         assert_eq!(found.dynamic, [text.find("Label.get('ns'").unwrap() as u32]);
+    }
+
+    #[test]
+    fn an_unterminated_literal_names_no_label() {
+        for text in [
+            "x Label.get('é",
+            "x Label.get('', 'é",
+            "x Label.get('",
+            "x Label.get('', '",
+        ] {
+            assert!(label_uses(text).uses.is_empty(), "{text}");
+        }
     }
 }
