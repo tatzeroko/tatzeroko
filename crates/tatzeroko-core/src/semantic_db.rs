@@ -10,6 +10,7 @@
 // too; texts of 4 GiB and more are refused, so every one fits.
 #![allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 
+use std::collections::btree_map;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::size_of;
@@ -773,15 +774,17 @@ impl WorkspaceIndex {
             let name = self
                 .names
                 .intern(item.key.qualified_name.last().map_or("", String::as_str));
-            let id = if let Some(&id) = self.type_ids.get(&item.key) {
-                id
-            } else {
-                let id = self.vacant_types.pop().unwrap_or_else(|| {
-                    self.types.push(None);
-                    TypeId(self.types.len() - 1)
-                });
-                self.type_ids.insert(item.key.clone(), id);
-                id
+            // One search of the ordered map: nearly every type is new while
+            // indexing, so the key is cloned for the map either way.
+            let id = match self.type_ids.entry(item.key.clone()) {
+                btree_map::Entry::Occupied(entry) => *entry.get(),
+                btree_map::Entry::Vacant(entry) => {
+                    let id = self.vacant_types.pop().unwrap_or_else(|| {
+                        self.types.push(None);
+                        TypeId(self.types.len() - 1)
+                    });
+                    *entry.insert(id)
+                }
             };
             let replaced = self.types[id.0].replace(IndexedType {
                 file: path.to_owned(),
