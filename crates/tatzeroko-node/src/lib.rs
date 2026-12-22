@@ -380,6 +380,14 @@ impl ApexDocuments {
     pub fn heap_bytes(&self) -> Result<f64> {
         contain([&self.calls], || Ok(self.documents.heap_bytes() as f64))
     }
+
+    /// Frees the documents now rather than when JavaScript collects the
+    /// store; every later call is refused. A second call does nothing.
+    #[napi]
+    pub fn dispose(&mut self) {
+        self.calls.refuse("the document store is disposed");
+        self.documents = documents::Documents::new(false);
+    }
 }
 
 /// `ApexDocuments::change`, converted: offsets checked, then applied.

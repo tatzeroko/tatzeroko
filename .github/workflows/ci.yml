@@ -111,6 +111,11 @@ jobs:
       - run: pnpm --filter @tatzeroko/core build
       - run: pnpm --filter @tatzeroko/native build
       - run: node scripts/accuracy.mjs "$RUNNER_TEMP/corpora"
+      # Both builds on every Apex file of the same projects: the same facts,
+      # trees and answers.
+      - run: pnpm --filter @tatzeroko/native test:corpora
+        env:
+          TATZEROKO_CORPORA: ${{ runner.temp }}/corpora
 
   # The npm packages on the oldest Node their `engines` allows, and on the
   # newest release of that major version. They are packed as a release packs

@@ -19,7 +19,8 @@ workspace = true
 
 [dependencies]
 tatzeroko-core = { path = "../tatzeroko-core", features = ["parallel"] }
-napi = { version = "3", default-features = false, features = ["napi4"] }
+# 3.17 refuses a call that would change an object another call is reading.
+napi = { version = "3.17", default-features = false, features = ["napi4"] }
 napi-derive = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

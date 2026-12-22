@@ -251,6 +251,7 @@ type AddonExports = {
 		enclosing(name: string, offset: number): EnclosingDeclaration[] | null;
 		readonly size: number;
 		readonly heapBytes: number;
+		dispose(): void;
 	};
 };
 
@@ -315,10 +316,11 @@ function loadAddon(artifacts: string): Backend {
 				get heapBytes() {
 					return documents.heapBytes;
 				},
-				// The addon's store is freed when it is collected; workspaces no
-				// longer read it.
+				// Freed now rather than when JavaScript collects the store; the
+				// addon ignores a second call.
 				dispose: () => {
 					rawDocuments.delete(wrapped);
+					documents.dispose();
 				},
 			};
 			rawDocuments.set(wrapped, documents);

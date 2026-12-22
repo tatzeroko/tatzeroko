@@ -187,6 +187,58 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		);
 	});
 
+	it("refuses a call from inside a schema callback, and answers afterwards", () => {
+		// napi-rs and wasm-bindgen each refuse a call that would change what
+		// another call is reading.
+		const refused =
+			kind === "native" ? /cannot be borrowed mutably/ : /recursive use/;
+		const documents = backend.createDocuments();
+		let reenter: (() => void) | undefined;
+		try {
+			withWorkspace(
+				(workspace) => {
+					const offset = TEXT.indexOf("Name,");
+					const ask = () => workspace.namesAt(FILE, TEXT, offset).names;
+					const answered = ask();
+
+					reenter = () => workspace.updateFile(FILE, "class Other {}");
+					expect(ask).toThrow(refused);
+					documents.open(FILE, 1, TEXT);
+					workspace.updateFileFromDocument(FILE, documents, {
+						file: FILE,
+						text: TEXT,
+					});
+					reenter = () => documents.close(FILE);
+					expect(ask).toThrow(refused);
+
+					reenter = undefined;
+					expect(ask()).toEqual(answered);
+					expect(workspace.typesNamed("Desk", FILE)).toHaveLength(1);
+					expect(documents.text(FILE)).toBe(TEXT);
+				},
+				{
+					...SCHEMA,
+					object: (name, file) => {
+						reenter?.();
+						return SCHEMA.object(name, file);
+					},
+				},
+			);
+		} finally {
+			documents.dispose();
+		}
+	});
+
+	it("frees a document store when disposed, and refuses it after", () => {
+		const documents = backend.createDocuments();
+		documents.open(FILE, 1, TEXT);
+		documents.dispose();
+		expect(() => documents.text(FILE)).toThrow(
+			kind === "native" ? /disposed/ : /null pointer/,
+		);
+		documents.dispose();
+	});
+
 	it("keeps the workspaces of one runtime apart", () => {
 		const runtime = backend.createRuntime(1);
 		try {
