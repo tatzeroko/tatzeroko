@@ -40,9 +40,10 @@ export type SemanticWorkspace = Omit<
 	 * same name, which is not parsed again.
 	 *
 	 * `asked` is the name and text that questions about this version of the
-	 * document come with. Those questions are then answered from the
-	 * document, whose text does not cross again and whose tree and tokens are
-	 * read once, until a later version or update of the file.
+	 * document come with. When the store holds that text, those questions are
+	 * answered from the document, whose text does not cross again and whose
+	 * tree and tokens are read once, until the document changes, closes or is
+	 * disposed, or the file is updated again.
 	 *
 	 * @throws When the document is not open.
 	 */
@@ -72,26 +73,32 @@ export type RawSemanticWorkspace = {
 	setLayout(layout: string): void;
 	indexFiles(paths: string[], texts: string[]): void;
 	updateFile(path: string, text: string): string;
-	updateFileFromDocument(path: string, documents: object): string;
+	updateFileFromDocument(path: string, documents: RawDocuments): string;
 	removeFile(path: string): string;
 	ask(question: string, text: string, schema: SchemaCallback): string;
-	/** Undefined (`null` from Node-API) unless the document is at `version` and `length`. */
+	/** Undefined (`null` from Node-API) unless the document is at `generation` and `length`. */
 	askDocument(
 		question: string,
-		documents: object,
+		documents: RawDocuments,
 		name: string,
-		version: number,
+		generation: number,
 		length: number,
 		schema: SchemaCallback,
 	): string | null | undefined;
+};
+
+/** A build's own document store, as a workspace reads it. */
+export type RawDocuments = {
+	/** Changes whenever the document opens or changes; never repeats in one store. */
+	generation(name: string): number | null | undefined;
 };
 
 /** What a workspace needs of the build that made it. */
 type WorkspaceHost = {
 	readonly schema: ApexSchema;
 	readonly extractFacts: ApexEngine["extractFacts"];
-	/** The build's own store behind each wrapped one. */
-	readonly rawDocuments: WeakMap<ApexDocuments, object>;
+	/** The build's own store behind each wrapped one, until it is disposed. */
+	readonly rawDocuments: WeakMap<ApexDocuments, RawDocuments>;
 	/** Called once. */
 	readonly dispose: () => void;
 };
@@ -125,25 +132,28 @@ export const wrapSemanticWorkspace = (
 		return raw;
 	};
 	/**
-	 * Per name questions come with, the open document an update last read and
-	 * the version and text it had then. A question with that text is about
-	 * that version: the store answers it while it still holds that version.
+	 * Per name questions come with, the open document an update last read,
+	 * the generation it had then and its text, which was the caller's. A
+	 * question with that text is about that generation: the store answers it
+	 * while it still holds that generation and is not disposed.
 	 */
 	const updatedFromDocument = new Map<
 		string,
-		{ name: string; store: object; version: number; text: string }
+		{ name: string; documents: ApexDocuments; generation: number; text: string }
 	>();
 	const ask = <Answer>(question: Question, text = ""): Answer => {
 		const asked = JSON.stringify(question);
 		const kept =
 			"file" in question ? updatedFromDocument.get(question.file) : undefined;
+		const store =
+			kept?.text === text ? rawDocuments.get(kept.documents) : undefined;
 		const answer =
-			kept?.text === text
+			kept && store
 				? live().askDocument(
 						asked,
-						kept.store,
+						store,
 						kept.name,
-						kept.version,
+						kept.generation,
 						text.length,
 						askSchema,
 					)
@@ -174,14 +184,16 @@ export const wrapSemanticWorkspace = (
 			const report = JSON.parse(
 				live().updateFileFromDocument(file, store),
 			) as UpdateReport;
-			const version = documents.version(file);
 			if (asked) {
 				updatedFromDocument.delete(asked.file);
-				if (version !== undefined) {
+				// Checked once per update rather than once per question: a store
+				// that drifted from the caller's text must not answer for it.
+				const generation = store.generation(file);
+				if (generation != null && documents.text(file) === asked.text) {
 					updatedFromDocument.set(asked.file, {
 						name: file,
-						store,
-						version,
+						documents,
+						generation,
 						text: asked.text,
 					});
 				}

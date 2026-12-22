@@ -584,7 +584,8 @@ fn an_open_document_answers_as_its_text() {
     let mut index = index(&[]);
     index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
 
-    let same_answers = |index: &WorkspaceIndex, documents: &Documents, version: i32| {
+    let same_answers = |index: &WorkspaceIndex, documents: &Documents| {
+        let generation = documents.generation(CLIENT).unwrap();
         let text = documents.text(CLIENT).unwrap().to_owned();
         let length = text.encode_utf16().count() as u32;
         let mut questions = vec![
@@ -599,26 +600,26 @@ fn an_open_document_answers_as_its_text() {
             }
         }
         for question in questions {
-            let kept = documents.question_text(CLIENT, version, length).unwrap();
+            let kept = documents.question_text(CLIENT, generation, length).unwrap();
             assert_eq!(
                 answer(index, &Accounts, &question, kept).unwrap(),
                 answer(index, &Accounts, &question, (&text).into()).unwrap(),
                 "{question}"
             );
         }
-        // Another version or length is not the text the caller means.
+        // Another generation or length is not the text the caller means.
         assert!(
             documents
-                .question_text(CLIENT, version - 1, length)
+                .question_text(CLIENT, generation - 1, length)
                 .is_none()
         );
         assert!(
             documents
-                .question_text(CLIENT, version, length + 1)
+                .question_text(CLIENT, generation, length + 1)
                 .is_none()
         );
     };
-    same_answers(&index, &documents, 1);
+    same_answers(&index, &documents);
 
     // After an edit the tokens are read again from the new text.
     let at = text.find("gate.\n").unwrap();
@@ -629,7 +630,13 @@ fn an_open_document_answers_as_its_text() {
     };
     documents.change(CLIENT, 2, &[change]).unwrap();
     index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
-    same_answers(&index, &documents, 2);
+    same_answers(&index, &documents);
+
+    // Opened again at the same version, it is another generation.
+    let generation = documents.generation(CLIENT).unwrap();
+    documents.close(CLIENT);
+    documents.open(CLIENT, 2, text.to_owned());
+    assert_ne!(documents.generation(CLIENT), Some(generation));
 }
 
 impl WorkspaceIndex {

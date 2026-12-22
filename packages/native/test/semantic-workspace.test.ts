@@ -271,6 +271,53 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("answers from the document only while it holds the text the caller means", () => {
+		const documents = backend.createDocuments(true);
+		withWorkspace((workspace) => {
+			const ask = (text: string) => [
+				workspace.namesAt(FILE, text, TEXT.indexOf("find(1)")),
+				workspace.occurrences(FILE, text, "find", false),
+			];
+			const asked = ask(TEXT);
+			// The same length, and other answers.
+			const other = TEXT.replaceAll("find", "fxnd");
+			expect(ask(other)).not.toEqual(asked);
+
+			// Closed and opened again at the same version with other text.
+			documents.open(FILE, 1, TEXT);
+			workspace.updateFileFromDocument(FILE, documents, {
+				file: FILE,
+				text: TEXT,
+			});
+			expect(ask(TEXT)).toEqual(asked);
+			documents.close(FILE);
+			documents.open(FILE, 1, other);
+			expect(ask(TEXT)).toEqual(asked);
+
+			// A store whose text is not the caller's: the engine reads the
+			// store's declarations, and the caller's text answers.
+			workspace.updateFileFromDocument(FILE, documents, {
+				file: FILE,
+				text: TEXT,
+			});
+			const drifted = ask(TEXT);
+			expect(drifted).not.toEqual(ask(other));
+			workspace.updateFile(FILE, other);
+			expect(ask(TEXT)).toEqual(drifted);
+			workspace.updateFile(FILE, TEXT);
+
+			// A disposed store.
+			documents.close(FILE);
+			documents.open(FILE, 1, TEXT);
+			workspace.updateFileFromDocument(FILE, documents, {
+				file: FILE,
+				text: TEXT,
+			});
+			documents.dispose();
+			expect(ask(TEXT)).toEqual(asked);
+		});
+	});
+
 	it("disposes once, with its runtime or before it, and refuses work after", () => {
 		const runtime = backend.createRuntime(1);
 		expect(runtime.threads).toBe(1);

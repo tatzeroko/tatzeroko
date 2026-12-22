@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { ApexSchema } from "@tatzeroko/core";
 import {
+	type RawDocuments,
 	type RawSemanticWorkspace,
 	type SemanticWorkspace,
 	wrapSemanticWorkspace,
@@ -238,6 +239,7 @@ type AddonExports = {
 		): DocumentChange;
 		close(name: string): boolean;
 		version(name: string): number | null;
+		generation(name: string): number | null;
 		text(name: string): string | null;
 		diagnostics(name: string): SyntaxDiagnostic[] | null;
 		enclosing(name: string, offset: number): EnclosingDeclaration[] | null;
@@ -259,6 +261,7 @@ type WasmExports = {
 		change(name: string, version: number, changes: string): string;
 		close(name: string): boolean;
 		version(name: string): number | undefined;
+		generation(name: string): number | undefined;
 		text(name: string): string | undefined;
 		diagnostics(name: string): string | undefined;
 		/** JSON. */
@@ -271,7 +274,7 @@ type WasmExports = {
 };
 
 /** The raw store behind each wrapped one, for the workspace that reads it. */
-const rawDocuments = new WeakMap<ApexDocuments, object>();
+const rawDocuments = new WeakMap<ApexDocuments, RawDocuments>();
 
 /**
  * Loads one build from `artifacts`.
@@ -328,8 +331,11 @@ function loadAddon(artifacts: string): Backend {
 				get heapBytes() {
 					return documents.heapBytes;
 				},
-				// The addon's store is freed when it is collected.
-				dispose: () => {},
+				// The addon's store is freed when it is collected; workspaces no
+				// longer read it.
+				dispose: () => {
+					rawDocuments.delete(wrapped);
+				},
 			};
 			rawDocuments.set(wrapped, documents);
 			return wrapped;
@@ -417,7 +423,10 @@ function loadWasm(artifacts: string): Backend {
 					return documents.heapBytes;
 				},
 				// WebAssembly memory is not collected: the store must be freed.
-				dispose: () => documents.free(),
+				dispose() {
+					rawDocuments.delete(wrapped);
+					documents.free();
+				},
 			};
 			rawDocuments.set(wrapped, documents);
 			return wrapped;

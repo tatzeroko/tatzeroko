@@ -126,6 +126,9 @@ struct DeclarationView {
 struct OpenDocument {
     doc: Document,
     version: i32,
+    /// Unique among the store's documents and their versions, so that a
+    /// document closed and opened again at the same version is told apart.
+    generation: u64,
     facts: Facts,
     view: DeclarationView,
     /// The text as the semantic engine's questions read it, once one asks.
@@ -137,6 +140,8 @@ struct OpenDocument {
 pub struct Documents {
     open: HashMap<String, OpenDocument, FxBuildHasher>,
     verify: bool,
+    /// The last generation given.
+    generations: u64,
 }
 
 impl Documents {
@@ -148,6 +153,7 @@ impl Documents {
         Documents {
             open: HashMap::default(),
             verify,
+            generations: 0,
         }
     }
 
@@ -156,11 +162,13 @@ impl Documents {
         let doc = Document::open(text);
         let facts = facts::extract_from(&doc.text, &doc.tree, &doc.utf16);
         let view = declaration_view(&facts, &doc);
+        self.generations += 1;
         self.open.insert(
             name.to_string(),
             OpenDocument {
                 doc,
                 version,
+                generation: self.generations,
                 facts,
                 view,
                 lexed: OnceLock::new(),
@@ -182,6 +190,8 @@ impl Documents {
         changes: &[Change<'_>],
     ) -> Result<Changed, ChangeError> {
         let verify = self.verify;
+        self.generations += 1;
+        let generation = self.generations;
         let open = self.open.get_mut(name).ok_or(ChangeError::NotOpen)?;
         open.lexed = OnceLock::new();
         let applied = if version > open.version {
@@ -197,6 +207,7 @@ impl Documents {
         };
 
         open.version = version;
+        open.generation = generation;
         let facts = facts::extract_from(&open.doc.text, &open.doc.tree, &open.doc.utf16);
         let view = declaration_view(&facts, &open.doc);
         outcome.facts = facts != open.facts;
@@ -273,16 +284,28 @@ impl Documents {
         self.open.get(name).map(|open| &open.doc)
     }
 
-    /// The document's text for a semantic question, with its tree and its
-    /// tokens, which are read once per version. `None` unless it is open at
-    /// `version` with `length` UTF-16 code units: a caller that is not sure
-    /// of the text it means then passes that text instead.
+    /// The document's generation, when it is open: it changes whenever the
+    /// document is opened or changed, and is never given twice by one store.
     #[must_use]
-    pub fn question_text(&self, name: &str, version: i32, length: u32) -> Option<QuestionText<'_>> {
+    pub fn generation(&self, name: &str) -> Option<u64> {
+        self.open.get(name).map(|open| open.generation)
+    }
+
+    /// The document's text for a semantic question, with its tree and its
+    /// tokens, which are read once per generation. `None` unless it is open
+    /// at `generation` with `length` UTF-16 code units: a caller that is not
+    /// sure of the text it means then passes that text instead.
+    #[must_use]
+    pub fn question_text(
+        &self,
+        name: &str,
+        generation: u64,
+        length: u32,
+    ) -> Option<QuestionText<'_>> {
         let open = self
             .open
             .get(name)
-            .filter(|open| open.version == version && open.doc.utf16.len_utf16() == length)?;
+            .filter(|open| open.generation == generation && open.doc.utf16.len_utf16() == length)?;
         let lexed = open.lexed.get_or_init(|| Lexed::new(&open.doc.text));
         Some(QuestionText::kept(&open.doc, lexed))
     }

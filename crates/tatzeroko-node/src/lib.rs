@@ -297,6 +297,17 @@ impl ApexDocuments {
         self.documents.version(&name)
     }
 
+    /// The document's generation, when it is open; see
+    /// `Documents::generation`. Exact as a JavaScript number up to 2^53.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
+    #[must_use]
+    pub fn generation(&self, name: String) -> Option<f64> {
+        self.documents
+            .generation(&name)
+            .map(|generation| generation as f64)
+    }
+
     /// The document's text, when it is open.
     #[napi]
     #[allow(clippy::needless_pass_by_value)]
@@ -537,26 +548,28 @@ impl SemanticWorkspace {
     }
 
     /// Like `ask`, about the text of the document open under `name`, which
-    /// does not cross again; `None` unless it is open at `version` with
+    /// does not cross again; `None` unless it is open at `generation` with
     /// `length` UTF-16 code units, for the caller to `ask` with its text.
+    /// `schema` must not change `documents`, which are read meanwhile.
     ///
     /// # Errors
     ///
     /// As `ask`.
     #[napi]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn ask_document(
         &self,
         question: String,
         documents: &ApexDocuments,
         name: String,
-        version: i32,
+        generation: f64,
         length: u32,
         schema: SchemaCallback,
     ) -> Result<Option<String>> {
         self.ensure_live()?;
         documents
             .documents
-            .question_text(&name, version, length)
+            .question_text(&name, generation as u64, length)
             .map(|text| self.answer(&question, text, schema))
             .transpose()
     }
