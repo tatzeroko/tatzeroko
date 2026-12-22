@@ -352,6 +352,71 @@ describe.each<ApexBackendKind>([
 		).toEqual([`${className(2 * BATCH + 2)}.cls`]);
 	});
 
+	it("ends a start whose indexing fails twice only once the batch read ahead has been read", async () => {
+		// 40 components after the 103 classes: the fourth batch holds 25 of
+		// them, the fifth the other 15.
+		const components = Array.from({ length: 40 }, (_, index) =>
+			path.join(base, `app/lwc/cmp${index}/cmp${index}.js`),
+		);
+		for (const [index, file] of components.entries()) {
+			write(file, `export default class Cmp${index} {}\n`);
+		}
+		// A text every index fails on, even after Apex is stopped and the batch
+		// given again; awaiting it must not fail.
+		const poisoned = new Proxy(
+			{},
+			{
+				get(_target, key) {
+					if (key === "then") {
+						return undefined;
+					}
+					throw new Error("injected index failure");
+				},
+			},
+		) as unknown as string;
+		const gate = createGate();
+		let componentReads = 0;
+		let held = 0;
+		reads.hook = async (file, read) => {
+			if (!file.endsWith(".js")) {
+				return read();
+			}
+			const order = componentReads++;
+			if (order === 0) {
+				return poisoned;
+			}
+			if (order >= 25) {
+				held++;
+				await gate.opened;
+			}
+			return read();
+		};
+		const logs: string[] = [];
+		service = createWorkspaceService({
+			apex: loadApex(kind),
+			roots: [base],
+			onTypings: (projects) => published.push(projects),
+			log: (message) => logs.push(message),
+		});
+
+		let settled = false;
+		const initialized = service.initialize().then(() => {
+			settled = true;
+		});
+		await until(() => held === 15);
+		await until(() => logs.some((message) => message.includes("injected")));
+		// The failed task waits for the reads it started.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(settled).toBe(false);
+
+		gate.open();
+		await initialized;
+		expect(logs).toEqual([
+			expect.stringContaining("Apex engine failed"),
+			expect.stringContaining("injected index failure"),
+		]);
+	});
+
 	it("reads no more folders once it was disposed while adding them", async () => {
 		await start().initialize();
 		const added = ["first", "second"].map((name) =>
