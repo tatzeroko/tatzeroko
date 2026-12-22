@@ -46,7 +46,7 @@ pub use questions::{
     ApexName, Declared, DeclaredMember, NamesAt, Occurrence, QuestionText, Relation, Relations,
 };
 pub use schema::{NoSchema, Schema, SchemaField, SchemaObject};
-pub use wire::answer;
+pub use wire::{HostError, answer, answer_with_host};
 
 /// Workspace-local interned name identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
