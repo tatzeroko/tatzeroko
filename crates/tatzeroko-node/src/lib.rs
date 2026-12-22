@@ -6,67 +6,17 @@
 
 mod calls;
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use calls::{Calls, contain, fault_point};
 
-use napi::bindgen_prelude::{FnArgs, Function, Uint8Array, Uint32Array};
-use napi::{Error, JsString, Result, Status};
+use napi::bindgen_prelude::{FnArgs, Function};
+use napi::{Error, Result, Status};
 use napi_derive::napi;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use tatzeroko_core::runtime::{Closed, Runtime};
-use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
-use tatzeroko_core::{documents, facts, lexer};
-
-/// The tokens of one text: typed arrays the addon hands over
-/// without copying, `docs` as triples.
-#[napi(object)]
-pub struct LexedTokens {
-    /// How many tokens there are; the arrays are exactly this long.
-    pub count: u32,
-    /// Each token's kind.
-    pub kind: Uint8Array,
-    /// Each token's start, in UTF-16 code units.
-    pub start: Uint32Array,
-    /// Each token's end, exclusive.
-    pub end: Uint32Array,
-    /// Block comments as `[next token, start, end]` triples.
-    pub docs: Uint32Array,
-}
-
-/// Tokenizes Apex source. The string is read as
-/// UTF-16, as JavaScript holds it, so offsets need no conversion.
-///
-/// # Errors
-///
-/// When the value is not a string, or is 2³² code units or longer.
-#[napi]
-pub fn tokenize(text: JsString) -> Result<LexedTokens> {
-    let utf16 = text.into_utf16()?;
-    contain([], || tokenize_units(utf16.as_slice()))
-}
-
-fn tokenize_units(utf16: &[u16]) -> Result<LexedTokens> {
-    // napi-rs keeps the NUL terminator Node-API writes after the string;
-    // it is not part of the text.
-    let units = match utf16.split_last() {
-        Some((0, text)) => text,
-        _ => utf16,
-    };
-    if u32::try_from(units.len()).is_err() {
-        return Err(Error::new(Status::InvalidArg, "text too long"));
-    }
-    let tokens = lexer::tokenize(units);
-    Ok(LexedTokens {
-        count: tokens.len() as u32,
-        kind: Uint8Array::new(tokens.kind),
-        start: Uint32Array::new(tokens.start),
-        end: Uint32Array::new(tokens.end),
-        docs: tokens.docs.into(),
-    })
-}
+use tatzeroko_core::semantic_db::{HostError, QuestionText, WorkspaceIndex, answer_with_host};
+use tatzeroko_core::{documents, facts};
 
 fn check_length(text: &str) -> Result<()> {
     if u32::try_from(text.len()).is_err() {
@@ -118,13 +68,6 @@ impl ComputeRuntime {
     #[must_use]
     pub fn threads(&self) -> u32 {
         u32::try_from(self.inner.threads()).unwrap_or(u32::MAX)
-    }
-
-    /// Number of operations currently admitted to the runtime.
-    #[napi(getter, js_name = "activeOperations")]
-    #[must_use]
-    pub fn active_operations(&self) -> u32 {
-        self.inner.active()
     }
 
     /// Closes admission, drains active calls, and joins every worker.
@@ -326,9 +269,9 @@ impl ApexDocuments {
             Ok(self.documents.diagnostics(&name).map(|diagnostics| {
                 diagnostics
                     .into_iter()
-                    .map(|(offset, message)| JsDiagnostic {
-                        offset,
-                        message: message.to_string(),
+                    .map(|diagnostic| JsDiagnostic {
+                        offset: diagnostic.offset,
+                        message: diagnostic.message.to_string(),
                     })
                     .collect()
             }))
@@ -441,52 +384,6 @@ fn apply_changes(
 /// What a question calls to ask the host about Salesforce objects: the
 /// question's name and up to three names, answered as JSON or not at all.
 type SchemaCallback<'a> = Function<'a, FnArgs<(String, String, String)>, Option<String>>;
-
-/// The host's objects, through its callback. The first failed call is kept,
-/// to fail the question that made it.
-struct HostSchema<'a> {
-    ask: SchemaCallback<'a>,
-    failure: RefCell<Option<Error>>,
-}
-
-impl HostSchema<'_> {
-    fn answer<T: DeserializeOwned>(&self, question: &str, name: &str, file: &str) -> Option<T> {
-        let answer = self
-            .ask
-            .call((question.to_owned(), name.to_owned(), file.to_owned()).into())
-            .and_then(|json| {
-                json.map(|json| serde_json::from_str(&json).map_err(from_error))
-                    .transpose()
-            });
-        answer.unwrap_or_else(|error| {
-            self.failure.borrow_mut().get_or_insert(error);
-            None
-        })
-    }
-}
-
-impl Schema for HostSchema<'_> {
-    fn object(&self, name: &str, file: &str) -> Option<SchemaObject> {
-        self.answer("object", name, file)
-    }
-
-    fn child_relationship(&self, parent: &str, relationship: &str, file: &str) -> Option<String> {
-        self.answer(
-            "childRelationship",
-            &format!("{parent}.{relationship}"),
-            file,
-        )
-    }
-
-    fn object_names(&self, file: &str) -> Vec<String> {
-        self.answer("objectNames", "", file).unwrap_or_default()
-    }
-
-    fn child_relationship_names(&self, parent: &str, file: &str) -> Vec<String> {
-        self.answer("childRelationshipNames", parent, file)
-            .unwrap_or_default()
-    }
-}
 
 /// The declarations of a workspace's Apex files, and questions about them.
 #[napi]
@@ -665,15 +562,13 @@ impl SemanticWorkspace {
     }
 
     fn answer(&self, question: &str, text: QuestionText, schema: SchemaCallback) -> Result<String> {
-        let schema = HostSchema {
-            ask: schema,
-            failure: RefCell::default(),
-        };
-        let answer = answer(&self.index, &schema, question, text).map_err(from_error);
-        match schema.failure.into_inner() {
-            Some(failure) => Err(failure),
-            None => answer,
-        }
+        answer_with_host(&self.index, question, text, |question, name, file| {
+            schema.call((question.to_owned(), name.to_owned(), file.to_owned()).into())
+        })
+        .map_err(|error| match error {
+            HostError::Host(error) => error,
+            HostError::Json(error) => from_error(error),
+        })
     }
 }
 

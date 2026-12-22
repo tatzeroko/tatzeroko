@@ -31,19 +31,6 @@ export type ComputeRuntime = {
 	readonly dispose: () => void;
 };
 
-/**
- * The tokens of one text. Offsets are UTF-16 code units, as JavaScript counts
- * them.
- */
-export type NativeTokens = {
-	readonly count: number;
-	readonly kind: Uint8Array;
-	readonly start: Uint32Array;
-	readonly end: Uint32Array;
-	/** Block comments as `[next token, start, end]` triples. */
-	readonly docs: Uint32Array;
-};
-
 /** An annotation as written: `args` is the trimmed text inside its parentheses, or empty. */
 export type NativeAnnotation = { readonly name: string; readonly args: string };
 
@@ -187,8 +174,6 @@ export type ApexDocuments = {
 /** A build of `tatzeroko-core`, loaded. */
 export type Backend = {
 	readonly kind: BackendKind;
-	/** Lexes one file. */
-	readonly tokenize: (text: string) => NativeTokens;
 	readonly extractFacts: (text: string) => NativeFacts;
 	/** `threads` parse files together; by default, one per processor. */
 	readonly createRuntime: (threads?: number) => ComputeRuntime;
@@ -225,7 +210,6 @@ export const addonName = (
 ) => `tatzeroko.${platform}-${arch}${libc ? `-${libc}` : ""}.node`;
 
 type AddonExports = {
-	tokenize(text: string): NativeTokens;
 	extractFacts(text: string): string;
 	ComputeRuntime: new (
 		threads?: number,
@@ -278,7 +262,6 @@ function loadAddon(artifacts: string): Backend {
 		JSON.parse(addon.extractFacts(text)) as NativeFacts;
 	return {
 		kind: "native",
-		tokenize: (text) => addon.tokenize(text),
 		extractFacts,
 		createRuntime(threads) {
 			const runtime = new addon.ComputeRuntime(threads);

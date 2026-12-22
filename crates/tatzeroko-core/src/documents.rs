@@ -23,6 +23,7 @@ use std::fmt;
 use std::sync::OnceLock;
 
 use rustc_hash::FxBuildHasher;
+use serde::Serialize;
 
 use crate::facts::{self, Facts, Member, Type};
 use crate::semantic_db::{Lexed, QuestionText};
@@ -77,7 +78,8 @@ impl fmt::Display for ChangeError {
 impl std::error::Error for ChangeError {}
 
 /// What a change did to a document.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Changed {
     /// Edits that re-parsed one block.
     pub block_reparses: u32,
@@ -95,8 +97,19 @@ pub struct Changed {
     pub mismatches: u32,
 }
 
+/// A syntax error, as [`Documents::diagnostics`] lists them. Ordered by
+/// offset, then message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Diagnostic {
+    /// Its offset, in UTF-16 code units.
+    pub offset: u32,
+    /// What is wrong.
+    pub message: &'static str,
+}
+
 /// A declaration around an offset, as [`Documents::enclosing`] lists them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Declaration {
     /// `class`, `interface`, `enum`, `trigger`, `method`, `constructor`,
     /// `property` or `field`.
@@ -241,16 +254,19 @@ impl Documents {
         self.open.get(name).map(|open| &open.facts)
     }
 
-    /// The document's syntax errors as UTF-16 offsets and messages, in order.
+    /// The document's syntax errors, in order.
     #[must_use]
-    pub fn diagnostics(&self, name: &str) -> Option<Vec<(u32, &'static str)>> {
+    pub fn diagnostics(&self, name: &str) -> Option<Vec<Diagnostic>> {
         let open = self.open.get(name)?;
         let mut errors: Vec<_> = open
             .doc
             .tree
             .errors
             .iter()
-            .map(|&(offset, message)| (open.doc.utf16.to_utf16(offset), message))
+            .map(|&(offset, message)| Diagnostic {
+                offset: open.doc.utf16.to_utf16(offset),
+                message,
+            })
             .collect();
         errors.sort_unstable();
         Some(errors)

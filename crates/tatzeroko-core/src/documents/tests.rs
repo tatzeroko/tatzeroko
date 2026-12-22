@@ -161,8 +161,8 @@ fn reports_diagnostics_in_utf16_offsets() {
     let diagnostics = documents.diagnostics(FILE).unwrap();
     assert_ne!(diagnostics, []);
     let text: Vec<u16> = documents.text(FILE).unwrap().encode_utf16().collect();
-    for (offset, _) in diagnostics {
-        assert!(offset as usize <= text.len());
+    for diagnostic in diagnostics {
+        assert!(diagnostic.offset as usize <= text.len());
     }
 }
 

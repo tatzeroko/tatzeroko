@@ -106,9 +106,6 @@ importers:
         specifier: workspace:*
         version: link:../typescript-plugin
     devDependencies:
-      '@biomejs/biome':
-        specifier: ^2.3.10
-        version: 2.3.11
       '@types/mocha':
         specifier: ^10.0.10
         version: 10.0.10
