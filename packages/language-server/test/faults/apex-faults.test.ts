@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { normalizePath } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ApexBackendKind, loadApexBackend } from "../../src/apex-backend";
 import {
@@ -37,7 +38,8 @@ describe.each<ApexBackendKind>([
 	let root: string;
 	let service: WorkspaceService | undefined;
 	let logged: string[];
-	const at = (file: string) => `${root}/${file}`;
+	// As the service names files: on Windows, `c:/…` with forward slashes.
+	const at = (file: string) => normalizePath(`${root}/${file}`);
 
 	beforeEach(() => {
 		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz fault ")));
