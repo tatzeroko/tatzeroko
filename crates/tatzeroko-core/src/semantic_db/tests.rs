@@ -631,3 +631,101 @@ fn an_open_document_answers_as_its_text() {
     index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
     same_answers(&index, &documents, 2);
 }
+
+impl WorkspaceIndex {
+    /// Panics unless every name is held exactly as often as files and types
+    /// hold it, forgotten names are unheld, and every type slot is live or
+    /// vacant.
+    fn check_holders(&self) {
+        let mut held = vec![0_u32; self.names.names.len()];
+        for file in self.files.values() {
+            for name in &file.mentions {
+                held[name.0] += 1;
+            }
+        }
+        for record in self.types.iter().flatten() {
+            held[record.name.0] += 1;
+        }
+        assert_eq!(held, self.names.holders, "holders");
+        for (id, name) in self.names.names.iter().enumerate() {
+            let is_forgotten = self.names.forgotten.contains(&NameId(id));
+            assert_eq!(is_forgotten, held[id] == 0, "{name:?}");
+            if !is_forgotten {
+                assert_eq!(self.names.ids.get(name), Some(&NameId(id)));
+            }
+        }
+        assert_eq!(
+            self.names.ids.len() + self.names.forgotten.len(),
+            held.len()
+        );
+        let live = self.types.iter().flatten().count();
+        assert_eq!(live, self.type_ids.len());
+        assert_eq!(live + self.vacant_types.len(), self.types.len());
+    }
+}
+
+#[test]
+fn names_and_types_typed_and_deleted_do_not_accumulate() {
+    const KEPT: &str = "/consumer/app/Kept.cls";
+    let kept = "class Kept { Integer shared; }";
+    let mut index = index(&[(KEPT, kept), (CLIENT, "class Client { Kept k; }")]);
+    let settled = |index: &WorkspaceIndex| {
+        index.check_holders();
+        (index.names.ids.len(), index.type_ids.len())
+    };
+    let start = settled(&index);
+
+    let mut highest = (0, 0, 0);
+    for round in 0..200 {
+        // A new local name, a renamed class and a file added and removed.
+        index.update_file(
+            CLIENT,
+            &format!(
+                "class Client{round} {{ Kept k; void run() {{ Integer local{round} = shared; }} }}"
+            ),
+        );
+        index.update_file(
+            "/consumer/app/Scratch.cls",
+            &format!("class Scratch{round} {{}} class Scratch {{}}"),
+        );
+        index.check_holders();
+        index.remove_file("/consumer/app/Scratch.cls");
+        index.check_holders();
+        highest = (
+            highest.0.max(index.names.names.len()),
+            highest.1.max(index.types.len()),
+            highest.2.max(index.memory().total_bytes()),
+        );
+        // What is live still answers.
+        assert_eq!(index.types_named("Kept", CLIENT).len(), 1);
+        assert_eq!(
+            index.types_named(&format!("Scratch{round}"), CLIENT).len(),
+            0
+        );
+        assert_eq!(index.files_mentioning("shared"), [CLIENT, KEPT]);
+    }
+    index.update_file(CLIENT, "class Client { Kept k; }");
+    assert_eq!(settled(&index), start);
+    // Slots are bounded by what was live at once, not by what was ever typed.
+    assert!(highest.0 < 20 && highest.1 < 8, "{highest:?}");
+
+    // A fresh index of the same files answers alike.
+    let fresh = self::index(&[(KEPT, kept), (CLIENT, "class Client { Kept k; }")]);
+    assert_eq!(index.snapshot(), fresh.snapshot());
+    assert_eq!(
+        index.files_mentioning("kept"),
+        fresh.files_mentioning("kept")
+    );
+}
+
+#[test]
+fn a_type_declared_twice_in_one_file_is_held_once() {
+    let mut index = index(&[(CLIENT, "class Twice {} class Twice {}")]);
+    index.check_holders();
+    assert_eq!(index.types_named("Twice", CLIENT).len(), 1);
+    index.update_file(CLIENT, "class Once {}");
+    index.check_holders();
+    index.remove_file(CLIENT);
+    index.check_holders();
+    assert!(index.names.ids.is_empty() && index.type_ids.is_empty());
+}

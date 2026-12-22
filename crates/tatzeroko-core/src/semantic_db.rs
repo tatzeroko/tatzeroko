@@ -234,22 +234,48 @@ struct Module {
     method: Option<ImportableMethod>,
 }
 
+/// Names in lower case, each counted by its holders: a file's mentions and
+/// a type's name. A name no one holds is forgotten and its id given to the
+/// next new name, so names typed and deleted do not accumulate.
 #[derive(Debug, Default)]
 struct NameInterner {
     ids: HashMap<String, NameId>,
+    /// Empty for a forgotten id.
     names: Vec<String>,
+    holders: Vec<u32>,
+    forgotten: Vec<NameId>,
 }
 
 impl NameInterner {
+    /// The id of a name, held once more.
     fn intern(&mut self, name: &str) -> NameId {
         let normalized = name.to_ascii_lowercase();
         if let Some(&id) = self.ids.get(&normalized) {
+            self.holders[id.0] += 1;
             return id;
         }
-        let id = NameId(self.names.len());
-        self.names.push(normalized.clone());
+        let id = if let Some(id) = self.forgotten.pop() {
+            self.names[id.0].clone_from(&normalized);
+            self.holders[id.0] = 1;
+            id
+        } else {
+            self.names.push(normalized.clone());
+            self.holders.push(1);
+            NameId(self.names.len() - 1)
+        };
         self.ids.insert(normalized, id);
         id
+    }
+
+    /// Lets go of a name held by [`Self::intern`]; the last holder forgets it.
+    fn release(&mut self, id: NameId) {
+        let holders = &mut self.holders[id.0];
+        *holders -= 1;
+        if *holders == 0 {
+            let name = std::mem::take(&mut self.names[id.0]);
+            self.ids.remove(&name);
+            self.forgotten.push(id);
+        }
     }
 
     fn lookup(&self, name: &str) -> Option<NameId> {
@@ -306,8 +332,11 @@ pub struct WorkspaceIndex {
     /// dependencies; derived from `layout`.
     reaches: HashSet<(UnitId, UnitId)>,
     names: NameInterner,
+    /// Types declared now, by key.
     type_ids: HashMap<TypeKey, TypeId>,
+    /// Empty slots are given to the next new types.
     types: Vec<Option<IndexedType>>,
+    vacant_types: Vec<TypeId>,
     by_name: HashMap<NameId, Vec<TypeId>>,
     files: HashMap<String, FileState>,
 }
@@ -413,6 +442,7 @@ impl WorkspaceIndex {
             .collect();
         changed_types.sort_unstable();
         self.remove_types(&old.types);
+        self.release_mentions(&old.mentions);
         UpdateReport {
             kind: UpdateKind::Removed,
             changed_types,
@@ -600,6 +630,8 @@ impl WorkspaceIndex {
         };
         WorkspaceMemory {
             name_bytes: names.names.capacity() * size_of::<String>()
+                + names.holders.capacity() * size_of::<u32>()
+                + names.forgotten.capacity() * size_of::<NameId>()
                 + names.ids.capacity() * size_of::<(String, NameId)>()
                 + 2 * names.names.iter().map(String::capacity).sum::<usize>()
                 + self
@@ -608,6 +640,7 @@ impl WorkspaceIndex {
                     .map(|file| size_of_val(&*file.mentions))
                     .sum::<usize>(),
             declaration_bytes: self.types.capacity() * size_of::<Option<IndexedType>>()
+                + self.vacant_types.capacity() * size_of::<TypeId>()
                 + self
                     .types
                     .iter()
@@ -683,8 +716,9 @@ impl WorkspaceIndex {
             } else {
                 UpdateKind::PositionsOnly
             };
-            state.mentions = mentions;
+            let old_mentions = std::mem::replace(&mut state.mentions, mentions);
             state.positions = positions;
+            self.release_mentions(&old_mentions);
             return UpdateReport {
                 kind,
                 changed_types,
@@ -693,7 +727,7 @@ impl WorkspaceIndex {
 
         self.remove_types(&old_types);
         let types = self.store_types(path, lowered.declarations.items);
-        self.files.insert(
+        let old = self.files.insert(
             path.to_owned(),
             FileState {
                 mentions,
@@ -701,6 +735,9 @@ impl WorkspaceIndex {
                 positions,
             },
         );
+        if let Some(old) = old {
+            self.release_mentions(&old.mentions);
+        }
         UpdateReport {
             kind: UpdateKind::SemanticChange,
             changed_types,
@@ -736,17 +773,22 @@ impl WorkspaceIndex {
             let id = if let Some(&id) = self.type_ids.get(&item.key) {
                 id
             } else {
-                let id = TypeId(self.types.len());
-                self.types.push(None);
+                let id = self.vacant_types.pop().unwrap_or_else(|| {
+                    self.types.push(None);
+                    TypeId(self.types.len() - 1)
+                });
                 self.type_ids.insert(item.key.clone(), id);
                 id
             };
-            self.types[id.0] = Some(IndexedType {
+            let replaced = self.types[id.0].replace(IndexedType {
                 file: path.to_owned(),
                 name,
                 owner,
                 item,
             });
+            if let Some(replaced) = replaced {
+                self.names.release(replaced.name);
+            }
             // A file being edited may declare one type twice; the last counts.
             if stored.contains(&id) {
                 continue;
@@ -772,6 +814,12 @@ impl WorkspaceIndex {
         mentions.into_boxed_slice()
     }
 
+    fn release_mentions(&mut self, mentions: &[NameId]) {
+        for &name in mentions {
+            self.names.release(name);
+        }
+    }
+
     fn remove_type(&mut self, id: TypeId) {
         let Some(record) = self.types.get_mut(id.0).and_then(Option::take) else {
             return;
@@ -782,6 +830,9 @@ impl WorkspaceIndex {
                 self.by_name.remove(&record.name);
             }
         }
+        self.type_ids.remove(&record.item.key);
+        self.vacant_types.push(id);
+        self.names.release(record.name);
     }
 
     fn record(&self, id: TypeId) -> Option<&IndexedType> {

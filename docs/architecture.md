@@ -93,7 +93,9 @@ How they work together:
   the names it mentions, and resolves a question's names when asked. An edit
   therefore invalidates nothing beyond its own file. Whether an edit publishes
   declarations is decided by the document store, which reports whether the
-  edit reached anything outside a body.
+  edit reached anything outside a body. Names and type slots are counted by
+  the files and types that hold them, so names typed and deleted are freed
+  without a rescan.
 - **Questions about an open document are answered from the document.** The
   store keeps each open document's tree and, from the first question, the
   tokens the resolver reads, until the document changes. A question names
