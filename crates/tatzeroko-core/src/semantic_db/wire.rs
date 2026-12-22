@@ -144,8 +144,9 @@ pub enum HostError<E> {
 ///
 /// # Errors
 ///
-/// The first call to `ask` that failed or answered with something else, even
-/// when the question went on without its answer; otherwise as [`answer`].
+/// The first call to `ask` that failed or answered with JSON that could not be
+/// decoded, even when the question went on without its answer; otherwise as
+/// [`answer`].
 pub fn answer_with_host<E>(
     index: &WorkspaceIndex,
     question: &str,

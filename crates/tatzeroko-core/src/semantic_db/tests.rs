@@ -660,9 +660,10 @@ fn a_host_is_asked_for_objects_and_its_first_failure_fails_the_question() {
         if *calls.borrow() == 1 {
             Err("first")
         } else {
-            Err("later")
+            Ok(Some(account.to_owned()))
         }
     });
+    assert!(*calls.borrow() > 1, "later calls were made");
     assert!(matches!(failed, Err(HostError::Host("first"))));
 
     let malformed = answer_with_host(&index, &question, source.into(), |_, _, _| {
