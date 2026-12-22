@@ -9,7 +9,7 @@
 use serde::Serialize;
 
 use super::declarations::{Declarations, MemberRef, has, is_overridable, platform_name};
-use super::labels::{LabelUse, LabelUses, label_uses_in};
+use super::labels::{LabelUse, LabelUses, label_use_at, label_uses_in};
 use super::resolver::{Reference, Resolver};
 use super::schema::{Schema, SchemaView};
 use super::source::{Lexed, Source};
@@ -232,15 +232,7 @@ impl WorkspaceIndex {
             let names = apex_names(resolver, resolver.at(offset).references);
             // `Label` is the platform's unless the workspace declares one.
             let label = (names.is_empty() && reads_labels(resolver))
-                .then(|| {
-                    label_uses_in(&resolver.source)
-                        .uses
-                        .into_iter()
-                        .find(|label| {
-                            label.offset <= offset
-                                && offset <= label.offset + label.name.len() as u32
-                        })
-                })
+                .then(|| label_use_at(&resolver.source, offset))
                 .flatten();
             NamesAt {
                 names,

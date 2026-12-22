@@ -516,3 +516,67 @@ fn soql_places_are_read_as_the_reader_it_replaced() {
         wrong.join("\n")
     );
 }
+
+/// Texts with queries, subqueries, binds, searches, unclosed and malformed
+/// queries, `select` outside queries and characters outside ASCII.
+const QUERY_TEXTS: &[&str] = &[
+    "",
+    "[",
+    "[select",
+    "class C { void m() { x = [ select Id from Account]; } }",
+    "class C { void m() { x = [\n  /* é */ SELECT Id, (SELECT Name FROM Contacts) FROM Account WHERE Id = :a.b(c) AND Name IN :names]; } }",
+    "class C { // select\n void m() { y = 'ü'; x = [SELECT Id FROM Account WHERE Name = :s + 'x' LIMIT :n]; } }",
+    "class C { void m() { x = [FIND 'acme' IN ALL FIELDS RETURNING Account(Name)]; z = [select id from contact where accountid in (select id from account)]; } }",
+    "class C { void m() { x = [SELECT Id, Owner. FROM Contact WHERE ",
+    "class C { void m() { x = [SELECT Id FROM Account WHERE Id IN (SELECT AccountId FROM ",
+    "class C { void m() { x = [select from]; y = [selectx Id from A]; w = [ /*c*/select\tName from B where c = :new Foo(1).bar]; } }",
+    "class C { String selectName = 'select'; void m() { x = [SELECT Id FROM Account WHERE Name = :selectName]; } }",
+    "class 😀 { void m() { x = [SELECT Ünï FROM Account]; } }",
+];
+
+/// Every place, at every character boundary, is the one the scan of the
+/// whole text and tree found.
+#[test]
+fn soql_places_read_near_the_offset_are_those_a_full_scan_finds() {
+    let recorded: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../tests/data/soql_places.json"))
+            .expect("the recorded cases");
+    let texts = recorded
+        .iter()
+        .map(|case| case["text"].as_str().expect("a text").replacen('|', "", 1))
+        .chain(QUERY_TEXTS.iter().map(|&text| text.to_owned()));
+    let mut compared = 0;
+    for text in texts {
+        let doc = Document::open(text.clone());
+        let boundaries = (0..=text.len()).filter(|&at| text.is_char_boundary(at));
+        for offset in boundaries {
+            let offset = u32::try_from(offset).expect("a short text");
+            assert_eq!(
+                soql::soql_place(&doc, offset),
+                soql::soql_place_by_scan(&doc, offset),
+                "{text:?} at {offset}"
+            );
+            compared += 1;
+        }
+    }
+    assert!(compared > 5_000, "{compared}");
+}
+
+/// An offset between `[` and its `select` is answered only when a `select`
+/// word comes before it, as callers that skip parsing without one require.
+#[test]
+fn an_offset_before_the_queries_own_select_needs_an_earlier_one() {
+    let alone = "x = [  select Id from Account];";
+    let after_another = "y = 1; // select\nx = [  select Id from Account];";
+    for text in [alone, after_another] {
+        let doc = Document::open(text.to_owned());
+        let offset = u32::try_from(text.find("[ ").expect("a query") + 1).expect("short");
+        assert_eq!(
+            soql::soql_place(&doc, offset),
+            soql::soql_place_by_scan(&doc, offset),
+            "{text}"
+        );
+    }
+    let doc = Document::open(alone.to_owned());
+    assert_eq!(soql::soql_place(&doc, 5), None);
+}

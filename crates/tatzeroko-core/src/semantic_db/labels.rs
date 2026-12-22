@@ -40,7 +40,38 @@ pub fn label_uses(text: &str) -> LabelUses {
 
 pub(super) fn label_uses_in(source: &Source) -> LabelUses {
     let mut found = LabelUses::default();
-    for token in 0..source.len() as isize {
+    read_labels(source, 0..source.len() as isize, &mut found);
+    found
+}
+
+/// How many tokens after the token that starts a label use its name can be:
+/// `Label.get('ns', 'Name')` puts it six tokens after `Label`.
+const LONGEST_USE: isize = 6;
+
+/// The first label use whose name holds a UTF-16 offset, its end included,
+/// as the first such use of [`label_uses_in`] but read near the offset only.
+///
+/// Every name a use reports lies inside one token, at most [`LONGEST_USE`]
+/// tokens after the token where the use starts: identifiers are ASCII, so a
+/// name's length in bytes is its length in UTF-16 units. A use whose name
+/// holds the offset therefore starts no earlier than [`LONGEST_USE`] tokens
+/// before the first token that ends at or after the offset, and no later
+/// than the last token that starts at or before it.
+pub(super) fn label_use_at(source: &Source, offset: u32) -> Option<LabelUse> {
+    let tokens = source.tokens();
+    let first = tokens.end.partition_point(|&end| end < offset) as isize;
+    let last = tokens.start.partition_point(|&start| start <= offset) as isize;
+    let mut found = LabelUses::default();
+    read_labels(source, (first - LONGEST_USE).max(0)..last, &mut found);
+    found
+        .uses
+        .into_iter()
+        .find(|label| label.offset <= offset && offset <= label.offset + label.name.len() as u32)
+}
+
+/// Adds the label uses that start at `tokens`, in order.
+fn read_labels(source: &Source, tokens: std::ops::Range<isize>, found: &mut LabelUses) {
+    for token in tokens {
         if source.is(token, STRING) {
             // `'{!$Label.Name}'` is evaluated later.
             markup_labels(source.raw(token), source.start(token), &mut found.uses);
@@ -50,10 +81,9 @@ pub(super) fn label_uses_in(source: &Source) -> LabelUses {
             // `x.Label.Name` is a field of something else, unless x is System.
             && (!source.is(token - 1, b'.') || source.is_word(token - 2, "system"))
         {
-            read_label(source, token, &mut found);
+            read_label(source, token, found);
         }
     }
-    found
 }
 
 /// Reads the label that `Label` at a token, followed by `.` and a name, names.
@@ -147,7 +177,7 @@ fn is_word_byte(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::label_uses;
+    use super::{Source, label_use_at, label_uses, label_uses_in};
 
     #[test]
     fn finds_labels_by_name_by_literal_argument_and_in_markup() {
@@ -191,5 +221,43 @@ mod tests {
         ] {
             assert!(label_uses(text).uses.is_empty(), "{text}");
         }
+    }
+
+    /// The label at every UTF-16 offset is the first use of the whole text's
+    /// whose name holds it, in every form, beside other code, and after
+    /// characters outside ASCII and the Basic Multilingual Plane.
+    #[test]
+    fn the_label_at_an_offset_is_the_first_whole_text_use_holding_it() {
+        let texts = [
+            "",
+            "Label",
+            "Label.",
+            "a = Label.One; b = System.Label.ns.Two; c = x.Label.No; \
+             d = Label.get('', 'Three'); e = Label.get('ns', 'F' + x); \
+             f = '{!$Label.c.Four} {!$Label.Six}'; g = Label.Five.trim();",
+            "/* 😀 é */ String s = 'ü' + Label.Seven; t = Label.translationExists('ns','Eight', 'de');",
+            "x = Label.get('a', 'B')Label.C; y = Label . D; z = System . Label . E;",
+            "m(Label.get(\n'ns',\n'Nine'\n)); Label.get('', 'é'); Label.get('",
+        ];
+        let mut compared = 0;
+        for text in texts {
+            let source = Source::new(text);
+            let all = label_uses_in(&source).uses;
+            for offset in 0..=text.encode_utf16().count() as u32 {
+                let expected = all
+                    .iter()
+                    .find(|label| {
+                        label.offset <= offset && offset <= label.offset + label.name.len() as u32
+                    })
+                    .cloned();
+                assert_eq!(
+                    label_use_at(&source, offset),
+                    expected,
+                    "{text:?} at {offset}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 300, "{compared}");
     }
 }
