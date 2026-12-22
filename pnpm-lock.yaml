@@ -109,9 +109,6 @@ importers:
         specifier: ^9.0.1
         version: 9.0.1
     devDependencies:
-      '@biomejs/biome':
-        specifier: ^2.3.10
-        version: 2.3.11
       '@types/mocha':
         specifier: ^10.0.10
         version: 10.0.10

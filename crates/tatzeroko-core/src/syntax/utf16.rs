@@ -67,11 +67,6 @@ impl Utf16Map {
         }
     }
     #[must_use]
-    /// Whether offsets are the same in both units.
-    pub fn is_identity(&self) -> bool {
-        self.points.is_empty()
-    }
-    #[must_use]
     /// The text's length in UTF-16 code units.
     pub fn len_utf16(&self) -> u32 {
         self.len_utf16

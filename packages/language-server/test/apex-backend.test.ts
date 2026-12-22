@@ -35,7 +35,6 @@ const fakeBuild = (
 	};
 	return {
 		kind,
-		tokenize: unused,
 		extractFacts: unused,
 		createRuntime: (threads = 1): ComputeRuntime => {
 			if (fails === "runtime") {

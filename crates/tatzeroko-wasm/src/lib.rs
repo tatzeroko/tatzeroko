@@ -14,7 +14,7 @@
 use js_sys::Function;
 use serde::{Deserialize, Serialize};
 use tatzeroko_core::semantic_db::{HostError, QuestionText, WorkspaceIndex, answer_with_host};
-use tatzeroko_core::{documents, facts, lexer};
+use tatzeroko_core::{documents, facts};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 #[wasm_bindgen]
@@ -44,65 +44,6 @@ fn fault_point(name: &str) {
     assert!(name != FAULT, "injected fault");
     #[cfg(not(feature = "fault-injection"))]
     let _ = name;
-}
-
-/// The tokens of one text; each getter copies its array out of WebAssembly
-/// memory once.
-#[wasm_bindgen]
-pub struct LexedTokens {
-    tokens: lexer::Tokens,
-}
-
-#[wasm_bindgen]
-impl LexedTokens {
-    /// How many tokens there are.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn count(&self) -> u32 {
-        self.tokens.len() as u32
-    }
-
-    /// Each token's kind.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn kind(&self) -> Vec<u8> {
-        self.tokens.kind.clone()
-    }
-
-    /// Each token's start, in UTF-16 code units.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn start(&self) -> Vec<u32> {
-        self.tokens.start.clone()
-    }
-
-    /// Each token's end, exclusive.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn end(&self) -> Vec<u32> {
-        self.tokens.end.clone()
-    }
-
-    /// Block comments as `[next token, start, end]` triples.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn docs(&self) -> Vec<u32> {
-        self.tokens.docs.clone()
-    }
-}
-
-/// Tokenizes Apex source, with offsets in UTF-16
-/// code units as JavaScript counts them.
-///
-/// wasm-bindgen passes the string as UTF-8, replacing a lone surrogate with
-/// U+FFFD. Both are one code unit and tokenize alike, so offsets and kinds
-/// are those of the original string.
-#[wasm_bindgen]
-#[must_use]
-pub fn tokenize(text: &str) -> LexedTokens {
-    LexedTokens {
-        tokens: lexer::tokenize_str(text),
-    }
 }
 
 /// The facts of one file as JSON, with offsets in UTF-16 code units.
