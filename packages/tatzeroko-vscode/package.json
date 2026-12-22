@@ -151,8 +151,7 @@
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",
-		"@tatzeroko/typescript-plugin": "workspace:*",
-		"vscode-languageclient": "^9.0.1"
+		"@tatzeroko/typescript-plugin": "workspace:*"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.3.10",
@@ -164,6 +163,7 @@
 		"esbuild": "^0.27.1",
 		"mocha": "^11.8.0",
 		"npm-run-all": "^4.1.5",
-		"typescript": "^5.9.3"
+		"typescript": "^5.9.3",
+		"vscode-languageclient": "^9.0.1"
 	}
 }

@@ -19,7 +19,8 @@
 //  2. pnpm deploy --prod of the extension into a temporary folder, with a flat
 //     node_modules (as npm lays it out, which vsce reads): the language server
 //     and TypeScript plugin are copied from the workspace, everything else is
-//     taken from the lockfile.
+//     taken from the lockfile. What the extension's bundle already holds, such
+//     as vscode-languageclient, is a development dependency, so not copied.
 //  3. In that copy only: the bundle, the version, exact dependency versions,
 //     no prepublish step.
 //  3a. The target's addon and the WebAssembly build into artifacts/.
@@ -207,7 +208,6 @@ try {
 	const required = [
 		"package.json",
 		"dist/extension.js",
-		"node_modules/vscode-languageclient/package.json",
 		"node_modules/@tatzeroko/language-server/package.json",
 		"node_modules/@tatzeroko/language-server/bin/server.js",
 		"node_modules/@tatzeroko/language-server/dist/index.js",
