@@ -29,6 +29,59 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
+/**
+ * How many candidate files are read ahead of the one being searched. Their
+ * reads wait on the disk together; the bound keeps open files and the texts
+ * held at once small. Measured on NPSP, 8 already read as fast as 64.
+ */
+const READ_AHEAD = 16;
+
+type Settled =
+	| { readonly text: string | undefined }
+	| { readonly error: unknown };
+
+/**
+ * Each candidate with its text, in candidate order. Up to
+ * {@link READ_AHEAD} later candidates are read while one is searched, so
+ * the reads wait on the disk together rather than one after another. `file`
+ * is given `text`, unread. A failed read throws when its candidate's turn
+ * comes, as reading it then would have. Every read started has settled by
+ * the time this ends, early or not, so none outlives the search.
+ */
+async function* textsInOrder(
+	candidates: Iterable<string>,
+	file: string,
+	text: string,
+	readText: ReadText,
+): AsyncGenerator<readonly [string, string | undefined]> {
+	const files = [...candidates];
+	const reads: Promise<Settled>[] = [];
+	const startRead = (candidate: string): Promise<Settled> =>
+		candidate === file
+			? Promise.resolve({ text })
+			: readText(candidate).then(
+					(read) => ({ text: read }),
+					(error: unknown) => ({ error }),
+				);
+	try {
+		for (let index = 0; index < files.length; index++) {
+			while (
+				reads.length < files.length &&
+				reads.length <= index + READ_AHEAD
+			) {
+				reads.push(startRead(files[reads.length]));
+			}
+			const settled = await reads[index];
+			if ("error" in settled) {
+				throw settled.error;
+			}
+			yield [files[index], settled.text];
+		}
+	} finally {
+		await Promise.all(reads);
+	}
+}
+
 /** Stands in where a file has no project, and so no components. */
 const NO_PROJECT: SalesforceProject = {
 	root: "",
@@ -94,8 +147,12 @@ export async function referencesAt(
 	const stale: string[] = [];
 	const name = nameOf(symbol);
 	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
-	for (const candidate of apex.filesMentioning(name)) {
-		const source = candidate === file ? text : await readText(candidate);
+	for await (const [candidate, source] of textsInOrder(
+		apex.filesMentioning(name),
+		file,
+		text,
+		readText,
+	)) {
 		if (source === undefined) {
 			complete = false;
 			continue;
@@ -504,8 +561,12 @@ async function namedReferences(
 			...apex.filesMentioning(name),
 			...apex.filesMentioning("Label"),
 		]);
-		for (const candidate of candidates) {
-			const source = candidate === file ? text : await readText(candidate);
+		for await (const [candidate, source] of textsInOrder(
+			candidates,
+			file,
+			text,
+			readText,
+		)) {
 			if (source === undefined) {
 				complete = false;
 				continue;
