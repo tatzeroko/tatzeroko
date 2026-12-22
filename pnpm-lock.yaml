@@ -81,6 +81,9 @@ importers:
 
   packages/native:
     devDependencies:
+      '@lwc/engine-core':
+        specifier: 9.7.2
+        version: 9.7.2
       '@tatzeroko/core':
         specifier: workspace:*
         version: link:../core
@@ -704,6 +707,22 @@ packages:
 
   '@jridgewell/sourcemap-codec@1.5.5':
     resolution: {integrity: sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og==}
+
+  '@lwc/engine-core@9.7.2':
+    resolution: {integrity: sha512-yK5YDyAgOMrH444//W62odsdDB2oZ/qDMOxHkH3gR13YAoobqmXzU17KH1TvjEHwTo69j/NISsaSg7/JMs7m2g==}
+    engines: {node: '>=16.6.0'}
+
+  '@lwc/features@9.7.2':
+    resolution: {integrity: sha512-E+xl6RdTPvOn0kr7FXvH1hN2ptQ0I+LUO6gHVqug/gke4pQGhZ8aX0VNpXbAYqDrPfKTN5XHUA49hHrdj+NPNQ==}
+    engines: {node: '>=16.6.0'}
+
+  '@lwc/shared@9.7.2':
+    resolution: {integrity: sha512-Eh2Rhn52dbKSe8H+7Y9gP/6Er7qQ5NFNbBk7EU26l4LDlRz4F4WlEeBkeWJQwosjnX4ZP+qvpx8AYEMPQnr1iQ==}
+    engines: {node: '>=16.6.0'}
+
+  '@lwc/signals@9.7.2':
+    resolution: {integrity: sha512-4II6lqKal/ifdPaecX0OdhwM9w8lvfyvfQBIGIVvSmTasCUtjRcGQIQegK7iY3rT/k3iz35rZkPd1a0GprP0GQ==}
+    engines: {node: '>=16.6.0'}
 
   '@manypkg/find-root@1.1.0':
     resolution: {integrity: sha512-mki5uBvhHzO8kYYix/WRy2WX8S3B5wdVSc9D6KcU5lQNglP2yt58/VfLuAK49glRXChosY8ap2oJ1qgma3GUVA==}
@@ -3900,6 +3919,20 @@ snapshots:
       '@sinclair/typebox': 0.27.10
 
   '@jridgewell/sourcemap-codec@1.5.5': {}
+
+  '@lwc/engine-core@9.7.2':
+    dependencies:
+      '@lwc/features': 9.7.2
+      '@lwc/shared': 9.7.2
+      '@lwc/signals': 9.7.2
+
+  '@lwc/features@9.7.2':
+    dependencies:
+      '@lwc/shared': 9.7.2
+
+  '@lwc/shared@9.7.2': {}
+
+  '@lwc/signals@9.7.2': {}
 
   '@manypkg/find-root@1.1.0':
     dependencies:

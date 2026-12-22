@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import * as path from "node:path";
 import * as ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -18,34 +20,26 @@ export function wire<const Config extends Record<string, any>, const C = Lightni
 `;
 
 /**
- * The `lwc` decorator types from LWC 8 on: the value an adapter delivers is
- * inferred from its constructor and checks the property or handler it wires.
+ * The `lwc` package's own decorator types, version 9.7.2, from
+ * `@lwc/engine-core`, which `lwc` re-exports them from. From LWC 8 on, the
+ * value an adapter delivers is inferred from its constructor and checks the
+ * property or handler it wires; they take standard decorators.
  */
-const STANDARD_LWC = `
-export class LightningElement { tabIndex: number; }
-type Reactive<V, C> = V | { [K in keyof C & string]: C[K] extends V ? \`$\${K}\` : never }[keyof C & string];
-interface WireAdapter<Config> { update(config: Config, context?: Record<string, any>): void; connect(): void; disconnect(): void; }
-interface WireAdapterConstructor<Config extends Record<string, any>, Value> {
-	new (callback: (value: Value) => void, sourceContext?: { tagName: string }): WireAdapter<Config>;
-	configSchema?: Record<keyof Config, "optional" | "required">;
-}
-interface WireDecorator<Value, Class> {
-	(target: unknown, context: ClassFieldDecoratorContext<Class, Value | undefined> | ClassMethodDecoratorContext<Class, Value extends (value: any) => any ? Value : (this: Class, value: Value) => void>): void;
-}
-export function wire<const Config extends Record<string, any>, const Value = any, const Class = LightningElement>(
-	adapter: WireAdapterConstructor<Config, Value>,
-	config?: { [K in keyof Config]?: Reactive<Config[K], Class> },
-): WireDecorator<Value, Class>;
-`;
+const REAL_LWC = path.join(
+	path.dirname(
+		createRequire(__filename).resolve("@lwc/engine-core/package.json"),
+	),
+	"dist/index.d.ts",
+);
 
 /**
  * Compiler errors as "line code" for a script using generated declarations.
- * Older `lwc` types take legacy decorators; LWC 8's infer the wired value and
- * need the standard ones.
+ * `lwc` is the text of `lwc` types, or the path of real ones; older types
+ * take legacy decorators.
  */
 function errors(
 	script: string,
-	lwc = LWC,
+	lwc: { text: string } | { file: string } = { text: LWC },
 	experimentalDecorators = true,
 ): string[] {
 	const ws = createWorkspace();
@@ -76,7 +70,7 @@ function errors(
 	);
 	const files = new Map<string, string>([
 		...Object.entries(typings.files),
-		["/w/lwc.d.ts", lwc],
+		...("text" in lwc ? [["/w/lwc.d.ts", lwc.text] as const] : []),
 		["/w/main.ts", script],
 	]);
 	const options: ts.CompilerOptions = {
@@ -90,7 +84,7 @@ function errors(
 		skipLibCheck: false,
 		types: [],
 		paths: {
-			lwc: ["/w/lwc.d.ts"],
+			lwc: ["text" in lwc ? "/w/lwc.d.ts" : lwc.file],
 			...Object.fromEntries(
 				Object.entries(typings.modules).map(([name, file]) => [name, [file]]),
 			),
@@ -182,38 +176,35 @@ export const checks: [
 		]);
 	});
 
-	it("types what a wired property and handler receive, not the bare result", () => {
+	it("types what a wired property and handler receive, with the real lwc types", () => {
 		expect(
 			errors(
 				`${HEADER}type Rows = Awaited<ReturnType<typeof find>>;
-type Wired = { data?: Rows; error?: unknown };
-type IsAny<T> = 0 extends 1 & T ? true : false;
-type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Record = Awaited<ReturnType<typeof account>>;
 export default class V extends LightningElement {
-	@wire(find) wired!: Wired;
+	@wire(find) wired?: { data?: Rows; error?: unknown };
+	@wire(find) handler(value: { data?: Rows; error?: unknown }) { return value; }
+	@wire(find, { q: "$plain" }) reactive?: { data?: Rows; error?: unknown };
+	@wire(account) record?: { data?: Record; error?: unknown };
 	// @ts-expect-error a wired property receives the wrapper, not the result
-	@wire(find) bare: Rows = [];
-	@wire(find) handler(value: Wired) {
-		const same: Same<NonNullable<typeof value.data>, Rows> = true;
-		return same;
-	}
+	@wire(find) bare?: Rows;
 	// @ts-expect-error a wired handler receives the wrapper too
 	@wire(find) poisoned(value: Rows) { return value; }
+	// @ts-expect-error data has the method's result type, not any other
+	@wire(find) wrongData?: { data?: string; error?: unknown };
+	// @ts-expect-error a handler's data has it too
+	@wire(find) wrongHandler(value: { data?: number }) { return value; }
 	plain = "x";
 	async f() {
-		const direct: Same<Awaited<ReturnType<typeof find>>, Rows> = true;
-		const same: Same<NonNullable<typeof this.wired.data>, Rows> = true;
-		const notAny: IsAny<typeof this.wired> = false;
-		const name: string = this.wired.data![0].name;
-		const plain: string = this.plain;
-		// @ts-expect-error the wrapper has data, not the rows' own members
-		this.wired.name;
-		// @ts-expect-error a non-wired property is unchanged
-		this.plain.gone;
-		return [direct, same, notAny, name, plain];
+		// Called directly, the method still returns its result.
+		const rows = await find({ q: "x" });
+		const name: string | null | undefined = rows[0].name;
+		// @ts-expect-error the result's members, not the wrapper's
+		rows.data;
+		return name;
 	}
 }`,
-				STANDARD_LWC,
+				{ file: REAL_LWC },
 				false,
 			),
 		).toEqual([]);
