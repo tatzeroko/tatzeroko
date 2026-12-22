@@ -1,13 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-	ARTIFACTS,
-	addonName,
-	type BackendKind,
-	loadBackend,
-	type NativeTokens,
-} from "../src";
+import { ARTIFACTS, addonName, type BackendKind, loadBackend } from "../src";
 
 /**
  * Both builds against each other, and against the tokens recorded from the
@@ -62,18 +56,6 @@ function* randomTexts(): Generator<string> {
 	}
 }
 
-/** Tokens as `record-conformance` wrote them. */
-const tokenLines = ({ count, kind, start, end, docs }: NativeTokens) => {
-	const lines: string[] = [];
-	for (let i = 0; i < count; i++) {
-		lines.push(`${kind[i]} ${start[i]} ${end[i]}`);
-	}
-	for (let i = 0; i < docs.length; i += 3) {
-		lines.push(`doc ${docs[i]} ${docs[i + 1]} ${docs[i + 2]}`);
-	}
-	return lines.map((line) => `${line}\n`).join("");
-};
-
 /** The conformance inputs, without what was recorded of them. */
 const inputs = () => {
 	const names = readdirSync(CONFORMANCE).filter(
@@ -106,26 +88,30 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 	const backend = loadBackend(kind, artifacts);
 	const other = loadBackend(kind === "native" ? "wasm" : "native", artifacts);
 
-	it("tokenizes every conformance input as recorded", () => {
-		for (const name of inputs()) {
-			const text = readFileSync(join(CONFORMANCE, name), "utf8");
-			expect(tokenLines(backend.tokenize(text)), name).toBe(
-				readFileSync(join(CONFORMANCE, `${name}.tokens`), "utf8"),
-			);
+	it("reads random text as the other build does, lone surrogates included", () => {
+		const documents = backend.createDocuments();
+		const otherDocuments = other.createDocuments();
+		try {
+			for (const text of randomTexts()) {
+				const label = JSON.stringify(text);
+				expect(backend.extractFacts(text), label).toEqual(
+					other.extractFacts(text),
+				);
+				// The syntax tree covers every token, so its errors and their
+				// offsets compare the whole text.
+				documents.open("random.cls", 1, text);
+				otherDocuments.open("random.cls", 1, text);
+				expect(documents.text("random.cls"), label).toBe(
+					otherDocuments.text("random.cls"),
+				);
+				expect(documents.diagnostics("random.cls"), label).toEqual(
+					otherDocuments.diagnostics("random.cls"),
+				);
+			}
+		} finally {
+			documents.dispose();
+			otherDocuments.dispose();
 		}
-	});
-
-	it("tokenizes random text as the other build does, lone surrogates included", () => {
-		for (const text of randomTexts()) {
-			expect(tokenLines(backend.tokenize(text)), JSON.stringify(text)).toBe(
-				tokenLines(other.tokenize(text)),
-			);
-		}
-	});
-
-	it("counts offsets in UTF-16 code units", () => {
-		const tokens = backend.tokenize("é 😀 x");
-		expect(Array.from(tokens.start)).toEqual([0, 2, 3, 5]);
 	});
 
 	it("extracts facts from damaged text as the other build does, names in place", () => {

@@ -30,13 +30,12 @@ function* apexFiles(folder: string): Generator<string> {
 	}
 }
 
-it("gives the same tokens and facts for every Apex file on both builds", () => {
+it("gives the same facts for every Apex file on both builds", () => {
 	const native = loadBackend("native");
 	const wasm = loadBackend("wasm");
 	let files = 0;
 	for (const path of apexFiles(corpora)) {
 		const text = readFileSync(path, "utf8");
-		expect(wasm.tokenize(text), path).toEqual(native.tokenize(text));
 		expect(wasm.extractFacts(text), path).toEqual(native.extractFacts(text));
 		files++;
 	}
