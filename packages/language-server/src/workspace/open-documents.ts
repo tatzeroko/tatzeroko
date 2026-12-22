@@ -36,8 +36,12 @@ export const updateOpenDocument = (
 			text,
 			version,
 		);
-		workspace.update(file, text, () => {
-			engine.updateFileFromDocument(file, apex.documents);
+		// Questions name the file as the workspace indexes it.
+		workspace.update(file, text, (indexed) => {
+			engine.updateFileFromDocument(file, apex.documents, {
+				file: indexed,
+				text,
+			});
 		});
 		return mayChangeDeclarations;
 	} catch (error) {

@@ -12,7 +12,7 @@ use napi_derive::napi;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tatzeroko_core::runtime::{Closed, Runtime};
-use tatzeroko_core::semantic_db::{Schema, SchemaObject, WorkspaceIndex, answer};
+use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
 use tatzeroko_core::{documents, facts, lexer};
 
 /// The tokens of one text: typed arrays the addon hands over
@@ -533,11 +533,40 @@ impl SemanticWorkspace {
     pub fn ask(&self, question: String, text: String, schema: SchemaCallback) -> Result<String> {
         self.ensure_live()?;
         check_length(&text)?;
+        self.answer(&question, text.as_str().into(), schema)
+    }
+
+    /// Like `ask`, about the text of the document open under `name`, which
+    /// does not cross again; `None` unless it is open at `version` with
+    /// `length` UTF-16 code units, for the caller to `ask` with its text.
+    ///
+    /// # Errors
+    ///
+    /// As `ask`.
+    #[napi]
+    pub fn ask_document(
+        &self,
+        question: String,
+        documents: &ApexDocuments,
+        name: String,
+        version: i32,
+        length: u32,
+        schema: SchemaCallback,
+    ) -> Result<Option<String>> {
+        self.ensure_live()?;
+        documents
+            .documents
+            .question_text(&name, version, length)
+            .map(|text| self.answer(&question, text, schema))
+            .transpose()
+    }
+
+    fn answer(&self, question: &str, text: QuestionText, schema: SchemaCallback) -> Result<String> {
         let schema = HostSchema {
             ask: schema,
             failure: RefCell::default(),
         };
-        let answer = answer(&self.index, &schema, &question, &text).map_err(from_error);
+        let answer = answer(&self.index, &schema, question, text).map_err(from_error);
         match schema.failure.into_inner() {
             Some(failure) => Err(failure),
             None => answer,

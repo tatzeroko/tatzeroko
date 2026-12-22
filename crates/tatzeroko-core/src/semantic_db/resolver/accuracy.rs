@@ -163,12 +163,13 @@ fn accuracy() {
     let (mut resolved, mut contradictions, mut bare) = (0, 0, 0);
     for (file, text) in &texts {
         // Members are counted from Apex alone.
-        let (members, wrong) = with_resolver(&index, &NoSchema, file, text, |resolver, _| {
-            member_accesses(resolver)
-        });
+        let (members, wrong) =
+            with_resolver(&index, &NoSchema, file, text.into(), |resolver, _| {
+                member_accesses(resolver)
+            });
         resolved += members;
         contradictions += wrong;
-        bare += with_resolver(&index, &scanned, file, text, |resolver, _| {
+        bare += with_resolver(&index, &scanned, file, text.into(), |resolver, _| {
             bare_names(resolver)
         });
     }

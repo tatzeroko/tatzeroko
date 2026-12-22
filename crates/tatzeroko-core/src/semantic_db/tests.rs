@@ -562,10 +562,72 @@ fn a_question_crosses_as_json() {
     let offset = source.rfind("run").unwrap();
     let question = format!(r#"{{"kind":"namesAt","file":"{CLIENT}","offset":{offset}}}"#);
     let answered: serde_json::Value =
-        serde_json::from_str(&answer(&index, &NoSchema, &question, source).unwrap()).unwrap();
+        serde_json::from_str(&answer(&index, &NoSchema, &question, source.into()).unwrap())
+            .unwrap();
 
     assert_eq!(answered["names"][0]["kind"], "declared");
     assert_eq!(answered["names"][0]["name"], "run");
     assert_eq!(answered["names"][0]["member"]["kind"], "method");
-    assert!(answer(&index, &NoSchema, r#"{"kind":"missing"}"#, "").is_err());
+    assert!(answer(&index, &NoSchema, r#"{"kind":"missing"}"#, "".into()).is_err());
+}
+
+#[test]
+fn an_open_document_answers_as_its_text() {
+    use crate::documents::{Change, Documents};
+
+    // Astral characters, a query, a label, an unfinished statement and a call.
+    let text = "class C { // 😀\n\tString s = Label.Greeting;\n\tvoid run(Gate gate) {\n\
+                \t\tObject o = [SELECT Name, (SELECT Id FROM Contacts) FROM Account WHERE Id = :gate.id];\n\
+                \t\tgate.open(1, 'é😀'); gate.\n\t}\n}\nclass Gate { public Id id; public void open(Integer a, String b) {} }";
+    let mut documents = Documents::new(true);
+    documents.open(CLIENT, 1, text.to_owned());
+    let mut index = index(&[]);
+    index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
+
+    let same_answers = |index: &WorkspaceIndex, documents: &Documents, version: i32| {
+        let text = documents.text(CLIENT).unwrap().to_owned();
+        let length = text.encode_utf16().count() as u32;
+        let mut questions = vec![
+            format!(r#"{{"kind":"labelUses","file":"{CLIENT}"}}"#),
+            format!(r#"{{"kind":"occurrences","file":"{CLIENT}","name":"gate","isType":false}}"#),
+        ];
+        for offset in 0..=length {
+            for kind in ["namesAt", "completionAt", "signatureHelpAt"] {
+                questions.push(format!(
+                    r#"{{"kind":"{kind}","file":"{CLIENT}","offset":{offset}}}"#
+                ));
+            }
+        }
+        for question in questions {
+            let kept = documents.question_text(CLIENT, version, length).unwrap();
+            assert_eq!(
+                answer(index, &Accounts, &question, kept).unwrap(),
+                answer(index, &Accounts, &question, (&text).into()).unwrap(),
+                "{question}"
+            );
+        }
+        // Another version or length is not the text the caller means.
+        assert!(
+            documents
+                .question_text(CLIENT, version - 1, length)
+                .is_none()
+        );
+        assert!(
+            documents
+                .question_text(CLIENT, version, length + 1)
+                .is_none()
+        );
+    };
+    same_answers(&index, &documents, 1);
+
+    // After an edit the tokens are read again from the new text.
+    let at = text.find("gate.\n").unwrap();
+    let at = text[..at].encode_utf16().count() as u32;
+    let change = Change {
+        range: Some((at, at + 4)),
+        text: "this.run(null); [SELECT Id FROM Contact]",
+    };
+    documents.change(CLIENT, 2, &[change]).unwrap();
+    index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
+    same_answers(&index, &documents, 2);
 }

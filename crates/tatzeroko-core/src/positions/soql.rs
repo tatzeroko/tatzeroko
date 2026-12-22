@@ -686,7 +686,7 @@ fn text_span<'a>(view: &View<'a>, first: Lexeme, last: Lexeme) -> &'a str {
 
 /// Whether an offset can be in a query at all: the text's first `select`
 /// word starts at or before it.
-fn has_select_before(text: &str, offset: u32) -> bool {
+pub(crate) fn has_select_before(text: &str, offset: u32) -> bool {
     let bytes = text.as_bytes();
     let mut index = 0;
     // A match starting after the offset cannot be the first one at or before it.

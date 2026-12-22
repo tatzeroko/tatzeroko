@@ -222,6 +222,55 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("answers questions about an open document from the document, while it is that version", () => {
+		const documents = backend.createDocuments(true);
+		try {
+			withWorkspace((workspace) => {
+				const word = TEXT.indexOf("Name,") + 2;
+				const ask = (text: string) => [
+					workspace.namesAt(FILE, text, TEXT.indexOf("find(1)")),
+					workspace.completionAt(FILE, text, word),
+					workspace.signatureHelpAt(FILE, text, TEXT.indexOf("(1)") + 1),
+					workspace.occurrences(FILE, text, "find", false),
+					workspace.labelUses(FILE, text),
+				];
+				const asked = ask(TEXT);
+				documents.open(FILE, 1, TEXT);
+				workspace.updateFileFromDocument(FILE, documents, {
+					file: FILE,
+					text: TEXT,
+				});
+				const opened = documents.heapBytes;
+
+				// The tokens are read once, and kept with the document.
+				expect(ask(TEXT)).toEqual(asked);
+				const withTokens = documents.heapBytes;
+				expect(withTokens).toBeGreaterThan(opened);
+				expect(ask(TEXT)).toEqual(asked);
+				expect(documents.heapBytes).toBe(withTokens);
+
+				// A version the engine has not read is not answered from: the
+				// change dropped the tokens, and the question reads none.
+				documents.change(FILE, 2, [{ range: [0, 0], text: "\n" }]);
+				const edited = documents.heapBytes;
+				expect(edited).toBeLessThan(withTokens);
+				expect(ask(TEXT)).toEqual(asked);
+				expect(documents.heapBytes).toBe(edited);
+
+				// Nor is a file updated from its text since.
+				workspace.updateFileFromDocument(FILE, documents, {
+					file: FILE,
+					text: `\n${TEXT}`,
+				});
+				workspace.updateFile(FILE, TEXT);
+				expect(ask(TEXT)).toEqual(asked);
+				expect(documents.heapBytes).toBe(edited);
+			});
+		} finally {
+			documents.dispose();
+		}
+	});
+
 	it("disposes once, with its runtime or before it, and refuses work after", () => {
 		const runtime = backend.createRuntime(1);
 		expect(runtime.threads).toBe(1);

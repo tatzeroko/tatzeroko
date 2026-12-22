@@ -220,7 +220,11 @@ impl<'a> Resolver<'a> {
     /// Types of the arguments of a call being typed: those after its `(`
     /// written before an offset, the last one up to the offset.
     pub fn arguments_before(&self, open: isize, offset: u32) -> Arguments<'a> {
-        let written = self.source.tokens.end.partition_point(|&end| end <= offset) as isize;
+        let written = self
+            .source
+            .tokens()
+            .end
+            .partition_point(|&end| end <= offset) as isize;
         self.arguments_between(open, written.max(open + 1), true)
     }
 

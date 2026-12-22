@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use js_sys::Function;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tatzeroko_core::semantic_db::{Schema, SchemaObject, WorkspaceIndex, answer};
+use tatzeroko_core::semantic_db::{QuestionText, Schema, SchemaObject, WorkspaceIndex, answer};
 use tatzeroko_core::{documents, facts, lexer};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
@@ -402,6 +402,39 @@ impl SemanticWorkspace {
     /// When the question is not known, or `schema` throws or answers with
     /// something else.
     pub fn ask(&self, question: &str, text: &str, schema: &Function) -> Result<String, JsValue> {
+        self.answer(question, text.into(), schema)
+    }
+
+    /// Like `ask`, about the text of the document open under `name`, which
+    /// does not cross again; `undefined` unless it is open at `version` with
+    /// `length` UTF-16 code units, for the caller to `ask` with its text.
+    ///
+    /// # Errors
+    ///
+    /// As `ask`.
+    #[wasm_bindgen(js_name = askDocument)]
+    pub fn ask_document(
+        &self,
+        question: &str,
+        documents: &ApexDocuments,
+        name: &str,
+        version: i32,
+        length: u32,
+        schema: &Function,
+    ) -> Result<Option<String>, JsValue> {
+        documents
+            .documents
+            .question_text(name, version, length)
+            .map(|text| self.answer(question, text, schema))
+            .transpose()
+    }
+
+    fn answer(
+        &self,
+        question: &str,
+        text: QuestionText,
+        schema: &Function,
+    ) -> Result<String, JsValue> {
         let schema = HostSchema {
             ask: schema,
             failure: RefCell::default(),

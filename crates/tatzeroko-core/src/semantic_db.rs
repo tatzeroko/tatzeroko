@@ -30,6 +30,7 @@ mod questions;
 mod resolver;
 mod schema;
 mod source;
+pub(crate) use source::Lexed;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -40,7 +41,9 @@ pub use assist::{
 use declarations::{Declarations, MemberRef, Owner, UnitId, has, has_annotation, reaching_units};
 pub use labels::{LabelUse, LabelUses, label_uses};
 use questions::declared_member;
-pub use questions::{ApexName, Declared, DeclaredMember, NamesAt, Occurrence, Relation, Relations};
+pub use questions::{
+    ApexName, Declared, DeclaredMember, NamesAt, Occurrence, QuestionText, Relation, Relations,
+};
 pub use schema::{NoSchema, Schema, SchemaField, SchemaObject};
 pub use wire::answer;
 

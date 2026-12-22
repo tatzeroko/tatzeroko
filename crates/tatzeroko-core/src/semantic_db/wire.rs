@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::QuestionText;
 use super::WorkspaceIndex;
 use super::schema::Schema;
 
@@ -76,7 +77,7 @@ pub fn answer(
     index: &WorkspaceIndex,
     schema: &dyn Schema,
     question: &str,
-    text: &str,
+    text: QuestionText,
 ) -> serde_json::Result<String> {
     fn json(answer: &impl Serialize) -> serde_json::Result<String> {
         serde_json::to_string(answer)

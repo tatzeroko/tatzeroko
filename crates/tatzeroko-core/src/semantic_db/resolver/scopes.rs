@@ -90,7 +90,11 @@ impl<'a> Resolver<'a> {
     /// offset on are not yet in scope.
     pub fn variables_at(&self, offset: u32) -> Vec<VariableInScope> {
         // The word being typed, or the token after the offset.
-        let token = self.source.tokens.end.partition_point(|&end| end < offset) as isize;
+        let token = self
+            .source
+            .tokens()
+            .end
+            .partition_point(|&end| end < offset) as isize;
         let scope = self.scope_at(token, offset, None);
         let mut found: BTreeMap<String, VariableInScope> = BTreeMap::new();
         for (name, ty) in scope.member.iter().flat_map(|(member, _)| &member.params) {

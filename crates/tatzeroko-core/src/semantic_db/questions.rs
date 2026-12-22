@@ -12,8 +12,9 @@ use super::declarations::{Declarations, MemberRef, has, is_overridable, platform
 use super::labels::{LabelUse, LabelUses, label_uses_in};
 use super::resolver::{Reference, Resolver};
 use super::schema::{Schema, SchemaView};
+use super::source::{Lexed, Source};
 use super::{MemberKind, TypeId, WorkspaceIndex, normalize_path};
-use crate::positions::soql::{SoqlPlace, soql_place};
+use crate::positions::soql::{SoqlPlace, has_select_before, soql_place};
 use crate::syntax::Document;
 
 /// A type or member of the workspace.
@@ -138,12 +139,67 @@ pub struct Relations {
     pub is_complete: bool,
 }
 
+/// The text of the file a question is about. One an editor has open comes
+/// with its syntax tree and its tokens, which are then not read again.
+#[derive(Clone, Copy)]
+pub struct QuestionText<'t> {
+    text: &'t str,
+    kept: Option<(&'t Document, &'t Lexed)>,
+}
+
+impl<'t> From<&'t str> for QuestionText<'t> {
+    fn from(text: &'t str) -> Self {
+        Self { text, kept: None }
+    }
+}
+
+impl<'t> From<&'t String> for QuestionText<'t> {
+    fn from(text: &'t String) -> Self {
+        text.as_str().into()
+    }
+}
+
+impl<'t> QuestionText<'t> {
+    /// An open document's text. `lexed` must be read from its text.
+    pub(crate) fn kept(document: &'t Document, lexed: &'t Lexed) -> Self {
+        Self {
+            text: &document.text,
+            kept: Some((document, lexed)),
+        }
+    }
+
+    pub(super) fn source(self) -> Source<'t> {
+        match self.kept {
+            Some((_, lexed)) => Source::read(self.text, lexed),
+            None => Source::new(self.text),
+        }
+    }
+
+    /// The text parsed, and the byte offset of a UTF-16 offset in it; `None`
+    /// past its end.
+    pub(super) fn with_document<R>(
+        self,
+        offset: u32,
+        read: impl FnOnce(&Document, u32) -> R,
+    ) -> Option<R> {
+        let parsed;
+        let document = if let Some((document, _)) = self.kept {
+            document
+        } else {
+            parsed = Document::open(self.text.to_owned());
+            &parsed
+        };
+        (offset <= document.utf16.len_utf16())
+            .then(|| read(document, document.utf16.to_byte(offset)))
+    }
+}
+
 /// Runs a question with a resolver for one file's text.
 pub(super) fn with_resolver<R>(
     index: &WorkspaceIndex,
     schema: &dyn Schema,
     file: &str,
-    text: &str,
+    text: QuestionText,
     question: impl FnOnce(&Resolver, &SchemaView) -> R,
 ) -> R {
     let declarations = Declarations::new(index);
@@ -155,7 +211,14 @@ pub(super) fn with_resolver<R>(
 impl WorkspaceIndex {
     /// What the name at an offset stands for.
     #[must_use]
-    pub fn names_at(&self, schema: &dyn Schema, file: &str, text: &str, offset: u32) -> NamesAt {
+    pub fn names_at<'t>(
+        &self,
+        schema: &dyn Schema,
+        file: &str,
+        text: impl Into<QuestionText<'t>>,
+        offset: u32,
+    ) -> NamesAt {
+        let text = text.into();
         with_resolver(self, schema, file, text, |resolver, schema| {
             if let Some(place) = query_place(text, offset) {
                 return NamesAt {
@@ -190,15 +253,15 @@ impl WorkspaceIndex {
     /// Every place in a file that spells a name, with what it stands for
     /// there. `is_type` says that uses of a type are looked for.
     #[must_use]
-    pub fn occurrences(
+    pub fn occurrences<'t>(
         &self,
         schema: &dyn Schema,
         file: &str,
-        text: &str,
+        text: impl Into<QuestionText<'t>>,
         name: &str,
         is_type: bool,
     ) -> Vec<Occurrence> {
-        with_resolver(self, schema, file, text, |resolver, _| {
+        with_resolver(self, schema, file, text.into(), |resolver, _| {
             resolver
                 .occurrences(name)
                 .map(|token| {
@@ -221,14 +284,20 @@ impl WorkspaceIndex {
     /// The custom labels a file's text reads; none where the workspace
     /// declares a type named `Label`.
     #[must_use]
-    pub fn label_uses(&self, file: &str, text: &str) -> LabelUses {
-        with_resolver(self, &super::schema::NoSchema, file, text, |resolver, _| {
-            if reads_labels(resolver) {
-                label_uses_in(&resolver.source)
-            } else {
-                LabelUses::default()
-            }
-        })
+    pub fn label_uses<'t>(&self, file: &str, text: impl Into<QuestionText<'t>>) -> LabelUses {
+        with_resolver(
+            self,
+            &super::schema::NoSchema,
+            file,
+            text.into(),
+            |resolver, _| {
+                if reads_labels(resolver) {
+                    label_uses_in(&resolver.source)
+                } else {
+                    LabelUses::default()
+                }
+            },
+        )
     }
 
     /// Files that mention an identifier, in path order.
@@ -384,20 +453,26 @@ fn apex_names(resolver: &Resolver, references: Vec<Reference>) -> Vec<ApexName> 
 }
 
 /// The place in an inline query at an offset. The text is parsed only when a
-/// query may be there.
-fn query_place(text: &str, offset: u32) -> Option<SoqlPlace> {
-    let has_query = text
-        .as_bytes()
-        .windows(6)
-        .any(|word| word.eq_ignore_ascii_case(b"select"));
-    if !has_query {
+/// query may hold the offset: a `select` word starts at or before it, as
+/// [`soql_place`] requires.
+fn query_place(text: QuestionText, offset: u32) -> Option<SoqlPlace> {
+    if text.kept.is_none() && !has_select_before(text.text, byte_bound(text.text, offset)) {
         return None;
     }
-    let document = Document::open(text.to_owned());
-    if offset > document.utf16.len_utf16() {
-        return None;
+    text.with_document(offset, soql_place).flatten()
+}
+
+/// The byte offset of a UTF-16 offset, or of the end of the character it is
+/// inside: never before the byte offset [`soql_place`] is given.
+fn byte_bound(text: &str, offset: u32) -> u32 {
+    let mut units = 0;
+    for (byte, character) in text.char_indices() {
+        if units >= offset {
+            return byte as u32;
+        }
+        units += character.len_utf16() as u32;
     }
-    soql_place(&document, document.utf16.to_byte(offset))
+    text.len() as u32
 }
 
 fn name_in_query(schema: &SchemaView, file: &str, place: SoqlPlace) -> Option<ApexName> {

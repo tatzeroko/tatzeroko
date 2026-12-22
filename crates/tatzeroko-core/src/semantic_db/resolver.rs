@@ -20,6 +20,7 @@ mod values;
 use std::cell::Cell;
 
 use super::declarations::{Access, Declarations, MemberRef, has};
+use super::questions::QuestionText;
 use super::schema::SchemaView;
 use super::source::{EOF, IDENT, STRING, Source};
 use super::{MemberKind, TypeId};
@@ -115,7 +116,7 @@ impl<'a> Resolver<'a> {
         declarations: &'a Declarations<'a>,
         schema: &'a SchemaView<'a>,
         file: &'a str,
-        text: &'a str,
+        text: QuestionText<'a>,
     ) -> Self {
         let types = declarations
             .types_in(file)
@@ -134,7 +135,7 @@ impl<'a> Resolver<'a> {
             declarations,
             schema,
             file,
-            source: Source::new(text),
+            source: text.source(),
             types,
             depth: Cell::new(0),
         }

@@ -12,6 +12,12 @@ export type UpdateReport = {
 	}>;
 };
 
+/** The name and text that questions about an open document come with. */
+export type AskedDocument = {
+	readonly file: string;
+	readonly text: string;
+};
+
 /** Estimated bytes a workspace keeps, by kind of data. */
 export type WorkspaceMemory = {
 	readonly nameBytes: number;
@@ -33,11 +39,17 @@ export type SemanticWorkspace = Omit<
 	 * Like `updateFile`, with the text and tree of the document open under the
 	 * same name, which is not parsed again.
 	 *
+	 * `asked` is the name and text that questions about this version of the
+	 * document come with. Those questions are then answered from the
+	 * document, whose text does not cross again and whose tree and tokens are
+	 * read once, until a later version or update of the file.
+	 *
 	 * @throws When the document is not open.
 	 */
 	readonly updateFileFromDocument: (
 		file: string,
 		documents: ApexDocuments,
+		asked?: AskedDocument,
 	) => UpdateReport;
 	readonly removeFile: (file: string) => UpdateReport;
 	readonly memory: () => WorkspaceMemory;
@@ -63,6 +75,15 @@ export type RawSemanticWorkspace = {
 	updateFileFromDocument(path: string, documents: object): string;
 	removeFile(path: string): string;
 	ask(question: string, text: string, schema: SchemaCallback): string;
+	/** Undefined (`null` from Node-API) unless the document is at `version` and `length`. */
+	askDocument(
+		question: string,
+		documents: object,
+		name: string,
+		version: number,
+		length: number,
+		schema: SchemaCallback,
+	): string | null | undefined;
 };
 
 /** What a workspace needs of the build that made it. */
@@ -103,28 +124,74 @@ export const wrapSemanticWorkspace = (
 		}
 		return raw;
 	};
-	const ask = <Answer>(question: Question, text = ""): Answer =>
-		JSON.parse(live().ask(JSON.stringify(question), text, askSchema)) as Answer;
+	/**
+	 * Per name questions come with, the open document an update last read and
+	 * the version and text it had then. A question with that text is about
+	 * that version: the store answers it while it still holds that version.
+	 */
+	const updatedFromDocument = new Map<
+		string,
+		{ name: string; store: object; version: number; text: string }
+	>();
+	const ask = <Answer>(question: Question, text = ""): Answer => {
+		const asked = JSON.stringify(question);
+		const kept =
+			"file" in question ? updatedFromDocument.get(question.file) : undefined;
+		const answer =
+			kept?.text === text
+				? live().askDocument(
+						asked,
+						kept.store,
+						kept.name,
+						kept.version,
+						text.length,
+						askSchema,
+					)
+				: undefined;
+		return JSON.parse(answer ?? live().ask(asked, text, askSchema)) as Answer;
+	};
 
 	return {
 		setLayout: (layout) => live().setLayout(JSON.stringify(layout)),
-		indexFiles: (files) =>
+		indexFiles(files) {
+			for (const [path] of files) {
+				updatedFromDocument.delete(path);
+			}
 			live().indexFiles(
 				files.map(([path]) => path),
 				files.map(([, text]) => text),
-			),
-		updateFile: (file, text) =>
-			JSON.parse(live().updateFile(file, text)) as UpdateReport,
-		updateFileFromDocument(file, documents) {
+			);
+		},
+		updateFile(file, text) {
+			updatedFromDocument.delete(file);
+			return JSON.parse(live().updateFile(file, text)) as UpdateReport;
+		},
+		updateFileFromDocument(file, documents, asked) {
 			const store = rawDocuments.get(documents);
 			if (!store) {
 				throw new Error("the documents belong to another build");
 			}
-			return JSON.parse(
+			const report = JSON.parse(
 				live().updateFileFromDocument(file, store),
 			) as UpdateReport;
+			const version = documents.version(file);
+			if (asked) {
+				updatedFromDocument.delete(asked.file);
+				if (version !== undefined) {
+					updatedFromDocument.set(asked.file, {
+						name: file,
+						store,
+						version,
+						text: asked.text,
+					});
+				}
+			}
+			return report;
 		},
-		removeFile: (file) => JSON.parse(live().removeFile(file)) as UpdateReport,
+		removeFile(file) {
+			updatedFromDocument.delete(file);
+			return JSON.parse(live().removeFile(file)) as UpdateReport;
+		},
 		extractFacts,
 
 		namesAt: (file, text, offset) =>
@@ -158,6 +225,7 @@ export const wrapSemanticWorkspace = (
 		dispose() {
 			if (!isDisposed) {
 				isDisposed = true;
+				updatedFromDocument.clear();
 				dispose();
 			}
 		},

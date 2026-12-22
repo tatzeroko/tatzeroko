@@ -6,7 +6,11 @@ import {
 	wrapSemanticWorkspace,
 } from "./semantic-workspace";
 
-export type { SemanticWorkspace, UpdateReport } from "./semantic-workspace";
+export type {
+	AskedDocument,
+	SemanticWorkspace,
+	UpdateReport,
+} from "./semantic-workspace";
 
 /** Which build of tatzeroko-core answers: the Node-API addon or WebAssembly. */
 export type BackendKind = "native" | "wasm";

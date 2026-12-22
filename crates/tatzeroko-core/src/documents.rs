@@ -20,10 +20,12 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::OnceLock;
 
 use rustc_hash::FxBuildHasher;
 
 use crate::facts::{self, Facts, Member, Type};
+use crate::semantic_db::{Lexed, QuestionText};
 use crate::syntax::Document;
 use crate::syntax::incremental::{self, Reparse};
 use crate::syntax::kinds::SyntaxKind::{
@@ -126,6 +128,8 @@ struct OpenDocument {
     version: i32,
     facts: Facts,
     view: DeclarationView,
+    /// The text as the semantic engine's questions read it, once one asks.
+    lexed: OnceLock<Lexed>,
 }
 
 /// The documents an editor has open, by name.
@@ -159,6 +163,7 @@ impl Documents {
                 version,
                 facts,
                 view,
+                lexed: OnceLock::new(),
             },
         );
     }
@@ -178,6 +183,7 @@ impl Documents {
     ) -> Result<Changed, ChangeError> {
         let verify = self.verify;
         let open = self.open.get_mut(name).ok_or(ChangeError::NotOpen)?;
+        open.lexed = OnceLock::new();
         let applied = if version > open.version {
             apply(open, changes, verify)
         } else {
@@ -267,6 +273,20 @@ impl Documents {
         self.open.get(name).map(|open| &open.doc)
     }
 
+    /// The document's text for a semantic question, with its tree and its
+    /// tokens, which are read once per version. `None` unless it is open at
+    /// `version` with `length` UTF-16 code units: a caller that is not sure
+    /// of the text it means then passes that text instead.
+    #[must_use]
+    pub fn question_text(&self, name: &str, version: i32, length: u32) -> Option<QuestionText<'_>> {
+        let open = self
+            .open
+            .get(name)
+            .filter(|open| open.version == version && open.doc.utf16.len_utf16() == length)?;
+        let lexed = open.lexed.get_or_init(|| Lexed::new(&open.doc.text));
+        Some(QuestionText::kept(&open.doc, lexed))
+    }
+
     /// How many documents are open.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -279,11 +299,14 @@ impl Documents {
         self.open.is_empty()
     }
 
-    /// Bytes the open documents keep: texts, trees and offset maps. Facts
-    /// are not counted.
+    /// Bytes the open documents keep: texts, trees, offset maps and tokens
+    /// read for questions. Facts are not counted.
     #[must_use]
     pub fn heap_bytes(&self) -> usize {
-        self.open.values().map(|open| open.doc.heap_bytes()).sum()
+        self.open
+            .values()
+            .map(|open| open.doc.heap_bytes() + open.lexed.get().map_or(0, Lexed::heap_bytes))
+            .sum()
     }
 }
 

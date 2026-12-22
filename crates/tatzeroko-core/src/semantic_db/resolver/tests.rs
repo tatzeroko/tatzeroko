@@ -161,9 +161,13 @@ fn answers_as_the_engine_it_replaced() {
         let mut files = data.files.clone();
         files.insert(case.file.clone(), text.clone());
         let index = index(&files);
-        let answer = with_resolver(&index, &data, &path(&case.file), &text, |resolver, _| {
-            ask(resolver, &case.ask, offset)
-        });
+        let answer = with_resolver(
+            &index,
+            &data,
+            &path(&case.file),
+            (&text).into(),
+            |resolver, _| ask(resolver, &case.ask, offset),
+        );
         if answer != case.answer {
             wrong.push(format!(
                 "{}: {} of {:?}\n  gave {answer}, not {}",

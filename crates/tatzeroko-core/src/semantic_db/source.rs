@@ -6,7 +6,7 @@
 //! answers `EOF` there. Half-typed code is the normal case, so brackets may
 //! have no partner.
 
-use std::cell::OnceCell;
+use std::sync::OnceLock;
 
 use crate::lexer::{Tokens, kind, tokenize};
 use crate::syntax::Utf16Map;
@@ -54,40 +54,97 @@ pub(super) enum QueryResult {
     Records(usize),
 }
 
-/// A text with its tokens and bracket pairs.
-pub(super) struct Source<'t> {
-    text: &'t str,
-    pub tokens: Tokens,
+/// What reading a text yields, apart from the text: its tokens, bracket pairs
+/// and offset map. An open document keeps it from one question to the next
+/// until the document changes.
+pub(crate) struct Lexed {
+    tokens: Tokens,
     /// Byte offsets, for a text that is not ASCII throughout.
     utf16: Option<Utf16Map>,
     pairs: Vec<Option<usize>>,
     /// `[` and `]` of each closed SOQL query outside others, read once.
-    queries: OnceCell<Vec<(usize, usize)>>,
+    queries: OnceLock<Vec<(usize, usize)>>,
 }
 
-impl<'t> Source<'t> {
-    pub fn new(text: &'t str) -> Self {
+impl Lexed {
+    pub(crate) fn new(text: &str) -> Self {
         let units: Vec<u16> = text.encode_utf16().collect();
         let tokens = tokenize(&units);
         let pairs = match_brackets(&tokens);
         Self {
-            text,
             tokens,
             utf16: (!text.is_ascii()).then(|| Utf16Map::new(text)),
             pairs,
-            queries: OnceCell::new(),
+            queries: OnceLock::new(),
         }
     }
 
+    /// Retained bytes.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let Tokens {
+            kind,
+            start,
+            end,
+            docs,
+        } = &self.tokens;
+        kind.capacity()
+            + (start.capacity() + end.capacity() + docs.capacity()) * size_of::<u32>()
+            + self.pairs.capacity() * size_of::<Option<usize>>()
+            + self.utf16.as_ref().map_or(0, Utf16Map::heap_bytes)
+            + self.queries.get().map_or(0, |queries| {
+                queries.capacity() * size_of::<(usize, usize)>()
+            })
+    }
+}
+
+/// A [`Lexed`] read for one question, or one an open document keeps.
+enum Reading<'t> {
+    Owned(Lexed),
+    Kept(&'t Lexed),
+}
+
+/// A text with its tokens and bracket pairs.
+pub(super) struct Source<'t> {
+    text: &'t str,
+    reading: Reading<'t>,
+}
+
+impl<'t> Source<'t> {
+    pub fn new(text: &'t str) -> Self {
+        Self {
+            text,
+            reading: Reading::Owned(Lexed::new(text)),
+        }
+    }
+
+    /// A text with what was read of it before. `lexed` must be of `text`.
+    pub fn read(text: &'t str, lexed: &'t Lexed) -> Self {
+        Self {
+            text,
+            reading: Reading::Kept(lexed),
+        }
+    }
+
+    fn lexed(&self) -> &Lexed {
+        match &self.reading {
+            Reading::Owned(lexed) => lexed,
+            Reading::Kept(lexed) => lexed,
+        }
+    }
+
+    pub fn tokens(&self) -> &Tokens {
+        &self.lexed().tokens
+    }
+
     pub fn len(&self) -> usize {
-        self.tokens.len()
+        self.lexed().tokens.len()
     }
 
     /// A token's kind; `EOF` outside the file, a negative index included.
     pub fn kind(&self, token: isize) -> u8 {
         usize::try_from(token)
             .ok()
-            .and_then(|token| self.tokens.kind.get(token).copied())
+            .and_then(|token| self.lexed().tokens.kind.get(token).copied())
             .unwrap_or(EOF)
     }
 
@@ -96,17 +153,18 @@ impl<'t> Source<'t> {
     }
 
     pub fn start(&self, token: isize) -> u32 {
-        self.tokens.start[token as usize]
+        self.lexed().tokens.start[token as usize]
     }
 
     pub fn end(&self, token: isize) -> u32 {
-        self.tokens.end[token as usize]
+        self.lexed().tokens.end[token as usize]
     }
 
     /// The text between two UTF-16 offsets; empty when they are out of range.
     pub fn slice(&self, start: u32, end: u32) -> &'t str {
         let byte = |offset: u32| {
-            self.utf16
+            self.lexed()
+                .utf16
                 .as_ref()
                 .map_or(offset, |utf16| utf16.to_byte(offset)) as usize
         };
@@ -143,7 +201,7 @@ impl<'t> Source<'t> {
     /// A bracket's partner; `None` when unmatched and for other tokens.
     pub fn pair(&self, token: isize) -> Option<isize> {
         let token = usize::try_from(token).ok()?;
-        (*self.pairs.get(token)?).map(|partner| partner as isize)
+        (*self.lexed().pairs.get(token)?).map(|partner| partner as isize)
     }
 
     /// The closer of an opening bracket.
@@ -158,12 +216,17 @@ impl<'t> Source<'t> {
 
     /// The last token starting before an offset, or -1.
     pub fn last_before(&self, offset: u32) -> isize {
-        self.tokens.start.partition_point(|&start| start < offset) as isize - 1
+        self.lexed()
+            .tokens
+            .start
+            .partition_point(|&start| start < offset) as isize
+            - 1
     }
 
     /// The token that starts at an offset.
     pub fn starting_at(&self, offset: u32) -> Option<isize> {
-        self.tokens
+        self.lexed()
+            .tokens
             .start
             .binary_search(&offset)
             .ok()
@@ -172,9 +235,9 @@ impl<'t> Source<'t> {
 
     /// The identifier at or touching an offset.
     pub fn identifier_at(&self, offset: u32) -> Option<isize> {
-        let first = self.tokens.end.partition_point(|&end| end < offset);
+        let first = self.lexed().tokens.end.partition_point(|&end| end < offset);
         (first..self.len())
-            .take_while(|&token| self.tokens.start[token] <= offset)
+            .take_while(|&token| self.lexed().tokens.start[token] <= offset)
             .map(|token| token as isize)
             .find(|&token| self.is(token, IDENT))
     }
@@ -284,7 +347,7 @@ impl<'t> Source<'t> {
     /// Whether a token is SOQL rather than Apex: in a closed inline query, and
     /// not in one of its binds. SOSL is left to the Apex rules.
     pub fn is_soql_outside_binds(&self, token: isize) -> bool {
-        let queries = self.queries.get_or_init(|| {
+        let queries = self.lexed().queries.get_or_init(|| {
             let mut queries = Vec::new();
             let mut at = 0;
             while at < self.len() {

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::declarations::MemberRef;
-use super::questions::{Declared, declared_member, is_static, with_resolver};
+use super::questions::{Declared, QuestionText, declared_member, is_static, with_resolver};
 use super::resolver::{Fit, Reference, Resolver, element_type};
 use super::schema::{Schema, SchemaObject, SchemaView};
 use super::source::{IDENT, NUMBER, STRING, Source};
@@ -17,7 +17,6 @@ use super::{MemberItem, MemberKind, TypeKind, WorkspaceIndex};
 use crate::positions::{
     CallSyntax, CompletionSyntax, PositionSyntax, Range, clause, position_syntax_utf16,
 };
-use crate::syntax::Document;
 
 /// Words after which an expression or a statement starts.
 const EXPRESSION_KEYWORDS: &[&str] = &["return", "throw", "else", "do"];
@@ -124,13 +123,14 @@ impl WorkspaceIndex {
     /// Completion at an offset. `None` where the syntax does not decide the
     /// context, and after a receiver whose type is not decided.
     #[must_use]
-    pub fn completion_at(
+    pub fn completion_at<'t>(
         &self,
         schema: &dyn Schema,
         file: &str,
-        text: &str,
+        text: impl Into<QuestionText<'t>>,
         offset: u32,
     ) -> Option<Completion> {
+        let text = text.into();
         let syntax = syntax_at(text, offset)?;
         with_resolver(self, schema, file, text, |resolver, schema| {
             Completer {
@@ -149,13 +149,14 @@ impl WorkspaceIndex {
     /// otherwise the one the arguments written so far fit best; otherwise the
     /// first with a parameter at the active position, or the first.
     #[must_use]
-    pub fn signature_help_at(
+    pub fn signature_help_at<'t>(
         &self,
         schema: &dyn Schema,
         file: &str,
-        text: &str,
+        text: impl Into<QuestionText<'t>>,
         offset: u32,
     ) -> Option<SignatureHelp> {
+        let text = text.into();
         let call = syntax_at(text, offset)?.call?;
         with_resolver(self, schema, file, text, |resolver, _| {
             signature_help(resolver, &call, offset)
@@ -164,9 +165,10 @@ impl WorkspaceIndex {
 }
 
 /// The syntax at an offset, or `None` past the end of the text.
-fn syntax_at(text: &str, offset: u32) -> Option<PositionSyntax> {
-    let document = Document::open(text.to_owned());
-    (offset <= document.utf16.len_utf16()).then(|| position_syntax_utf16(&document, offset))
+fn syntax_at(text: QuestionText, offset: u32) -> Option<PositionSyntax> {
+    text.with_document(offset, |document, _| {
+        position_syntax_utf16(document, offset)
+    })
 }
 
 /// One completion question.

@@ -94,6 +94,12 @@ How they work together:
   therefore invalidates nothing beyond its own file. Whether an edit publishes
   declarations is decided by the document store, which reports whether the
   edit reached anything outside a body.
+- **Questions about an open document are answered from the document.** The
+  store keeps each open document's tree and, from the first question, the
+  tokens the resolver reads, until the document changes. A question names
+  the version the engine last read; any other version, or a text other than
+  the one that update recorded, is asked with its text instead. Large files
+  are therefore not sent, lexed or parsed again per question.
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`).
 - **Open editors** are sent as UTF-16 edits. The server's `TextDocuments` reads
