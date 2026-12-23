@@ -55,7 +55,12 @@ async function* textsInOrder(
 	readText: ReadText,
 ): AsyncGenerator<readonly [string, string | undefined]> {
 	const files = [...candidates];
-	const reads: Promise<Settled>[] = [];
+	// Reads started and not yet taken, in candidate order. A read leaves as
+	// its candidate's turn comes, so that a search holds only the texts
+	// ahead of it: holding every text read to the end kept them alive past
+	// young collections and raised peak memory by tens of MiB on NPSP.
+	const pending: Promise<Settled>[] = [];
+	let started = 0;
 	const startRead = (candidate: string): Promise<Settled> =>
 		candidate === file
 			? Promise.resolve({ text })
@@ -65,20 +70,18 @@ async function* textsInOrder(
 				);
 	try {
 		for (let index = 0; index < files.length; index++) {
-			while (
-				reads.length < files.length &&
-				reads.length <= index + READ_AHEAD
-			) {
-				reads.push(startRead(files[reads.length]));
+			while (started < files.length && started <= index + READ_AHEAD) {
+				pending.push(startRead(files[started++]));
 			}
-			const settled = await reads[index];
+			const [reading] = pending.splice(0, 1);
+			const settled = await reading;
 			if ("error" in settled) {
 				throw settled.error;
 			}
 			yield [files[index], settled.text];
 		}
 	} finally {
-		await Promise.all(reads);
+		await Promise.all(pending);
 	}
 }
 
