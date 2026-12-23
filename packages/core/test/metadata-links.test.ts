@@ -143,3 +143,78 @@ describe("metadataLinks with unbalanced tags", () => {
 		).toEqual(["class:svc Svc", "field:account.a__c Account.A__c"]);
 	});
 });
+
+// Issue #280: a quick action's fields belong to the record it creates or
+// edits, which `<targetObject>` names when the action has one.
+describe("metadataLinks of quick actions", () => {
+	const action = (path: string, target: string) =>
+		links(
+			`/w/quickActions/${path}.quickAction-meta.xml`,
+			`<QuickAction><quickActionLayout><quickActionLayoutColumns><quickActionLayoutItems><field>Role__c</field></quickActionLayoutItems></quickActionLayoutColumns></quickActionLayout>${target}</QuickAction>`,
+		);
+
+	it("puts an object-specific create action's fields on its target object", () => {
+		expect(
+			action(
+				"Account.New_Affiliation",
+				"<targetObject>Affiliation__c</targetObject><type>Create</type>",
+			),
+		).toEqual([
+			"field:affiliation__c.role__c Role__c",
+			"object:affiliation__c Affiliation__c",
+		]);
+	});
+
+	it("puts an update action's fields on the object its file is named after", () => {
+		expect(action("Account.Quick_Update", "<type>Update</type>")).toEqual([
+			"field:account.role__c Role__c",
+		]);
+	});
+
+	it("puts a global create action's fields on its target object", () => {
+		expect(
+			action(
+				"NewContact",
+				"<targetObject>Contact</targetObject><type>Create</type>",
+			),
+		).toEqual(["field:contact.role__c Role__c", "object:contact Contact"]);
+	});
+
+	it("reads the target object as written, not from a comment", () => {
+		expect(
+			action(
+				"Account.New_Contact",
+				"<!-- <targetObject>Lead</targetObject> --><targetObject> Contact </targetObject>",
+			),
+		).toEqual(["field:contact.role__c Role__c", "object:contact Contact"]);
+		expect(
+			action(
+				"Account.New_Contact",
+				"<targetObject>Contact</targetObject><targetObject>contact</targetObject>",
+			),
+		).toEqual([
+			"field:contact.role__c Role__c",
+			"object:contact Contact",
+			"object:contact contact",
+		]);
+	});
+
+	it("leaves the fields' object open when the target object cannot be read", () => {
+		expect(
+			action("Account.New_Contact", "<targetObject >Contact</targetObject>"),
+		).toEqual(["field:*.role__c Role__c ?", "object:contact Contact"]);
+	});
+
+	it("leaves the fields' object open when two different targets are named", () => {
+		expect(
+			action(
+				"Account.New_Thing",
+				"<targetObject>A__c</targetObject><targetObject>B__c</targetObject>",
+			),
+		).toEqual([
+			"field:*.role__c Role__c ?",
+			"object:a__c A__c",
+			"object:b__c B__c",
+		]);
+	});
+});
