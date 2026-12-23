@@ -52,8 +52,8 @@ export class HostWorkspace implements WorkspaceIndexes {
 	private readonly apexFiles = new Set<string>();
 	private engine: ApexEngine | undefined;
 	readonly lwc = new LwcIndex(this.currentModel);
-	readonly sobjects = new SObjectIndex(this.currentModel, (text) =>
-		this.apex?.extractFacts(text),
+	readonly sobjects = new SObjectIndex(this.currentModel, (texts) =>
+		this.apex?.describeObjects(texts),
 	);
 	readonly links = new LinkIndex();
 	readonly named = new NamedIndex(this.currentModel);
@@ -122,15 +122,20 @@ export class HostWorkspace implements WorkspaceIndexes {
 	): boolean {
 		let changed = false;
 		const apexFiles: [string, string][] = [];
+		const describeFiles: [string, string][] = [];
 		for (const [path, text] of files) {
 			const file = normalizePath(path);
-			const claimed = this.updateBesideApex(file, text);
+			const claimed = this.updateBesideApex(file, text, describeFiles);
 			if (claimed === "apex") {
 				apexFiles.push([file, text]);
 			} else {
 				changed = claimed || changed;
 			}
 		}
+		// Describe files touch no other index, so the engine reads them
+		// together after the others; they keep their order, as the last
+		// describe of an object in a project is the one kept.
+		this.sobjects.updateDescribedFiles(describeFiles);
 
 		if (apexFiles.length === 0) {
 			return changed;
@@ -145,9 +150,14 @@ export class HostWorkspace implements WorkspaceIndexes {
 	/**
 	 * Everything `update` does before Apex: returns "apex" when the file is the
 	 * engine's to take, otherwise whether generated declarations may have
-	 * changed.
+	 * changed. A describe file goes to `describeFiles` when given, for the
+	 * caller to index with the others, and is indexed now otherwise.
 	 */
-	private updateBesideApex(file: string, text: string): boolean | "apex" {
+	private updateBesideApex(
+		file: string,
+		text: string,
+		describeFiles?: [string, string][],
+	): boolean | "apex" {
 		if (metadataKind(file) !== undefined) {
 			this.links.update(file, text);
 		}
@@ -158,7 +168,11 @@ export class HostWorkspace implements WorkspaceIndexes {
 		}
 
 		if (isDescribeFile(file)) {
-			this.sobjects.update(file, text);
+			if (describeFiles) {
+				describeFiles.push([file, text]);
+			} else {
+				this.sobjects.update(file, text);
+			}
 			return true;
 		}
 

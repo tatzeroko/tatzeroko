@@ -83,6 +83,33 @@ impl ComputeRuntime {
         })
     }
 
+    /// What each generated SObject class declares, as `facts::describe` reads
+    /// it, as a JSON array with `null` for a text without a type; offsets in
+    /// UTF-16 code units. The texts are read on the runtime's threads.
+    ///
+    /// # Errors
+    ///
+    /// When a text is 4 GiB or longer, or the runtime is disposed.
+    #[napi(js_name = "describeObjects")]
+    // napi-rs passes a JavaScript array of strings only as an owned `Vec`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn describe_objects(&self, texts: Vec<String>) -> Result<String> {
+        for text in &texts {
+            check_length(text)?;
+        }
+        let runtime = &self.inner;
+        contain([], || {
+            runtime
+                .run(|| {
+                    for text in &texts {
+                        fault_point(text);
+                    }
+                    to_json(&facts::describe_all(&texts))
+                })
+                .map_err(from_error)?
+        })
+    }
+
     /// Creates a semantic workspace using this runtime.
     ///
     /// # Errors

@@ -133,6 +133,22 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		expect(() => runtime.createSemanticWorkspace(SCHEMA)).toThrow(/disposed/);
 	});
 
+	it("contains a panic while describing objects, and describes the next ones", () => {
+		const runtime = backend.createRuntime(2);
+		try {
+			expect(() => runtime.describeObjects([TEXT, FAULT])).toThrow(
+				kind === "native" ? failed : /discarded/,
+			);
+			expect(runtime.describeObjects([TEXT])).toEqual([
+				expect.objectContaining({ name: "Desk" }),
+			]);
+			answers(indexed(runtime));
+		} finally {
+			runtime.dispose();
+		}
+		expect(() => runtime.describeObjects([TEXT])).toThrow(/disposed/);
+	});
+
 	it("refuses a document store after it panics, and opens documents in a new one", () => {
 		const documents = backend.createDocuments();
 		documents.open("A.cls", 1, TEXT);

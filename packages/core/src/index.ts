@@ -9,6 +9,7 @@ export type {
 	ApexCompletion,
 	ApexCompletionItem,
 	ApexDeclaration,
+	ApexDescribed,
 	ApexEngine,
 	ApexFacts,
 	ApexLayout,

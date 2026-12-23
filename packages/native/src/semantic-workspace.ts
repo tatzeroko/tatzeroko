@@ -1,4 +1,4 @@
-import type { ApexEngine, ApexSchema } from "@tatzeroko/core";
+import type { ApexDescribed, ApexEngine, ApexSchema } from "@tatzeroko/core";
 import type { ApexDocuments } from ".";
 
 /** What replacing or removing one file changed. */
@@ -97,6 +97,7 @@ export type RawDocuments = object;
 type WorkspaceHost = {
 	readonly schema: ApexSchema;
 	readonly extractFacts: ApexEngine["extractFacts"];
+	readonly describeObjects: ApexEngine["describeObjects"];
 	/** The build's own store behind each wrapped one, until it is disposed. */
 	readonly rawDocuments: WeakMap<ApexDocuments, RawDocuments>;
 	/** Called once. */
@@ -118,10 +119,24 @@ type Question =
 	| { kind: "signatureHelpAt"; file: string; offset: number }
 	| { kind: "memory" };
 
+/** Either build's `describeObjects` answer, with `null` read as undefined. */
+export const parseDescribed = (
+	json: string,
+): ReturnType<ApexEngine["describeObjects"]> =>
+	(JSON.parse(json) as ReadonlyArray<ApexDescribed | null>).map(
+		(described) => described ?? undefined,
+	);
+
 /** Gives a build's workspace core's questions, with their answers typed. */
 export const wrapSemanticWorkspace = (
 	raw: RawSemanticWorkspace,
-	{ schema, extractFacts, rawDocuments, dispose }: WorkspaceHost,
+	{
+		schema,
+		extractFacts,
+		describeObjects,
+		rawDocuments,
+		dispose,
+	}: WorkspaceHost,
 ): SemanticWorkspace => {
 	const askSchema = createSchemaCallback(schema);
 	let isDisposed = false;
@@ -205,6 +220,10 @@ export const wrapSemanticWorkspace = (
 			return JSON.parse(live().removeFile(file)) as UpdateReport;
 		},
 		extractFacts,
+		describeObjects(texts) {
+			live();
+			return describeObjects(texts);
+		},
 
 		namesAt: (file, text, offset) =>
 			ask({ kind: "namesAt", file, offset }, text),

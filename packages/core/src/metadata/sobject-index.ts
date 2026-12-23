@@ -1,4 +1,4 @@
-import type { ApexFacts } from "../apex/engine";
+import type { ApexDescribed } from "../apex/engine";
 import { type Position, positionAt } from "../apex/position";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
@@ -226,11 +226,15 @@ export class SObjectIndex {
 	>();
 	private viewCount = 0;
 
-	/** `readApex` reads what a describe class declares; without it, none is known. */
+	/**
+	 * `describe` reads what describe classes declare, as the engine's
+	 * `describeObjects` does; without it, none is known.
+	 */
 	constructor(
 		private model: WorkspaceModel,
-		private readonly readApex: (text: string) => ApexFacts | undefined = () =>
-			undefined,
+		private readonly describe: (
+			texts: ReadonlyArray<string>,
+		) => ReadonlyArray<ApexDescribed | undefined> | undefined = () => undefined,
 	) {}
 
 	/** The kept copy of a name, in lower case. */
@@ -296,7 +300,12 @@ export class SObjectIndex {
 
 		const describeMatch = DESCRIBE_FILE.exec(file);
 		if (describeMatch) {
-			this.updateDescribed(file, describeMatch[1], text);
+			this.updateDescribed(
+				file,
+				describeMatch[1],
+				text,
+				this.describe([text])?.[0],
+			);
 			return;
 		}
 
@@ -348,9 +357,36 @@ export class SObjectIndex {
 		}
 	}
 
+	/**
+	 * Indexes describe files, as `update` would one after another, with their
+	 * classes read together. Each path must be a describe file's.
+	 */
+	updateDescribedFiles(
+		files: ReadonlyArray<readonly [path: string, text: string]>,
+	) {
+		if (files.length === 0) {
+			return;
+		}
+		const described = this.describe(files.map(([, text]) => text));
+		for (const [index, [path, text]] of files.entries()) {
+			const file = normalizePath(path);
+			const match = DESCRIBE_FILE.exec(file);
+			if (!match) {
+				throw new Error(`not a describe file: ${file}`);
+			}
+			this.remove(file);
+			this.forgetViews();
+			this.updateDescribed(file, match[1], text, described?.[index]);
+		}
+	}
+
 	/** Indexes the fields of a describe file's class, for the project at `root`. */
-	private updateDescribed(file: string, root: string, text: string) {
-		const type = this.readApex(text)?.types[0];
+	private updateDescribed(
+		file: string,
+		root: string,
+		text: string,
+		type: ApexDescribed | undefined,
+	) {
 		if (!type) {
 			return;
 		}
@@ -358,26 +394,23 @@ export class SObjectIndex {
 		const fields = new Map<string, SObjectField>();
 		let line = 0;
 		let lineStart = 0;
-		for (const member of type.members) {
-			if (member.kind !== "field") {
-				continue;
-			}
-			// Members are in order, so the file is walked once.
+		for (const [name, apexType, offset] of type.fields) {
+			// Fields are in order, so the file is walked once.
 			for (;;) {
 				const next = text.indexOf("\n", lineStart);
-				if (next < 0 || next >= member.offset) {
+				if (next < 0 || next >= offset) {
 					break;
 				}
 				lineStart = next + 1;
 				line++;
 			}
-			fields.set(this.keyFor(member.name), {
-				name: member.name,
+			fields.set(this.keyFor(name), {
+				name,
 				type: "",
-				apexType: member.type,
+				apexType,
 				file,
-				offset: member.offset,
-				position: { line, column: member.offset - lineStart },
+				offset,
+				position: { line, column: offset - lineStart },
 			});
 		}
 

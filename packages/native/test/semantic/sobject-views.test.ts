@@ -4,8 +4,7 @@ import {
 	SObjectIndex,
 	VIEW_LIMIT,
 } from "../../../core/src/metadata/sobject-index";
-import { loadBackend } from "../../src";
-import { BUILD } from "./host";
+import { createWorkspace, describeObjects } from "./host";
 
 const project = (root: string, manifest: object) =>
 	parseProject(`${root}/sfdx-project.json`, JSON.stringify(manifest));
@@ -53,10 +52,7 @@ const THING = "/n/src/objects/Thing__c/fields/A__c.field-meta.xml";
 const ACCOUNT_DESCRIBE = "/a/.sfdx/tools/sobjects/standardObjects/Account.cls";
 
 function index() {
-	const sobjects = new SObjectIndex(
-		model(),
-		loadBackend(BUILD, process.env.TATZEROKO_ARTIFACTS).extractFacts,
-	);
+	const sobjects = new SObjectIndex(model(), describeObjects);
 	sobjects.update(TOTAL, field("Total__c", "Currency"));
 	sobjects.update(SECRET, field("Secret__c"));
 	sobjects.update(THING, field("A__c"));
@@ -147,6 +143,77 @@ describe("SObject views kept between questions", () => {
 
 		sobjects.remove(ACCOUNT_DESCRIBE);
 		expect(sobjects.object("Account", FROM_A)).toBeUndefined();
+	});
+
+	describe("from describe files read together", () => {
+		const CUSTOM_ACCOUNT = "/a/.sfdx/tools/sobjects/customObjects/Account.cls";
+		const THING_DESCRIBE = "/a/.sfdx/tools/sobjects/customObjects/Thing__c.cls";
+		const EMPTY_DESCRIBE = "/a/.sfdx/tools/sobjects/customObjects/Empty.cls";
+		// Two describes of Account in one project, the later one kept; a class
+		// after characters outside the basic plane, for UTF-16 offsets; a file
+		// without a class.
+		const first: [string, string][] = [
+			[ACCOUNT_DESCRIBE, describeClass("Account", ["Name"])],
+			[CUSTOM_ACCOUNT, describeClass("Account", ["Rating", "Name"])],
+			[THING_DESCRIBE, `// é😀\n${describeClass("Thing__c", ["A__c"])}`],
+			[EMPTY_DESCRIBE, "// nothing here"],
+		];
+		const second: [string, string][] = [
+			[CUSTOM_ACCOUNT, describeClass("Account", ["Industry"])],
+			[THING_DESCRIBE, "// gone"],
+		];
+		const views = (sobjects: SObjectIndex) =>
+			["Account", "Thing__c", "Empty"].map((name) =>
+				sobjects.object(name, FROM_A),
+			);
+
+		it("are what reading them one after another gives", () => {
+			const oneByOne = index();
+			const together = index();
+			for (const files of [first, second]) {
+				for (const [path, text] of files) {
+					oneByOne.update(path, text);
+				}
+				together.updateDescribedFiles(files);
+				expect(views(together)).toEqual(views(oneByOne));
+			}
+			expect(fieldsOf(together, "Account", FROM_A)).toEqual(["industry"]);
+			expect(together.object("Thing__c", FROM_A)).toBeUndefined();
+
+			oneByOne.remove(CUSTOM_ACCOUNT);
+			together.remove(CUSTOM_ACCOUNT);
+			expect(views(together)).toEqual(views(oneByOne));
+			expect(() =>
+				together.updateDescribedFiles([[TOTAL, field("Total__c")]]),
+			).toThrow(/not a describe file/);
+		});
+
+		it("are what a workspace given them one by one knows", () => {
+			const oneByOne = createWorkspace();
+			const together = createWorkspace();
+			for (const workspace of [oneByOne, together]) {
+				workspace.setModel(model());
+			}
+			// Mixed with files of other indexes, in one batch.
+			for (const files of [first, second]) {
+				const batch: [string, string][] = [
+					[TOTAL, field("Total__c", "Currency")],
+					...files,
+					["/a/app/classes/Uses.cls", "public class Uses {}"],
+				];
+				for (const [path, text] of batch) {
+					oneByOne.update(path, text);
+				}
+				together.updateAll(batch);
+				expect(views(together.sobjects)).toEqual(views(oneByOne.sobjects));
+				expect(fieldsOf(together.sobjects, "Order__c", FROM_A)).toEqual([
+					"total__c",
+				]);
+			}
+			expect(fieldsOf(together.sobjects, "Account", FROM_A)).toEqual([
+				"industry",
+			]);
+		});
 	});
 
 	it("follow a replaced model's dependencies", () => {
@@ -260,10 +327,7 @@ describe("fields that package directories in reach declare differently", () => {
 
 	/** An index of these files, read in this order, through this build's engine. */
 	const indexOf = (files: [string, string][]) => {
-		const sobjects = new SObjectIndex(
-			sameProject(),
-			loadBackend(BUILD, process.env.TATZEROKO_ARTIFACTS).extractFacts,
-		);
+		const sobjects = new SObjectIndex(sameProject(), describeObjects);
 		for (const [path, text] of files) {
 			sobjects.update(path, text);
 		}
@@ -361,10 +425,7 @@ describe("child relationships of a lookup that package directories declare", () 
 	const checkbox = field("Parent__c", "Checkbox");
 
 	const indexOf = (files: [string, string][]) => {
-		const sobjects = new SObjectIndex(
-			sameProject(),
-			loadBackend(BUILD, process.env.TATZEROKO_ARTIFACTS).extractFacts,
-		);
+		const sobjects = new SObjectIndex(sameProject(), describeObjects);
 		for (const [path, text] of files) {
 			sobjects.update(path, text);
 		}

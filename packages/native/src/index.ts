@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import type { ApexSchema } from "@tatzeroko/core";
+import type { ApexEngine, ApexSchema } from "@tatzeroko/core";
 import {
+	parseDescribed,
 	type RawDocuments,
 	type RawSemanticWorkspace,
 	type SemanticWorkspace,
@@ -25,6 +26,8 @@ export type BackendKind = "native" | "wasm";
 export type ComputeRuntime = {
 	readonly kind: BackendKind;
 	readonly threads: number;
+	/** What generated SObject classes declare, read on the runtime's threads. */
+	readonly describeObjects: ApexEngine["describeObjects"];
 	/** Starts an empty workspace that asks `schema` for Salesforce objects. */
 	readonly createSemanticWorkspace: (schema: ApexSchema) => SemanticWorkspace;
 	/** Disposes its workspaces, waits for work under way and joins its threads. */
@@ -216,6 +219,7 @@ type AddonExports = {
 	) => {
 		readonly threads: number;
 		dispose(): void;
+		describeObjects(texts: string[]): string;
 		createSemanticWorkspace(): RawSemanticWorkspace & { dispose(): void };
 	};
 	ApexDocuments: new (
@@ -265,14 +269,18 @@ function loadAddon(artifacts: string): Backend {
 		extractFacts,
 		createRuntime(threads) {
 			const runtime = new addon.ComputeRuntime(threads);
+			const describeObjects = (texts: ReadonlyArray<string>) =>
+				parseDescribed(runtime.describeObjects([...texts]));
 			return {
 				kind: "native",
 				threads: runtime.threads,
+				describeObjects,
 				createSemanticWorkspace(schema) {
 					const workspace = runtime.createSemanticWorkspace();
 					return wrapSemanticWorkspace(workspace, {
 						schema,
 						extractFacts,
+						describeObjects,
 						rawDocuments,
 						dispose: () => workspace.dispose(),
 					});

@@ -208,4 +208,58 @@ mod tests {
         assert_eq!(runtime.run(|| 1), Ok(1));
         runtime.shutdown();
     }
+
+    /// Describe classes are read in parallel on the runtime's threads, as
+    /// `tatzeroko-node`'s `describeObjects` reads them.
+    fn describe_texts() -> Vec<String> {
+        (0..256)
+            .map(|i| format!("global class O{i} {{\n    global String F{i};\n}}"))
+            .collect()
+    }
+
+    #[test]
+    fn parallel_work_keeps_the_order_of_its_inputs() {
+        let runtime = Runtime::new(Some(4)).expect("threads");
+        let texts = describe_texts();
+        let described = runtime
+            .run(|| crate::facts::describe_all(&texts))
+            .expect("open");
+        let names: Vec<_> = described
+            .into_iter()
+            .map(|described| described.expect("a class").name)
+            .collect();
+        let expected: Vec<_> = (0..256).map(|i| format!("O{i}")).collect();
+        assert_eq!(names, expected);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn a_panic_on_a_parallel_worker_reaches_the_caller_and_spares_the_runtime() {
+        use rayon::prelude::*;
+
+        let runtime = Runtime::new(Some(4)).expect("threads");
+        let texts = describe_texts();
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            runtime.run(|| {
+                texts
+                    .par_iter()
+                    .enumerate()
+                    .map(|(i, text)| {
+                        assert!(i != 200, "a defect while reading one class");
+                        crate::facts::describe(text)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(runtime.active(), 0);
+        assert_eq!(
+            runtime
+                .run(|| crate::facts::describe_all(&texts).len())
+                .expect("open"),
+            256
+        );
+        runtime.shutdown();
+        assert_eq!(runtime.run(|| ()), Err(Closed));
+    }
 }
