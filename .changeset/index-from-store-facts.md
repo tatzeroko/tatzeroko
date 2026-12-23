@@ -1,5 +1,4 @@
 ---
-"@tatzeroko/native": patch
 "@tatzeroko/language-server": patch
 ---
 
