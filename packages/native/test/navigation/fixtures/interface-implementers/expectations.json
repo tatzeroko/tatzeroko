@@ -1,0 +1,138 @@
+{
+	"description": "An interface with several implementers: Circle directly, Square through the interface ColoredShape that extends it.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "use.Shape",
+			"expect": { "items": [{ "at": "Shape", "class": "confirmed" }] }
+		},
+		{
+			"feature": "definition",
+			"at": "site.area",
+			"expect": { "items": [{ "at": "Shape.area", "class": "confirmed" }] }
+		},
+		{
+			"feature": "implementations",
+			"at": "Shape",
+			"note": "Classes below the interface, at any depth; ColoredShape is an interface and is not an implementation.",
+			"expect": {
+				"items": [
+					{ "at": "Circle", "class": "confirmed" },
+					{ "at": "Square", "class": "confirmed" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "implementations",
+			"at": "Shape.area",
+			"expect": {
+				"items": [
+					{ "at": "Circle.area", "class": "confirmed" },
+					{ "at": "Square.area", "class": "confirmed" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "typeHierarchy",
+			"at": "Shape",
+			"direction": "subtypes",
+			"note": "Direct subtypes only, as LSP asks one level at a time.",
+			"expect": {
+				"items": [
+					{ "at": "Circle", "class": "confirmed" },
+					{ "at": "ColoredShape", "class": "confirmed" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "typeHierarchy",
+			"at": "Square",
+			"direction": "supertypes",
+			"expect": {
+				"items": [{ "at": "ColoredShape", "class": "confirmed" }],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Shape.area",
+			"note": "circle.area() calls the implementation, which overrides the asked method; it reaches Shape.area only as a related declaration.",
+			"expect": {
+				"items": [
+					{ "at": "site.area", "class": "confirmed", "relation": "direct" },
+					{
+						"at": "site.circleArea",
+						"class": "possible",
+						"relation": "override"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Circle.area",
+			"expect": {
+				"items": [
+					{ "at": "site.area", "class": "possible", "relation": "mayDispatch" },
+					{
+						"at": "site.circleArea",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Areas.total",
+			"note": "Circle is not virtual, so circle.area() is a static target.",
+			"expect": {
+				"items": [
+					{
+						"at": "Circle.area",
+						"from": "site.area",
+						"class": "possible",
+						"via": "Shape.area"
+					},
+					{
+						"at": "Square.area",
+						"from": "site.area",
+						"class": "possible",
+						"via": "Shape.area"
+					},
+					{
+						"at": "Circle.area",
+						"from": "site.circleArea",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "incomingCalls",
+			"at": "Circle.area",
+			"expect": {
+				"items": [
+					{
+						"at": "Areas.total",
+						"from": "site.area",
+						"class": "possible",
+						"via": "Shape.area"
+					},
+					{
+						"at": "Areas.total",
+						"from": "site.circleArea",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		}
+	]
+}

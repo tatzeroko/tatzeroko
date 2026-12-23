@@ -1,0 +1,57 @@
+{
+	"description": "A project nested inside another project's package directory; each declares Helper.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "outer.site",
+			"expect": {
+				"items": [{ "at": "outer.Helper.help", "class": "confirmed" }]
+			}
+		},
+		{
+			"feature": "definition",
+			"at": "nested.site",
+			"expect": {
+				"items": [{ "at": "nested.Helper.help", "class": "confirmed" }]
+			}
+		},
+		{
+			"feature": "references",
+			"at": "outer.Helper.help",
+			"expect": {
+				"items": [
+					{ "at": "outer.site", "class": "confirmed", "relation": "direct" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "workspaceSymbols",
+			"query": "Helper",
+			"note": "A file belongs to the innermost project only, so each Helper is listed once.",
+			"expect": {
+				"items": [
+					{
+						"at": "outer.Helper",
+						"class": "confirmed",
+						"name": "Helper",
+						"kind": "class",
+						"project": ".",
+						"namespace": "",
+						"packageDirectory": "force-app"
+					},
+					{
+						"at": "nested.Helper",
+						"class": "confirmed",
+						"name": "Helper",
+						"kind": "class",
+						"project": "force-app/nested",
+						"namespace": "",
+						"packageDirectory": "force-app/nested/src"
+					}
+				],
+				"complete": true
+			}
+		}
+	]
+}

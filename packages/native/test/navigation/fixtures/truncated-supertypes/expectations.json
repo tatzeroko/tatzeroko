@@ -1,0 +1,65 @@
+{
+	"description": "A class whose implements list ends in a comma: another supertype may still be typed after Runner.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.run",
+			"expect": {
+				"items": [
+					{
+						"at": "Cut.run",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Cut.run",
+			"note": "The supertype still to be typed may be a type outside the workspace that declares run(), whose callers would reach Cut.run.",
+			"expect": {
+				"items": [
+					{
+						"at": "site.run",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": false
+			},
+			"divergence": "Today the report says complete. Facts read Base and Runner and drop the trailing comma without marking the list unfinished, so the override family looks complete. A defect against never guess; batch 005D adds the flag for cut supertype lists."
+		},
+		{
+			"feature": "implementations",
+			"at": "Runner.stop",
+			"note": "The supertypes read before the cut are evidence; the cut adds supertypes of Cut, never implementations of Runner.",
+			"expect": {
+				"items": [
+					{
+						"at": "Cut.stop",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "typeHierarchy",
+			"at": "Cut",
+			"direction": "supertypes",
+			"expect": {
+				"items": [
+					{
+						"at": "Base",
+						"class": "confirmed"
+					},
+					{
+						"at": "Runner",
+						"class": "confirmed"
+					}
+				],
+				"complete": false
+			}
+		}
+	]
+}

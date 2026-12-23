@@ -1,0 +1,34 @@
+{
+	"description": "One project whose package directory force-app/feature lies inside force-app.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.help",
+			"expect": { "items": [{ "at": "Helper.help", "class": "confirmed" }] }
+		},
+		{
+			"feature": "definition",
+			"at": "site.make",
+			"expect": { "items": [{ "at": "Widget.make", "class": "confirmed" }] }
+		},
+		{
+			"feature": "workspaceSymbols",
+			"query": "Widget",
+			"note": "A file under both roots belongs to the deeper one and is listed once.",
+			"expect": {
+				"items": [
+					{
+						"at": "Widget",
+						"class": "confirmed",
+						"name": "Widget",
+						"kind": "class",
+						"project": ".",
+						"namespace": "",
+						"packageDirectory": "force-app/feature"
+					}
+				],
+				"complete": true
+			}
+		}
+	]
+}
