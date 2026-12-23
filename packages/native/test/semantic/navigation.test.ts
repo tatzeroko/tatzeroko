@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
 	type HostWorkspace,
@@ -14,9 +15,7 @@ import {
 	fixtureDirectories,
 	loadFixture,
 	type PlaceQuery,
-	parseExpectations,
 	type Query,
-	stripMarkers,
 } from "../navigation/format";
 import { BUILD, createWorkspace } from "./host";
 
@@ -51,13 +50,18 @@ type Observed = {
 type Checker = {
 	/** Says how the answer is obtained when it only approximates the feature. */
 	readonly approximation?: string;
+	/**
+	 * Every item signature (`class`, or `class relation` in references) its
+	 * mapping can produce. A query expecting any other is declined, since it
+	 * could never pass, and stays specification.
+	 */
+	readonly expresses: ReadonlySet<string>;
 	readonly declines?: (query: PlaceQuery, loaded: Loaded) => string | undefined;
 	readonly observe: (query: PlaceQuery, loaded: Loaded) => Promise<Observed>;
 };
 
 function load(directory: string): Loaded {
-	const name = directory.split(/[\\/]/).pop() ?? directory;
-	const fixture = loadFixture(directory, `/fixtures/${name}`);
+	const fixture = loadFixture(directory, "/fixtures");
 	const workspace = createWorkspace();
 	workspace.setModel(
 		new WorkspaceModel(
@@ -114,6 +118,7 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	 * asked place unresolved.
 	 */
 	definition: {
+		expresses: new Set(["confirmed", "ambiguous", "unresolved"]),
 		observe: async (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const spans = loaded.workspace.definitions(file, text, offset);
@@ -137,6 +142,15 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	 * an unrelated declaration is ambiguous; an undecided one is unresolved.
 	 */
 	references: {
+		expresses: new Set([
+			"confirmed direct",
+			"possible mayDispatch",
+			"possible override",
+			"ambiguous direct",
+			"ambiguous mayDispatch",
+			"ambiguous override",
+			"unresolved",
+		]),
 		observe: async (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const report = await loaded.workspace.references(
@@ -175,6 +189,7 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	 */
 	implementations: {
 		approximation: "approximated by relations",
+		expresses: new Set(["confirmed"]),
 		declines: (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const isMethod = apexOf(loaded)
@@ -188,9 +203,6 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 				);
 			if (!isMethod) {
 				return "relations answers only for methods";
-			}
-			if (query.expect.items.some((item) => item.class !== "confirmed")) {
-				return "relations has no certainty classes";
 			}
 			if (query.expect.items.some((item) => item.at === query.at)) {
 				return "relations never lists the method itself";
@@ -233,60 +245,108 @@ function itemLines(items: ReadonlyArray<ExpectedItem>): string[] {
 		.sort();
 }
 
-/** Throws when today's answer differs from the expectation. */
-async function check(checker: Checker, query: PlaceQuery, loaded: Loaded) {
-	const observed = await checker.observe(query, loaded);
-	expect(
-		{ items: itemLines(observed.items), complete: observed.complete },
-		`${loaded.fixture.name}: ${describeQuery(query)}`,
-	).toEqual({
-		items: itemLines(query.expect.items),
-		complete: query.expect.complete,
-	});
+/** An item's class, with its relation in references. */
+const signatureOf = (item: ExpectedItem) =>
+	item.relation ? `${item.class} ${item.relation}` : item.class;
+
+/** An answer in comparable form: one line per item, sorted, and `complete`. */
+function comparable(answer: Observed) {
+	return { items: itemLines(answer.items), complete: answer.complete };
 }
 
-/** How a query runs: checked by a checker, or pending with a reason. */
-type Plan =
-	| { readonly checker: Checker; readonly query: PlaceQuery }
-	| { readonly pending: string };
+/**
+ * Throws when today's answer differs from the expectation. For a known
+ * divergence, throws when today's answer differs from `observed`, and when
+ * it equals `expect`, so that the divergence is removed.
+ */
+async function check(checker: Checker, query: PlaceQuery, loaded: Loaded) {
+	const title = `${loaded.fixture.name}: ${describeQuery(query)}`;
+	const today = comparable(await checker.observe(query, loaded));
+	const expected = comparable(query.expect);
+	if (!query.observed) {
+		expect(today, title).toEqual(expected);
+		return;
+	}
+	if (isDeepStrictEqual(today, expected)) {
+		throw new Error(
+			`${title}: today's answer equals expect; remove divergence and observed`,
+		);
+	}
+	expect(
+		today,
+		`${title}: today's answer is not the one recorded in observed`,
+	).toEqual(comparable(query.observed));
+}
 
-function planOf(query: Query, loaded: Loaded): Plan {
+/** How a query runs. */
+type Registration =
+	| {
+			readonly kind: "checked";
+			readonly checker: Checker;
+			readonly query: PlaceQuery;
+	  }
+	| { readonly kind: "pending"; readonly reason: string }
+	/** A divergence recorded on a query no checker runs. */
+	| { readonly kind: "refused"; readonly reason: string };
+
+/** The checker that runs a query, or why none does. */
+function checkerFor(
+	query: Query,
+	loaded: Loaded,
+): { checker: Checker; query: PlaceQuery } | { reason: string } {
 	if (
 		query.feature === "documentSymbols" ||
 		query.feature === "workspaceSymbols"
 	) {
-		return { pending: `no ${query.feature} yet` };
+		return { reason: `no ${query.feature} yet` };
 	}
 	const checker = CHECKERS[query.feature];
 	if (!checker) {
-		return { pending: `no ${query.feature} yet` };
+		return { reason: `no ${query.feature} yet` };
+	}
+	const inexpressible = query.expect.items
+		.map(signatureOf)
+		.find((signature) => !checker.expresses.has(signature));
+	if (inexpressible) {
+		return { reason: `${query.feature} cannot express ${inexpressible}` };
 	}
 	const declined = checker.declines?.(query, loaded);
-	return declined === undefined ? { checker, query } : { pending: declined };
+	return declined === undefined ? { checker, query } : { reason: declined };
+}
+
+function registrationOf(query: Query, loaded: Loaded): Registration {
+	const found = checkerFor(query, loaded);
+	if ("checker" in found) {
+		return { kind: "checked", ...found };
+	}
+	if ("divergence" in query && query.divergence) {
+		return { kind: "refused", reason: found.reason };
+	}
+	return { kind: "pending", reason: found.reason };
 }
 
 function register(query: Query, loaded: Loaded) {
 	const title = describeQuery(query);
-	const plan = planOf(query, loaded);
-	if ("pending" in plan) {
-		if (query.divergence) {
+	const registration = registrationOf(query, loaded);
+	switch (registration.kind) {
+		case "pending":
+			it.todo(`${title}: specification, ${registration.reason}`);
+			return;
+		case "refused":
 			it(`${title}: a divergence needs a checked query`, () => {
-				throw new Error(`${title} is not checked (${plan.pending})`);
+				throw new Error(`${title} is not checked (${registration.reason})`);
 			});
 			return;
+		case "checked": {
+			const { checker } = registration;
+			const label = checker.approximation ? ` (${checker.approximation})` : "";
+			const divergent = registration.query.divergence
+				? ": known divergence, today's answer as observed"
+				: "";
+			it(`${title}${label}${divergent}`, () =>
+				check(checker, registration.query, loaded));
 		}
-		it.todo(`${title}: specification, ${plan.pending}`);
-		return;
 	}
-
-	const { checker } = plan;
-	const label = checker.approximation ? ` (${checker.approximation})` : "";
-	if (query.divergence) {
-		it.fails(`${title}${label}: known divergence`, () =>
-			check(checker, plan.query, loaded));
-		return;
-	}
-	it(`${title}${label}`, () => check(checker, plan.query, loaded));
 }
 
 describe(`navigation expectations on the ${BUILD} build`, () => {
@@ -300,64 +360,37 @@ describe(`navigation expectations on the ${BUILD} build`, () => {
 	}
 });
 
-describe("the expectation format", () => {
-	it("removes markers, so the engine reads text without them", () => {
-		const { text, markers } = stripMarkers(
-			"class /*@A*/A { void /*@A.m*/m() {} }",
-			"/f/A.cls",
-		);
-		expect(text).toBe("class A { void m() {} }");
-		expect(markers.get("A")).toEqual({ file: "/f/A.cls", offset: 6 });
-		expect(markers.get("A.m")).toEqual({ file: "/f/A.cls", offset: 15 });
-	});
-
-	it("refuses a marker that is not directly before a token", () => {
-		expect(() => stripMarkers("class /*@A*/ A {}", "/f/A.cls")).toThrow(
-			/not directly before a token/,
-		);
-	});
-
-	it("refuses unknown fields, markers and classes", () => {
-		const markers = new Map([["a", { file: "/f/A.cls", offset: 0 }]]);
-		const files = new Set(["A.cls"]);
-		const parse = (query: unknown) =>
-			parseExpectations({ description: "", queries: [query] }, markers, files);
-		const item = { at: "a", class: "confirmed" };
-		expect(() =>
-			parse({ feature: "definition", at: "a", expect: { items: [item] } }),
-		).not.toThrow();
-		expect(() =>
-			parse({ feature: "definition", at: "b", expect: { items: [item] } }),
-		).toThrow(/no marker b/);
-		expect(() =>
-			parse({
-				feature: "definition",
-				at: "a",
-				expect: { items: [{ ...item, class: "likely" }] },
-			}),
-		).toThrow(/unknown class likely/);
-		expect(() =>
-			parse({
-				feature: "definition",
-				at: "a",
-				expect: { items: [], complet: true },
-			}),
-		).toThrow(/unknown field complet/);
-		expect(() =>
-			parse({ feature: "references", at: "a", expect: { items: [] } }),
-		).toThrow(/missing complete/);
-	});
-
-	it("fails a checked query on a wrong certainty class, not only a wrong place", async () => {
-		const loaded = load(join(FIXTURES, "overloads"));
+describe(`the navigation runner on the ${BUILD} build`, () => {
+	const queryAt = (loaded: Loaded, feature: Feature, at: string) => {
 		const query = loaded.fixture.queries.find(
 			(candidate): candidate is PlaceQuery =>
-				candidate.feature === "definition" && candidate.at === "site.null",
+				candidate.feature === feature &&
+				"at" in candidate &&
+				candidate.at === at,
 		);
-		const checker = CHECKERS.definition;
+		const checker = CHECKERS[feature];
 		if (!query || !checker) {
-			throw new Error("the overloads fixture lost its null call");
+			throw new Error(`${loaded.fixture.name} lost ${feature} at ${at}`);
 		}
+		return { query, checker };
+	};
+	const withClass = (
+		query: PlaceQuery,
+		at: string,
+		certainty: Certainty,
+	): PlaceQuery => ({
+		...query,
+		expect: {
+			...query.expect,
+			items: query.expect.items.map((item) =>
+				item.at === at ? { ...item, class: certainty } : item,
+			),
+		},
+	});
+
+	it("fails a definition on a wrong certainty class, not only a wrong place", async () => {
+		const loaded = load(join(FIXTURES, "overloads"));
+		const { query, checker } = queryAt(loaded, "definition", "site.null");
 		await check(checker, query, loaded);
 
 		const confirmed: PlaceQuery = {
@@ -370,5 +403,63 @@ describe("the expectation format", () => {
 			},
 		};
 		await expect(check(checker, confirmed, loaded)).rejects.toThrow();
+	});
+
+	it("fails references on a wrong certainty class", async () => {
+		const loaded = load(join(FIXTURES, "interface-implementers"));
+		const { query, checker } = queryAt(loaded, "references", "Circle.area");
+		await check(checker, query, loaded);
+		await expect(
+			check(checker, withClass(query, "site.area", "ambiguous"), loaded),
+		).rejects.toThrow();
+	});
+
+	it("holds a divergence to today's recorded answer", async () => {
+		const loaded = load(join(FIXTURES, "truncated-supertypes"));
+		const { query, checker } = queryAt(loaded, "references", "Cut.run");
+		await check(checker, query, loaded);
+		const observed = query.observed;
+		if (!observed) {
+			throw new Error("Cut.run lost its divergence");
+		}
+
+		const changed: PlaceQuery = {
+			...query,
+			observed: { ...observed, items: [] },
+		};
+		await expect(check(checker, changed, loaded)).rejects.toThrow(
+			/not the one recorded in observed/,
+		);
+		const agreeing: PlaceQuery = { ...query, expect: observed };
+		await expect(check(checker, agreeing, loaded)).rejects.toThrow(
+			/remove divergence and observed/,
+		);
+	});
+
+	it("refuses a divergence on a query no checker runs", () => {
+		const loaded = load(join(FIXTURES, "call-certainty"));
+		const query = loaded.fixture.queries.find(
+			(candidate): candidate is PlaceQuery =>
+				candidate.feature === "outgoingCalls",
+		);
+		if (!query) {
+			throw new Error("call-certainty lost its outgoing calls");
+		}
+		const divergent: PlaceQuery = {
+			...query,
+			divergence: "made up",
+			observed: { items: [], complete: true },
+		};
+		expect(registrationOf(query, loaded).kind).toBe("pending");
+		expect(registrationOf(divergent, loaded).kind).toBe("refused");
+	});
+
+	it("keeps a query its checker cannot express as specification", () => {
+		const loaded = load(join(FIXTURES, "unfinished-parameters"));
+		const { query } = queryAt(loaded, "definition", "site.solo");
+		expect(registrationOf(query, loaded)).toEqual({
+			kind: "pending",
+			reason: "definition cannot express possible",
+		});
 	});
 });

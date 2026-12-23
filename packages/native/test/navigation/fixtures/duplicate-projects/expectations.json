@@ -28,7 +28,7 @@
 		{
 			"feature": "definition",
 			"at": "gamma.site",
-			"note": "gamma declares no Util and no dependency on alpha or beta, so nothing may leak into it.",
+			"note": "gamma declares no Util and no dependency on alpha or beta, so nothing may leak into it. An empty answer satisfies this query, so the positive query at alpha.site beside it shows that the runner and the markers work.",
 			"expect": {
 				"items": [
 					{
@@ -37,7 +37,15 @@
 					}
 				]
 			},
-			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops Apex answers across projects without a declared dependency (shouldReturnNavigationResult and shouldReturnReference in routing.ts) unless crossProjectApex is on. Not an engine defect, because the boundary lives in the host, but any consumer that skips that routing, such as a future CLI, would leak."
+			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions and references across projects without a declared dependency (shouldReturnNavigationResult and shouldReturnReference in routing.ts) unless crossProjectApex is on, so those two do not leak in the editor. Completion and signature help have no such check and do leak (issue #289). Any other consumer that skips routing, such as a future CLI, would leak too.",
+			"observed": {
+				"items": [
+					{
+						"at": "alpha.Util.go",
+						"class": "confirmed"
+					}
+				]
+			}
 		},
 		{
 			"feature": "references",
@@ -52,7 +60,22 @@
 				],
 				"complete": true
 			},
-			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops Apex answers across projects without a declared dependency (shouldReturnNavigationResult and shouldReturnReference in routing.ts) unless crossProjectApex is on. Not an engine defect, because the boundary lives in the host, but any consumer that skips that routing, such as a future CLI, would leak."
+			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions and references across projects without a declared dependency (shouldReturnNavigationResult and shouldReturnReference in routing.ts) unless crossProjectApex is on, so those two do not leak in the editor. Completion and signature help have no such check and do leak (issue #289). Any other consumer that skips routing, such as a future CLI, would leak too.",
+			"observed": {
+				"items": [
+					{
+						"at": "alpha.site",
+						"class": "confirmed",
+						"relation": "direct"
+					},
+					{
+						"at": "gamma.site",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
 		},
 		{
 			"feature": "workspaceSymbols",

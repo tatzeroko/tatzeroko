@@ -27,7 +27,17 @@
 				],
 				"complete": false
 			},
-			"divergence": "Today the report says complete. Facts read Base and Runner and drop the trailing comma without marking the list unfinished, so the override family looks complete. A defect against never guess; batch 005D adds the flag for cut supertype lists."
+			"divergence": "Today the report says complete. Facts read Base and Runner and drop the trailing comma without marking the list unfinished, so the override family looks complete. A defect against never guess; batch 005D adds the flag for cut supertype lists.",
+			"observed": {
+				"items": [
+					{
+						"at": "site.run",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
 		},
 		{
 			"feature": "implementations",

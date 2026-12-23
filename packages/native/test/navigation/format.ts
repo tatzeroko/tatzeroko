@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 
 /*
  * The navigation expectation format: fixture workspaces of Apex whose
@@ -88,11 +88,6 @@ export type ExpectedAnswer = {
 type QueryCommon = {
 	/** Why the expectation is what it is. */
 	readonly note?: string;
-	/**
-	 * Set when today's answer differs from the expectation: why, and whether
-	 * it is a defect. The runner then expects the check to fail.
-	 */
-	readonly divergence?: string;
 };
 
 export type PlaceQuery = QueryCommon & {
@@ -100,6 +95,13 @@ export type PlaceQuery = QueryCommon & {
 	readonly at: string;
 	readonly direction?: "supertypes" | "subtypes";
 	readonly expect: ExpectedAnswer;
+	/**
+	 * Set when today's answer differs from the expectation: why, and whether
+	 * it is a defect. Always set together with `observed`.
+	 */
+	readonly divergence?: string;
+	/** Today's answer, in the shape of `expect`, while `divergence` is set. */
+	readonly observed?: ExpectedAnswer;
 };
 
 export type DocumentSymbolsQuery = QueryCommon & {
@@ -138,37 +140,91 @@ export type Fixture = {
 	readonly queries: ReadonlyArray<Query>;
 };
 
-const MARKER = /\/\*@([A-Za-z0-9_.:-]+)\*\//g;
+const MARKER = /\/\*@([A-Za-z0-9_.:-]+)\*\//y;
 
 /**
  * Removes markers from an Apex text and says where each stood. A marker
  * names the token that follows it directly; the text the engine reads holds
- * no trace of it.
+ * no trace of it. A marker inside a string literal or a comment would
+ * change what the engine reads, and two markers in a row would name one
+ * offset twice, so both are refused.
  */
 export function stripMarkers(
 	text: string,
 	file: string,
 ): { text: string; markers: Map<string, Marker> } {
 	const markers = new Map<string, Marker>();
+	const refuse = (problem: string): never => {
+		throw new Error(`${file}: ${problem}`);
+	};
 	let stripped = "";
 	let copied = 0;
-	for (const match of text.matchAll(MARKER)) {
-		const name = match[1];
-		const end = match.index + match[0].length;
-		if (end >= text.length || /\s/.test(text[end])) {
-			throw new Error(`${file}: marker ${name} is not directly before a token`);
+	let i = 0;
+	while (i < text.length) {
+		// A string literal, which ends at its quote or at the end of the line.
+		if (text[i] === "'") {
+			i++;
+			while (i < text.length && text[i] !== "'" && text[i] !== "\n") {
+				if (text.startsWith("/*@", i)) {
+					refuse("a marker is inside a string literal");
+				}
+				i += text[i] === "\\" ? 2 : 1;
+			}
+			i++;
+			continue;
 		}
-		if (markers.has(name)) {
-			throw new Error(`${file}: marker ${name} appears twice`);
+		// A line comment.
+		if (text.startsWith("//", i)) {
+			const newline = text.indexOf("\n", i);
+			const stop = newline < 0 ? text.length : newline;
+			if (text.slice(i, stop).includes("/*@")) {
+				refuse("a marker is inside a comment");
+			}
+			i = stop;
+			continue;
 		}
-		stripped += text.slice(copied, match.index);
-		copied = end;
-		markers.set(name, { file, offset: stripped.length });
+		// A marker.
+		if (text.startsWith("/*@", i)) {
+			MARKER.lastIndex = i;
+			const match = MARKER.exec(text);
+			if (!match) {
+				return refuse("a marker is malformed");
+			}
+			const name = match[1];
+			const end = i + match[0].length;
+			if (text.startsWith("/*@", end)) {
+				refuse(`marker ${name} and the next share an offset`);
+			}
+			if (
+				end >= text.length ||
+				/\s/.test(text[end]) ||
+				text.startsWith("/*", end) ||
+				text.startsWith("//", end)
+			) {
+				refuse(`marker ${name} is not directly before a token`);
+			}
+			if (markers.has(name)) {
+				refuse(`marker ${name} appears twice`);
+			}
+			stripped += text.slice(copied, i);
+			copied = end;
+			markers.set(name, { file, offset: stripped.length });
+			i = end;
+			continue;
+		}
+		// A block comment, which may not hold a marker.
+		if (text.startsWith("/*", i)) {
+			const close = text.indexOf("*/", i + 2);
+			const stop = close < 0 ? text.length : close + 2;
+			if (text.slice(i + 2, stop).includes("/*@")) {
+				refuse("a marker is inside a comment");
+			}
+			i = stop;
+			continue;
+		}
+		i++;
 	}
 	stripped += text.slice(copied);
-	if (stripped.includes("/*@")) {
-		throw new Error(`${file}: a marker is malformed`);
-	}
 
 	return { text: stripped, markers };
 }
@@ -257,7 +313,14 @@ class Validator {
 
 		const optional =
 			feature === "typeHierarchy" ? ["direction"] : ([] as string[]);
-		this.fields(query, where, ["feature", "at", "expect", ...optional]);
+		this.fields(query, where, [
+			"feature",
+			"at",
+			"expect",
+			"divergence",
+			"observed",
+			...optional,
+		]);
 		this.marker(query.at, `${where}.at`);
 		if (
 			feature === "typeHierarchy" &&
@@ -267,6 +330,13 @@ class Validator {
 			throw new Error(`${where}: direction must be supertypes or subtypes`);
 		}
 		this.answer(query.expect, feature, `${where}.expect`);
+		if ((query.divergence === undefined) !== (query.observed === undefined)) {
+			throw new Error(`${where}: divergence and observed come together`);
+		}
+		if (query.divergence !== undefined) {
+			this.string(query.divergence, `${where}.divergence`);
+			this.answer(query.observed, feature, `${where}.observed`);
+		}
 		return query as PlaceQuery;
 	}
 
@@ -351,11 +421,15 @@ class Validator {
 			["at", "class", "name", "kind", "project", "namespace"],
 		);
 		this.declared(symbol, where);
-		if (typeof symbol.project !== "string") {
-			throw new Error(`${where}: project must be a string`);
-		}
-		if (typeof symbol.namespace !== "string") {
-			throw new Error(`${where}: namespace must be a string`);
+		for (const key of [
+			"project",
+			"namespace",
+			"packageDirectory",
+			"container",
+		]) {
+			if (key in symbol) {
+				this.string(symbol[key], `${where}.${key}`);
+			}
 		}
 	}
 
@@ -370,6 +444,15 @@ class Validator {
 		}
 		if (typeof value.kind !== "string" || !KINDS.has(value.kind)) {
 			throw new Error(`${where}: unknown kind ${String(value.kind)}`);
+		}
+		if ("detail" in value) {
+			this.string(value.detail, `${where}.detail`);
+		}
+	}
+
+	private string(value: unknown, where: string) {
+		if (typeof value !== "string") {
+			throw new Error(`${where}: expected a string`);
 		}
 	}
 
@@ -386,7 +469,7 @@ class Validator {
 		optional: ReadonlyArray<string>,
 		required: ReadonlyArray<string> = [],
 	) {
-		const common = ["note", "divergence"];
+		const common = ["note"];
 		const known = new Set([...optional, ...required, ...common]);
 		for (const key of Object.keys(value)) {
 			if (!known.has(key)) {
@@ -470,9 +553,12 @@ function filesBelow(directory: string): string[] {
 /**
  * Reads a fixture directory: its Apex files without markers, its
  * `sfdx-project.json` files and its `expectations.json`. Paths become
- * `<root>/<relative path>`, so answers do not depend on the checkout.
+ * `<parent>/<fixture name>/<relative path>`, so answers do not depend on the
+ * checkout.
  */
-export function loadFixture(directory: string, root: string): Fixture {
+export function loadFixture(directory: string, parent: string): Fixture {
+	const name = basename(directory);
+	const root = `${parent}/${name}`;
 	const sources = new Map<string, string>();
 	const projects = new Map<string, string>();
 	const markers = new Map<string, Marker>();
@@ -512,7 +598,6 @@ export function loadFixture(directory: string, root: string): Fixture {
 		markers,
 		apexFiles,
 	);
-	const name = directory.split(/[\\/]/).pop() ?? directory;
 	return { name, description, root, sources, projects, markers, queries };
 }
 

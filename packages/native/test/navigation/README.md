@@ -2,10 +2,13 @@
 
 Small Apex workspaces whose expected navigation answers are written down,
 with how far the files decide each one. `test/semantic/navigation.test.ts`
-checks them against today's engine where a capability exists. The others stay
-pending as specification for Batch 005: document symbols, workspace symbols,
-implementations, type hierarchy and call hierarchy. `format.ts` reads the
-format and knows nothing about the engine, so other tools can reuse it.
+checks them against today's engine where a capability exists: definitions,
+references, and method implementations through an approximation. The others
+stay pending as specification for Batch 005: document symbols, workspace
+symbols, type implementations, type hierarchy and call hierarchy.
+`format.ts` reads the format and knows nothing about the engine, so other
+tools can reuse it. `test/navigation-format.test.ts` tests the format once;
+the runner runs on each build.
 
 ```sh
 pnpm -C packages/native test:conformance   # both builds, among the other suites
@@ -35,7 +38,10 @@ public class /*@Circle*/Circle implements Shape {
 ```
 
 - A name holds letters, digits and `_ . : -`, and is unique within a fixture.
-- No whitespace may follow the marker.
+- No whitespace, comment or second marker may follow the marker, so no two
+  markers share an offset.
+- A marker may not stand inside a string literal or a comment: there it
+  would change the text the engine reads.
 - The runner removes every marker before the engine reads a file. The engine
   never sees one, so a marker cannot change an answer.
 - By convention, a declaration's marker is its qualified name (`Circle.area`)
@@ -58,8 +64,8 @@ is one of:
 | `documentSymbols` | `file`, relative to the fixture | `{ symbols }`, a tree |
 | `workspaceSymbols` | `query` | `{ items, complete }`, in order, with identities |
 
-Every query may add `note`, which explains the expectation, and `divergence`
-(below). `complete` is false when the answer may miss items it cannot list,
+Every query may add `note`, which explains the expectation. A query at a
+marker may add `divergence` and `observed` together (below). `complete` is false when the answer may miss items it cannot list,
 for example because of text that is cut off or a supertype outside the
 workspace. `outside` lists names as written that lie outside the workspace.
 Together these follow the plan's shape, `{items, complete, outside,
@@ -120,19 +126,29 @@ The runner's `CHECKERS` map turns a feature's answer into items:
   method and answers nothing for types. Other `implementations` queries stay
   specification, with the reason in the test name.
 
+Each checker lists the item signatures its mapping can produce: a class, or
+in references a class and a relation. A query that expects any other
+signature could never pass, so the checker declines it and it stays
+specification, named "cannot express". The definition at `site.solo` in
+`unfinished-parameters` is one: it expects `possible`, and definitions carry
+no certainty. The validator does not refuse such pairs, because the format
+is the same for every checker and a later checker may produce them.
+
 Every other query is registered with `it.todo` and its reason, so it shows as
 pending and never passes. The runner compares the classes, places,
 relations and `complete`. A wrong class fails as surely as a wrong place,
-and the format's own tests prove it.
+and the runner's own tests prove it for definitions and references.
 
 ### Divergences
 
 When today's checked answer differs from the expectation, the expectation
-stays as it is and the engine is not changed. The query gets `divergence`:
-why the answer differs, and whether that is a defect. The runner then runs
-it with `it.fails`. When the engine starts to agree, that test fails, and
-the `divergence` must be removed. A `divergence` on a query that is not
-checked fails too.
+stays as it is and the engine is not changed. The query gets `divergence`,
+which says why the answer differs and whether that is a defect, and
+`observed`, which is today's answer in the shape of `expect`. The runner
+then asserts that today's answer equals `observed`, so any change in the
+engine fails the test. When today's answer equals `expect`, the test fails
+with a message to remove `divergence` and `observed`. A `divergence` on a
+query that is not checked fails too.
 
 ### Switching a feature from specification to checked
 
@@ -144,6 +160,32 @@ an expected difference to record as `divergence`. The expectation itself is
 never adjusted to fit. Replace an approximation, such as `implementations`
 through `relations`, with the real question in the same way. Its declined
 queries then become checked.
+
+## Readings awaiting the owner
+
+These expectations are a reading of the owner's decisions that the owner has
+not confirmed yet:
+
+- A certain `override` use in references is `possible`: it calls a
+  declaration that overrides the asked one, and reaches the asked one only
+  if that declaration calls it.
+- Outgoing calls through an interface list the implementations as
+  `possible`, with `via` naming the interface method, and do not list the
+  interface method the call resolves to statically.
+- Workspace symbols of the same name are ordered by project root.
+- Document symbols list a trigger as `event` with its SObject as written as
+  the detail. Annotations such as `@IsTest` are the detail, and each field
+  declarator is its own symbol.
+- Type hierarchy subtypes are direct subtypes only.
+- An unresolved call does not make outgoing calls incomplete, because it is
+  listed.
+- References cannot tell an ambiguous use from a use whose only candidate
+  is unfinished: both are `certain: false`, which the runner reads as
+  `ambiguous`. The references at `Only.solo` in `unfinished-parameters` are
+  therefore written as `ambiguous`, which is what the existing contract
+  would give once the engine obeys the rule. Whether references need a
+  separate signal for this is an open question; the format adds no class
+  for it.
 
 ## Later: semantic diagnostics
 

@@ -4,7 +4,7 @@
 		{
 			"feature": "definition",
 			"at": "site.solo",
-			"note": "The only candidate has an unfinished parameter list: it is a useful place to go, but not a decided target.",
+			"note": "The only candidate has an unfinished parameter list: it is a useful place to go, but not a decided target. Definitions carry no certainty, so no checker can read possible from them, and this query stays specification.",
 			"expect": {
 				"items": [
 					{
@@ -12,8 +12,7 @@
 						"class": "possible"
 					}
 				]
-			},
-			"divergence": "Today the one candidate reads as confirmed, because definitions carry no certainty. Not an engine defect: LSP locations have none either, and going to the unfinished method is the useful answer while typing. A feature that needs the class must not read it from definitions."
+			}
 		},
 		{
 			"feature": "definition",
@@ -51,13 +50,24 @@
 				"items": [
 					{
 						"at": "site.solo",
-						"class": "possible",
+						"class": "ambiguous",
 						"relation": "direct"
 					}
 				],
 				"complete": true
 			},
-			"divergence": "Today the use is certain. The report sets certain to false only when a use also fits an unrelated declaration, and the unfinished parameter list of the only candidate does not lower it. A defect against the rule that an unfinished method never yields a decided call; what the report lists is right, what it claims is not."
+			"divergence": "Today the use is certain. The report sets certain to false only when a use also fits an unrelated declaration, and the unfinished parameter list of the only candidate does not lower it. A defect against the rule that an unfinished method never yields a decided call; what the report lists is right, what it claims is not.",
+			"note": "Written as references would answer through their existing contract once they obey the rule that an unfinished method never yields a decided call: certain false, which the runner reads as ambiguous. That contract cannot tell an ambiguous use from one whose only candidate is unfinished; see Readings awaiting the owner in README.md.",
+			"observed": {
+				"items": [
+					{
+						"at": "site.solo",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
 		},
 		{
 			"feature": "references",
