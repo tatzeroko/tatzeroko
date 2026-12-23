@@ -92,6 +92,42 @@ describe("metadataLinks with unbalanced tags", () => {
 		]);
 	});
 
+	it("does not name a related list's object when a bad merge joined two lists into one", () => {
+		expect(
+			links(
+				layout,
+				"<Layout><relatedLists><fields>Alpha__c</fields><relatedList>A__c.Parent__c</relatedList><fields>Beta__c</fields><relatedList>B__c.Parent__c</relatedList></relatedLists></Layout>",
+			),
+		).toEqual([
+			"field:a__c.parent__c A__c.Parent__c",
+			"field:b__c.parent__c B__c.Parent__c",
+			"field:*.alpha__c Alpha__c ?",
+			"field:*.beta__c Beta__c ?",
+		]);
+	});
+
+	it("does not name a flow record's object when a bad merge joined two records into one", () => {
+		expect(
+			links(
+				flowPath,
+				"<Flow><recordLookups><name>Find</name><object>Account</object><filters><field>Name</field></filters><object>Contact</object></recordLookups></Flow>",
+			),
+		).toEqual([
+			"object:account Account",
+			"object:contact Contact",
+			"field:*.name Name ?",
+		]);
+	});
+
+	it("keeps a field's object in an unbalanced file without related lists, where nesting cannot change it", () => {
+		expect(
+			links(
+				"/w/objects/Account/listViews/All.listView-meta.xml",
+				"<ListView><columns>Foo__c</columns></filterScope><columns>Bar__c</columns></ListView>",
+			),
+		).toEqual(["field:account.foo__c Foo__c", "field:account.bar__c Bar__c"]);
+	});
+
 	it("keeps links that do not depend on nesting certain", () => {
 		expect(
 			links(
