@@ -110,10 +110,13 @@ fn splice_block(
     let parsed = parse_block(&input)?;
     let (mut events, errors) = (parsed.events, parsed.errors);
     // A block missing its own `}` would, in place, run on past the brace
-    // that ends the slice. Other errors stay inside the block: recovery
-    // inside it reads only its tokens, and each error sits at a token of the
-    // slice, so they are spliced with the tree. Code being typed is
-    // incomplete most of the time, so this keeps those edits block-local.
+    // that ends the slice; so would one whose inner construct took that `}`,
+    // which reports it as missing too (and is checked again below, by
+    // structure). Other errors stay inside the block: no lookahead, in
+    // recovery or otherwise, reads past the block's `}`, and each error sits
+    // at a token of the slice, so they are spliced with the tree. Code being
+    // typed is incomplete most of the time, so this keeps those edits
+    // block-local.
     if errors.iter().any(|&(_, m)| m == "expected '}'") {
         return None;
     }
@@ -134,8 +137,11 @@ fn splice_block(
     let mut builder = TreeBuilder::with_capacity(lexed.len(), slice.len() as u32);
     drive(&lexed, &input, &mut events, &mut builder);
     let mini = builder.finish();
+    // The block's root holds the final `}` itself, as the old block did.
+    let last_token = mini.tok_kind.len().checked_sub(1)?;
     if mini.node_kind.first() != Some(&BLOCK)
         || mini.node_tok_end[0] as usize != mini.tok_kind.len()
+        || !mini.direct_tokens(0).any(|t| t as usize == last_token)
     {
         return None;
     }
