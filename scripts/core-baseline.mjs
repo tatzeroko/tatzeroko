@@ -1015,6 +1015,15 @@ function compare(folderA, folderB, expectedSections = new Set()) {
 		const linesB = read(folderB);
 		const recordsB = new Map(linesB.map((line) => [keyOf(line), line]));
 		const differences = [];
+		// A corpus one recording lacks is never what a change means.
+		for (const [side, folder] of [
+			["A", folderA],
+			["B", folderB],
+		]) {
+			if (!existsSync(path.join(folder, name))) {
+				differences.push({ section: undefined, text: `no ${name} in ${side}` });
+			}
+		}
 		for (const line of linesA) {
 			const lineB = recordsB.get(keyOf(line));
 			if (lineB !== line) {

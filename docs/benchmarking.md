@@ -54,7 +54,8 @@ same fflib-apex-common.jsonl: 492 vs 492 records, 0 unexpected and 0 expected di
 - **Differing records:** up to 20 per corpus are listed by section and key, the unexpected ones first. `only in A`
   marks a record of the base the working tree lacks, and `only in B` the reverse. Both count against the record's
   section, so a change that adds or removes a section passes when that section is expected. `written twice` means a
-  key was recorded more than once in one recording; it is never expected.
+  key was recorded more than once in one recording, and `no <corpus> in A` that a recording lacks a corpus; neither is
+  ever expected.
 - **Hashed answers:** long answers are hashed, so a listed record says where answers differ, not how. Run again with
   `--full` and diff the two recordings, whose folders the command prints, to read the answers themselves.
 

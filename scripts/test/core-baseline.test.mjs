@@ -86,3 +86,11 @@ test("fails a changed record outside the expected sections", () => {
 		0,
 	);
 });
+
+test("fails a corpus that one recording lacks, whatever is expected", () => {
+	const missing = path.join(scratch, String(recordings++));
+	mkdirSync(missing);
+	const result = compare(recording(base), missing, ["facts", "definitions"]);
+	assert.equal(result.status, 1);
+	assert.match(result.stdout, /no corpus\.jsonl in B/);
+});
