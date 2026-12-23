@@ -34,6 +34,10 @@
 // projects pinned like those of accuracy.mjs, cloned into the corpora folder
 // (default .corpora) on first use. Nothing is written into them; a clone with
 // local changes is refused rather than reset.
+//
+// `compare` counts a record only in A or only in B against its section, so
+// `--expect` covers a section a change adds or removes. A key written twice
+// in one recording always fails.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -1023,12 +1027,19 @@ function compare(folderA, folderB, expectedSections = new Set()) {
 		for (const [key, line] of recordsB) {
 			differences.push({ section: sectionOf(line), text: `only in B: ${key}` });
 		}
-		// A record written twice shows only here; no section can expect it.
-		if (linesA.length !== linesB.length) {
-			differences.push({
-				section: undefined,
-				text: `record count ${linesA.length} vs ${linesB.length}`,
-			});
+		// A record written twice would hide behind its key; no section can
+		// expect that. Records only in one recording count against their
+		// section above, so a batch that adds a section can expect it.
+		for (const [side, lines] of [
+			["A", linesA],
+			["B", linesB],
+		]) {
+			for (const key of writtenTwice(lines)) {
+				differences.push({
+					section: undefined,
+					text: `written twice in ${side}: ${key}`,
+				});
+			}
 		}
 		const unexpected = differences.filter(
 			({ section }) => !expectedSections.has(section),
@@ -1067,6 +1078,20 @@ function compare(folderA, folderB, expectedSections = new Set()) {
 
 function sectionOf(line) {
 	return JSON.parse(line).section;
+}
+
+/** Keys of the records written more than once, each once. */
+function writtenTwice(lines) {
+	const seen = new Set();
+	const twice = new Set();
+	for (const line of lines) {
+		const key = keyOf(line);
+		if (seen.has(key)) {
+			twice.add(key);
+		}
+		seen.add(key);
+	}
+	return twice;
 }
 
 /** Section and key of a record, which identify it within a corpus. */
