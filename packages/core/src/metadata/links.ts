@@ -323,9 +323,10 @@ const fieldsOf =
 				if (list) {
 					listed.push({ value, offset, list });
 				} else {
-					const update = parents.find(
-						(parent) => parent.tag === "fieldUpdates",
-					);
+					// The innermost update, which holds its `targetObject`.
+					const update = [...parents]
+						.reverse()
+						.find((parent) => parent.tag === "fieldUpdates");
 					if (update) {
 						updatedFields.push({
 							index: heldLinks.length,
