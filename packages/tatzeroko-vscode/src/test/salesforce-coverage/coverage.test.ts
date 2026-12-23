@@ -2,22 +2,30 @@ import * as assert from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { hoverText, poll } from "../support";
-
-// A measurement, run only by name (`salesforce-coverage`): which completions
-// and signatures Salesforce's pinned Apex server offers at fixed positions.
-// Tatzeroko offers neither in Apex yet, and word-based suggestions are off in
-// this suite's settings, so every Apex item recorded is Salesforce's. Each probe
-// prints one `C0 {json}` line; the run fails only if that server never answers.
-
-const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
-const PROBE = path.join(
+import { poll } from "../support";
+import {
+	classFile,
+	positionAfter,
 	root,
-	"force-app/main/default/classes/CoverageProbe.cls",
-);
+	STARTUP_MS,
+	salesforceClient,
+	waitForSalesforce,
+} from "./salesforce";
+
+// A measurement, run only by name (`salesforce-coverage`, and
+// `salesforce-coverage-symbols` with Salesforce's document symbols enabled):
+// which completions and signatures Salesforce's pinned Apex server offers at
+// fixed positions. Tatzeroko does offer Apex completion and signature help,
+// but this suite's settings turn both off (`tatzeroko.apex.completion` and
+// `tatzeroko.apex.signatureHelp` set to `off`), and word-based suggestions
+// too, so every Apex item recorded is Salesforce's. Each probe prints one
+// `C0 {json}` line. The run fails if that server never answers, or if an
+// environment check in navigation.test.ts fails: the wrong document symbol
+// setting for the suite, or Salesforce's setting or client not found.
+// navigation.test.ts measures the navigation features beside these.
+
+const PROBE = classFile("CoverageProbe");
 const NESTED = path.join(root, "multi/user/src/classes/MpProbe.cls");
-/** How long Salesforce's Apex server (Java) may take to answer first. */
-const STARTUP_MS = 240_000;
 
 type Probe = {
 	readonly name: string;
@@ -132,12 +140,6 @@ const PROBES: ReadonlyArray<Probe> = [
 	},
 ];
 
-const positionAfter = (document: vscode.TextDocument, text: string) => {
-	const offset = document.getText().indexOf(text);
-	assert.ok(offset >= 0, `${text} is not in ${document.fileName}`);
-	return document.positionAt(offset + text.length);
-};
-
 async function measure(probe: Probe) {
 	const document = await vscode.workspace.openTextDocument(probe.file);
 	await vscode.window.showTextDocument(document);
@@ -189,24 +191,8 @@ suite("Salesforce's Apex completion and signature help (measurement)", () => {
 		this.timeout(STARTUP_MS + 60_000);
 		const document = await vscode.workspace.openTextDocument(PROBE);
 		await vscode.window.showTextDocument(document);
-		const started = Date.now();
-		// Tatzeroko gives no hover on an Apex class, so a hover is Salesforce's.
-		const hover = hoverText(
-			await poll(
-				async () =>
-					(await vscode.commands.executeCommand<vscode.Hover[]>(
-						"vscode.executeHoverProvider",
-						document.uri,
-						positionAfter(document, "ContactController"),
-					)) ?? [],
-				(list) => hoverText(list).trim() !== "",
-				STARTUP_MS,
-			),
-		);
-		console.log(
-			`C0 ready ${JSON.stringify({ ms: Date.now() - started, hover: hover.slice(0, 60) })}`,
-		);
-		assert.ok(hover.trim() !== "", "Salesforce's Apex server never answered");
+		const ready = await waitForSalesforce(document);
+		console.log(`C0 ready ${JSON.stringify(ready)}`);
 	});
 
 	test("records each probe", async function () {
@@ -254,7 +240,15 @@ suite("Salesforce's Apex completion and signature help (measurement)", () => {
 			restart.length > 0,
 			"no command restarts Salesforce's Apex server",
 		);
-		await vscode.commands.executeCommand(restart[0]);
+		// From the command palette it asks how to restart, in a quick pick no
+		// test can answer; from the status bar it follows
+		// `languageServer.restartBehavior`, `restart` in this suite's settings.
+		// That only keeps the test from hanging. Whether a restart happened is
+		// recorded below from Salesforce's client instance (an undocumented
+		// export); whether the restarted server read the generated class is
+		// what `sawScore` shows, and nothing here asserts either.
+		const before = salesforceClient();
+		await vscode.commands.executeCommand(restart[0], "statusBar");
 
 		const soql = PROBES.filter(({ name }) =>
 			/SELECT|FROM|WHERE|constructor/.test(name),
@@ -264,6 +258,10 @@ suite("Salesforce's Apex completion and signature help (measurement)", () => {
 			() => measure(soql[0]),
 			(result) => "found" in result && result.found.includes("Score__c"),
 			STARTUP_MS,
+		);
+		const after = salesforceClient();
+		console.log(
+			`C0 restarted ${JSON.stringify({ hadClient: before !== undefined, hasClient: after !== undefined, clientReplaced: after !== undefined && after !== before })}`,
 		);
 		console.log(
 			`C0 generated-ready ${JSON.stringify({ ms: Date.now() - started, sawScore: "found" in first && first.found.includes("Score__c") })}`,

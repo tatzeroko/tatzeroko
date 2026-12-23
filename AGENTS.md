@@ -45,8 +45,11 @@ Extension integration suites run only through
 Code in a throw-away profile. `native` and the `salesforce-*` suites install
 pinned extension versions; `TZ_EXTENSIONS=latest` installs current ones, in
 separate `verify.yml` entries for `native` and `salesforce-native`. `salesforce-coverage` is a measurement, run only
-by name: which Apex completions and signatures Salesforce's pinned server
-offers. Rerun it when the Salesforce pin moves; `auto` routing depends on it. Manual checks
+by name: which Apex completions, signatures and navigation Salesforce's pinned
+server offers; `salesforce-coverage-symbols` runs it with Salesforce's document
+symbols enabled. Rerun both when the Salesforce pin moves; `auto` routing of Apex
+completion and signature help depends on the completion and signature records. `provider-merge`, also run only by name, measures how VS Code combines
+two providers of one navigation feature. Manual checks
 follow [docs/manual-testing.md](docs/manual-testing.md).
 
 `scripts/core-baseline.mjs` records what core and the engine answer on pinned public
