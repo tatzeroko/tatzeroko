@@ -73,13 +73,16 @@ checks them on Linux, macOS and Windows with
     the engine reads its index through a shared borrow and holds no lock.
     Engine threads never call it: indexing, file updates and the parallel
     paths take no callback.
-  - It must not call into the workspace or the open-document store. The
-    WebAssembly binding refuses a call that would change either while the
-    question reads them (wasm-bindgen's borrow check). Any other call, and
-    every call on Node-API, is excluded only by this contract, which the
-    methods' documentation states.
-  - It answers with JSON or nothing. Its first failure fails the question
-    (`semantic_db/wire.rs` `answer_with_host`).
+  - It must not call into the workspace or the open-document store.
+    Both bindings refuse a call that would change an object the question is
+    reading: wasm-bindgen's borrow check in WebAssembly, and napi-rs's from
+    3.17 on Node-API (`crates/tatzeroko-node/src/calls.rs`). A call that only
+    reads, or one that changes a store the question does not read, is
+    excluded only by this contract, which the methods' documentation states.
+  - It answers with JSON or nothing. A throw, or JSON that does not decode,
+    fails the question with the first such error. The question still runs
+    to its end without that answer, so the callback can be called again
+    after it failed (`semantic_db/wire.rs` `answer_with_host`).
   - The engine keeps its answers only until the question ends
     (`semantic_db/schema.rs`), in single-threaded storage, so a question that
     needs the schema cannot run on engine threads.
