@@ -137,7 +137,7 @@ proptest! {
         documents.open(FILE, 1, text.clone());
         let mut index = WorkspaceIndex::default();
         index.update_file(GATE, GATE_TEXT);
-        index.update_file_from_document(FILE, documents.document(FILE).expect("open"));
+        index.update_file_from_document(FILE, &documents).expect("open");
         let generation = documents.generation(FILE).expect("open");
         let length_u32 = u32::try_from(length).expect("short");
 

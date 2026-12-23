@@ -136,7 +136,9 @@ fn edits(c: &mut Criterion) {
             text,
         }];
         documents.change(path, version, &changes).expect("an edit");
-        index.update_file_from_document(path, documents.document(path).expect("an open document"))
+        index
+            .update_file_from_document(path, documents)
+            .expect("an open document")
     };
     c.bench_function("workspace_corpus/edit_and_undo_largest_file", |b| {
         b.iter(|| {

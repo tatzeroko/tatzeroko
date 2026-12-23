@@ -17,11 +17,12 @@ use std::mem::size_of;
 
 use serde::{Deserialize, Serialize};
 
+use crate::documents::Documents;
 use crate::semantic::{
-    DeclarationPositions, ExposedMember, FileItems, LoweredFile, MemberItem, MemberKey, MemberKind,
-    TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef, lower_file, lower_file_from_tree,
+    DeclarationPositions, ExposedMember, FileItems, LoweredDeclarations, MemberItem, MemberKey,
+    MemberKind, TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef, lower_file,
+    lower_text_facts,
 };
-use crate::syntax::Document;
 
 mod assist;
 mod declarations;
@@ -416,7 +417,12 @@ impl WorkspaceIndex {
         let lowered: Vec<_> = files.iter().map(lower).collect();
 
         for (path, lowered) in lowered {
-            self.replace_file(&path, lowered);
+            self.replace_file(
+                &path,
+                lowered.declarations,
+                &lowered.identifiers,
+                lowered.text,
+            );
         }
     }
 
@@ -424,15 +430,27 @@ impl WorkspaceIndex {
     pub fn update_file(&mut self, path: &str, text: &str) -> UpdateReport {
         let path = normalize_path(path);
         let lowered = lower_file(&path, text);
-        self.replace_file(&path, lowered)
+        self.replace_file(
+            &path,
+            lowered.declarations,
+            &lowered.identifiers,
+            lowered.text,
+        )
     }
 
-    /// Like [`Self::update_file`], from a document's syntax tree, which is not
-    /// parsed again.
-    pub fn update_file_from_document(&mut self, path: &str, document: &Document) -> UpdateReport {
+    /// Like [`Self::update_file`], from the document of the same name open in
+    /// `documents`, whose facts the store already read: the file is neither
+    /// parsed nor read again. `None` when it is not open.
+    pub fn update_file_from_document(
+        &mut self,
+        path: &str,
+        documents: &Documents,
+    ) -> Option<UpdateReport> {
+        let document = documents.document(path)?;
+        let facts = documents.facts(path)?;
         let path = normalize_path(path);
-        let lowered = lower_file_from_tree(&path, &document.text, &document.tree, &document.utf16);
-        self.replace_file(&path, lowered)
+        let (declarations, text) = lower_text_facts(&path, &document.text, &document.utf16, facts);
+        Some(self.replace_file(&path, declarations, &facts.identifiers, text))
     }
 
     /// Whether `text` is the text last indexed for a file. Questions read
@@ -697,15 +715,21 @@ impl WorkspaceIndex {
         FileItems { types }
     }
 
-    fn replace_file(&mut self, path: &str, lowered: LoweredFile) -> UpdateReport {
-        let mentions = self.intern_mentions(&lowered.identifiers);
-        let positions = lowered.declarations.positions;
+    fn replace_file(
+        &mut self,
+        path: &str,
+        declarations: LoweredDeclarations,
+        identifiers: &[String],
+        text: TextFingerprint,
+    ) -> UpdateReport {
+        let mentions = self.intern_mentions(identifiers);
+        let positions = declarations.positions;
         let old_types = self
             .files
             .get(path)
             .map_or_default(|state| state.types.clone());
         let is_new = !self.files.contains_key(path);
-        let changed_types = self.changed_types(&old_types, &lowered.declarations.items);
+        let changed_types = self.changed_types(&old_types, &declarations.items);
         // Also when only their order did.
         let is_same = !is_new
             && changed_types.is_empty()
@@ -713,12 +737,7 @@ impl WorkspaceIndex {
                 .iter()
                 .filter_map(|&id| self.record(id))
                 .map(|record| &record.item.key)
-                .eq(lowered
-                    .declarations
-                    .items
-                    .types
-                    .iter()
-                    .map(|item| &item.key));
+                .eq(declarations.items.types.iter().map(|item| &item.key));
         if is_same {
             let state = self.files.entry(path.to_owned()).or_default();
             let kind = if state.positions == positions {
@@ -728,7 +747,7 @@ impl WorkspaceIndex {
             };
             let old_mentions = std::mem::replace(&mut state.mentions, mentions);
             state.positions = positions;
-            state.text = lowered.text;
+            state.text = text;
             self.release_mentions(&old_mentions);
             return UpdateReport {
                 kind,
@@ -737,14 +756,14 @@ impl WorkspaceIndex {
         }
 
         self.remove_types(&old_types);
-        let types = self.store_types(path, lowered.declarations.items);
+        let types = self.store_types(path, declarations.items);
         let old = self.files.insert(
             path.to_owned(),
             FileState {
                 mentions,
                 types,
                 positions,
-                text: lowered.text,
+                text,
             },
         );
         if let Some(old) = old {
