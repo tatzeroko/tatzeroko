@@ -16,7 +16,7 @@ const LABELS =
 	"<CustomLabels><labels><fullName>Hi</fullName><value>Hello\r\nworld</value></labels></CustomLabels>";
 
 /** Typings for a project holding one Apex class, one label and one component. */
-function typings() {
+function typings(apex = CLASS) {
 	const ws = createWorkspace();
 	ws.setModel(
 		new WorkspaceModel([
@@ -26,7 +26,7 @@ function typings() {
 			),
 		]),
 	);
-	ws.update("/w/app/classes/Ctl.cls", CLASS);
+	ws.update("/w/app/classes/Ctl.cls", apex);
 	ws.update("/w/app/labels/CustomLabels.labels-meta.xml", LABELS);
 	ws.update(
 		"/w/app/lwc/btn/btn.js",
@@ -61,5 +61,17 @@ describe("script declarations", () => {
 		});
 		expect(modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
 		expect(declarations["c/btn"]).toBeUndefined();
+	});
+
+	it("declares no parameters for a method whose parameter list is unfinished", () => {
+		const { declarations } = typings(
+			CLASS.replace("String query)", "String query,"),
+		);
+
+		expect(declarations["@salesforce/apex/Ctl.search"]).toEqual({
+			kind: "method",
+			signature:
+				"search(params?: { readonly [name: string]: unknown }): Promise<_.SObjectRecord[]>",
+		});
 	});
 });

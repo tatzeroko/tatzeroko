@@ -73,7 +73,8 @@ enum Modifier {
 #[derive(Debug, Default)]
 pub(super) struct OverrideFamily {
     pub members: Vec<MemberRef>,
-    /// False when a platform type may declare the method too.
+    /// False when a platform type may declare the method too, or a method
+    /// whose parameter list is unfinished may belong.
     pub complete: bool,
 }
 
@@ -542,13 +543,14 @@ impl<'a> Declarations<'a> {
     }
 
     /// Members of a name on a type and its known supertypes. Of members with
-    /// one signature only the nearest is returned, so all overloads are.
+    /// one signature only the nearest is returned, so all overloads are; a
+    /// member whose parameter list is unfinished neither hides nor is hidden.
     pub fn resolve_member(&self, owner: TypeId, name: &str) -> Vec<MemberRef> {
         self.nearest_members(owner, |member| member.name.eq_ignore_ascii_case(name))
     }
 
     /// Every member of a type and its known supertypes, the nearest of each
-    /// signature.
+    /// signature, and every member whose parameter list is unfinished.
     pub fn members_of(&self, owner: TypeId) -> Vec<MemberRef> {
         self.nearest_members(owner, |_| true)
     }
@@ -562,7 +564,11 @@ impl<'a> Declarations<'a> {
         let mut found = Vec::new();
         for current in self.lineage(owner) {
             for member in self.members(current) {
-                if is_wanted(self.member(member)) && signatures.insert(self.signature(member)) {
+                if is_wanted(self.member(member))
+                    && self
+                        .signature(member)
+                        .is_none_or(|signature| signatures.insert(signature))
+                {
                     found.push(member);
                 }
             }
@@ -571,12 +577,16 @@ impl<'a> Declarations<'a> {
     }
 
     /// Lower-case name, plus canonical parameter types for methods and
-    /// constructors, so equal signatures compare equal across files.
-    pub fn signature(&self, member: MemberRef) -> String {
+    /// constructors, so equal signatures compare equal across files. `None`
+    /// when the parameter list is unfinished: the signature is not known.
+    pub fn signature(&self, member: MemberRef) -> Option<String> {
         let item = self.member(member);
         let name = item.name.to_ascii_lowercase();
         if !matches!(item.key.kind, MemberKind::Method | MemberKind::Constructor) {
-            return name;
+            return Some(name);
+        }
+        if item.incomplete {
+            return None;
         }
         let file = self.file(member.owner);
         let types: Vec<_> = item
@@ -584,7 +594,7 @@ impl<'a> Declarations<'a> {
             .iter()
             .map(|(_, ty)| self.canonical_type(&ty.written, file))
             .collect();
-        format!("{name}({})", types.join(","))
+        Some(format!("{name}({})", types.join(",")))
     }
 
     /// One spelling per type, in lower case: `List<X>` for `X[]`, a workspace
@@ -620,21 +630,38 @@ impl<'a> Declarations<'a> {
     /// overrides or implements, and what overrides or implements any of those.
     ///
     /// Only instance methods and properties that are not private take part;
-    /// anything else is its own family.
+    /// anything else is its own family. A method whose parameter list is
+    /// unfinished may belong to the family of any method of its name, so where
+    /// one is declared in the family's types the family is not complete.
     pub fn override_family(&self, member: MemberRef) -> OverrideFamily {
-        if !is_overridable(self.member(member)) {
+        let item = self.member(member);
+        if !is_overridable(item) {
             return OverrideFamily {
                 members: vec![member],
                 complete: true,
             };
         }
-        let wanted = self.signature(member);
+        let Some(wanted) = self.signature(member) else {
+            return OverrideFamily {
+                members: vec![member],
+                complete: false,
+            };
+        };
         let declares = |owner: TypeId| {
             self.members(owner)
                 .filter(|&candidate| {
-                    is_overridable(self.member(candidate)) && self.signature(candidate) == wanted
+                    is_overridable(self.member(candidate))
+                        && self.signature(candidate).as_ref() == Some(&wanted)
                 })
                 .collect::<Vec<_>>()
+        };
+        let declares_unfinished = |owner: TypeId| {
+            self.members(owner).any(|candidate| {
+                let candidate = self.member(candidate);
+                candidate.incomplete
+                    && is_overridable(candidate)
+                    && candidate.name.eq_ignore_ascii_case(&item.name)
+            })
         };
         let declaring_ancestors = |owner: TypeId| {
             let ancestors = self.ancestors(owner);
@@ -656,6 +683,14 @@ impl<'a> Declarations<'a> {
             if !visited.insert(current) {
                 continue;
             }
+            // A type in the family, or one it inherits from, may declare the
+            // method with a parameter list that is unfinished.
+            let ancestors = self.ancestors(current);
+            family.complete &= !declares_unfinished(current)
+                && !ancestors
+                    .types
+                    .iter()
+                    .any(|&ancestor| declares_unfinished(ancestor));
             let own_members = declares(current);
             pending.extend(declaring_ancestors(current));
             if own_members.is_empty() {
@@ -663,7 +698,7 @@ impl<'a> Declarations<'a> {
             }
             family.members.extend(own_members);
             // An unresolved supertype may declare it too.
-            family.complete &= self.ancestors(current).is_complete();
+            family.complete &= ancestors.is_complete();
             for below in self.descendants(current) {
                 pending.push(below);
                 // A class may inherit the method for an interface it implements.

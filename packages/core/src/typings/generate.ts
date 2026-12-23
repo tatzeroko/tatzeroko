@@ -235,10 +235,17 @@ class Writer {
 	}
 }
 
+/** Parameters of a method whose parameter list is unfinished. */
+const UNKNOWN_PARAMETERS = "{ readonly [name: string]: unknown }";
+
 /**
  * One method's module: a default export that can be called with its
  * parameters, or used with `@wire`, whose configuration may also hold reactive
  * strings. Returns the method's call signature, as a hover writes it.
+ *
+ * A method whose parameter list is unfinished takes any parameters: the ones
+ * read so far are not its signature, and typing them would report errors the
+ * finished method may not have.
  */
 function renderMethod(
 	declarationFile: string,
@@ -267,15 +274,21 @@ function renderMethod(
 	const name = RESERVED_WORDS.has(method.name)
 		? `${method.name}_`
 		: method.name;
-	const callParameterList = callParameters
-		? `params: { ${callParameters} }`
-		: "params?: {}";
+	let callParameterList = "params?: {}";
+	if (method.incomplete) {
+		callParameterList = `params?: ${UNKNOWN_PARAMETERS}`;
+	} else if (callParameters) {
+		callParameterList = `params: { ${callParameters} }`;
+	}
 	const result = mapper.map(method.type, file);
 	const call = `(${callParameterList}): Promise<${result}>`;
 	// Callable, and constructable because that is what `@wire` accepts. The
 	// decorator takes the value the adapter delivers from the callback, so it
 	// must be the wrapper a wired property or handler receives, not the result.
-	const signatures = `: { ${call}; new (callback: (value: _.ApexWireResult<${result}>) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
+	const wireConfig = method.incomplete
+		? UNKNOWN_PARAMETERS
+		: `{ ${wireParameters} }`;
+	const signatures = `: { ${call}; new (callback: (value: _.ApexWireResult<${result}>) => void, context?: any): _.ApexWire<${wireConfig}> };`;
 	writer.mapped(
 		"declare const ",
 		name,

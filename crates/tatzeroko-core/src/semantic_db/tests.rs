@@ -78,6 +78,29 @@ fn assert_resolves(source: &str) {
     assert_eq!(found, Vec::from_iter(declaration), "{source}");
 }
 
+/// Asserts that the name after `^` stands for every declaration after a `$`.
+#[track_caller]
+fn assert_resolves_to_each(source: &str) {
+    let mut usage = None;
+    let mut declarations = Vec::new();
+    let mut text = String::new();
+    for c in source.chars() {
+        let at = u32::try_from(text.len()).unwrap();
+        match c {
+            '^' => usage = Some(at),
+            '$' => declarations.push(at),
+            _ => text.push(c),
+        }
+    }
+    let index = index(&[(CLIENT, &text)]);
+    let mut found: Vec<_> = declared_at(&index, CLIENT, &text, usage.expect("a marked use"))
+        .into_iter()
+        .map(|declared| declared.offset)
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, declarations, "{text}");
+}
+
 fn files_named(index: &WorkspaceIndex, name: &str, from: &str) -> Vec<(String, Visibility)> {
     index
         .resolve_declaration_types(from, name)
@@ -289,6 +312,45 @@ fn relations_follow_overrides_in_both_directions() {
 }
 
 #[test]
+fn an_unfinished_parameter_list_decides_no_overload() {
+    // Either may be meant until `m(String s` is finished.
+    assert_resolves_to_each(
+        "class C { void $m(Integer a) {} void $m(String s; void run() { ^m(1); } }",
+    );
+    // The parameters read so far do not rule it out.
+    assert_resolves_to_each("class C { void $m(Integer a, ; void run() { ^m(1, 2); } }");
+    // Nor does it hide the method it may override.
+    assert_resolves_to_each(
+        "virtual class P { public virtual void $m(Integer a) {} } \
+         class K extends P { public override void $m(Integer a; void run() { ^m(1); } }",
+    );
+}
+
+#[test]
+fn relations_are_incomplete_beside_an_unfinished_override() {
+    let sources = [
+        "public virtual class Base { public virtual void run(Integer a) {} } \
+         virtual class Middle extends Base {} \
+         class Last extends Middle { public override void run(Integer a; }",
+        "public virtual class Base { public virtual void run(Integer a; } \
+         virtual class Middle extends Base {} \
+         class Last extends Middle { public override void run(Integer a) {} }",
+        // Reached through an interface that a subclass's superclass implements.
+        "public interface Runs { void run(Integer a); } \
+         public virtual class Base { public virtual void run(Integer a; } \
+         class Last extends Base implements Runs {}",
+    ];
+    for source in sources {
+        let index = index(&[(CLIENT, source)]);
+        for (offset, _) in source.match_indices("run") {
+            let found = index.relations([(CLIENT, offset as u32)]);
+            assert_eq!(found.related, [], "{offset} in {source}");
+            assert!(!found.is_complete, "{offset} in {source}");
+        }
+    }
+}
+
+#[test]
 fn nested_types_are_no_more_visible_than_the_types_around_them() {
     let index = WorkspaceIndex::from_files(
         WorkspaceLayout {
@@ -428,6 +490,22 @@ fn importable_methods_come_from_reachable_packages() {
 }
 
 #[test]
+fn importable_methods_say_when_their_parameters_are_unfinished() {
+    let source = "global class Ctrl { @AuraEnabled global static String hello(Integer value, ; }";
+    let index = index(&[("/provider/core/Ctrl.cls", source)]);
+
+    let methods = index.importable_methods("/consumer");
+
+    assert_eq!(methods.len(), 1);
+    assert!(methods[0].method.incomplete);
+    let mut index = index;
+    let finished = source.replace(", ;", ") { return ''; }");
+    let update = index.update_file("/provider/core/Ctrl.cls", &finished);
+    assert_eq!(update.kind, UpdateKind::SemanticChange);
+    assert!(!index.importable_methods("/consumer")[0].method.incomplete);
+}
+
+#[test]
 fn updates_say_whether_declarations_changed() {
     let mut index = index(&[(CLIENT, "class C { void run() {;} }")]);
     let kinds = [
@@ -550,6 +628,18 @@ fn signature_help_offers_the_overloads_a_call_can_reach() {
             "class C {{ {overloads} void run() {{ work(^1); }} }}"
         )),
         ["void work(Integer value)", "void work(String value)"]
+    );
+}
+
+#[test]
+fn signature_help_shows_an_unfinished_signature_as_unfinished() {
+    assert_eq!(
+        signatures("class C { void m(Integer a; void run() { m(^); } }"),
+        ["void m(Integer a, …)"]
+    );
+    assert_eq!(
+        signatures("class C { void m(; void run() { m(^); } }"),
+        ["void m(…)"]
     );
 }
 

@@ -437,6 +437,7 @@ fn same_interface(a: &Facts, b: &Facts) -> bool {
             && x.name == y.name
             && x.type_name == y.type_name
             && x.params == y.params
+            && x.incomplete == y.incomplete
             && x.modifiers == y.modifiers
             && x.annotations == y.annotations
     };

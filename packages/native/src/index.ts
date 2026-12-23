@@ -47,6 +47,11 @@ export type NativeMember = {
 		readonly name: string;
 		readonly type: string;
 	}>;
+	/**
+	 * Set when the parameter list was recovered from unfinished text: `params`
+	 * are those read so far, not the member's signature.
+	 */
+	readonly incomplete?: true;
 	/** Lower case. */
 	readonly modifiers: ReadonlyArray<string>;
 	readonly annotations: ReadonlyArray<NativeAnnotation>;

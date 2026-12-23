@@ -164,6 +164,10 @@ pub struct DeclarationMember {
     pub type_name: String,
     /// Parameters in declaration order.
     pub params: Vec<DeclarationParam>,
+    /// Whether `params` were recovered from an unfinished list, so are not
+    /// the member's signature.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
     /// Lower-case modifiers.
     pub modifiers: Vec<String>,
     /// UTF-16 offset of the name.
@@ -367,6 +371,7 @@ impl WorkspaceIndex {
                     type_name: written(ty),
                 })
                 .collect(),
+            incomplete: member.incomplete,
             modifiers: member.modifiers.clone(),
             offset: positions
                 .and_then(|positions| positions.members.get(&member.key))
