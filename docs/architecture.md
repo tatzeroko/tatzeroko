@@ -292,8 +292,10 @@ commits, with more coming close to the limit.
   `salesforce-native` (both, as users run them, at pinned versions);
   `salesforce-disabled` (Salesforce's Apex extension
   installed and disabled at launch); `salesforce-coverage`, a measurement run
-  only by name, of what Salesforce's pinned Apex server completes and
-  signs. `TZ_EXTENSIONS=latest` runs a pinned suite with the extensions'
+  only by name, of what Salesforce's pinned Apex server completes, signs and
+  navigates, and `salesforce-coverage-symbols`, the same with its document
+  symbols enabled; `provider-merge`, a measurement run only by name, of how
+  VS Code combines two providers of one navigation feature. `TZ_EXTENSIONS=latest` runs a pinned suite with the extensions'
   current releases instead. `--vsix` runs a suite against an installed VSIX.
 - CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
   tests, packed npm packages (also on the oldest Node they support), accuracy
