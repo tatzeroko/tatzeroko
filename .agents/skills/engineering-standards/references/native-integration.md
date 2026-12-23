@@ -63,11 +63,34 @@ checks them on Linux, macOS and Windows with
 - **JavaScript is single-threaded per environment,** so calls into one native
   object do not overlap. A method that blocks the calling thread says so and
   bounds its work (by batch size, for example).
-- **No callbacks into JavaScript while engine state is borrowed.** A callback
+- **A callback into JavaScript is a narrow, documented boundary.** A callback
   can call back into the same object (reentrancy) or take arbitrarily long.
-  The bindings take no JavaScript callbacks today; adding one is a design
-  decision, and it runs only after the engine's state is consistent and no
-  lock is held. See [architecture](architecture.md#state-across-boundaries).
+  The bindings take one today, the schema callback of `SemanticWorkspace`'s
+  `ask` and `askDocument` (`crates/tatzeroko-node/src/lib.rs`,
+  `crates/tatzeroko-wasm/src/lib.rs`), through which a question asks the host
+  for one Salesforce object at a time. Its contract:
+  - It runs synchronously on the calling thread, inside the question, while
+    the engine reads its index through a shared borrow and holds no lock.
+    Engine threads never call it: indexing, file updates and the parallel
+    paths take no callback.
+  - It must not call into the workspace or the open-document store.
+    Both bindings refuse a call that would change an object the question is
+    reading: wasm-bindgen's borrow check in WebAssembly, and napi-rs's from
+    3.17 on Node-API (`crates/tatzeroko-node/src/calls.rs`). A call that only
+    reads, or one that changes a store the question does not read, is
+    excluded only by this contract, which the methods' documentation states.
+  - It answers with JSON or nothing. A throw, or JSON that does not decode,
+    fails the question with the first such error. The question still runs
+    to its end without that answer, so the callback can be called again
+    after it failed (`semantic_db/wire.rs` `answer_with_host`).
+  - The engine keeps its answers only until the question ends
+    (`semantic_db/schema.rs`), in single-threaded storage, so a question that
+    needs the schema cannot run on engine threads.
+
+  Adding another callback is a design decision. It must keep the same
+  properties: engine state consistent and no lock held while it runs, no
+  re-entry, and nothing kept past the call that could go stale. See
+  [architecture](architecture.md#state-across-boundaries).
 - **Engine threads never touch JavaScript values.** Convert on the calling
   thread, before and after the parallel work.
 - **Refuse what cannot fit.** Text whose offsets would not fit `u32` is
