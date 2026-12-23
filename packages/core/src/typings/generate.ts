@@ -274,11 +274,12 @@ function renderMethod(
 	const name = RESERVED_WORDS.has(method.name)
 		? `${method.name}_`
 		: method.name;
-	const callParameterList = method.incomplete
-		? `params?: ${UNKNOWN_PARAMETERS}`
-		: callParameters
-			? `params: { ${callParameters} }`
-			: "params?: {}";
+	let callParameterList = "params?: {}";
+	if (method.incomplete) {
+		callParameterList = `params?: ${UNKNOWN_PARAMETERS}`;
+	} else if (callParameters) {
+		callParameterList = `params: { ${callParameters} }`;
+	}
 	const result = mapper.map(method.type, file);
 	const call = `(${callParameterList}): Promise<${result}>`;
 	// Callable, and constructable because that is what `@wire` accepts. The

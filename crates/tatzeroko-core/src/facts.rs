@@ -15,7 +15,7 @@ use crate::syntax::Utf16Map;
 use crate::syntax::kinds::SyntaxKind::{
     self, ANNOTATION, ANNOTATION_ARGS, BLOCK_COMMENT, CLASS_BODY, CLASS_DECL, COMMA,
     CONSTRUCTOR_DECL, DECLARATOR, ENUM_BODY, ENUM_DECL, ERROR, EXTENDS_CLAUSE, FIELD_DECL, GT,
-    IDENT, IMPLEMENTS_CLAUSE, INTERFACE_DECL, LINE_COMMENT, METHOD_DECL, MODIFIERS, PARAM,
+    IDENT, IMPLEMENTS_CLAUSE, INTERFACE_DECL, L_PAREN, LINE_COMMENT, METHOD_DECL, MODIFIERS, PARAM,
     PARAM_LIST, PROPERTY_DECL, R_PAREN, TRIGGER_DECL, TYPE_ARGS, TYPE_REF, WHITESPACE,
 };
 use crate::syntax::lexer::lex;
@@ -110,8 +110,9 @@ pub struct Member {
     /// Parameters of methods and constructors.
     pub params: Vec<Param>,
     /// Whether the parameter list was recovered from unfinished text: not
-    /// closed, or with a parameter that could not be read. `params` are then
-    /// the parameters read so far, not the member's signature.
+    /// closed, with a parameter that could not be read, or with commas out of
+    /// place. `params` are then the parameters read so far, not the member's
+    /// signature.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
     /// Lower case, in source order; `with sharing` and the like are one entry.
@@ -549,29 +550,53 @@ impl Reader<'_> {
         }
     }
 
-    /// The parameters read, and whether the list is incomplete: the parser
-    /// recovered from it, so it holds something other than parameters with a
-    /// type and a name, one comma between each, and a closing `)`.
+    /// The parameters read, and whether the list is incomplete: unless it is
+    /// `(`, parameters with a type and a name separated by single commas, and
+    /// `)`, in that order, the parser recovered from it.
     fn params(&self, node: NodeId) -> (Vec<Param>, bool) {
         let Some(list) = self.child(node, PARAM_LIST) else {
             return (Vec::new(), true);
         };
         let mut params = Vec::new();
         let mut incomplete = false;
-        for child in self.tree.children(list) {
-            match self.param(child) {
-                Some(param) => params.push(param),
-                None => incomplete = true,
+        // After `(` or a comma a parameter is due; nothing may follow `)`.
+        let (mut is_param_due, mut is_closed) = (true, false);
+        let mut children = self.tree.children(list).peekable();
+        let mut tokens = self.tokens(list).peekable();
+        loop {
+            let is_child_next = match (children.peek(), tokens.peek()) {
+                (Some(&child), Some(&token)) => {
+                    self.tree.node_range(child).0 < self.tree.tok_range(token).0
+                }
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => break,
+            };
+            if is_child_next {
+                let Some(child) = children.next() else { break };
+                incomplete |= is_closed || !is_param_due;
+                match self.param(child) {
+                    Some(param) => params.push(param),
+                    None => incomplete = true,
+                }
+                is_param_due = false;
+                continue;
+            }
+            let Some(token) = tokens.next() else { break };
+            match self.tree.tok_kind[token as usize] {
+                L_PAREN => incomplete |= is_closed || !params.is_empty(),
+                COMMA => {
+                    incomplete |= is_closed || is_param_due;
+                    is_param_due = true;
+                }
+                R_PAREN => {
+                    incomplete |= is_closed || (is_param_due && !params.is_empty());
+                    is_closed = true;
+                }
+                _ => incomplete = true,
             }
         }
-        let (mut commas, mut closer) = (0, None);
-        for token in self.tokens(list) {
-            let kind = self.tree.tok_kind[token as usize];
-            commas += usize::from(kind == COMMA);
-            closer = Some(kind);
-        }
-        incomplete |= closer != Some(R_PAREN) || commas != params.len().saturating_sub(1);
-        (params, incomplete)
+        (params, incomplete || !is_closed)
     }
 
     /// A parameter with its type and name; `None` for anything else.
@@ -757,6 +782,18 @@ mod tests {
         assert_eq!(
             signatures("class C { void m(Integer a,) {} }"),
             [signature("m", &["a"], true)]
+        );
+        // A missing comma, balanced by a trailing one.
+        assert_eq!(
+            signatures("class C { void m(Integer a String b,) {} }"),
+            [signature("m", &["a", "b"], true)]
+        );
+        assert_eq!(
+            signatures("class C { void m(, Integer a) {} void n(Integer a,, String b) {} }"),
+            [
+                signature("m", &["a"], true),
+                signature("n", &["a", "b"], true)
+            ]
         );
         assert_eq!(
             signatures("class C { void m(Map<String, Integer a) {} }"),

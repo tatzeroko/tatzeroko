@@ -335,6 +335,10 @@ fn relations_are_incomplete_beside_an_unfinished_override() {
         "public virtual class Base { public virtual void run(Integer a; } \
          virtual class Middle extends Base {} \
          class Last extends Middle { public override void run(Integer a) {} }",
+        // Reached through an interface that a subclass's superclass implements.
+        "public interface Runs { void run(Integer a); } \
+         public virtual class Base { public virtual void run(Integer a; } \
+         class Last extends Base implements Runs {}",
     ];
     for source in sources {
         let index = index(&[(CLIENT, source)]);

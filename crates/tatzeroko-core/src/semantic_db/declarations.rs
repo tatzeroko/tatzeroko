@@ -550,7 +550,7 @@ impl<'a> Declarations<'a> {
     }
 
     /// Every member of a type and its known supertypes, the nearest of each
-    /// signature.
+    /// signature, and every member whose parameter list is unfinished.
     pub fn members_of(&self, owner: TypeId) -> Vec<MemberRef> {
         self.nearest_members(owner, |_| true)
     }
@@ -683,21 +683,22 @@ impl<'a> Declarations<'a> {
             if !visited.insert(current) {
                 continue;
             }
-            family.complete &= !declares_unfinished(current);
+            // A type in the family, or one it inherits from, may declare the
+            // method with a parameter list that is unfinished.
+            let ancestors = self.ancestors(current);
+            family.complete &= !declares_unfinished(current)
+                && !ancestors
+                    .types
+                    .iter()
+                    .any(|&ancestor| declares_unfinished(ancestor));
             let own_members = declares(current);
             pending.extend(declaring_ancestors(current));
             if own_members.is_empty() {
                 continue;
             }
             family.members.extend(own_members);
-            // An unresolved supertype may declare it too, and so may one
-            // whose parameter list is unfinished.
-            let ancestors = self.ancestors(current);
-            family.complete &= ancestors.is_complete()
-                && !ancestors
-                    .types
-                    .iter()
-                    .any(|&ancestor| declares_unfinished(ancestor));
+            // An unresolved supertype may declare it too.
+            family.complete &= ancestors.is_complete();
             for below in self.descendants(current) {
                 pending.push(below);
                 // A class may inherit the method for an interface it implements.
