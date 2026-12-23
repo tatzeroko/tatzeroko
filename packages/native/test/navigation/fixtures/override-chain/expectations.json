@@ -1,0 +1,200 @@
+{
+	"description": "An abstract method implemented by a virtual class and overridden again below it, and a virtual method reached through super.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.animalSound",
+			"expect": {
+				"items": [
+					{
+						"at": "Animal.sound",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "definition",
+			"at": "site.superDescribe",
+			"expect": {
+				"items": [
+					{
+						"at": "Animal.describe",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "implementations",
+			"at": "Animal.sound",
+			"note": "The abstract method has no body, so it is not its own implementation.",
+			"expect": {
+				"items": [
+					{
+						"at": "Dog.sound",
+						"class": "confirmed"
+					},
+					{
+						"at": "Puppy.sound",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "implementations",
+			"at": "Dog.sound",
+			"note": "A method with a body is one of its own implementations.",
+			"expect": {
+				"items": [
+					{
+						"at": "Dog.sound",
+						"class": "confirmed"
+					},
+					{
+						"at": "Puppy.sound",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			},
+			"unchecked": "A method with a body is its own implementation, and relations never lists the asked method."
+		},
+		{
+			"feature": "implementations",
+			"at": "Animal.describe",
+			"expect": {
+				"items": [
+					{
+						"at": "Animal.describe",
+						"class": "confirmed"
+					},
+					{
+						"at": "Puppy.describe",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			},
+			"unchecked": "A method with a body is its own implementation, and relations never lists the asked method."
+		},
+		{
+			"feature": "typeHierarchy",
+			"at": "Puppy",
+			"direction": "supertypes",
+			"expect": {
+				"items": [
+					{
+						"at": "Dog",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "typeHierarchy",
+			"at": "Animal",
+			"direction": "subtypes",
+			"expect": {
+				"items": [
+					{
+						"at": "Dog",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Dog.sound",
+			"expect": {
+				"items": [
+					{
+						"at": "site.selfSound",
+						"class": "possible",
+						"relation": "mayDispatch"
+					},
+					{
+						"at": "site.animalSound",
+						"class": "possible",
+						"relation": "mayDispatch"
+					},
+					{
+						"at": "site.puppySound",
+						"class": "possible",
+						"relation": "override"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Kennel.hear",
+			"note": "Puppy is not virtual, so puppy.sound() is a static target.",
+			"expect": {
+				"items": [
+					{
+						"at": "Dog.sound",
+						"from": "site.animalSound",
+						"class": "possible",
+						"via": "Animal.sound"
+					},
+					{
+						"at": "Puppy.sound",
+						"from": "site.animalSound",
+						"class": "possible",
+						"via": "Animal.sound"
+					},
+					{
+						"at": "Puppy.sound",
+						"from": "site.puppySound",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Animal.describe",
+			"note": "An implicit this call to an abstract method dispatches to every implementation.",
+			"expect": {
+				"items": [
+					{
+						"at": "Dog.sound",
+						"from": "site.selfSound",
+						"class": "possible",
+						"via": "Animal.sound"
+					},
+					{
+						"at": "Puppy.sound",
+						"from": "site.selfSound",
+						"class": "possible",
+						"via": "Animal.sound"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "incomingCalls",
+			"at": "Animal.describe",
+			"note": "super calls are bound statically.",
+			"expect": {
+				"items": [
+					{
+						"at": "Puppy.describe",
+						"from": "site.superDescribe",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		}
+	]
+}

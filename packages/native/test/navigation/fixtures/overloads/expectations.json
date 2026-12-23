@@ -1,0 +1,64 @@
+{
+	"description": "Two overloads: arguments that fit one exactly, and a null that fits both.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.text",
+			"expect": { "items": [{ "at": "print.String", "class": "confirmed" }] }
+		},
+		{
+			"feature": "definition",
+			"at": "site.number",
+			"expect": { "items": [{ "at": "print.Integer", "class": "confirmed" }] }
+		},
+		{
+			"feature": "definition",
+			"at": "site.null",
+			"expect": {
+				"items": [
+					{ "at": "print.String", "class": "ambiguous" },
+					{ "at": "print.Integer", "class": "ambiguous" }
+				]
+			}
+		},
+		{
+			"feature": "references",
+			"at": "print.String",
+			"expect": {
+				"items": [
+					{ "at": "site.text", "class": "confirmed", "relation": "direct" },
+					{ "at": "site.null", "class": "ambiguous", "relation": "direct" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Job.run",
+			"expect": {
+				"items": [
+					{ "at": "print.String", "from": "site.text", "class": "confirmed" },
+					{
+						"at": "print.Integer",
+						"from": "site.number",
+						"class": "confirmed"
+					},
+					{ "at": "print.String", "from": "site.null", "class": "ambiguous" },
+					{ "at": "print.Integer", "from": "site.null", "class": "ambiguous" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "incomingCalls",
+			"at": "print.String",
+			"expect": {
+				"items": [
+					{ "at": "Job.run", "from": "site.text", "class": "confirmed" },
+					{ "at": "Job.run", "from": "site.null", "class": "ambiguous" }
+				],
+				"complete": true
+			}
+		}
+	]
+}

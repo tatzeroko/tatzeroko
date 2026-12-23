@@ -1,0 +1,171 @@
+{
+	"description": "Methods whose parameter list is still being typed: the only candidate of a call, one beside a finished overload, and one implementing an interface method.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.solo",
+			"note": "The only candidate has an unfinished parameter list: it is a useful place to go, but not a decided target. Definitions carry no certainty, so no checker can read possible from them, and this query stays specification.",
+			"expect": {
+				"items": [
+					{
+						"at": "Only.solo",
+						"class": "possible"
+					}
+				]
+			},
+			"unchecked": "The expected class is possible, and definitions carry no certainty."
+		},
+		{
+			"feature": "definition",
+			"at": "site.two",
+			"note": "two(String) fits exactly, but the unfinished overload has no known arity, so it may fit too.",
+			"expect": {
+				"items": [
+					{
+						"at": "Pair.two.String",
+						"class": "ambiguous"
+					},
+					{
+						"at": "Pair.two.unfinished",
+						"class": "ambiguous"
+					}
+				]
+			}
+		},
+		{
+			"feature": "definition",
+			"at": "site.step",
+			"expect": {
+				"items": [
+					{
+						"at": "Step.run",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Only.solo",
+			"expect": {
+				"items": [
+					{
+						"at": "site.solo",
+						"class": "ambiguous",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			},
+			"divergence": "Today the use is certain. The report sets certain to false only when a use also fits an unrelated declaration, and the unfinished parameter list of the only candidate does not lower it. A defect against the rule that an unfinished method never yields a decided call; what the report lists is right, what it claims is not.",
+			"note": "Written as references would answer through their existing contract once they obey the rule that an unfinished method never yields a decided call: certain false, which the runner reads as ambiguous. That contract cannot tell an ambiguous use from one whose only candidate is unfinished; see Readings awaiting the owner in README.md.",
+			"observed": {
+				"items": [
+					{
+						"at": "site.solo",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Pair.two.String",
+			"expect": {
+				"items": [
+					{
+						"at": "site.two",
+						"class": "ambiguous",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Step.run",
+			"note": "Partial.run may become an implementation, and calls of it would then reach Step.run; the search may miss them.",
+			"expect": {
+				"items": [
+					{
+						"at": "site.step",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": false
+			}
+		},
+		{
+			"feature": "implementations",
+			"at": "Step.run",
+			"note": "The parameters read so far are partial evidence of an implementation, never an established override.",
+			"expect": {
+				"items": [
+					{
+						"at": "Partial.run",
+						"class": "possible"
+					}
+				],
+				"complete": false
+			},
+			"unchecked": "The expected class is possible, and relations has no certainty classes."
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Caller.go",
+			"expect": {
+				"items": [
+					{
+						"at": "Only.solo",
+						"from": "site.solo",
+						"class": "possible"
+					},
+					{
+						"at": "Pair.two.String",
+						"from": "site.two",
+						"class": "ambiguous"
+					},
+					{
+						"at": "Pair.two.unfinished",
+						"from": "site.two",
+						"class": "ambiguous"
+					},
+					{
+						"at": "Partial.run",
+						"from": "site.step",
+						"class": "possible",
+						"via": "Step.run"
+					}
+				],
+				"complete": false
+			}
+		},
+		{
+			"feature": "documentSymbols",
+			"file": "force-app/classes/Only.cls",
+			"note": "An outline claims only that the text declares a name; the unfinished method is listed.",
+			"expect": {
+				"symbols": [
+					{
+						"at": "Only",
+						"class": "confirmed",
+						"name": "Only",
+						"kind": "class",
+						"children": [
+							{
+								"at": "Only.solo",
+								"class": "confirmed",
+								"name": "solo",
+								"kind": "method"
+							}
+						]
+					}
+				]
+			}
+		}
+	]
+}
