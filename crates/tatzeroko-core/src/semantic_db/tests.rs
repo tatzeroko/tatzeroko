@@ -476,12 +476,50 @@ fn an_updated_index_equals_a_fresh_one() {
 }
 
 #[test]
-fn an_open_documents_tree_indexes_like_its_text() {
+fn an_open_document_indexes_like_its_text() {
+    use crate::documents::{Change, Documents};
+
     let text = "class C { /* é𝄞 */ void run() { work(); } }";
-    let mut from_tree = WorkspaceIndex::new(layout());
-    from_tree.update_file_from_document(CLIENT, &Document::open(text.to_owned()));
-    assert_eq!(from_tree.snapshot(), index(&[(CLIENT, text)]).snapshot());
-    assert_eq!(from_tree.files_mentioning("work"), [CLIENT]);
+    let mut documents = Documents::new(false);
+    documents.open(CLIENT, 1, text.to_owned());
+    let mut from_store = WorkspaceIndex::new(layout());
+    from_store
+        .update_file_from_document(CLIENT, &documents)
+        .unwrap();
+    assert_eq!(from_store.snapshot(), index(&[(CLIENT, text)]).snapshot());
+    assert_eq!(from_store.files_mentioning("work"), [CLIENT]);
+
+    // After edits, from the facts the store read for them: a member added in
+    // a block reparse, then a mention renamed.
+    let at = u32::try_from(text[..text.find("work").unwrap()].encode_utf16().count()).unwrap();
+    let edits = [(at, at, "int x; "), (at + 7, at + 11, "rest")];
+    for (version, (start, end, insert)) in (2..).zip(edits) {
+        let change = Change {
+            range: Some((start, end)),
+            text: insert,
+        };
+        documents.change(CLIENT, version, &[change]).unwrap();
+        from_store
+            .update_file_from_document(CLIENT, &documents)
+            .unwrap();
+        let edited = documents.text(CLIENT).unwrap();
+        assert_eq!(
+            from_store.snapshot(),
+            index(&[(CLIENT, edited)]).snapshot(),
+            "{edited}"
+        );
+    }
+    assert_eq!(
+        documents.text(CLIENT).unwrap(),
+        "class C { /* é𝄞 */ void run() { int x; rest(); } }"
+    );
+    assert_eq!(from_store.files_mentioning("work"), [] as [&str; 0]);
+    assert_eq!(from_store.files_mentioning("rest"), [CLIENT]);
+    assert!(
+        from_store
+            .update_file_from_document("classes/Missing.cls", &documents)
+            .is_none()
+    );
 }
 
 fn signatures(source: &str) -> Vec<String> {
@@ -687,7 +725,7 @@ fn an_open_document_answers_as_its_text() {
     let mut documents = Documents::new(true);
     documents.open(CLIENT, 1, text.to_owned());
     let mut index = index(&[]);
-    index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
+    index.update_file_from_document(CLIENT, &documents).unwrap();
 
     let same_answers = |index: &WorkspaceIndex, documents: &Documents| {
         let generation = documents.generation(CLIENT).unwrap();
@@ -734,7 +772,7 @@ fn an_open_document_answers_as_its_text() {
         text: "this.run(null); [SELECT Id FROM Contact]",
     };
     documents.change(CLIENT, 2, &[change]).unwrap();
-    index.update_file_from_document(CLIENT, documents.document(CLIENT).unwrap());
+    index.update_file_from_document(CLIENT, &documents).unwrap();
     same_answers(&index, &documents);
 
     // Opened again at the same version, it is another generation.
