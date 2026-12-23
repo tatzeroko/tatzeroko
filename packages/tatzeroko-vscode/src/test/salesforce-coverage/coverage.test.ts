@@ -8,6 +8,7 @@ import {
 	positionAfter,
 	root,
 	STARTUP_MS,
+	salesforceClient,
 	waitForSalesforce,
 } from "./salesforce";
 
@@ -18,7 +19,9 @@ import {
 // but this suite's settings turn both off (`tatzeroko.apex.completion` and
 // `tatzeroko.apex.signatureHelp` set to `off`), and word-based suggestions
 // too, so every Apex item recorded is Salesforce's. Each probe prints one
-// `C0 {json}` line; the run fails only if that server never answers.
+// `C0 {json}` line. The run fails if that server never answers, or if an
+// environment check in navigation.test.ts fails: the wrong document symbol
+// setting for the suite, or Salesforce's setting or client not found.
 // navigation.test.ts measures the navigation features beside these.
 
 const PROBE = classFile("CoverageProbe");
@@ -240,6 +243,11 @@ suite("Salesforce's Apex completion and signature help (measurement)", () => {
 		// From the command palette it asks how to restart, in a quick pick no
 		// test can answer; from the status bar it follows
 		// `languageServer.restartBehavior`, `restart` in this suite's settings.
+		// That only keeps the test from hanging. Whether a restart happened is
+		// recorded below from Salesforce's client instance (an undocumented
+		// export); whether the restarted server read the generated class is
+		// what `sawScore` shows, and nothing here asserts either.
+		const before = salesforceClient();
 		await vscode.commands.executeCommand(restart[0], "statusBar");
 
 		const soql = PROBES.filter(({ name }) =>
@@ -250,6 +258,10 @@ suite("Salesforce's Apex completion and signature help (measurement)", () => {
 			() => measure(soql[0]),
 			(result) => "found" in result && result.found.includes("Score__c"),
 			STARTUP_MS,
+		);
+		const after = salesforceClient();
+		console.log(
+			`C0 restarted ${JSON.stringify({ hadClient: before !== undefined, hasClient: after !== undefined, clientReplaced: after !== undefined && after !== before })}`,
 		);
 		console.log(
 			`C0 generated-ready ${JSON.stringify({ ms: Date.now() - started, sawScore: "found" in first && first.found.includes("Score__c") })}`,

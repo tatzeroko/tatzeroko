@@ -2,7 +2,7 @@ import * as assert from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { poll } from "../support";
+import { attempt, poll } from "../support";
 
 // A measurement, run only by name (`provider-merge`), without Salesforce's
 // extensions: how VS Code combines two providers of one feature for one
@@ -23,8 +23,8 @@ import { poll } from "../support";
 // `vscode.provide*` commands. The Outline view and the hierarchy views call
 // the same registries, but this suite does not observe those views.
 
-const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
-const PROBE_DIR = path.join(root, "merge-probe");
+const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+const PROBE_DIR = path.join(workspaceRoot, "merge-probe");
 const PLAIN = path.join(PROBE_DIR, "probe.txt");
 const SCRIPT_TS = path.join(PROBE_DIR, "shapes.ts");
 const SCRIPT_JS = path.join(PROBE_DIR, "shapes.js");
@@ -140,14 +140,6 @@ const count = (calls: Calls, id: string, method: string) => {
 	calls[id][method] = (calls[id][method] ?? 0) + 1;
 };
 
-const attempt = async <T>(command: string, ...args: unknown[]) => {
-	try {
-		return { value: await vscode.commands.executeCommand<T>(command, ...args) };
-	} catch (error) {
-		return { error: String(error).slice(0, 200) };
-	}
-};
-
 const names = (answer: { value?: unknown; error?: string }) =>
 	answer.error !== undefined
 		? { error: answer.error }
@@ -219,7 +211,14 @@ const FEATURES: ReadonlyArray<Feature> = [
 					count(calls, spec.id, "provideImplementation");
 					return respond(spec.behaviour, () => [
 						new vscode.Location(
-							vscode.Uri.file(path.join(PROBE_DIR, `${MARK}-${spec.id}`)),
+							// A's file sorts after B's, so that sorting by file
+							// and registration order cannot look alike.
+							vscode.Uri.file(
+								path.join(
+									PROBE_DIR,
+									`${spec.id === "A" ? "zz" : "aa"}-${MARK}-${spec.id}`,
+								),
+							),
 							zero,
 						),
 					]);
@@ -424,8 +423,10 @@ suite("How VS Code combines navigation providers (measurement)", () => {
 					provideWorkspaceSymbols: () => {
 						count(calls, id, "provideWorkspaceSymbols");
 						return respond(behaviour, () => [
+							// A's name sorts after B's, as in the implementation
+							// cases, so that sorting cannot pass for registration order.
 							new vscode.SymbolInformation(
-								`${MARK}-${id}`,
+								`${id === "A" ? "zz" : "aa"}-${MARK}-${id}`,
 								vscode.SymbolKind.Class,
 								"",
 								new vscode.Location(vscode.Uri.file(PLAIN), zero),
@@ -449,9 +450,84 @@ suite("How VS Code combines navigation providers (measurement)", () => {
 		}
 	});
 
-	// Risk 2 of the Batch 005 plan: a provider declared for scripts, as a
-	// language client declares one for its whole selector, answering null or
-	// nothing where it has no answer.
+	// Whether the workspace symbol command sorts by name, keeps each provider's
+	// own order, or orders providers by registration: each gives two symbols
+	// out of name order, and the names of the two interleave.
+	test("records how workspace symbols from two providers are ordered", async () => {
+		const given = { first: ["mm-1", "bb-2"], second: ["yy-1", "cc-2"] };
+		const registrations = (["first", "second"] as const).map((id) =>
+			vscode.languages.registerWorkspaceSymbolProvider({
+				provideWorkspaceSymbols: () =>
+					given[id].map(
+						(name) =>
+							new vscode.SymbolInformation(
+								`${name}-${MARK}`,
+								vscode.SymbolKind.Class,
+								"",
+								new vscode.Location(vscode.Uri.file(PLAIN), zero),
+							),
+					),
+			}),
+		);
+		try {
+			report("workspace-symbol-order", {
+				given,
+				returned: names(
+					await attempt<vscode.SymbolInformation[]>(
+						"vscode.executeWorkspaceSymbolProvider",
+						MARK,
+					),
+				),
+			});
+		} finally {
+			for (const registration of registrations) {
+				registration.dispose();
+			}
+		}
+	});
+
+	// VS Code builds its implementation answer as a references model, which
+	// may sort and de-duplicate: two providers each give one file of their
+	// own, out of name order, and one location both give. `first` is
+	// registered first.
+	test("records how implementations from two providers are ordered and de-duplicated", async () => {
+		const document = await open(PLAIN);
+		const location = (name: string) =>
+			new vscode.Location(vscode.Uri.file(path.join(PROBE_DIR, name)), zero);
+		const given = {
+			first: ["zz-only-A", "mm-shared"],
+			second: ["aa-only-B", "mm-shared"],
+		};
+		const registrations = (["first", "second"] as const).map((id) =>
+			vscode.languages.registerImplementationProvider(
+				{ language: "plaintext" },
+				{ provideImplementation: () => given[id].map(location) },
+			),
+		);
+		try {
+			const answer = await attempt<
+				Array<vscode.Location | vscode.LocationLink>
+			>("vscode.executeImplementationProvider", document.uri, zero.start);
+			report("implementation-duplicates", {
+				given,
+				returned:
+					answer.error ??
+					(answer.value ?? []).map((item) =>
+						path.basename(
+							("targetUri" in item ? item.targetUri : item.uri).fsPath,
+						),
+					),
+			});
+		} finally {
+			for (const registration of registrations) {
+				registration.dispose();
+			}
+		}
+	});
+
+	// The risk: a provider declared for scripts, as a language client declares
+	// one for its whole selector, answering null or nothing where it has no
+	// answer, and so hiding VS Code's own TypeScript answers there.
 	test("records whether a script provider hides VS Code's TypeScript", async function () {
 		this.timeout(TYPESCRIPT_MS * 3);
 		const places = [
@@ -573,11 +649,11 @@ suite("How VS Code combines navigation providers (measurement)", () => {
 				),
 				{ data: { v: 1, key: name }, extra: "kept?" },
 			);
-		const root = make(`${MARK}-root`, "root detail", at(0));
+		const rootItem = make(`${MARK}-root`, "root detail", at(0));
 		const received: Record<string, unknown> = {};
 		const look = (method: string, item: vscode.CallHierarchyItem & Extra) => {
 			received[method] = {
-				sameObject: item === root,
+				sameObject: item === rootItem,
 				detail: item.detail,
 				data: item.data ?? null,
 				extra: item.extra ?? null,
@@ -593,7 +669,7 @@ suite("How VS Code combines navigation providers (measurement)", () => {
 		const calls = vscode.languages.registerCallHierarchyProvider(
 			{ language: "plaintext" },
 			{
-				prepareCallHierarchy: () => [root],
+				prepareCallHierarchy: () => [rootItem],
 				provideCallHierarchyIncomingCalls: (item) => {
 					look("incoming", item);
 					return incoming.map(

@@ -1,11 +1,13 @@
 import * as assert from "node:assert";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { poll } from "../support";
+import { attempt, poll } from "../support";
 import {
 	classFile,
+	type RawClient,
 	SALESFORCE_APEX,
 	STARTUP_MS,
+	salesforceClient,
 	waitForSalesforce,
 } from "./salesforce";
 
@@ -14,8 +16,9 @@ import {
 // hierarchy in Apex beside Salesforce's pinned Apex extension. Tatzeroko's
 // server declares none of these five (packages/language-server/src/lifecycle.ts),
 // so whatever VS Code returns for an Apex position is Salesforce's, or comes
-// from another provider VS Code itself holds; workspace symbols also come
-// from TypeScript for the fixture's scripts, so each answer names its files.
+// from another provider VS Code itself holds. Workspace symbols take no
+// document, and any provider for any language may answer them, TypeScript
+// once a script is open, so each answer names its files.
 //
 // Each probe prints two lines. `C0 nav {json}` is what VS Code's command
 // returns, as the editor would. `C0 nav-jorje {json}` is what Jorje answers
@@ -84,47 +87,15 @@ const locations = (
 const hierarchyItem = (item: vscode.TypeHierarchyItem) =>
 	`${kindName(item.kind)} ${item.name} @${where(item.uri, item.selectionRange)}`;
 
-const run = async <T>(command: string, ...args: unknown[]) => {
-	try {
-		return {
-			value: await vscode.commands.executeCommand<T>(command, ...args),
-		};
-	} catch (error) {
-		return { error: String(error).slice(0, 200) };
-	}
-};
-
 /** Polls a command for up to SETTLE_MS until it returns a non-empty list. */
 const settle = async <T>(command: string, ...args: unknown[]) =>
 	poll(
-		() => run<T[]>(command, ...args),
+		() => attempt<T[]>(command, ...args),
 		(answer) => (answer.value?.length ?? 0) > 0,
 		SETTLE_MS,
 	);
 
 // Jorje's own answers, through Salesforce's language client.
-
-type RawClient = {
-	readonly initializeResult?: {
-		readonly capabilities?: Record<string, unknown>;
-	};
-	readonly code2ProtocolConverter?: { asUri(uri: vscode.Uri): string };
-	sendRequest(method: string, params: unknown): Promise<unknown>;
-};
-
-const salesforceClient = (): RawClient | undefined => {
-	const exports: unknown =
-		vscode.extensions.getExtension(SALESFORCE_APEX)?.exports;
-	const manager = (
-		exports as
-			| { languageClientManager?: { getClientInstance?(): unknown } }
-			| undefined
-	)?.languageClientManager;
-	const client = manager?.getClientInstance?.();
-	return client && typeof client === "object"
-		? (client as RawClient)
-		: undefined;
-};
 
 /** A compact, bounded record of an LSP answer of any shape. */
 const summarize = (value: unknown): unknown => {
@@ -172,12 +143,13 @@ const ask = async (
 	if (!client) {
 		return { answered: false, error: "no Salesforce language client" };
 	}
+	let timer: NodeJS.Timeout | undefined;
 	try {
 		const value = await Promise.race([
 			client.sendRequest(method, params),
-			new Promise((_, reject) =>
-				setTimeout(() => reject(new Error("timed out")), REQUEST_MS),
-			),
+			new Promise((_, reject) => {
+				timer = setTimeout(() => reject(new Error("timed out")), REQUEST_MS);
+			}),
 		]);
 		return { answered: true, value };
 	} catch (error) {
@@ -186,6 +158,8 @@ const ask = async (
 			answered: false,
 			error: { code, message: String(message ?? error).slice(0, 200) },
 		};
+	} finally {
+		clearTimeout(timer);
 	}
 };
 
@@ -358,8 +332,19 @@ suite("Salesforce's Apex navigation (measurement)", () => {
 			process.env.TZ_SUITE === "salesforce-coverage-symbols"
 				? "enabled"
 				: declared?.default;
-		assert.strictEqual(value, expected);
 		assert.ok(extension?.isActive, "Salesforce's Apex extension is not active");
+		// Without these, a renamed setting or export would be recorded as
+		// "disabled" or "no client" and the run would pass for the wrong reason.
+		assert.notStrictEqual(
+			inspected?.defaultValue,
+			undefined,
+			`Salesforce's Apex extension declares no ${DOCUMENT_SYMBOLS} setting`,
+		);
+		assert.ok(
+			salesforceClient() !== undefined,
+			"Salesforce's language client is not reachable through its exports",
+		);
+		assert.strictEqual(value, expected);
 	});
 
 	test("records document symbols", async function () {
@@ -450,13 +435,16 @@ suite("Salesforce's Apex navigation (measurement)", () => {
 			);
 			const first = prepared.value?.[0];
 			const supertypes = first
-				? await run<vscode.TypeHierarchyItem[]>(
+				? await attempt<vscode.TypeHierarchyItem[]>(
 						"vscode.provideSupertypes",
 						first,
 					)
 				: undefined;
 			const subtypes = first
-				? await run<vscode.TypeHierarchyItem[]>("vscode.provideSubtypes", first)
+				? await attempt<vscode.TypeHierarchyItem[]>(
+						"vscode.provideSubtypes",
+						first,
+					)
 				: undefined;
 			report("nav", {
 				feature: "typeHierarchy",
@@ -497,13 +485,13 @@ suite("Salesforce's Apex navigation (measurement)", () => {
 			);
 			const first = prepared.value?.[0];
 			const incoming = first
-				? await run<vscode.CallHierarchyIncomingCall[]>(
+				? await attempt<vscode.CallHierarchyIncomingCall[]>(
 						"vscode.provideIncomingCalls",
 						first,
 					)
 				: undefined;
 			const outgoing = first
-				? await run<vscode.CallHierarchyOutgoingCall[]>(
+				? await attempt<vscode.CallHierarchyOutgoingCall[]>(
 						"vscode.provideOutgoingCalls",
 						first,
 					)
