@@ -30,6 +30,7 @@ const manifest = (
 	name: string,
 	dependencies: string[] = [],
 	namespace?: string,
+	transitive = false,
 ) =>
 	JSON.stringify({
 		...(namespace ? { namespace } : {}),
@@ -41,6 +42,7 @@ const manifest = (
 				dependencies: dependencies.map((dependency) => ({
 					package: dependency,
 				})),
+				...(transitive ? { calculateTransitiveDependencies: true } : {}),
 			},
 		],
 	});
@@ -58,17 +60,32 @@ const FILES: Record<string, string> = {
 	"alpha/src/classes/Base.cls":
 		"public virtual class Base {\n\tpublic void act() {}\n\tpublic void act(String s) {}\n}\n",
 	"alpha/src/classes/AlphaCaller.cls": CALLER("AlphaCaller"),
+	"alpha/src/classes/Chain.cls":
+		"public class Chain {\n\tpublic static Thing inst;\n}\n",
 	"beta/sfdx-project.json": manifest("beta", [], "beta"),
 	"beta/src/classes/Util.cls":
 		"global class Util {\n\tglobal static void go(Integer n) {}\n}\n",
 	"gamma/sfdx-project.json": manifest("gamma"),
 	"gamma/src/classes/GammaCaller.cls": CALLER("GammaCaller"),
+	"gamma/src/classes/GammaNames.cls":
+		"public class GammaNames {\n\tvoid run(Integer count) {\n\t\tString local = '';\n\t\t\n\t\tChain.inst.here();\n\t}\n}\n",
+	"gamma/src/classes/Thing.cls":
+		"public class Thing {\n\tpublic void here() {}\n}\n",
 	"gamma/src/classes/Local.cls":
 		"public class Local extends Base {\n\tpublic void act(Integer i) {}\n\tpublic void own() {}\n\tvoid run() {\n\t\tthis.act(1);\n\t\tthis.own();\n\t}\n}\n",
 	"user/sfdx-project.json": manifest("user", ["alpha"]),
 	"user/src/classes/UserCaller.cls": CALLER("UserCaller"),
 	"nsuser/sfdx-project.json": manifest("nsuser", ["beta"], "nsu"),
 	"nsuser/src/classes/NsCaller.cls": CALLER("NsCaller", "beta.Util.go"),
+	// `ttop` reaches `alpha` through `tmid`, as Salesforce works it out;
+	// `tlist` lists `tmid` without asking for that.
+	"tmid/sfdx-project.json": manifest("tmid", ["alpha"]),
+	"ttop/sfdx-project.json": manifest("ttop", ["tmid"], undefined, true),
+	"ttop/src/classes/TopCaller.cls": CALLER("TopCaller"),
+	"tlist/sfdx-project.json": manifest("tlist", ["tmid"]),
+	"tlist/src/classes/ListCaller.cls": CALLER("ListCaller"),
+	// Apex outside every project.
+	"loose/classes/Loose.cls": CALLER("Loose"),
 	// Two packages of one project; `app` does not declare `lib`. The project
 	// is the boundary, as for definitions.
 	"mono/sfdx-project.json": JSON.stringify({
@@ -202,6 +219,48 @@ describe("completion, signature help and hover across projects", () => {
 		const user = "user/src/classes/UserCaller.cls";
 		expect(await labels(user, "Util.")).toEqual(["Nested", "go"]);
 		expect(await signatures(user, "Util.go(")).toEqual(["void go(Integer n)"]);
+	});
+
+	it("answers along a dependency Salesforce works out transitively", async () => {
+		const top = "ttop/src/classes/TopCaller.cls";
+		expect(await labels(top, "Util.")).toEqual(["Nested", "go"]);
+		expect(await signatures(top, "Util.go(")).toEqual(["void go(Integer n)"]);
+		const list = "tlist/src/classes/ListCaller.cls";
+		expect(await labels(list, "Util.")).toEqual([]);
+		expect(await signatures(list, "Util.go(")).toEqual([]);
+	});
+
+	it("gives a file outside every project nothing from a project", async () => {
+		// As definitions: no project of its own, so no dependency either.
+		const loose = "loose/classes/Loose.cls";
+		expect(await labels(loose, "Util.")).toEqual([]);
+		expect(await signatures(loose, "Util.go(")).toEqual([]);
+		expect(await labels(loose, "Util.", { crossProjectApex: true })).toEqual([
+			"Nested",
+			"go",
+		]);
+	});
+
+	it("keeps locals and the project's own types where a statement starts", async () => {
+		const names = await labels(
+			"gamma/src/classes/GammaNames.cls",
+			"String local = '';\n\t\t",
+		);
+		expect(names).toEqual(
+			expect.arrayContaining(["count", "local", "run", "GammaNames", "Thing"]),
+		);
+		for (const undeclared of ["Util", "AlphaCaller", "Base", "Chain"]) {
+			expect(names).not.toContain(undeclared);
+		}
+	});
+
+	// #292: only the declarations of the items are checked, not the types
+	// the receiver went through, so a chain through `alpha`'s `Chain` still
+	// lists `gamma`'s own `Thing`.
+	it.fails("gives nothing after a chain through an undeclared type (#292)", async () => {
+		expect(
+			await labels("gamma/src/classes/GammaNames.cls", "Chain.inst."),
+		).toEqual([]);
 	});
 
 	it("answers a namespaced type along a declared dependency", async () => {

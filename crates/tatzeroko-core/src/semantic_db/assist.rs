@@ -13,7 +13,7 @@ use super::questions::{Declared, QuestionText, declared_member, is_static, with_
 use super::resolver::{Fit, Reference, Resolver, element_type};
 use super::schema::{Schema, SchemaObject, SchemaView};
 use super::source::{IDENT, NUMBER, STRING, Source};
-use super::{MemberItem, MemberKind, TypeKind, WorkspaceIndex};
+use super::{MemberItem, MemberKind, TypeId, TypeKind, Visibility, WorkspaceIndex};
 use crate::positions::{
     CallSyntax, CompletionSyntax, PositionSyntax, Range, clause, position_syntax_utf16,
 };
@@ -75,9 +75,15 @@ pub struct CompletionItem {
     /// A field's or variable's type, a method's signature, a type's kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// The files that declare what a workspace type or member item names, one
-    /// per overload's type, so that a host can keep answers within the
-    /// projects it allows. Empty for variables, SObjects and their fields.
+    /// The files of the types that declare what a type or member item names,
+    /// one per overload's type, where the asking file's package directory
+    /// neither owns nor declares that type: the host decides whether to show
+    /// it. Empty when it owns or declares every one; the host shows those.
+    ///
+    /// Always empty for items that name no workspace Apex declaration:
+    /// variables and parameters, which are the asking file's own text, and
+    /// SObjects, their fields and relationships, which metadata visibility
+    /// already decided (`named_items`, `field_items`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
 }
@@ -420,7 +426,7 @@ impl Completer<'_, '_> {
                     .filter(|&&id| declarations.enclosing(id) == Some(target))
                     .map(|&id| {
                         let item = declarations.item(id);
-                        type_item(item.name.clone(), item.kind, declarations.file(id))
+                        type_item(item.name.clone(), item.kind, self.file_to_decide(id))
                     }),
             );
         }
@@ -480,8 +486,24 @@ impl Completer<'_, '_> {
             .types_named_from(self.file())
             .into_iter()
             .filter(|(label, _)| seen.insert(label.to_ascii_lowercase()))
-            .map(|(label, id)| type_item(label, declarations.item(id).kind, declarations.file(id)))
+            .map(|(label, id)| {
+                type_item(label, declarations.item(id).kind, self.file_to_decide(id))
+            })
             .collect()
+    }
+
+    /// The file of a type the asking file's package directory neither owns
+    /// nor declares, so the host decides whether to show it; `None` for one it
+    /// does. The host's boundary is the project, which includes every type
+    /// that is `Own` or `Declared` here, so leaving those out changes nothing
+    /// it would decide.
+    fn file_to_decide(&self, id: TypeId) -> Option<&str> {
+        let declarations = self.resolver.declarations;
+        let from = declarations.index.owner_of(self.file());
+        match declarations.visibility(from, id) {
+            Some(Visibility::Own | Visibility::Declared) => None,
+            Some(Visibility::Undeclared) | None => Some(declarations.file(id)),
+        }
     }
 
     /// One item per name: overloads share it, and the detail counts them.
@@ -489,18 +511,25 @@ impl Completer<'_, '_> {
         let declarations = self.resolver.declarations;
         let mut firsts: Vec<(&MemberItem, usize, Vec<String>)> = Vec::new();
         let mut by_name: HashMap<&str, usize> = HashMap::new();
+        let mut to_decide: HashMap<TypeId, Option<&str>> = HashMap::new();
         for &member in members {
             let item = declarations.member(member);
-            let file = declarations.file(member.owner);
-            if let Some(&first) = by_name.get(item.key.name.as_str()) {
+            let file = *to_decide
+                .entry(member.owner)
+                .or_insert_with(|| self.file_to_decide(member.owner));
+            let files = if let Some(&first) = by_name.get(item.key.name.as_str()) {
                 let (_, others, files) = &mut firsts[first];
                 *others += 1;
-                if !files.iter().any(|known| known == file) {
-                    files.push(file.to_owned());
-                }
+                files
             } else {
                 by_name.insert(&item.key.name, firsts.len());
-                firsts.push((item, 0, vec![file.to_owned()]));
+                firsts.push((item, 0, Vec::new()));
+                &mut firsts.last_mut().expect("just pushed").2
+            };
+            if let Some(file) = file
+                && !files.iter().any(|known| known == file)
+            {
+                files.push(file.to_owned());
             }
         }
         firsts
@@ -553,7 +582,7 @@ fn named_items(names: Vec<String>, kind: CompletionKind) -> Vec<CompletionItem> 
         .collect()
 }
 
-fn type_item(label: String, kind: TypeKind, file: &str) -> CompletionItem {
+fn type_item(label: String, kind: TypeKind, file_to_decide: Option<&str>) -> CompletionItem {
     let detail = match kind {
         TypeKind::Class => "class",
         TypeKind::Interface => "interface",
@@ -564,7 +593,7 @@ fn type_item(label: String, kind: TypeKind, file: &str) -> CompletionItem {
         label,
         kind: CompletionKind::Type,
         detail: Some(detail.to_owned()),
-        files: vec![file.to_owned()],
+        files: file_to_decide.into_iter().map(str::to_owned).collect(),
     }
 }
 

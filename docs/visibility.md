@@ -82,13 +82,24 @@ Notes:
   signature help to `own` and `declared` unless
   `tatzeroko.experimental.crossProjectApex` is on (`canSeeApexDeclaration` in
   `language-server/src/routing.ts`). The project is the boundary there: a
-  sibling package directory of the same project counts as its own. The engine
-  still answers `undeclared` candidates, and gives each completion item and
-  signature the files that declare it, so the server can decide. A completion
-  item whose overloads include one the file may not see is left out, and so
-  is signature help for such a call, as the rest would count and select the
-  overloads wrongly. Hovers in Apex describe labels and SOQL names only, so
-  they show no Apex declaration.
+  sibling package directory of the same project counts as its own, and a file
+  outside every project sees no project's classes.
+  - The engine still answers `undeclared` candidates, so the server decides.
+    Each signature names the file that declares it.
+  - A completion item names the files of its types only where the engine
+    ranks a type neither `own` nor `declared`. The server allows every `own`
+    and `declared` type anyway, so it shows an item without files.
+  - Items that name no Apex declaration carry no files: variables and
+    parameters, SObjects, their fields and relationships.
+  - A completion item whose overloads include one the file may not see is
+    left out, and so is signature help for such a call, as the rest would
+    count and select the overloads wrongly.
+  - Only the declarations of the answer are checked, not the types an
+    expression went through: `Chain.inst.` through an undeclared `Chain`
+    still lists the members of `inst`'s own type (#292).
+  - Hovers in Apex describe labels, SOQL names, and SObjects, their fields
+    and relationships, with fields from an org snapshot. They show no Apex
+    declaration.
 - Across namespaces, metadata needs no declared dependency. A namespace written
   in the reference says which package is meant, and an org with the package
   installed has it.

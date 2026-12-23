@@ -37,7 +37,7 @@
 					}
 				]
 			},
-			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions, references, completion items and signature help across projects without a declared dependency (canSeeApexDeclaration in routing.ts, which shouldReturnNavigationResult and shouldReturnReference use) unless crossProjectApex is on, so none of them leak in the editor (issue #289). Any other consumer that skips routing, such as a future CLI, would leak.",
+			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions, references, completion items and signature help across projects without a declared dependency (canSeeApexDeclaration in routing.ts, which shouldReturnNavigationResult and shouldReturnReference use) unless crossProjectApex is on, so a name such as Util. does not leak in the editor (issue #289). Only the declarations of an answer are checked, so an expression that goes through an undeclared type, such as Chain.inst., still does (issue #292). Any other consumer that skips routing, such as a future CLI, would leak.",
 			"observed": {
 				"items": [
 					{
@@ -60,7 +60,7 @@
 				],
 				"complete": true
 			},
-			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions, references, completion items and signature help across projects without a declared dependency (canSeeApexDeclaration in routing.ts, which shouldReturnNavigationResult and shouldReturnReference use) unless crossProjectApex is on, so none of them leak in the editor (issue #289). Any other consumer that skips routing, such as a future CLI, would leak.",
+			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions, references, completion items and signature help across projects without a declared dependency (canSeeApexDeclaration in routing.ts, which shouldReturnNavigationResult and shouldReturnReference use) unless crossProjectApex is on, so a name such as Util. does not leak in the editor (issue #289). Only the declarations of an answer are checked, so an expression that goes through an undeclared type, such as Chain.inst., still does (issue #292). Any other consumer that skips routing, such as a future CLI, would leak.",
 			"observed": {
 				"items": [
 					{
