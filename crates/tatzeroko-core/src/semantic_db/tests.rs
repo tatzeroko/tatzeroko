@@ -736,6 +736,39 @@ fn completion_offers_members_and_query_fields() {
 }
 
 #[test]
+fn completion_items_name_the_files_that_declare_them() {
+    let provider = "/provider/core/Base.cls";
+    let (source, offset) = take(
+        "class C extends Base { public void act(Integer i) {} void run() { this.^ } }",
+        '^',
+    );
+    let index = index(&[
+        (
+            provider,
+            "public virtual class Base { public void act() {} }",
+        ),
+        (CLIENT, &source),
+    ]);
+    let found = index
+        .completion_at(&Accounts, CLIENT, &source, offset)
+        .expect("a completion");
+    let files = |label: &str| {
+        let item = found.items.iter().find(|item| item.label == label);
+        item.expect("an item").files.clone()
+    };
+
+    // Overloads share one item, which names every type's file.
+    assert_eq!(files("act"), [CLIENT, provider]);
+    assert_eq!(files("run"), [CLIENT]);
+
+    let (source, offset) = take("class C { void run(Contact c) { c.^ } }", '^');
+    let found = index
+        .completion_at(&Accounts, CLIENT, &source, offset)
+        .expect("a completion");
+    assert!(found.items.iter().all(|item| item.files.is_empty()));
+}
+
+#[test]
 fn a_question_crosses_as_json() {
     let source = "class C { void run() { run(); } }";
     let index = index(&[(CLIENT, source)]);

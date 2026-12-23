@@ -75,6 +75,11 @@ pub struct CompletionItem {
     /// A field's or variable's type, a method's signature, a type's kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The files that declare what a workspace type or member item names, one
+    /// per overload's type, so that a host can keep answers within the
+    /// projects it allows. Empty for variables, SObjects and their fields.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 /// Completion at a position.
@@ -415,7 +420,7 @@ impl Completer<'_, '_> {
                     .filter(|&&id| declarations.enclosing(id) == Some(target))
                     .map(|&id| {
                         let item = declarations.item(id);
-                        type_item(item.name.clone(), item.kind)
+                        type_item(item.name.clone(), item.kind, declarations.file(id))
                     }),
             );
         }
@@ -435,6 +440,7 @@ impl Completer<'_, '_> {
                 label: variable.name,
                 kind: CompletionKind::Variable,
                 detail: Some(variable.written),
+                files: Vec::new(),
             })
             .collect();
         let mut seen: HashSet<String> = items
@@ -474,27 +480,32 @@ impl Completer<'_, '_> {
             .types_named_from(self.file())
             .into_iter()
             .filter(|(label, _)| seen.insert(label.to_ascii_lowercase()))
-            .map(|(label, id)| type_item(label, declarations.item(id).kind))
+            .map(|(label, id)| type_item(label, declarations.item(id).kind, declarations.file(id)))
             .collect()
     }
 
     /// One item per name: overloads share it, and the detail counts them.
     fn member_items(&self, members: &[MemberRef]) -> Vec<CompletionItem> {
         let declarations = self.resolver.declarations;
-        let mut firsts: Vec<(&MemberItem, usize)> = Vec::new();
+        let mut firsts: Vec<(&MemberItem, usize, Vec<String>)> = Vec::new();
         let mut by_name: HashMap<&str, usize> = HashMap::new();
         for &member in members {
             let item = declarations.member(member);
+            let file = declarations.file(member.owner);
             if let Some(&first) = by_name.get(item.key.name.as_str()) {
-                firsts[first].1 += 1;
+                let (_, others, files) = &mut firsts[first];
+                *others += 1;
+                if !files.iter().any(|known| known == file) {
+                    files.push(file.to_owned());
+                }
             } else {
                 by_name.insert(&item.key.name, firsts.len());
-                firsts.push((item, 0));
+                firsts.push((item, 0, vec![file.to_owned()]));
             }
         }
         firsts
             .into_iter()
-            .map(|(item, others)| {
+            .map(|(item, others, files)| {
                 let more = match others {
                     0 => String::new(),
                     1 => " (+1 overload)".to_owned(),
@@ -508,6 +519,7 @@ impl Completer<'_, '_> {
                         _ => CompletionKind::Field,
                     },
                     detail: Some(describe(item).0 + &more),
+                    files,
                 }
             })
             .collect()
@@ -536,11 +548,12 @@ fn named_items(names: Vec<String>, kind: CompletionKind) -> Vec<CompletionItem> 
             label,
             kind,
             detail: None,
+            files: Vec::new(),
         })
         .collect()
 }
 
-fn type_item(label: String, kind: TypeKind) -> CompletionItem {
+fn type_item(label: String, kind: TypeKind, file: &str) -> CompletionItem {
     let detail = match kind {
         TypeKind::Class => "class",
         TypeKind::Interface => "interface",
@@ -551,6 +564,7 @@ fn type_item(label: String, kind: TypeKind) -> CompletionItem {
         label,
         kind: CompletionKind::Type,
         detail: Some(detail.to_owned()),
+        files: vec![file.to_owned()],
     }
 }
 
@@ -573,6 +587,7 @@ fn field_items(object: &SchemaObject) -> Vec<CompletionItem> {
             label: field.name.clone(),
             kind: CompletionKind::Field,
             detail,
+            files: Vec::new(),
         });
         // An org snapshot lists the relationship itself.
         if let Some(target) = &field.reference_to
@@ -584,6 +599,7 @@ fn field_items(object: &SchemaObject) -> Vec<CompletionItem> {
                     label: relationship,
                     kind: CompletionKind::Relationship,
                     detail: Some(target.clone()),
+                    files: Vec::new(),
                 });
             }
         }

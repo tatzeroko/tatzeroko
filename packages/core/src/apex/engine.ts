@@ -152,6 +152,11 @@ export type ApexCompletionItem = {
 		| "enumValue";
 	/** A field's or variable's type, a method's signature, a type's kind. */
 	readonly detail?: string;
+	/**
+	 * The files that declare what a workspace type or member item names, one
+	 * per overload's type. Absent for variables, SObjects and their fields.
+	 */
+	readonly files?: ReadonlyArray<string>;
 };
 
 export type ApexCompletion = {

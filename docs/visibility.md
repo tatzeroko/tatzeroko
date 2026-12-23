@@ -78,9 +78,17 @@ Notes:
   exposes nothing. The reader checks that outer root and the flag; it does not
   validate the full XML schema. Same-namespace use, the project's own
   components included, does not read the flag.
-- The language server keeps Apex navigation and references to `own` and
-  `declared` unless `tatzeroko.experimental.crossProjectApex` is on
-  (`language-server/src/routing.ts`).
+- The language server keeps Apex navigation, references, completion and
+  signature help to `own` and `declared` unless
+  `tatzeroko.experimental.crossProjectApex` is on (`canSeeApexDeclaration` in
+  `language-server/src/routing.ts`). The project is the boundary there: a
+  sibling package directory of the same project counts as its own. The engine
+  still answers `undeclared` candidates, and gives each completion item and
+  signature the files that declare it, so the server can decide. A completion
+  item whose overloads include one the file may not see is left out, and so
+  is signature help for such a call, as the rest would count and select the
+  overloads wrongly. Hovers in Apex describe labels and SOQL names only, so
+  they show no Apex declaration.
 - Across namespaces, metadata needs no declared dependency. A namespace written
   in the reference says which package is meant, and an org with the package
   installed has it.
