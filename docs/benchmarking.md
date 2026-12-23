@@ -98,6 +98,27 @@ denser found five records that differ, each looked at (the last is answered alik
 `node scripts/core-baseline.mjs time <checkout> <runs> [corpora]` reports the median of each phase: loading, names,
 typings and sampled references. The TypeScript 7 overlay is not covered yet (#67).
 
+### Engine primitives for navigation
+
+```sh
+node scripts/navigation-measure.mjs measure <checkout> <out.json> --build both
+node scripts/navigation-measure.mjs measure <checkout> <out.json> --synthetic small,medium,large --build both
+node scripts/navigation-measure.mjs measure <checkout> <out.json> --root <folder> --label "private project" --private
+node scripts/navigation-measure.mjs summary <out.json>...
+```
+
+It measures the engine questions that document symbols, workspace symbols, implementation, type hierarchy and call
+hierarchy would build on, none of which exists yet: facts extraction (on whole, truncated and half-typed files),
+typing through the document store and `updateFileFromDocument` as the server indexes an open document, `updateFile`,
+declaration counts, `typesNamed` on every supertype, `relations` and the references search on sampled methods and on
+the methods with the most uses among the most mentioned names, and memory after indexing. Each result names the
+primitive it measures, and a feature with no primitive says "no capability today". The references times are the
+search alone, with texts served from memory: without file I/O, routing or conversion to locations, they are a lower
+bound of a request. Each corpus runs in its own process. `--synthetic` generates workspaces with
+`scripts/synthetic-workspace.mjs` (several projects, a namespace, a nested project root, deep chains, wide interface
+families, heavy fan-in, unfinished files) into a temporary folder and removes them afterwards. `--private` writes only
+aggregate numbers under the label. The script's header lists every measure.
+
 ### The language server
 
 ```sh
