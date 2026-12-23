@@ -43,6 +43,8 @@ const CLASSES_PER_INTERFACE = 150;
 /** One trigger per this many classes. */
 const CLASSES_PER_TRIGGER = 200;
 const IMPLEMENTER_SHARE = 0.4;
+/** Of service's implementers, those that implement a core interface instead. */
+const NAMESPACED_IMPLEMENTER_SHARE = 0.3;
 const TEST_SHARE = 0.15;
 const UNFINISHED_SHARE = 0.03;
 const INNER_CLASS_SHARE = 0.1;
@@ -140,6 +142,9 @@ export function generateWorkspace(folder, size, seed = 1) {
 
 	let triggers = 0;
 	let classes = 0;
+	// Core's interfaces, which service implements through the namespace;
+	// core comes first in UNITS.
+	let coreInterfaces = [];
 	for (const unit of UNITS) {
 		const base = `${unit.project}/${unit.path}/main/default`;
 		const classFile = (name, text) => {
@@ -164,6 +169,9 @@ export function generateWorkspace(folder, size, seed = 1) {
 			{ length: Math.max(1, Math.round(budget / CLASSES_PER_INTERFACE)) },
 			(_, index) => `${unit.prefix}Handler${index + 1}`,
 		);
+		if (isCore) {
+			coreInterfaces = interfaces;
+		}
 		for (const name of interfaces) {
 			classFile(name, interfaceClass(name, access));
 		}
@@ -195,8 +203,10 @@ export function generateWorkspace(folder, size, seed = 1) {
 					: undefined;
 			// Service implements some of core's global interfaces by namespace.
 			const implemented =
-				family && unit.project === "service" && next() < 0.3
-					? `synco.CoreHandler${1 + Math.floor(next() ** 2 * 3)}`
+				family &&
+				unit.project === "service" &&
+				next() < NAMESPACED_IMPLEMENTER_SHARE
+					? `synco.${coreInterfaces[Math.floor(next() ** 2 * coreInterfaces.length)]}`
 					: family;
 			const callees = Array.from({ length: 1 + Math.floor(next() * 3) }, () =>
 				serviceName(1 + Math.floor(next() * serviceCount)),

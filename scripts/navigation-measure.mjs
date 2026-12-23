@@ -30,21 +30,30 @@
 //
 // Per corpus and build it records, against the feature each would serve:
 //   - document symbols: `extractFacts` per Apex file (time, time per KiB,
-//     types, members, nesting), members without a range, truncated copies
-//     and a method typed character by character into the largest file
-//     (members flagged `incomplete`), and `updateFile` after an edit;
+//     types, members, nesting), truncated copies, and a method typed
+//     character by character into the largest file (members flagged
+//     `incomplete`): each keystroke applied to the document store and
+//     indexed with `updateFileFromDocument`, as the server does while
+//     typing, and for comparison the full text given to `updateFile`;
+//     `updateFile` after an edit;
 //   - workspace symbols: declarations per project and package directory,
 //     duplicate type names, namespaces, nested project roots, engine
 //     `memory()` and RSS after indexing;
 //   - type hierarchy: supertype edges from facts, each resolved with
-//     `typesNamed`, depth and subtype fan-out over the resolved ones;
+//     `typesNamed`, depth and subtype fan-out over every resolved edge;
 //   - implementations: `relations` on a sample of overridable methods;
-//   - incoming calls: the references search on a sample of methods and on
-//     the most mentioned ones, which is also the granularity of cancellation
-//     today (the token is checked only after the whole search);
+//   - incoming calls: the references search on a sample of methods, and on
+//     the declaration with the most uses among those of each most mentioned
+//     name; it is also the granularity of cancellation today (the token is
+//     checked only after the whole search). File texts are served from
+//     memory, and the server's routing and conversion to locations are not
+//     included: the times are a lower bound of a request;
 //   - outgoing calls and the type hierarchy questions: no capability today.
-// Times are milliseconds through the host (binding and decoding included).
-// Each question is asked twice; `first` and `warm` are the two askings.
+// Times are milliseconds through the host (binding and decoding included),
+// each section after a garbage collection. Each question is asked twice:
+// `first` is the first ask in this process, after indexing and other
+// questions (not cold), and `warm` the second. Below `MIN_SAMPLES_FOR_P95`
+// samples a distribution gives p50 and max only.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -73,8 +82,15 @@ const EDITED_FILES = 30;
 const SUPERTYPE_QUERIES = 4000;
 const RELATION_QUERIES = 120;
 const REFERENCE_QUERIES = 120;
-/** The methods whose names the most files mention, asked besides the sample. */
+/** Names the most files mention whose heaviest method is asked besides the sample. */
 const HEAVY_REFERENCE_QUERIES = 5;
+/**
+ * Declarations of each such name probed for the most uses: those whose type
+ * name the most files mention, a cheap lookup, ties in path order.
+ */
+const HEAVY_DECLARATIONS_PER_NAME = 8;
+/** Fewer samples than this give no p95. */
+const MIN_SAMPLES_FOR_P95 = 20;
 /** Typed into the largest Apex file, one character at a time. */
 const TYPED_METHOD =
 	"\n\tpublic static List<String> measuredTyping(Integer first, Map<Id, Account> second) {\n\t\treturn null;\n\t}\n";
@@ -293,6 +309,8 @@ function runDescription(checkout) {
 			RELATION_QUERIES,
 			REFERENCE_QUERIES,
 			HEAVY_REFERENCE_QUERIES,
+			HEAVY_DECLARATIONS_PER_NAME,
+			MIN_SAMPLES_FOR_P95,
 		},
 	};
 }
@@ -350,7 +368,10 @@ async function measureCorpus(checkout, root, isPrivate) {
 	const readMs = performance.now() - started;
 	const workspace = opened.createWorkspace();
 	workspace.setModel(scan.model);
+	settle();
+	const cpuBefore = process.cpuUsage();
 	const [indexMs] = timed(() => workspace.updateAll([...texts]));
+	const indexCpu = process.cpuUsage(cpuBefore);
 	const apex = workspace.apex;
 	const memoryAfterIndex = await memorySample(apex);
 
@@ -385,14 +406,16 @@ async function measureCorpus(checkout, root, isPrivate) {
 		declarations,
 		isPrivate,
 	);
-	const typeHierarchy = measureSupertypes(apex, declarations);
-	const implementations = measureRelations(apex, declarations);
+	// References first, so that their first asks come before the other
+	// questions about the same declarations.
 	const incomingCalls = await measureReferences(
 		workspace,
 		apex,
 		declarations,
 		texts,
 	);
+	const typeHierarchy = measureSupertypes(apex, declarations);
+	const implementations = await measureRelations(apex, declarations);
 	workspaceSymbols.memory = {
 		afterIndex: memoryAfterIndex,
 		afterQuestions: await memorySample(apex),
@@ -410,6 +433,10 @@ async function measureCorpus(checkout, root, isPrivate) {
 			scanMs: round(scanMs),
 			readMs: round(readMs),
 			indexMs: round(indexMs),
+			// Native indexes on ENGINE_THREADS threads: CPU time beside wall time.
+			indexCpuMs: round((indexCpu.user + indexCpu.system) / 1000),
+			readMsNote:
+				"the first build run on a corpus reads cold files; index and questions read from memory",
 		},
 		documentSymbols,
 		workspaceSymbols,
@@ -420,6 +447,8 @@ async function measureCorpus(checkout, root, isPrivate) {
 			label: "existing behaviour",
 			granularity:
 				"the whole search: the references handler checks its token only after the search returns, and engine calls are synchronous",
+			uncancellableMsLabel:
+				"lower bound: the search alone, texts from memory, without file I/O, routing or conversion to locations",
 			uncancellableMs: incomingCalls.firstMs,
 			uncancellableHeavyMs: incomingCalls.heavy.firstMs,
 		},
@@ -436,7 +465,7 @@ async function measureCorpus(checkout, root, isPrivate) {
 
 /** Engine `memory()` and the process's meters, after collections. */
 async function memorySample(apex) {
-	for (let round = 0; round < 3; round++) {
+	for (let pass = 0; pass < 3; pass++) {
 		await new Promise((resolve) => setImmediate(resolve));
 		globalThis.gc?.();
 	}
@@ -467,10 +496,10 @@ function measureFacts(backend, apexFiles, texts, facts) {
 	const memberCounts = [];
 	const depths = [];
 	let members = 0;
-	let membersWithoutRange = 0;
-	let typesWithEnd = 0;
+	let membersWithEnd = 0;
 	let types = 0;
 	let incomplete = 0;
+	settle();
 	for (const file of apexFiles) {
 		const text = texts.get(file);
 		const started = performance.now();
@@ -484,11 +513,8 @@ function measureFacts(backend, apexFiles, texts, facts) {
 		memberCounts.push(fileMembers.length);
 		depths.push(nestingDepth(fileFacts.types));
 		types += fileFacts.types.length;
-		typesWithEnd += fileFacts.types.filter((type) => "end" in type).length;
 		members += fileMembers.length;
-		membersWithoutRange += fileMembers.filter(
-			(member) => !("end" in member) && !("range" in member),
-		).length;
+		membersWithEnd += fileMembers.filter((member) => "end" in member).length;
 		incomplete += fileMembers.filter((member) => member.incomplete).length;
 	}
 
@@ -501,9 +527,12 @@ function measureFacts(backend, apexFiles, texts, facts) {
 		membersPerFile: stats(memberCounts),
 		nestingDepth: stats(depths),
 		types,
-		typesWithEnd,
 		members,
-		membersWithoutRange,
+		// A fact of the schema (facts.rs, Member and Type), checked here.
+		declarationRanges:
+			membersWithEnd === 0
+				? "facts give a member only its name's offset, no range; a type has its name's offset and its end"
+				: "some members carry an end: the facts schema changed",
 		incompleteMembers: incomplete,
 		truncated: measureTruncated(backend, apexFiles, texts),
 	};
@@ -527,6 +556,7 @@ function measureTruncated(backend, apexFiles, texts) {
 	let copies = 0;
 	let incomplete = 0;
 	let copiesWithIncomplete = 0;
+	settle();
 	for (const file of spread(apexFiles, TRUNCATED_FILES)) {
 		const text = texts.get(file);
 		const cuts =
@@ -557,7 +587,14 @@ function measureTruncated(backend, apexFiles, texts) {
 
 /**
  * A method declaration typed one character at a time before the closing
- * brace of the largest file's first type: facts and `updateFile` per step.
+ * brace of the largest file's first type.
+ *
+ * Each keystroke goes the way the server indexes an open Apex document: one
+ * change applied to the document store, which re-parses a block when it
+ * can, then `updateFileFromDocument`. For comparison, the same text is
+ * given whole to `updateFile`. The store keeps each document's facts but
+ * gives none to the host, so the facts after each keystroke are measured
+ * with `extractFacts` on the full text.
  */
 function measureTyping(backend, apex, apexFiles, texts, facts) {
 	const largest = [...apexFiles]
@@ -572,25 +609,66 @@ function measureTyping(backend, apex, apexFiles, texts, facts) {
 
 	const text = texts.get(largest);
 	const insertAt = facts.get(largest).types[0].end - 1;
+	const typedAt = (length) =>
+		`${text.slice(0, insertAt)}${TYPED_METHOD.slice(0, length)}${text.slice(insertAt)}`;
+	const time = (action, into) => {
+		const started = performance.now();
+		const value = action();
+		into.push(performance.now() - started);
+		return value;
+	};
+
+	// The server's path: the store, then the engine from the stored document.
+	const documents = backend.createDocuments();
+	const changeTimes = [];
+	const fromDocumentTimes = [];
+	const keystrokeTimes = [];
+	const reparses = { block: 0, full: 0 };
+	let declarationChanges = 0;
+	settle();
+	documents.open(largest, 1, text);
+	for (let length = 1; length <= TYPED_METHOD.length; length++) {
+		const offset = insertAt + length - 1;
+		const started = performance.now();
+		const change = time(
+			() =>
+				documents.change(largest, length + 1, [
+					{ range: [offset, offset], text: TYPED_METHOD[length - 1] },
+				]),
+			changeTimes,
+		);
+		time(
+			() =>
+				apex.updateFileFromDocument(largest, documents, {
+					file: largest,
+					text: typedAt(length),
+				}),
+			fromDocumentTimes,
+		);
+		keystrokeTimes.push(performance.now() - started);
+		reparses.block += change.blockReparses;
+		reparses.full += change.fullReparses;
+		declarationChanges += change.declarations ? 1 : 0;
+	}
+	documents.dispose();
+	apex.updateFile(largest, text);
+
+	// For comparison: facts and full-text indexing of the same texts.
 	const extractTimes = [];
 	const updateTimes = [];
 	const updateKinds = {};
 	let stepsWithIncomplete = 0;
 	let mostIncomplete = 0;
+	settle();
 	for (let length = 1; length <= TYPED_METHOD.length; length++) {
-		const typed = `${text.slice(0, insertAt)}${TYPED_METHOD.slice(0, length)}${text.slice(insertAt)}`;
-		let started = performance.now();
-		const typedFacts = backend.extractFacts(typed);
-		extractTimes.push(performance.now() - started);
+		const typed = typedAt(length);
+		const typedFacts = time(() => backend.extractFacts(typed), extractTimes);
 		const incomplete = typedFacts.types
 			.flatMap((type) => type.members)
 			.filter((member) => member.incomplete).length;
 		stepsWithIncomplete += incomplete > 0 ? 1 : 0;
 		mostIncomplete = Math.max(mostIncomplete, incomplete);
-
-		started = performance.now();
-		const report = apex.updateFile(largest, typed);
-		updateTimes.push(performance.now() - started);
+		const report = time(() => apex.updateFile(largest, typed), updateTimes);
 		updateKinds[report.kind] = (updateKinds[report.kind] ?? 0) + 1;
 	}
 	apex.updateFile(largest, text);
@@ -598,9 +676,23 @@ function measureTyping(backend, apex, apexFiles, texts, facts) {
 		file: largest,
 		fileKiB: round(Buffer.byteLength(text) / 1024, 1),
 		steps: TYPED_METHOD.length,
-		extractMs: stats(extractTimes),
-		updateFileMs: stats(updateTimes),
-		updateKinds,
+		serverPath: {
+			label:
+				"existing primitive: document store change, then updateFileFromDocument, as the server indexes an open Apex document",
+			keystrokeMs: stats(keystrokeTimes),
+			storeChangeMs: stats(changeTimes),
+			updateFileFromDocumentMs: stats(fromDocumentTimes),
+			blockReparses: reparses.block,
+			fullReparses: reparses.full,
+			stepsChangingDeclarations: declarationChanges,
+		},
+		fullText: {
+			label:
+				"existing primitive: extractFacts and updateFile on the full text after each keystroke (the store gives the host no facts; not the server's typing path)",
+			extractMs: stats(extractTimes),
+			updateFileMs: stats(updateTimes),
+			updateKinds,
+		},
 		stepsWithIncomplete,
 		mostIncompleteMembers: mostIncomplete,
 	};
@@ -616,6 +708,7 @@ function measureEdits(apex, apexFiles, texts) {
 		apex.updateFile(file, text);
 		into.push(performance.now() - started);
 	};
+	settle();
 	for (const file of spread(apexFiles, EDITED_FILES)) {
 		const text = texts.get(file);
 		time(file, `${text}\n// measured edit\n`, body);
@@ -628,7 +721,7 @@ function measureEdits(apex, apexFiles, texts) {
 		time(file, text, restore);
 	}
 	return {
-		label: "existing primitive: updateFile",
+		label: "existing primitive: updateFile with the full text",
 		bodyEditMs: stats(body),
 		declarationEditMs: stats(declaration),
 		restoreMs: stats(restore),
@@ -733,8 +826,8 @@ function measureDeclarations(model, root, { types, members }, isPrivate) {
 		capability: "no capability today",
 		types: types.length,
 		members: members.length,
-		byProject: Object.fromEntries([...byProject].sort()),
-		byPackageDirectory: Object.fromEntries([...byUnit].sort()),
+		byProject: Object.fromEntries([...byProject].sort(byLabel)),
+		byPackageDirectory: Object.fromEntries([...byUnit].sort(byLabel)),
 		duplicateTopLevelNames: {
 			withinAProject: withinProject,
 			acrossProjects,
@@ -750,7 +843,25 @@ function measureDeclarations(model, root, { types, members }, isPrivate) {
 	};
 }
 
-/** Each supertype written in facts, resolved with `typesNamed`. */
+/**
+ * Asks a question twice, adding the first ask's time to `first` and the
+ * second's to `warm`. Returns the second answer.
+ */
+async function askTwice(ask, first, warm) {
+	let started = performance.now();
+	await ask();
+	first.push(performance.now() - started);
+	started = performance.now();
+	const answer = await ask();
+	warm.push(performance.now() - started);
+	return answer;
+}
+
+/**
+ * Each supertype written in facts, resolved with `typesNamed`. Every edge is
+ * resolved for the counts, depth and fan-out; at most `SUPERTYPE_QUERIES`
+ * of them are timed.
+ */
 function measureSupertypes(apex, { types }) {
 	const edges = [];
 	let triggerObjects = 0;
@@ -763,18 +874,19 @@ function measureSupertypes(apex, { types }) {
 			edges.push({ file, type, name });
 		}
 	}
-	const asked = spread(edges, SUPERTYPE_QUERIES);
+
+	const timed = spread(edges, SUPERTYPE_QUERIES);
 	const first = [];
 	const warm = [];
-	const answers = asked.map(({ file, name }) => {
-		let started = performance.now();
+	settle();
+	for (const { file, name } of timed) {
+		const started = performance.now();
 		apex.typesNamed(name, file);
 		first.push(performance.now() - started);
-		started = performance.now();
-		const found = apex.typesNamed(name, file);
-		warm.push(performance.now() - started);
-		return found;
-	});
+		const again = performance.now();
+		apex.typesNamed(name, file);
+		warm.push(performance.now() - again);
+	}
 
 	let resolved = 0;
 	let ambiguous = 0;
@@ -782,8 +894,8 @@ function measureSupertypes(apex, { types }) {
 	let platform = 0;
 	const parents = new Map();
 	const children = new Map();
-	asked.forEach(({ file, type, name }, index) => {
-		const found = answers[index];
+	for (const { file, type, name } of edges) {
+		const found = apex.typesNamed(name, file);
 		if (found.length === 0) {
 			unresolved++;
 			platform += PLATFORM_SUPERTYPES.has(
@@ -791,18 +903,18 @@ function measureSupertypes(apex, { types }) {
 			)
 				? 1
 				: 0;
-			return;
+			continue;
 		}
 		if (found.length > 1) {
 			ambiguous++;
-			return;
+			continue;
 		}
 		resolved++;
 		const child = `${file}@${type.offset}`;
 		const parent = `${found[0].file}@${found[0].offset}`;
 		parents.set(child, [...(parents.get(child) ?? []), parent]);
 		children.set(parent, new Set([...(children.get(parent) ?? []), child]));
-	});
+	}
 
 	// Longest chain of resolved supertypes above each type; cycles end.
 	const depths = new Map();
@@ -834,7 +946,7 @@ function measureSupertypes(apex, { types }) {
 			"existing primitive: facts superTypes, each resolved with typesNamed",
 		capability: "no capability today",
 		edges: edges.length,
-		asked: asked.length,
+		timed: timed.length,
 		triggerObjects,
 		resolved,
 		ambiguous,
@@ -851,7 +963,7 @@ function measureSupertypes(apex, { types }) {
 }
 
 /** `relations` on a sample of methods that can be overridden or implemented. */
-function measureRelations(apex, { members }) {
+async function measureRelations(apex, { members }) {
 	const candidates = members.filter(
 		({ type, member }) =>
 			member.kind === "method" &&
@@ -868,14 +980,10 @@ function measureRelations(apex, { members }) {
 	let incomplete = 0;
 	let throughPlatform = 0;
 	let interfaceMethods = 0;
+	settle();
 	for (const { file, type, member } of asked) {
 		const question = [{ file, offset: member.offset }];
-		let started = performance.now();
-		apex.relations(question);
-		first.push(performance.now() - started);
-		started = performance.now();
-		const answer = apex.relations(question);
-		warm.push(performance.now() - started);
+		const answer = await askTwice(() => apex.relations(question), first, warm);
 		related.push(answer.related.length);
 		overrides.push(
 			answer.related.filter(({ relation }) => relation === "override").length,
@@ -899,31 +1007,72 @@ function measureRelations(apex, { members }) {
 	};
 }
 
-/** References from method declarations, as core-baseline asks them. */
+/**
+ * References from method declarations, as core-baseline asks them: a sample,
+ * and for each of the names the most files mention, the declaration of that
+ * name with the most uses among `HEAVY_DECLARATIONS_PER_NAME` probed.
+ */
 async function measureReferences(workspace, apex, { members }, texts) {
 	const methods = members.filter(({ member }) => member.kind === "method");
 	const sample = spread(methods, REFERENCE_QUERIES);
-	// The most mentioned names, one method per name.
-	const mentions = new Map();
+	const byName = new Map();
 	for (const method of methods) {
 		const name = method.member.name.toLowerCase();
-		if (!mentions.has(name)) {
-			mentions.set(name, {
-				method,
-				files: apex.filesMentioning(method.member.name).length,
-			});
-		}
+		byName.set(name, [...(byName.get(name) ?? []), method]);
 	}
-	const heavy = [...mentions.values()]
-		.sort((a, b) => b.files - a.files)
-		.slice(0, HEAVY_REFERENCE_QUERIES)
-		.map(({ method }) => method);
+	const topNames = [...byName.keys()]
+		.map((name) => ({
+			name,
+			files: apex.filesMentioning(byName.get(name)[0].member.name).length,
+		}))
+		.sort((a, b) => b.files - a.files || (a.name < b.name ? -1 : 1))
+		.slice(0, HEAVY_REFERENCE_QUERIES);
+
+	// The sample first: its first asks are the first in this process.
+	const sampled = await askReferences(workspace, apex, sample, texts);
+
+	settle();
+	const readText = async (other) =>
+		texts.get(other) ?? readFileSync(other, "utf8");
+	let probed = 0;
+	const heavy = [];
+	for (const { name } of topNames) {
+		const declarations = byName
+			.get(name)
+			.map((method) => ({
+				method,
+				typeFiles: apex.filesMentioning(method.type.name).length,
+			}))
+			.sort((a, b) => b.typeFiles - a.typeFiles)
+			.slice(0, HEAVY_DECLARATIONS_PER_NAME);
+		let best;
+		for (const { method } of declarations) {
+			const report = await workspace.references(
+				method.file,
+				texts.get(method.file),
+				method.member.offset,
+				readText,
+			);
+			probed++;
+			if (best === undefined || report.references.length > best.results) {
+				best = { method, results: report.references.length };
+			}
+		}
+		heavy.push(best.method);
+	}
 
 	return {
 		label: "existing primitive: workspace references search",
 		capability: "no capability today",
-		...(await askReferences(workspace, apex, sample, texts)),
-		heavy: await askReferences(workspace, apex, heavy, texts),
+		scope:
+			"lower bound of a request: the search alone, texts served from memory; no file I/O, routing or conversion to locations",
+		...sampled,
+		heavy: {
+			selection: `for each of the ${topNames.length} names the most files mention, the declaration with the most uses among up to ${HEAVY_DECLARATIONS_PER_NAME} whose type name the most files mention`,
+			namesMentionedByFiles: stats(topNames.map(({ files }) => files)),
+			declarationsProbed: probed,
+			...(await askReferences(workspace, apex, heavy, texts)),
+		},
 	};
 }
 
@@ -938,25 +1087,30 @@ async function askReferences(workspace, apex, asked, texts) {
 	const filesRead = [];
 	const relations = { direct: 0, mayDispatch: 0, override: 0 };
 	let incomplete = 0;
+	settle();
 	for (const { file, member } of asked) {
 		const text = texts.get(file);
-		let reads = 0;
+		const reads = [0, 0];
+		let ask = 0;
 		const readText = async (other) => {
-			reads++;
+			reads[ask]++;
 			return texts.get(other) ?? readFileSync(other, "utf8");
 		};
-		let started = performance.now();
-		await workspace.references(file, text, member.offset, readText);
-		first.push(performance.now() - started);
-		filesRead.push(reads);
-		started = performance.now();
-		const report = await workspace.references(
-			file,
-			text,
-			member.offset,
-			readText,
+		const report = await askTwice(
+			async () => {
+				const answer = await workspace.references(
+					file,
+					text,
+					member.offset,
+					readText,
+				);
+				ask = 1;
+				return answer;
+			},
+			first,
+			warm,
 		);
-		warm.push(performance.now() - started);
+		filesRead.push(reads[0]);
 		candidates.push(apex.filesMentioning(member.name).length);
 		results.push(report.references.length);
 		certain.push(report.references.filter((use) => use.certain).length);
@@ -1010,6 +1164,7 @@ function summarize(outputs) {
 				"Apex KiB",
 				"projects",
 				"index ms",
+				"index CPU ms",
 				"engine MiB",
 				"RSS MiB",
 				"peak RSS MiB",
@@ -1019,13 +1174,14 @@ function summarize(outputs) {
 				row.load.apexKiB,
 				row.load.projects,
 				row.load.indexMs,
+				row.load.indexCpuMs,
 				row.workspaceSymbols.memory.afterIndex.engineMiB,
 				row.workspaceSymbols.memory.afterIndex.rssMiB,
 				row.workspaceSymbols.memory.peakRssMiB,
 			],
 		),
 		table(
-			"Document symbols groundwork (existing primitive: extractFacts, updateFile)",
+			"Document symbols groundwork (existing primitives: extractFacts, document store, updateFileFromDocument, updateFile)",
 			[
 				"facts p50 ms",
 				"p95",
@@ -1033,13 +1189,16 @@ function summarize(outputs) {
 				"p95 ms/KiB",
 				"members p95",
 				"max depth",
-				"members without range",
 				"truncated p95 ms",
 				"truncated incomplete",
-				"typed p95 ms",
+				"typed file KiB",
+				"keystroke p95 ms (store + updateFileFromDocument)",
+				"store change p95",
+				"updateFileFromDocument p95",
+				"full-text extractFacts p95",
+				"full-text updateFile p95",
 				"typed steps incomplete",
-				"typed update p95 ms",
-				"edit update p95 ms",
+				"edit updateFile p95 ms",
 			],
 			(row) => {
 				const symbols = row.documentSymbols;
@@ -1050,14 +1209,17 @@ function summarize(outputs) {
 					symbols.extractMsPerKiB.p95,
 					symbols.membersPerFile.p95,
 					symbols.nestingDepth.max,
-					`${symbols.membersWithoutRange}/${symbols.members}`,
 					symbols.truncated.extractMs.p95,
 					symbols.truncated.incompleteMembers,
-					symbols.typing.extractMs?.p95,
+					symbols.typing.fileKiB,
+					symbols.typing.serverPath?.keystrokeMs.p95,
+					symbols.typing.serverPath?.storeChangeMs.p95,
+					symbols.typing.serverPath?.updateFileFromDocumentMs.p95,
+					symbols.typing.fullText?.extractMs.p95,
+					symbols.typing.fullText?.updateFileMs.p95,
 					symbols.typing.steps
 						? `${symbols.typing.stepsWithIncomplete}/${symbols.typing.steps}`
 						: "",
-					symbols.typing.updateFileMs?.p95,
 					symbols.edits.bodyEditMs.p95,
 				];
 			},
@@ -1157,7 +1319,7 @@ function summarize(outputs) {
 			},
 		),
 		table(
-			"Incoming calls groundwork and cancellation (existing primitive: references search)",
+			"Incoming calls groundwork and cancellation (existing primitive: references search; a lower bound of a request: no file I/O, routing or conversion to locations)",
 			[
 				"asked",
 				"first p50 ms",
@@ -1170,7 +1332,9 @@ function summarize(outputs) {
 				"max",
 				"not complete",
 				"heavy first max ms",
-				"heavy results max",
+				"heavy candidate files max",
+				"heavy results p50",
+				"max",
 			],
 			(row) => {
 				const calls = row.incomingCalls;
@@ -1186,6 +1350,8 @@ function summarize(outputs) {
 					calls.filesRead.max,
 					calls.notCompleteShare,
 					calls.heavy.firstMs.max,
+					calls.heavy.candidateFiles.max,
+					calls.heavy.results.p50,
 					calls.heavy.results.max,
 				];
 			},
@@ -1203,8 +1369,8 @@ function summarize(outputs) {
 			[
 				"### Synthetic scaling",
 				"",
-				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms |",
-				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
+				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 				...synthetic
 					.map((row) =>
 						[
@@ -1220,6 +1386,7 @@ function summarize(outputs) {
 							row.implementations.warmMs.p95,
 							row.incomingCalls.firstMs.p95,
 							row.incomingCalls.heavy.firstMs.max,
+							row.incomingCalls.heavy.results.max,
 						].join(" | "),
 					)
 					.map((line) => `| ${line} |`),
@@ -1234,7 +1401,7 @@ function summarize(outputs) {
 		);
 	}
 	sections.push(
-		"No capability today: document symbols, workspace symbols, implementation, type hierarchy (prepare, supertypes, subtypes), call hierarchy (incoming, outgoing). Every number above is an existing primitive; times are milliseconds through the host, `first` asking unless named warm.",
+		`No capability today: document symbols, workspace symbols, implementation, type hierarchy (prepare, supertypes, subtypes), call hierarchy (incoming, outgoing). Every number above is an existing primitive; times are milliseconds through the host, the first ask in the process (not cold) unless named warm. An empty p95 means fewer than ${MIN_SAMPLES_FOR_P95} samples.`,
 	);
 	return sections.join("\n");
 }
@@ -1254,7 +1421,10 @@ function spread(items, count) {
 	);
 }
 
-/** Count, nearest-rank p50 and p95, and max. */
+/**
+ * Count, nearest-rank p50, p95 when there are `MIN_SAMPLES_FOR_P95` values
+ * or more, and max.
+ */
 function stats(values) {
 	if (values.length === 0) {
 		return { count: 0 };
@@ -1267,10 +1437,18 @@ function stats(values) {
 	return {
 		count: ordered.length,
 		p50: round(rank(0.5)),
-		p95: round(rank(0.95)),
+		...(ordered.length >= MIN_SAMPLES_FOR_P95
+			? { p95: round(rank(0.95)) }
+			: {}),
 		max: round(ordered[ordered.length - 1]),
 	};
 }
+
+/** Collects garbage, when the process allows it, before a timed section. */
+const settle = () => globalThis.gc?.();
+
+/** Labels in order, numbers inside them by value. */
+const byLabel = ([a], [b]) => a.localeCompare(b, "en", { numeric: true });
 
 const round = (value, digits = 3) => Number(value.toFixed(digits));
 const mib = (bytes) => round(bytes / 1024 / 1024, 1);

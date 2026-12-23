@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -53,9 +55,15 @@ test("the generator writes the same workspace for the same seed", () => {
 	assert.notEqual(digest(first), digest(other));
 });
 
-test("the generator refuses a folder that is not empty", () => {
-	const folder = path.join(scratch, "first");
+test("the generator refuses a folder that is not empty and writes nothing", () => {
+	const folder = path.join(scratch, "occupied");
+	mkdirSync(folder);
+	writeFileSync(path.join(folder, "keep.txt"), "kept");
+	const before = digest(folder);
+
 	assert.throws(() => generateWorkspace(folder, "tiny"), /not empty/);
+	assert.deepEqual(readdirSync(folder), ["keep.txt"]);
+	assert.equal(digest(folder), before);
 });
 
 test(
@@ -65,7 +73,7 @@ test(
 		const workspace = path.join(scratch, "private");
 		const { knownNames } = generateWorkspace(workspace, "tiny", 3);
 		const out = path.join(scratch, "private.json");
-		const printed = execFileSync(
+		const run = spawnSync(
 			process.execPath,
 			[
 				path.join(scripts, "navigation-measure.mjs"),
@@ -80,6 +88,7 @@ test(
 			],
 			{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
 		);
+		assert.equal(run.status, 0);
 		const written = readFileSync(out, "utf8");
 		const [result] = JSON.parse(written).results;
 
@@ -87,7 +96,8 @@ test(
 		assert.equal(result.error, undefined);
 		assert.ok(result.load.apexFiles > 100);
 		assert.ok(result.incomingCalls.asked > 0);
-		for (const text of [written, printed]) {
+		// stdout carries the summary, stderr the parent's progress lines.
+		for (const text of [written, run.stdout, run.stderr]) {
 			assert.ok(text.includes("private project"));
 			for (const secret of [
 				workspace,
