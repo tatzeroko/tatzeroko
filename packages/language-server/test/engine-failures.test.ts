@@ -94,6 +94,48 @@ describe.each<ApexBackendKind>([
 		}
 	};
 
+	/**
+	 * A reference search on engine 1 that a rescan outlives: it waits on its
+	 * read of B.cls while the rescan makes engine 2 current, then engine 1
+	 * fails. `meanwhile` runs just before it fails.
+	 */
+	const failAcrossRescan = async (
+		started: WorkspaceService,
+		engines: ReturnType<typeof recordApex>["engines"],
+		meanwhile: () => void = () => {},
+	) => {
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let reading = false;
+		const searching = started.references(
+			at("app/classes/A.cls"),
+			A,
+			A.indexOf("foo"),
+			async (file) => {
+				const text = await started.readText(file);
+				reading = true;
+				await held;
+				return text;
+			},
+		);
+		while (!reading) {
+			await new Promise((resolve) => setTimeout(resolve, 1));
+		}
+
+		await rescan(started);
+		expect(engines).toHaveLength(2);
+		expect(engines.map(({ disposed }) => disposed)).toEqual([0, 0]);
+		(engines[0] as (typeof engines)[number]).occurrencesError = new Error(
+			"engine 1 fails",
+		);
+		meanwhile();
+		release();
+		expect(await searching).toEqual([]);
+		await settle();
+	};
+
 	it("frees a rescan's engine that fails while its first stage loads, once", async () => {
 		const { service, engines } = await start(failSecond);
 
@@ -121,52 +163,73 @@ describe.each<ApexBackendKind>([
 		expect(service.status().apexEngine?.openDocuments).toBe(1);
 	});
 
+	it("does not keep a document's text the store missed while no engine answered", async () => {
+		const { service } = await start(failSecond);
+		const file = at("app/classes/A.cls");
+		await rescan(service);
+		expect(service.status().apexEngine?.failure).toBe("engine 2 fails");
+
+		// Renamed while no engine answers, then changed again once one does.
+		const foo = A.indexOf("foo");
+		const renamed = `${A.slice(0, foo)}barbaz${A.slice(foo + 3)}`;
+		service.documentChanged(file, renamed, {
+			version: 2,
+			changes: [{ range: [foo, foo + 3], text: "barbaz" }],
+		});
+		await service.idle();
+		await rescan(service);
+		expect(service.status().apexEngine).not.toHaveProperty("failure");
+		const end = renamed.indexOf("barbaz") + 6;
+		service.documentChanged(
+			file,
+			`${renamed.slice(0, end)}X${renamed.slice(end)}`,
+			{
+				version: 3,
+				changes: [{ range: [end, end], text: "X" }],
+			},
+		);
+		await service.idle();
+
+		// A has no method foo any more.
+		const b = at("app/classes/B.cls");
+		expect(service.definitions(b, B, B.indexOf("foo"))).toEqual([]);
+		expect(service.status().apexEngine?.openDocuments).toBe(1);
+	});
+
 	it("leaves the current engine and store alone when a replaced engine fails in a search", async () => {
 		const { service, engines, stores } = await start();
 
-		// A search on engine 1 waits on its read of B.cls.
-		let release: () => void = () => {};
-		const held = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		let reading = false;
-		const searching = service.references(
-			at("app/classes/A.cls"),
-			A,
-			A.indexOf("foo"),
-			async (file) => {
-				const text = await service.readText(file);
-				reading = true;
-				await held;
-				return text;
-			},
-		);
-		while (!reading) {
-			await new Promise((resolve) => setTimeout(resolve, 1));
-		}
-
-		// A rescan makes engine 2 current meanwhile; engine 1 then fails.
-		await rescan(service);
-		expect(engines).toHaveLength(2);
-		expect(engines.map(({ disposed }) => disposed)).toEqual([0, 0]);
-		(engines[0] as (typeof engines)[number]).occurrencesError = new Error(
-			"engine 1 fails",
-		);
-		release();
-		expect(await searching).toEqual([]);
-		await settle();
+		await failAcrossRescan(service, engines);
 
 		expect(service.status().apexEngine).not.toHaveProperty("failure");
 		expect(service.status().apexEngine?.openDocuments).toBe(1);
 		expect(stores.map(({ disposed }) => disposed)).toEqual([0]);
 		expect(failures()).toEqual([]);
 		expect(logged).toContainEqual(
-			expect.stringContaining("replaced Apex engine: engine 1 fails"),
+			expect.stringContaining("replaced its Apex engine: engine 1 fails"),
 		);
 		expect(engines.map(({ disposed }) => disposed)).toEqual([1, 0]);
 
 		await service.dispose();
 		expect(engines.map(({ disposed }) => disposed)).toEqual([1, 1]);
+	});
+
+	it("replaces a store the replaced engine's failure reached, and keeps the current engine", async () => {
+		const { service, engines, stores } = await start();
+
+		await failAcrossRescan(service, engines, () => stores[0]?.refuseCalls());
+
+		expect(service.status().apexEngine).not.toHaveProperty("failure");
+		expect(failures()).toEqual([]);
+		expect(stores.map(({ disposed }) => disposed)).toEqual([1, 0]);
+		expect(engines.map(({ disposed }) => disposed)).toEqual([1, 0]);
+
+		// The open document enters the new store with its next change.
+		const file = at("app/classes/A.cls");
+		service.documentChanged(file, `${A} `, { version: 2 });
+		await service.idle();
+		expect(service.status().apexEngine?.openDocuments).toBe(1);
+		expect(service.status().apexEngine).not.toHaveProperty("failure");
 	});
 
 	it("replaces the store and frees the engine, once, when the current engine fails in a search", async () => {

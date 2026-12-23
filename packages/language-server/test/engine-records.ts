@@ -24,6 +24,8 @@ export type StoreRecord = {
 	disposed: number;
 	/** How many documents it holds; undefined once disposed. */
 	readonly size: () => number | undefined;
+	/** Makes it refuse calls from now on, as a store a native panic reached. */
+	readonly refuseCalls: () => void;
 };
 
 /** Forwards every property but those `override` answers. */
@@ -106,6 +108,13 @@ export const recordApex = (
 		const record: StoreRecord = {
 			disposed: 0,
 			size: () => (record.disposed > 0 ? undefined : store.size),
+			refuseCalls: () => {
+				Object.defineProperty(store, "size", {
+					get: () => {
+						throw new Error("the store refuses calls");
+					},
+				});
+			},
 		};
 		stores.push(record);
 		const dispose = store.dispose.bind(store);

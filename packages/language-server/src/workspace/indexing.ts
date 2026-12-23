@@ -347,16 +347,16 @@ export const answerApex = <Answer>(
  * current workspace, the engine is freed and the document store replaced:
  * the failure may have left the store half-changed, and in WebAssembly it
  * shared the engine's memory. A workspace a scan is loading is not current
- * yet, and the scan frees its engine; the store is replaced only when it no
- * longer answers, as after a WebAssembly trap discards the instance it shares
- * with that engine. Open documents enter a new store with their next change.
+ * yet, and the scan frees its engine; the store is replaced only when it
+ * refuses calls (see {@link replaceRefusingDocuments}). Open documents enter
+ * a new store with their next change.
  */
 export const stopApex = (
 	context: WorkspaceContext,
 	workspace: HostWorkspace,
 	error: unknown,
 ): void => {
-	const { options, state } = context;
+	const { state } = context;
 	workspace.stopApex();
 	const isCurrent = workspace === state.workspace;
 	if (isCurrent) {
@@ -364,12 +364,31 @@ export const stopApex = (
 		state.engine = undefined;
 	}
 	recordApexFailure(context, error);
+	if (isCurrent) {
+		replaceDocuments(context);
+	} else {
+		replaceRefusingDocuments(context);
+	}
+};
 
+/**
+ * Replaces the store of open documents when it refuses calls: after a
+ * WebAssembly trap discarded the instance it shared with a failed engine, or
+ * a native panic in a call that read it. A store that still answers is kept;
+ * a failure that did not reach it left it as it was.
+ */
+export const replaceRefusingDocuments = (context: WorkspaceContext): void => {
+	const { documents } = context.state;
+	if (documents && !acceptsCalls(documents)) {
+		replaceDocuments(context);
+	}
+};
+
+const replaceDocuments = ({ options, state }: WorkspaceContext): void => {
 	if (
 		!state.documents ||
 		!options.apex ||
-		!("createDocuments" in options.apex) ||
-		(!isCurrent && answers(state.documents))
+		!("createDocuments" in options.apex)
 	) {
 		return;
 	}
@@ -384,8 +403,8 @@ export const stopApex = (
 	}
 };
 
-/** False when a store refuses calls, as one in a discarded instance does. */
-const answers = (documents: ApexDocuments): boolean => {
+/** Whether a store answers; one in a discarded instance throws. */
+const acceptsCalls = (documents: ApexDocuments): boolean => {
 	try {
 		void documents.size;
 		return true;

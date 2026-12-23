@@ -21,6 +21,9 @@ export const updateOpenDocument = (
 		return workspace.update(file, text);
 	}
 	if (!documents || !engine || !version) {
+		// The store misses this change, so it must not keep the text before
+		// it: an engine made later would apply the next change to that text.
+		forgetOpenDocument(context, file);
 		updateFiles(context, workspace, [[file, text]]);
 		return true;
 	}
