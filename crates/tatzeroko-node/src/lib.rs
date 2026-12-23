@@ -522,11 +522,11 @@ impl SemanticWorkspace {
     ) -> Result<String> {
         self.ensure_live()?;
         contain([&self.calls, &documents.calls], || {
-            let document = documents
-                .documents
-                .document(&path)
+            let report = self
+                .index
+                .update_file_from_document(&path, &documents.documents)
                 .ok_or_else(|| Error::from_reason(format!("{path} is not open")))?;
-            to_json(&self.index.update_file_from_document(&path, document))
+            to_json(&report)
         })
     }
 

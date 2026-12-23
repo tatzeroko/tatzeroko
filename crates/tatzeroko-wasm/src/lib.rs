@@ -286,11 +286,11 @@ impl SemanticWorkspace {
         path: &str,
         documents: &ApexDocuments,
     ) -> Result<String, JsValue> {
-        let document = documents
-            .documents
-            .document(path)
+        let report = self
+            .index
+            .update_file_from_document(path, &documents.documents)
             .ok_or_else(|| JsError::new(&format!("{path} is not open")))?;
-        to_json(&self.index.update_file_from_document(path, document))
+        to_json(&report)
     }
 
     /// Forgets a file; returns what changed as JSON.

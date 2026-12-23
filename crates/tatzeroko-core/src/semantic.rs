@@ -357,11 +357,27 @@ pub fn lower_file(file: &str, text: &str) -> LoweredFile {
 #[must_use]
 pub fn lower_file_from_tree(file: &str, text: &str, tree: &Tree, utf16: &Utf16Map) -> LoweredFile {
     let source = facts::extract_from(text, tree, utf16);
+    let (declarations, text) = lower_text_facts(file, text, utf16, &source);
     LoweredFile {
-        declarations: lower_declarations_with_text(file, Some((text, utf16)), &source),
+        declarations,
         identifiers: source.identifiers,
-        text: TextFingerprint::of(text),
+        text,
     }
+}
+
+/// What [`lower_file_from_tree`] reads besides the identifiers, from facts
+/// already read from `text`: its declarations and the text's fingerprint.
+#[must_use]
+pub fn lower_text_facts(
+    file: &str,
+    text: &str,
+    utf16: &Utf16Map,
+    source: &Facts,
+) -> (LoweredDeclarations, TextFingerprint) {
+    (
+        lower_declarations_with_text(file, Some((text, utf16)), source),
+        TextFingerprint::of(text),
+    )
 }
 
 fn type_kind(kind: facts::TypeKind) -> TypeKind {
