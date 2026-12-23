@@ -396,10 +396,13 @@ const actionObject = (path: string, text: string) => {
 		text.matchAll(/<targetObject>\s*([\w%]+)\s*<\/targetObject>/g),
 		(match) => match[1],
 	);
-	if (/<targetObject\b/.test(text)) {
+	const elements = text.match(/<targetObject\b/g)?.length ?? 0;
+	if (elements > 0) {
 		// API names ignore case.
 		const names = new Set(targets.map((target) => target.toLowerCase()));
-		return names.size === 1 ? targets[0] : undefined;
+		return names.size === 1 && targets.length === elements
+			? targets[0]
+			: undefined;
 	}
 	const name = /\/([^/]+)\.quickAction(?:-meta\.xml)?$/.exec(path)?.[1];
 	return name?.includes(".") ? name.split(".")[0] : undefined;

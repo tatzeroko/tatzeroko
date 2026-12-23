@@ -203,6 +203,12 @@ describe("metadataLinks of quick actions", () => {
 		expect(
 			action("Account.New_Contact", "<targetObject >Contact</targetObject>"),
 		).toEqual(["field:*.role__c Role__c ?", "object:contact Contact"]);
+		expect(
+			action(
+				"Account.New_Contact",
+				"<targetObject>Contact</targetObject><targetObject>Foo-Bar</targetObject>",
+			),
+		).toEqual(["field:*.role__c Role__c ?", "object:contact Contact"]);
 	});
 
 	it("leaves the fields' object open when two different targets are named", () => {
