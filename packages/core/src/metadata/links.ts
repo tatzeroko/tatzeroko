@@ -140,6 +140,12 @@ type Reader = (text: string, path: string, emit: Emit) => void;
  * text and the offset of that text. `parents` are its open ancestors, outermost
  * first; each holds the values of its leaf children read so far. The array is
  * the parser's own stack, so a callback that keeps it must copy it.
+ *
+ * Returns whether the tags were balanced: every closing tag closed the
+ * innermost open element. When one did not, as after a bad merge, `parents`
+ * may not be the elements a leaf is in. Elements still open at the end, as in
+ * a file being typed, are read as written: a leaf is in every element opened
+ * before it and not yet closed.
  */
 function leaves(
 	xml: string,
@@ -149,7 +155,8 @@ function leaves(
 		offset: number,
 		parents: XmlElement[],
 	) => void,
-) {
+): boolean {
+	let balanced = true;
 	const stack: XmlElement[] = [];
 	// A comment, or a tag with the text after it; group 5 is set when a closing
 	// tag follows that text, which makes the element a leaf.
@@ -161,7 +168,9 @@ function leaves(
 			continue;
 		}
 		if (close) {
-			stack.pop();
+			if (stack.pop()?.tag !== tag) {
+				balanced = false;
+			}
 			continue;
 		}
 		if (selfClosing) {
@@ -184,6 +193,8 @@ function leaves(
 		}
 		stack.push({ tag, values: new Map() });
 	}
+
+	return balanced;
 }
 
 /** An open element and the values of its leaf children read so far. */
@@ -249,15 +260,25 @@ const permissions: Reader = (text, _path, emit) =>
 /**
  * Files about one object whose `field` elements are its fields. `object`
  * finds that object from the path; fields are uncertain where it cannot.
+ * Whether a field is in a related list depends on nesting, so in a file whose
+ * tags are not balanced no field's object is known.
  */
 const fieldsOf =
 	(object: (path: string) => string | undefined): Reader =>
 	(text, path, emit) => {
 		const owner = object(path);
+		// Links in the order read, emitted once balance is known.
+		const read: Array<Parameters<Emit>> = [];
+		const emitLater: Emit = (...link) => {
+			read.push(link);
+		};
+		// Fields put on `owner`: where each is in `read`, and as written.
+		const ownFields: Array<{ index: number; value: string; offset: number }> =
+			[];
 		// A related list's fields belong to its child object, named after them.
 		const listed: Array<{ value: string; offset: number; list: XmlElement }> =
 			[];
-		leaves(text, (tag, value, offset, parents) => {
+		const balanced = leaves(text, (tag, value, offset, parents) => {
 			if (/^(?:field|fields|columns|valueField|masterLabelField)$/.test(tag)) {
 				if (!/^[\w%]+$/.test(value)) {
 					return;
@@ -268,7 +289,8 @@ const fieldsOf =
 				if (list) {
 					listed.push({ value, offset, list });
 				} else {
-					emit(
+					ownFields.push({ index: read.length, value, offset });
+					emitLater(
 						"field",
 						`${owner ?? "*"}.${value}`,
 						offset,
@@ -276,31 +298,39 @@ const fieldsOf =
 					);
 				}
 			} else if (/formula|filter/i.test(tag)) {
-				possibleFields(blankEntities(value), offset, owner, emit);
+				possibleFields(blankEntities(value), offset, owner, emitLater);
 			}
 			// Only `Child__c.Lookup__c` names a field; standard lists name none.
 			else if (tag === "relatedList" && value.includes(".")) {
-				emit("field", value, offset, true);
+				emitLater("field", value, offset, true);
 			} else if (
 				/^(?:lightningComponent|lightningWebComponent|lwc)$/.test(tag)
 			) {
-				emit(
+				emitLater(
 					"component",
 					value.includes(":") ? value.replace(":", "/") : `c/${value}`,
 					offset,
 					true,
 				);
 			} else if (tag === "targetObject") {
-				emit("object", value, offset, true);
+				emitLater("object", value, offset, true);
 			}
 		});
 
+		if (!balanced) {
+			for (const { index, value, offset } of ownFields) {
+				read[index] = ["field", `*.${value}`, offset, false];
+			}
+		}
+		for (const link of read) {
+			emit(...link);
+		}
 		for (const { value, offset, list } of listed) {
 			// `Child__c.Lookup__c` names the child; standard lists such as
 			// RelatedContactList do not, so their fields stay untyped.
-			const child = /^([\w%]+)\.[\w%]+$/.exec(
-				list.values.get("relatedList") ?? "",
-			)?.[1];
+			const child = balanced
+				? /^([\w%]+)\.[\w%]+$/.exec(list.values.get("relatedList") ?? "")?.[1]
+				: undefined;
 			emit("field", `${child ?? "*"}.${value}`, offset, child !== undefined);
 		}
 	};
@@ -332,12 +362,16 @@ const actionObject = (path: string) => {
 	return name?.includes(".") ? name.split(".")[0] : undefined;
 };
 
-/** Flows: classes, objects, subflows, components, record fields and formulas. */
+/**
+ * Flows: classes, objects, subflows, components, record fields and formulas.
+ * A record field's object is its record element's, which only balanced tags
+ * tell.
+ */
 const flow: Reader = (text, _path, emit) => {
 	// The object of a record element may follow the fields it applies to.
 	const pending: Array<{ value: string; offset: number; node: XmlElement }> =
 		[];
-	leaves(text, (tag, value, offset, parents) => {
+	const balanced = leaves(text, (tag, value, offset, parents) => {
 		const parent = parents[parents.length - 1];
 		if (tag === "apexClass") {
 			emit("class", value, offset, true);
@@ -371,7 +405,7 @@ const flow: Reader = (text, _path, emit) => {
 	});
 
 	for (const { value, offset, node } of pending) {
-		const object = node.values.get("object");
+		const object = balanced ? node.values.get("object") : undefined;
 		emit("field", `${object ?? "*"}.${value}`, offset, object !== undefined);
 	}
 };
