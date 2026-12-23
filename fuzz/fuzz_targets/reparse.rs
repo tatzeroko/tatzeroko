@@ -1,7 +1,9 @@
-//! An edit applied incrementally gives the tree a full parse of the result gives.
+//! An edit applied incrementally gives the tree a full parse of the result
+//! gives, diagnostics included.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
+use tatzeroko_core::documents::same_tree;
 use tatzeroko_core::syntax::incremental::edit;
 use tatzeroko_core::syntax::{Document, parse_tree};
 
@@ -18,9 +20,5 @@ fuzz_target!(|input: (&str, u16, u8, &str)| {
     }
     edit(&mut doc, start as u32, end as u32, insert);
     let fresh = parse_tree(&doc.text);
-    assert_eq!(doc.tree.tok_kind, fresh.tok_kind);
-    assert_eq!(doc.tree.tok_start, fresh.tok_start);
-    assert_eq!(doc.tree.node_kind, fresh.node_kind);
-    assert_eq!(doc.tree.node_end, fresh.node_end);
-    assert_eq!(doc.tree.node_tok_end, fresh.node_tok_end);
+    assert!(same_tree(&doc.tree, &fresh), "{:?}", doc.text);
 });

@@ -109,7 +109,12 @@ fn splice_block(
     let input = Input::new(slice, &lexed);
     let parsed = parse_block(&input)?;
     let (mut events, errors) = (parsed.events, parsed.errors);
-    if !errors.is_empty() {
+    // A block missing its own `}` would, in place, run on past the brace
+    // that ends the slice. Other errors stay inside the block: recovery
+    // inside it reads only its tokens, and each error sits at a token of the
+    // slice, so they are spliced with the tree. Code being typed is
+    // incomplete most of the time, so this keeps those edits block-local.
+    if errors.iter().any(|&(_, m)| m == "expected '}'") {
         return None;
     }
 

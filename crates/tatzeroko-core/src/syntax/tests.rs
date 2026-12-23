@@ -169,6 +169,39 @@ fn incremental_block_reparse_matches_full() {
 }
 
 #[test]
+fn typing_an_incomplete_statement_reparses_only_its_block() {
+    let src = "class C {\n void a() { Integer x = 1; }\n void b() { String s = 'q'; s += 'r'; }\n}";
+    let mut doc = Document::open(src.to_string());
+    // Most steps leave `b`'s body with a syntax error, as typing does.
+    let mut with_errors = 0;
+    for typed in ["x", ".", "y(", "1", ","] {
+        let at = doc.text.find(" s += 'r'").unwrap() as u32;
+        let how = edit(&mut doc, at, at, typed);
+        assert!(matches!(how, Reparse::Block { .. }), "{typed}: {how:?}");
+        let fresh = parse_tree(&doc.text);
+        with_errors += usize::from(!fresh.errors.is_empty());
+        assert_eq!(doc.tree.debug(&doc.text), fresh.debug(&doc.text), "{typed}");
+        assert_eq!(doc.tree.node_parent, fresh.node_parent);
+        assert_eq!(doc.tree.node_end, fresh.node_end);
+        assert_eq!(doc.tree.node_first_tok, fresh.node_first_tok);
+        assert_eq!(doc.tree.node_tok_end, fresh.node_tok_end);
+        assert_eq!(doc.tree.tok_start, fresh.tok_start);
+        let (mut spliced, mut fresh) = (doc.tree.errors.clone(), fresh.errors);
+        spliced.sort_unstable();
+        fresh.sort_unstable();
+        assert_eq!(spliced, fresh, "{typed}");
+    }
+    assert!(with_errors >= 3, "{with_errors} steps with errors");
+    // A brace opened and not closed leaves the block without its own `}`.
+    let at = doc.text.find(" s += 'r'").unwrap() as u32;
+    assert_eq!(edit(&mut doc, at, at, " if (s) {"), Reparse::Full);
+    assert_eq!(
+        doc.tree.debug(&doc.text),
+        parse_tree(&doc.text).debug(&doc.text)
+    );
+}
+
+#[test]
 fn incremental_edit_of_an_incomplete_method_matches_fresh_parse() {
     // The missing method brace makes the original block uncertain. Repairing
     // it must use the same recovered tree as a fresh parse, rather than
