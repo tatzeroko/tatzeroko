@@ -1,21 +1,13 @@
 //! Incremental reparsing gives exactly the tree a full parse gives, for any
-//! edit: block-local ones and those that fall back to a full parse alike.
+//! edit: block-local ones and those that fall back to a full parse alike,
+//! diagnostics included.
 
 use proptest::prelude::*;
+use tatzeroko_core::documents::same_tree;
 use tatzeroko_core::syntax::incremental::{Reparse, edit};
-use tatzeroko_core::syntax::{Document, Tree, parse_tree};
+use tatzeroko_core::syntax::{Document, parse_tree};
 
 const BASE: &str = "/** Doc. */\npublic class C {\n    Integer f = 1;\n    void a(Integer p) {\n        if (p > 0) { f += p; }\n        List<String> xs = new List<String>{ 'a', 'é' };\n        for (String x : xs) { System.debug(x); }\n    }\n    String b() { return [SELECT Id FROM Account LIMIT 1].Id; }\n}\n";
-
-fn same_tree(a: &Tree, b: &Tree) -> bool {
-    a.tok_kind == b.tok_kind
-        && a.tok_start == b.tok_start
-        && a.node_kind == b.node_kind
-        && a.node_parent == b.node_parent
-        && a.node_end == b.node_end
-        && a.node_first_tok == b.node_first_tok
-        && a.node_tok_end == b.node_tok_end
-}
 
 /// An edit as a byte range of the current text, on character boundaries, and an insertion.
 fn edits() -> impl Strategy<Value = Vec<(usize, usize, String)>> {
