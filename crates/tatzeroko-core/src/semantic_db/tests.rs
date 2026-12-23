@@ -736,6 +736,94 @@ fn completion_offers_members_and_query_fields() {
 }
 
 #[test]
+fn completion_items_name_the_files_only_of_types_neither_owned_nor_declared() {
+    // `App` declares `Core`; `Lib` is a sibling package of the same project
+    // that `App` does not declare; `/stranger` is another project.
+    let layout = WorkspaceLayout {
+        projects: vec![
+            project(
+                "/consumer",
+                "",
+                vec![
+                    unit("/consumer/app", "App", &["Core"]),
+                    unit("/consumer/lib", "Lib", &[]),
+                ],
+            ),
+            project("/provider", "", vec![unit("/provider/core", "Core", &[])]),
+            project("/stranger", "", vec![unit("/stranger/src", "Odd", &[])]),
+        ],
+    };
+    let declared = "/provider/core/Declared.cls";
+    let sibling = "/consumer/lib/Sibling.cls";
+    let stranger = "/stranger/src/Stranger.cls";
+    let virtual_class = |name: &str, extends: &str, method: &str| {
+        format!(
+            "public virtual class {name} {extends} {{ public void {method}() {{}} \
+             public void act({name} overload) {{}} public class Nested{name} {{}} \
+             public static void make() {{}} }}"
+        )
+    };
+    let files = [
+        (stranger, virtual_class("Stranger", "", "odd")),
+        (
+            sibling,
+            virtual_class("Sibling", "extends Stranger", "near"),
+        ),
+        (
+            declared,
+            virtual_class("Declared", "extends Sibling", "far"),
+        ),
+    ];
+    let complete = |source: &str| {
+        let (source, offset) = take(source, '^');
+        let mut all: Vec<(&str, &str)> = files.iter().map(|(f, t)| (*f, t.as_str())).collect();
+        all.push((CLIENT, &source));
+        let index = WorkspaceIndex::from_files(layout.clone(), all);
+        let found = index.completion_at(&Accounts, CLIENT, &source, offset);
+        let mut items: Vec<(String, Vec<String>)> = found
+            .expect("a completion")
+            .items
+            .into_iter()
+            .map(|item| (item.label, item.files))
+            .collect();
+        items.sort();
+        items
+    };
+    let files_of = |items: &[(String, Vec<String>)], label: &str| {
+        let item = items.iter().find(|(known, _)| known == label);
+        item.expect("an item").1.clone()
+    };
+
+    // `Client` extends the declared type, whose lineage leaves the boundary.
+    let members = complete(
+        "public class Client extends Declared { public void own() {} void run() { this.^ } }",
+    );
+    assert_eq!(files_of(&members, "own"), Vec::<String>::new());
+    assert_eq!(files_of(&members, "far"), Vec::<String>::new());
+    assert_eq!(files_of(&members, "near"), [sibling]);
+    assert_eq!(files_of(&members, "odd"), [stranger]);
+    // Overloads share one item, which names every undecided type's file.
+    assert_eq!(files_of(&members, "act"), [sibling, stranger]);
+
+    // A type the engine ranks undeclared: its members and inner types.
+    for (receiver, file) in [("Stranger", stranger), ("Sibling", sibling)] {
+        let items = complete(&format!(
+            "public class Client {{ void run() {{ {receiver}.^ }} }}"
+        ));
+        assert_ne!(items.len(), 0);
+        for (label, files) in &items {
+            assert_eq!(files, &[file], "{receiver}.{label}");
+        }
+    }
+    let items = complete("public class Client { void run() { Declared.^ } }");
+    assert!(items.iter().all(|(_, files)| files.is_empty()), "{items:?}");
+
+    // SObject fields and variables never carry files.
+    let items = complete("public class Client { void run(Contact c) { c.^ } }");
+    assert!(items.iter().all(|(_, files)| files.is_empty()));
+}
+
+#[test]
 fn a_question_crosses_as_json() {
     let source = "class C { void run() { run(); } }";
     let index = index(&[(CLIENT, source)]);

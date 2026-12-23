@@ -12,7 +12,10 @@ export type RoutingOptions = {
 	 */
 	readonly scriptNavigation?: boolean;
 
-	/** Enables Apex navigation across undeclared project dependencies. */
+	/**
+	 * Enables Apex navigation, references, completion and signature help
+	 * across undeclared project dependencies.
+	 */
 	readonly crossProjectApex?: boolean;
 
 	/** `tatzeroko.apex.completion`; undefined means `auto`. */
@@ -134,15 +137,25 @@ export const shouldReturnNavigationResult = (
 		return true;
 	}
 
-	if (projects?.sameProject(sourceFile, targetFile) === false) {
-		return (
-			options.crossProjectApex === true ||
-			projects.declaresDependency?.(sourceFile, targetFile) === true
-		);
-	}
-
-	return true;
+	return canSeeApexDeclaration(options, projects, sourceFile, targetFile);
 };
+
+/**
+ * Whether code in the Apex file `sourceFile` is shown an Apex declaration in
+ * `targetFile`: one of its own project, or of a package it declares a
+ * dependency on, or any when `crossProjectApex` is on. Definitions,
+ * references, completion and signature help all keep to it.
+ */
+export const canSeeApexDeclaration = (
+	options: RoutingOptions,
+	projects: ProjectLookup | undefined,
+	sourceFile: string,
+	targetFile: string,
+): boolean =>
+	projects === undefined ||
+	projects.sameProject(sourceFile, targetFile) ||
+	options.crossProjectApex === true ||
+	projects.declaresDependency?.(sourceFile, targetFile) === true;
 
 /**
  * Whether a use found by a references search from `sourceFile` is ours to

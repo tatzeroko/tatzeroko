@@ -19,6 +19,7 @@ import {
 	toLocations,
 } from "./context";
 import {
+	canSeeApexDeclaration,
 	isApexCompletionCoveredBySalesforce,
 	isLwcTemplate,
 	shouldAnswerApexFeature,
@@ -126,6 +127,9 @@ const decorateCompletion = ({
  * constructors around the cursor. Salesforce's Apex server offers none (the
  * `salesforce-coverage` suite), so `auto` answers wherever the setting is
  * not `off`. Platform methods get none until a model of them exists.
+ *
+ * A call with an overload the file may not be shown (`canSeeApexDeclaration`)
+ * gets none: the rest would count and select the overloads wrongly.
  */
 const decorateSignatureHelp = ({
 	connection,
@@ -160,7 +164,10 @@ const decorateSignatureHelp = ({
 				request.text,
 				request.offset,
 			);
-			if (!help) {
+			const isShown = help?.signatures.every(({ declared }) =>
+				canSeeApexDeclaration(options, service, request.file, declared.file),
+			);
+			if (!help || !isShown) {
 				return null;
 			}
 			return {
@@ -199,6 +206,10 @@ const TYPE_ITEM_KINDS: Readonly<Record<string, CompletionItemKind>> = {
  * Apex completion where the setting and routing leave it to Tatzeroko:
  * SOQL objects and fields, fields of `new SObject(`, variables in a bind.
  * Nothing where metadata does not decide the items.
+ *
+ * An item declared where the file may not be shown it
+ * (`canSeeApexDeclaration`) is left out; so is a name with any such overload,
+ * whose detail counts them all.
  */
 const completeApex = (
 	state: ServerContext["state"],
@@ -209,7 +220,12 @@ const completeApex = (
 	const { service, options, salesforceRoot } = state;
 	const completion = service?.apexCompletion(file, text, offset);
 	const document = documents.get(uri);
-	if (!service || !completion || completion.items.length === 0 || !document) {
+	const items = completion?.items.filter(({ files = [] }) =>
+		files.every((target) =>
+			canSeeApexDeclaration(options, service, file, target),
+		),
+	);
+	if (!service || !completion || !items?.length || !document) {
 		return null;
 	}
 	const isInSalesforceProject =
@@ -233,7 +249,7 @@ const completeApex = (
 		start: document.positionAt(replaceOffset),
 		end: document.positionAt(replaceOffset + replaceLength),
 	};
-	return completion.items.map(({ label, kind, detail }) => ({
+	return items.map(({ label, kind, detail }) => ({
 		label,
 		kind:
 			(kind === "type" && detail && TYPE_ITEM_KINDS[detail]) ||
