@@ -282,7 +282,9 @@ const permissions: Reader = (text, _path, emit) =>
  * Whether a field is in a related list depends on nesting, so in a file whose
  * tags are not balanced and that has related lists, fields whose object comes
  * from nesting are left open. A related list naming more than one list leaves
- * its fields open too.
+ * its fields open too. A workflow's field update that names a `targetObject`
+ * updates a field of the parent that relationship refers to, which the file
+ * does not name, so that field is left open as well.
  */
 const fieldsOf =
 	(object: (path: string, text: string) => string | undefined): Reader =>
@@ -302,6 +304,14 @@ const fieldsOf =
 		// A related list's fields belong to its child object, named after them.
 		const listed: Array<{ value: string; offset: number; list: XmlElement }> =
 			[];
+		// A workflow's field updates, whose field is the parent's when the update
+		// names a `targetObject`: where each is in `heldLinks`, and as written.
+		const updatedFields: Array<{
+			index: number;
+			value: string;
+			offset: number;
+			update: XmlElement;
+		}> = [];
 		const areTagsBalanced = leaves(text, (tag, value, offset, parents) => {
 			if (/^(?:field|fields|columns|valueField|masterLabelField)$/.test(tag)) {
 				if (!/^[\w%]+$/.test(value)) {
@@ -313,6 +323,17 @@ const fieldsOf =
 				if (list) {
 					listed.push({ value, offset, list });
 				} else {
+					const update = parents.find(
+						(parent) => parent.tag === "fieldUpdates",
+					);
+					if (update) {
+						updatedFields.push({
+							index: heldLinks.length,
+							value,
+							offset,
+							update,
+						});
+					}
 					ownerFields.push({ index: heldLinks.length, value, offset });
 					emitLater(
 						"field",
@@ -337,9 +358,31 @@ const fieldsOf =
 					true,
 				);
 			} else if (tag === "targetObject") {
-				emitLater("object", value, offset, true);
+				// In a workflow's field update, `targetObject` is the child's
+				// relationship field to the parent whose field is updated, as in
+				// `EmailMessage.ParentId`; elsewhere it names an object.
+				if (parents[parents.length - 1]?.tag === "fieldUpdates") {
+					if (/^[\w%]+$/.test(value)) {
+						emitLater(
+							"field",
+							`${owner ?? "*"}.${value}`,
+							offset,
+							owner !== undefined,
+						);
+					}
+				} else {
+					emitLater("object", value, offset, true);
+				}
 			}
 		});
+
+		// The parent object is what the relationship field refers to, which the
+		// file does not say: the updated field's object is left open.
+		for (const { index, value, offset, update } of updatedFields) {
+			if (update.values.has("targetObject")) {
+				heldLinks[index] = ["field", `*.${value}`, offset, false];
+			}
+		}
 
 		// Only a related list can put a field elsewhere than on `owner`.
 		const isNestingAmbiguous =

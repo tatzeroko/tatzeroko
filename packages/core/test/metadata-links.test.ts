@@ -224,3 +224,34 @@ describe("metadataLinks of quick actions", () => {
 		]);
 	});
 });
+
+// A workflow's cross-object field update: `targetObject` is the child's
+// relationship field to the parent, and the updated field is the parent's
+// (Metadata API, WorkflowFieldUpdate).
+describe("metadataLinks of workflow field updates", () => {
+	const workflow = (updates: string) =>
+		links(
+			"/w/workflows/Volunteer_Hours__c.workflow-meta.xml",
+			`<Workflow>${updates}</Workflow>`,
+		);
+
+	it("puts a field update's field on the workflow's object", () => {
+		expect(
+			workflow(
+				"<fieldUpdates><field>Status__c</field><name>Set</name><operation>Literal</operation></fieldUpdates>",
+			),
+		).toEqual(["field:volunteer_hours__c.status__c Status__c"]);
+	});
+
+	it("leaves a cross-object update's field open and links its relationship field", () => {
+		expect(
+			workflow(
+				"<fieldUpdates><field>Volunteer_Status__c</field><name>Set</name><targetObject>Contact__c</targetObject></fieldUpdates><fieldUpdates><field>Hours__c</field><name>Other</name></fieldUpdates>",
+			),
+		).toEqual([
+			"field:*.volunteer_status__c Volunteer_Status__c ?",
+			"field:volunteer_hours__c.contact__c Contact__c",
+			"field:volunteer_hours__c.hours__c Hours__c",
+		]);
+	});
+});
