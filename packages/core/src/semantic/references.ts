@@ -29,6 +29,63 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
+/**
+ * How many candidate files are read ahead of the one being searched. Their
+ * reads wait on the disk together; the bound keeps open files and the texts
+ * held at once small. Measured on NPSP: 8 searches as fast as 16 to 64,
+ * with no more peak memory or event-loop delay than 16.
+ */
+const READ_AHEAD = 8;
+
+type Settled =
+	| { readonly text: string | undefined }
+	| { readonly error: unknown };
+
+/**
+ * Each candidate with its text, in candidate order. Up to
+ * {@link READ_AHEAD} later candidates are read while one is searched, so
+ * the reads wait on the disk together rather than one after another. `file`
+ * is given `text`, unread. A failed read throws when its candidate's turn
+ * comes, as reading it then would have. Every read started has settled by
+ * the time this ends, early or not, so none outlives the search.
+ */
+async function* textsInOrder(
+	candidates: Iterable<string>,
+	file: string,
+	text: string,
+	readText: ReadText,
+): AsyncGenerator<readonly [string, string | undefined]> {
+	const files = [...candidates];
+	// Reads started and not yet taken, in candidate order. A read leaves as
+	// its candidate's turn comes, so that a search holds only the texts
+	// ahead of it: holding every text read to the end kept them alive past
+	// young collections and raised peak memory by tens of MiB on NPSP.
+	const pending: Promise<Settled>[] = [];
+	let started = 0;
+	const startRead = (candidate: string): Promise<Settled> =>
+		candidate === file
+			? Promise.resolve({ text })
+			: readText(candidate).then(
+					(read) => ({ text: read }),
+					(error: unknown) => ({ error }),
+				);
+	try {
+		for (let index = 0; index < files.length; index++) {
+			while (started < files.length && started <= index + READ_AHEAD) {
+				pending.push(startRead(files[started++]));
+			}
+			const [reading] = pending.splice(0, 1);
+			const settled = await reading;
+			if ("error" in settled) {
+				throw settled.error;
+			}
+			yield [files[index], settled.text];
+		}
+	} finally {
+		await Promise.all(pending);
+	}
+}
+
 /** Stands in where a file has no project, and so no components. */
 const NO_PROJECT: SalesforceProject = {
 	root: "",
@@ -94,8 +151,12 @@ export async function referencesAt(
 	const stale: string[] = [];
 	const name = nameOf(symbol);
 	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
-	for (const candidate of apex.filesMentioning(name)) {
-		const source = candidate === file ? text : await readText(candidate);
+	for await (const [candidate, source] of textsInOrder(
+		apex.filesMentioning(name),
+		file,
+		text,
+		readText,
+	)) {
 		if (source === undefined) {
 			complete = false;
 			continue;
@@ -504,8 +565,12 @@ async function namedReferences(
 			...apex.filesMentioning(name),
 			...apex.filesMentioning("Label"),
 		]);
-		for (const candidate of candidates) {
-			const source = candidate === file ? text : await readText(candidate);
+		for await (const [candidate, source] of textsInOrder(
+			candidates,
+			file,
+			text,
+			readText,
+		)) {
 			if (source === undefined) {
 				complete = false;
 				continue;
