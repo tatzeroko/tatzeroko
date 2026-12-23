@@ -56,7 +56,9 @@ to preserve behaviour: `pnpm baseline:compare` records `main` and the working tr
 compares them ([docs/benchmarking.md](docs/benchmarking.md)).
 `scripts/accuracy.mjs` measures accuracy; its floors may only be tightened.
 `pnpm benchmark` measures the server's latency and memory against its budgets.
-There are no other benchmarks; measure with reproducible commands on public
+`scripts/navigation-measure.mjs` measures the engine questions navigation
+builds on, on public, synthetic and (with `--private`, aggregates only)
+private projects. There are no other benchmarks; measure with reproducible commands on public
 projects.
 
 Tests of core, the language server and the plugin load the engine built in
