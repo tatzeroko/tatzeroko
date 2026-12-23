@@ -5,7 +5,12 @@ import {
 	type Span,
 	type TemplateCompletion,
 } from "@tatzeroko/core";
-import { readText, refreshFile, stopApex } from "./indexing";
+import {
+	readText,
+	refreshFile,
+	replaceRefusingDocuments,
+	stopApex,
+} from "./indexing";
 import { enqueue } from "./schedule";
 import type {
 	ScriptSignature,
@@ -44,8 +49,16 @@ export const references = async (
 		}
 		return references;
 	} catch (error) {
-		// Another question may have stopped the engine during this search.
-		if (workspace.apex) {
+		if (workspace !== context.state.workspace) {
+			// A rescan replaced the workspace during this search; its engine is
+			// freed once its searches end, and the current one is not affected.
+			// The store is shared, and a failure that reached it is replaced.
+			context.options.log?.(
+				`[tatzeroko] a reference search failed after a rescan replaced its Apex engine: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			replaceRefusingDocuments(context);
+		} else if (workspace.apex) {
+			// Another question may have stopped the engine during this search.
 			stopApex(context, workspace, error);
 		}
 		return [];

@@ -7,7 +7,7 @@ import {
 	scanWorkspace,
 	type WorkspaceScan,
 } from "@tatzeroko/core";
-import type { SemanticWorkspace } from "@tatzeroko/native";
+import type { ApexDocuments, SemanticWorkspace } from "@tatzeroko/native";
 import { schedulePublish } from "./schedule";
 import { setIndexing } from "./status";
 import type { WorkspaceContext, WorkspaceState } from "./types";
@@ -188,8 +188,14 @@ const replaceWorkspace = (
 ): void => {
 	const previous = state.engine;
 	state.workspace = workspace;
-	// An engine that failed while the scan loaded has been stopped.
-	state.engine = workspace.apex ? engine : undefined;
+	if (workspace.apex) {
+		state.engine = engine;
+	} else {
+		// It failed while the scan loaded, and was stopped but not freed: the
+		// workspace was not current then. No search has read it.
+		state.engine = undefined;
+		engine?.dispose();
+	}
 	if (previous) {
 		void Promise.allSettled(state.searches).then(() => previous.dispose());
 	}
@@ -337,24 +343,48 @@ export const answerApex = <Answer>(
 };
 
 /**
- * Stops a workspace's Apex engine after a failure, and reports it. The
- * document store is replaced too: the failure may have left it half-changed,
- * and in WebAssembly it shared the engine's memory. Open documents enter the
- * new store with their next change.
+ * Stops a workspace's Apex engine after a failure, and reports it. For the
+ * current workspace, the engine is freed and the document store replaced:
+ * the failure may have left the store half-changed, and in WebAssembly it
+ * shared the engine's memory. A workspace a scan is loading is not current
+ * yet, and the scan frees its engine; the store is replaced only when it
+ * refuses calls (see {@link replaceRefusingDocuments}). Open documents enter
+ * a new store with their next change.
  */
 export const stopApex = (
 	context: WorkspaceContext,
 	workspace: HostWorkspace,
 	error: unknown,
 ): void => {
-	const { options, state } = context;
+	const { state } = context;
 	workspace.stopApex();
-	if (workspace === state.workspace) {
+	const isCurrent = workspace === state.workspace;
+	if (isCurrent) {
 		state.engine?.dispose();
 		state.engine = undefined;
 	}
 	recordApexFailure(context, error);
+	if (isCurrent) {
+		replaceDocuments(context);
+	} else {
+		replaceRefusingDocuments(context);
+	}
+};
 
+/**
+ * Replaces the store of open documents when it refuses calls: after a
+ * WebAssembly trap discarded the instance it shared with a failed engine, or
+ * a native panic in a call that read it. A store that still answers is kept;
+ * a failure that did not reach it left it as it was.
+ */
+export const replaceRefusingDocuments = (context: WorkspaceContext): void => {
+	const { documents } = context.state;
+	if (documents && !acceptsCalls(documents)) {
+		replaceDocuments(context);
+	}
+};
+
+const replaceDocuments = ({ options, state }: WorkspaceContext): void => {
 	if (
 		!state.documents ||
 		!options.apex ||
@@ -370,6 +400,16 @@ export const stopApex = (
 		options.log?.(
 			`[tatzeroko] no Apex document store after the failure; open documents are read whole: ${storeError instanceof Error ? storeError.message : String(storeError)}`,
 		);
+	}
+};
+
+/** Whether a store answers; one in a discarded instance throws. */
+const acceptsCalls = (documents: ApexDocuments): boolean => {
+	try {
+		void documents.size;
+		return true;
+	} catch {
+		return false;
 	}
 };
 
