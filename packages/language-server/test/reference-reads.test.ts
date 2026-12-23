@@ -12,7 +12,7 @@ import { loadApex } from "./apex";
 /** Classes that call `Svc.foo`: more than the reads a search keeps going. */
 const USERS = 40;
 /** Reads a search has going at most: the file searched and those ahead. */
-const MOST_READS = 17;
+const MOST_READS = 9;
 
 const SVC = "public class Svc {\n\tpublic static void foo() {}\n}\n";
 const userName = (index: number) => `U${String(index).padStart(2, "0")}`;
@@ -235,6 +235,76 @@ describe.each<ApexBackendKind>([
 				`${userName(20)}:${callIn(movedText(20))}`,
 			].sort(),
 		);
+	});
+
+	describe("a closed candidate read but not yet searched", () => {
+		/**
+		 * A search whose first read waits for `gate`, and the third file it
+		 * reads, once that read has finished: searched in candidate order,
+		 * that file is searched only after the gate opens.
+		 */
+		const startHeld = async () => {
+			const gate = createGate();
+			const requested: string[] = [];
+			const finished = new Set<string>();
+			const searching = search(async (file) => {
+				requested.push(file);
+				const text = await service.readText(file);
+				finished.add(file);
+				if (file === requested[0]) {
+					await gate.opened;
+				}
+				return text;
+			});
+			await until(() => requested.length >= 3 && finished.has(requested[2]));
+			const file = requested[2];
+			const index = Number(path.basename(file, ".cls").slice(1));
+			const name = userName(index);
+			const others = everyUse().filter((use) => !use.startsWith(`${name}:`));
+			return { gate, searching, file, index, name, others };
+		};
+
+		it("leaves it out when its change on disk was indexed in between, and finds it next", async () => {
+			const { gate, searching, file, index, name, others } = await startHeld();
+			write(file, movedText(index));
+			service.filesChanged([file]);
+			await service.idle();
+			gate.open();
+
+			// Its text no longer matches the indexed revision.
+			expect(await searching).toEqual(others);
+			await service.idle();
+			expect(await search()).toEqual(
+				[...others, `${name}:${callIn(movedText(index))}`].sort(),
+			);
+		});
+
+		it("answers from the text read while the index still holds it, though the disk changed since", async () => {
+			const { gate, searching, file, index, name, others } = await startHeld();
+			// No watcher event yet: the index and the read agree.
+			write(file, movedText(index));
+			gate.open();
+
+			expect(await searching).toEqual(everyUse());
+			service.filesChanged([file]);
+			await service.idle();
+			expect(await search()).toEqual(
+				[...others, `${name}:${callIn(movedText(index))}`].sort(),
+			);
+		});
+
+		it("leaves it out when it was opened with other text in between, and finds it next", async () => {
+			const { gate, searching, file, index, name, others } = await startHeld();
+			service.documentChanged(file, movedText(index));
+			await service.idle();
+			gate.open();
+
+			expect(await searching).toEqual(others);
+			await service.idle();
+			expect(await search()).toEqual(
+				[...others, `${name}:${callIn(movedText(index))}`].sort(),
+			);
+		});
 	});
 
 	it("ends a search the engine fails during only once the reads it started have settled", async () => {
