@@ -32,9 +32,10 @@ import type {
 /**
  * How many candidate files are read ahead of the one being searched. Their
  * reads wait on the disk together; the bound keeps open files and the texts
- * held at once small. Measured on NPSP, 8 already read as fast as 64.
+ * held at once small. Measured on NPSP: 8 searches as fast as 16 to 64,
+ * with no more peak memory or event-loop delay than 16.
  */
-const READ_AHEAD = 16;
+const READ_AHEAD = 8;
 
 type Settled =
 	| { readonly text: string | undefined }
