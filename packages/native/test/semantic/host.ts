@@ -10,6 +10,9 @@ const runtime = loadBackend(
 	process.env.TATZEROKO_ARTIFACTS,
 ).createRuntime(1);
 
+/** What generated SObject classes declare, read by the build under test. */
+export const describeObjects = runtime.describeObjects;
+
 /** An engine without objects, for questions that need no workspace. */
 export const createEngine = () =>
 	runtime.createSemanticWorkspace({

@@ -10,6 +10,7 @@ import type {
 	SyntaxDiagnostic,
 } from ".";
 import {
+	parseDescribed,
 	type RawDocuments,
 	type RawSemanticWorkspace,
 	wrapSemanticWorkspace,
@@ -25,6 +26,7 @@ type WasmObject = { free(): void; __destroy_into_raw(): number };
 /** What wasm-bindgen generates. Structured values cross as JSON. */
 type WasmExports = {
 	extractFacts(text: string): string;
+	describeObjects(texts: string[]): string;
 	ApexDocuments: new (
 		verify?: boolean,
 	) => WasmObject & {
@@ -86,6 +88,11 @@ export function loadWasm(
 			call(current(), ({ extractFacts }) => extractFacts(text)),
 		) as NativeFacts;
 
+	const describeObjects = (texts: ReadonlyArray<string>) =>
+		parseDescribed(
+			call(current(), (exports) => exports.describeObjects([...texts])),
+		);
+
 	return {
 		kind: "wasm",
 		extractFacts,
@@ -95,6 +102,12 @@ export function loadWasm(
 			return {
 				kind: "wasm",
 				threads: 1,
+				describeObjects(texts) {
+					if (isDisposed) {
+						throw new Error("the compute runtime is disposed");
+					}
+					return describeObjects(texts);
+				},
 				createSemanticWorkspace(schema) {
 					if (isDisposed) {
 						throw new Error("the compute runtime is disposed");
@@ -106,6 +119,7 @@ export function loadWasm(
 					const workspace = wrapSemanticWorkspace(guardWorkspace(owner, raw), {
 						schema,
 						extractFacts,
+						describeObjects,
 						rawDocuments,
 						dispose() {
 							workspaces.delete(workspace);

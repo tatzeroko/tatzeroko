@@ -225,6 +225,18 @@ export type ApexFacts = {
 };
 
 /**
+ * What a generated SObject class declares: its first type, the object, and
+ * that type's fields as `[name, declared type, offset of the name]`.
+ */
+export type ApexDescribed = {
+	readonly name: string;
+	readonly offset: number;
+	readonly fields: ReadonlyArray<
+		readonly [name: string, type: string, offset: number]
+	>;
+};
+
+/**
  * Salesforce objects, which the engine asks for by name while it answers a
  * question. `file` is where the name is written: its project decides what is
  * visible and how names are prefixed.
@@ -268,6 +280,14 @@ export type ApexEngine = {
 	readonly updateFile: (file: string, text: string) => void;
 	readonly removeFile: (file: string) => void;
 	readonly extractFacts: (text: string) => ApexFacts;
+	/**
+	 * What each generated SObject class declares, in order; undefined for a
+	 * text without a type. Reads them together, as `extractFacts` would one
+	 * by one.
+	 */
+	readonly describeObjects: (
+		texts: ReadonlyArray<string>,
+	) => ReadonlyArray<ApexDescribed | undefined>;
 
 	readonly namesAt: (file: string, text: string, offset: number) => ApexNamesAt;
 	/**

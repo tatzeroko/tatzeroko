@@ -181,6 +181,72 @@ pub fn extract_from(text: &str, tree: &Tree, utf16: &Utf16Map) -> Facts {
     }
 }
 
+/// What a generated SObject class declares: the object and its fields. The
+/// Salesforce extension writes one class per org object (a describe); only
+/// its first type's name and fields are read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Described {
+    /// The first type's name: the object's API name.
+    pub name: String,
+    /// Offset of the name.
+    pub offset: u32,
+    /// The type's fields, in source order.
+    pub fields: Vec<DescribedField>,
+}
+
+/// A field of a [`Described`] object: its name, its declared type and the
+/// offset of its name. A tuple, so that the many fields of a describe cross
+/// a boundary as short JSON arrays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DescribedField(pub String, pub String, pub u32);
+
+/// The first type of a file and its fields, exactly as [`extract`] reads
+/// them, without the rest of the facts; `None` when the file has no type.
+#[must_use]
+pub fn describe(text: &str) -> Option<Described> {
+    let tree = build_tree(text, &lex(text));
+    let utf16 = Utf16Map::new(text);
+    let reader = Reader {
+        tree: &tree,
+        text,
+        utf16: &utf16,
+    };
+    let mut types = Vec::new();
+    if tree.node_count() > 0 {
+        reader.top_level(0, &mut types);
+    }
+    let first = types.into_iter().next()?;
+    Some(Described {
+        name: first.name,
+        offset: first.offset,
+        fields: first
+            .members
+            .into_iter()
+            .filter(|member| member.kind == MemberKind::Field)
+            .map(|member| DescribedField(member.name, member.type_name, member.offset))
+            .collect(),
+    })
+}
+
+/// [`describe`] for each text, in order; in parallel where the build has
+/// threads, as the files are independent.
+#[must_use]
+pub fn describe_all<T: AsRef<str> + Sync>(texts: &[T]) -> Vec<Option<Described>> {
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+
+        texts
+            .par_iter()
+            .map(|text| describe(text.as_ref()))
+            .collect()
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        texts.iter().map(|text| describe(text.as_ref())).collect()
+    }
+}
+
 /// Lower-cased identifiers, unique, in order of first appearance.
 ///
 /// A file mentions each name many times, so names are deduplicated as borrowed
@@ -592,7 +658,7 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MemberKind, extract};
+    use super::{DescribedField, MemberKind, describe, describe_all, extract};
 
     fn members(text: &str) -> Vec<(String, Vec<String>)> {
         extract(text)
@@ -668,5 +734,43 @@ mod tests {
         assert_eq!(members(&text), [("C".into(), vec!["m".into()])]);
         let classes = format!("{}{}", "class A { ".repeat(depth), "}".repeat(depth));
         assert_eq!(extract(&classes).types.len(), super::MAX_CLASS_DEPTH);
+    }
+
+    /// `describe`'s answer as read from `extract`'s facts.
+    fn from_facts(text: &str) -> Option<(String, u32, Vec<DescribedField>)> {
+        let first = extract(text).types.into_iter().next()?;
+        let fields = first
+            .members
+            .into_iter()
+            .filter(|m| m.kind == MemberKind::Field)
+            .map(|m| DescribedField(m.name, m.type_name, m.offset))
+            .collect();
+        Some((first.name, first.offset, fields))
+    }
+
+    #[test]
+    fn describes_the_first_type_and_its_fields_as_the_facts_do() {
+        let texts = [
+            // As the Salesforce extension writes a describe.
+            "// generated\nglobal class Account {\n    global Id Id;\n    global String Name;\n    global List<Contact> Contacts;\n    global Account Parent;\n\n    global Account () \n    {\n    }\n}\n",
+            "public class C {\n Integer a, b;\n public String p { get; set; }\n void m() {}\n class Inner { Integer i; }\n static final Map<Id, List<String>> byId;\n}",
+            "/* é ünïcödé */ class Ü { String é; }",
+            "trigger T on Account (before insert) { Integer x; }",
+            "enum E { A, B }",
+            "class Half {\n public List<String> b(Map<String,",
+            "",
+            "x = 1;",
+        ];
+        for text in texts {
+            let described = describe(text).map(|d| (d.name, d.offset, d.fields));
+            assert_eq!(described, from_facts(text), "{text:?}");
+        }
+        let all: Vec<_> = describe_all(&texts)
+            .into_iter()
+            .map(|d| d.map(|d| (d.name, d.offset, d.fields)))
+            .collect();
+        let each: Vec<_> = texts.iter().map(|text| from_facts(text)).collect();
+        assert_eq!(all, each);
+        assert_eq!(describe(texts[0]).map(|d| d.fields.len()), Some(4));
     }
 }

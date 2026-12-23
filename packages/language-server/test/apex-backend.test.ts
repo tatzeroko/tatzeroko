@@ -44,6 +44,7 @@ const fakeBuild = (
 			return {
 				kind,
 				threads: kind === "native" ? threads : 1,
+				describeObjects: unused,
 				createSemanticWorkspace: unused,
 				dispose: () => events.push(`${kind} runtime disposed`),
 			};

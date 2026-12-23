@@ -58,6 +58,24 @@ pub fn extract_facts(text: &str) -> String {
     serde_json::to_string(&facts::extract(text)).expect("facts serialize")
 }
 
+/// What each generated SObject class declares, as `facts::describe` reads
+/// it, as a JSON array with `null` for a text without a type; offsets in
+/// UTF-16 code units.
+///
+/// # Panics
+///
+/// Never: the values hold only strings and numbers, which always serialize.
+#[wasm_bindgen(js_name = describeObjects)]
+#[must_use]
+// wasm-bindgen passes a JavaScript array of strings only as an owned `Vec`.
+#[allow(clippy::needless_pass_by_value)]
+pub fn describe_objects(texts: Vec<String>) -> String {
+    for text in &texts {
+        fault_point(text);
+    }
+    serde_json::to_string(&facts::describe_all(&texts)).expect("descriptions serialize")
+}
+
 /// A content change with its range as UTF-16 offsets `[start, end)`.
 #[derive(Deserialize)]
 struct JsOffsetChange {

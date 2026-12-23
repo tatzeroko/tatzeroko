@@ -41,3 +41,31 @@ it("gives the same facts for every Apex file on both builds", () => {
 	}
 	expect(files).toBeGreaterThan(0);
 });
+
+it("describes every Apex file on both builds as its facts say", () => {
+	const native = loadBackend("native");
+	const nativeRuntime = native.createRuntime(4);
+	const wasmRuntime = loadBackend("wasm").createRuntime();
+	try {
+		const paths = [...apexFiles(corpora)];
+		const texts = paths.map((path) => readFileSync(path, "utf8"));
+		const expected = texts.map((text) => {
+			const first = native.extractFacts(text).types[0];
+			return (
+				first && {
+					name: first.name,
+					offset: first.offset,
+					fields: first.members
+						.filter(({ kind }) => kind === "field")
+						.map(({ name, type, offset }) => [name, type, offset]),
+				}
+			);
+		});
+		expect(nativeRuntime.describeObjects(texts)).toEqual(expected);
+		expect(wasmRuntime.describeObjects(texts)).toEqual(expected);
+		expect(texts.length).toBeGreaterThan(0);
+	} finally {
+		nativeRuntime.dispose();
+		wasmRuntime.dispose();
+	}
+});
