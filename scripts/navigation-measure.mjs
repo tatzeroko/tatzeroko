@@ -52,7 +52,8 @@
 // Times are milliseconds through the host (binding and decoding included),
 // each section after a garbage collection. Each question is asked twice:
 // `first` is the first ask in this process, after indexing and other
-// questions (not cold), and `warm` the second. Below `MIN_SAMPLES_FOR_P95`
+// questions (not cold), and `warm` the second; for the heavy references,
+// whose choice asked each candidate once, `first` is already a second ask. Below `MIN_SAMPLES_FOR_P95`
 // samples a distribution gives p50 and max only.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -629,6 +630,8 @@ function measureTyping(backend, apex, apexFiles, texts, facts) {
 	documents.open(largest, 1, text);
 	for (let length = 1; length <= TYPED_METHOD.length; length++) {
 		const offset = insertAt + length - 1;
+		// The server holds the text already; building it is not timed.
+		const typed = typedAt(length);
 		const started = performance.now();
 		const change = time(
 			() =>
@@ -641,7 +644,7 @@ function measureTyping(backend, apex, apexFiles, texts, facts) {
 			() =>
 				apex.updateFileFromDocument(largest, documents, {
 					file: largest,
-					text: typedAt(length),
+					text: typed,
 				}),
 			fromDocumentTimes,
 		);
@@ -1068,7 +1071,7 @@ async function measureReferences(workspace, apex, { members }, texts) {
 			"lower bound of a request: the search alone, texts served from memory; no file I/O, routing or conversion to locations",
 		...sampled,
 		heavy: {
-			selection: `for each of the ${topNames.length} names the most files mention, the declaration with the most uses among up to ${HEAVY_DECLARATIONS_PER_NAME} whose type name the most files mention`,
+			selection: `for each of the ${topNames.length} names the most files mention, the declaration with the most uses among up to ${HEAVY_DECLARATIONS_PER_NAME} whose type name the most files mention; choosing asked each candidate once, so its \`first\` is a second ask`,
 			namesMentionedByFiles: stats(topNames.map(({ files }) => files)),
 			declarationsProbed: probed,
 			...(await askReferences(workspace, apex, heavy, texts)),
