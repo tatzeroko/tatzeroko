@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|rust-native|rust-wasm|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|rust-native|rust-wasm|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage|salesforce-coverage-symbols|provider-merge> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -95,13 +95,29 @@ const SUITES = {
 		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
 	],
-	// A measurement, not a check, run only by name: which completions and
-	// signatures Salesforce's pinned Apex server offers (decides routing).
+	// A measurement, not a check, run only by name: which completions,
+	// signatures and navigation Salesforce's pinned Apex server offers
+	// (decides routing).
 	"salesforce-coverage": [
 		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
 	],
+	// The same measurement with Salesforce's document symbols enabled in the
+	// user settings (test-fixtures/user/salesforce-coverage-symbols).
+	"salesforce-coverage-symbols": [
+		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
+	],
+	// A measurement run only by name, without Salesforce's extensions: how VS
+	// Code combines two providers of one navigation feature for a document.
+	"provider-merge": [],
+};
+
+/** Suites that run another suite's tests, with their own settings. */
+const SUITE_TESTS = {
+	"salesforce-coverage-symbols": "salesforce-coverage",
 };
 
 /** Without its `@version`, for TZ_EXTENSIONS=latest. */
@@ -321,11 +337,12 @@ async function main() {
 	if (label === "rust-fallback" && vsix === undefined) {
 		throw new Error("rust-fallback runs only with --vsix <universal VSIX>");
 	}
-	const files = globSync(`out/test/test/${label}/**/*.test.js`, {
+	const tests = SUITE_TESTS[label] ?? label;
+	const files = globSync(`out/test/test/${tests}/**/*.test.js`, {
 		cwd: packageRoot,
 	}).map((file) => path.join(packageRoot, file));
 	if (files.length === 0) {
-		throw new Error(`no compiled tests for ${label}; run test:compile first`);
+		throw new Error(`no compiled tests for ${tests}; run test:compile first`);
 	}
 
 	const version = process.env.TZ_VSCODE_VERSION ?? "stable";
@@ -337,6 +354,8 @@ async function main() {
 	const env = {
 		...isolatedEnv(dirs.home),
 		TZ_TEST_FILES: JSON.stringify(files),
+		// Which suite runs, for tests shared by several.
+		TZ_SUITE: label,
 		TZ_TEST_WORKSPACE: dirs.workspace,
 		// The runner refuses to start unless the extension comes from there.
 		...(vsix !== undefined ? { TZ_PACKAGED_IN: dirs.extensions } : {}),

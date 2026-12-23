@@ -1,4 +1,4 @@
-import type * as vscode from "vscode";
+import * as vscode from "vscode";
 
 /** Retries until `done` accepts a value, then returns the last value either way. */
 export async function poll<T>(
@@ -21,3 +21,12 @@ export const hoverText = (hovers: ReadonlyArray<vscode.Hover>) =>
 		.flatMap((hover) => hover.contents)
 		.map((content) => (typeof content === "string" ? content : content.value))
 		.join("\n");
+
+/** Runs a VS Code command, and gives its value or the error it threw. */
+export const attempt = async <T>(command: string, ...args: unknown[]) => {
+	try {
+		return { value: await vscode.commands.executeCommand<T>(command, ...args) };
+	} catch (error) {
+		return { error: String(error).slice(0, 200) };
+	}
+};
