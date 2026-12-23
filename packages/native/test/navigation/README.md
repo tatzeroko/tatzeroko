@@ -65,7 +65,8 @@ is one of:
 | `workspaceSymbols` | `query` | `{ items, complete }`, in order, with identities |
 
 Every query may add `note`, which explains the expectation. A query at a
-marker may add `divergence` and `observed` together (below). `complete` is false when the answer may miss items it cannot list,
+marker may add `divergence` and `observed` together, or `unchecked`
+(below). `complete` is false when the answer may miss items it cannot list,
 for example because of text that is cut off or a supertype outside the
 workspace. `outside` lists names as written that lie outside the workspace.
 Together these follow the plan's shape, `{items, complete, outside,
@@ -123,20 +124,28 @@ The runner's `CHECKERS` map turns a feature's answer into items:
   so in the test name. It checks only queries at a method whose expected
   items are all `confirmed`, without the method itself and without
   `outside`. `relations` has no certainty classes, never lists the asked
-  method and answers nothing for types. Other `implementations` queries stay
-  specification, with the reason in the test name.
+  method and answers nothing for types. Other `implementations` queries
+  carry `unchecked` with the reason, and stay specification.
 
 Each checker lists the item signatures its mapping can produce: a class, or
-in references a class and a relation. A query that expects any other
-signature could never pass, so the checker declines it and it stays
-specification, named "cannot express". The definition at `site.solo` in
-`unfinished-parameters` is one: it expects `possible`, and definitions carry
-no certainty. The validator does not refuse such pairs, because the format
-is the same for every checker and a later checker may produce them.
+in references a class and a relation. It also says whether its answer names
+`outside` names; none does yet. A query that expects anything else could
+never pass. Such a query, or one a checker declines for another reason,
+must say so with `"unchecked": "<reason>"`; it then stays specification.
+Without `unchecked` it fails, naming what the checker cannot express, so
+editing a checked query never silently makes it pending. `unchecked` on a
+query the checker can run fails too, as does `unchecked` on a feature
+without a checker. The definition at `site.solo` in `unfinished-parameters`
+is one such query: it expects `possible`, and definitions carry no
+certainty. The validator does not refuse such pairs, because the format is
+the same for every checker and a later checker may produce them.
+
+A query is therefore pending only when its feature has no checker, or when
+it carries `unchecked`.
 
 Every other query is registered with `it.todo` and its reason, so it shows as
 pending and never passes. The runner compares the classes, places,
-relations and `complete`. A wrong class fails as surely as a wrong place,
+relations, `complete` and `outside`. A wrong class fails as surely as a wrong place,
 and the runner's own tests prove it for definitions and references.
 
 ### Divergences
@@ -180,8 +189,9 @@ not confirmed yet:
 - An unresolved call does not make outgoing calls incomplete, because it is
   listed.
 - References cannot tell an ambiguous use from a use whose only candidate
-  is unfinished: both are `certain: false`, which the runner reads as
-  `ambiguous`. The references at `Only.solo` in `unfinished-parameters` are
+  is unfinished: once the rule is applied, both would be `certain: false`,
+  which the runner reads as `ambiguous`. Today the use at `site.solo` is
+  `certain: true`, as its `observed` records. The references at `Only.solo` in `unfinished-parameters` are
   therefore written as `ambiguous`, which is what the existing contract
   would give once the engine obeys the rule. Whether references need a
   separate signal for this is an open question; the format adds no class

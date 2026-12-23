@@ -12,7 +12,8 @@
 						"class": "possible"
 					}
 				]
-			}
+			},
+			"unchecked": "The expected class is possible, and definitions carry no certainty."
 		},
 		{
 			"feature": "definition",
@@ -110,7 +111,8 @@
 					}
 				],
 				"complete": false
-			}
+			},
+			"unchecked": "The expected class is possible, and relations has no certainty classes."
 		},
 		{
 			"feature": "outgoingCalls",

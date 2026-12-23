@@ -40,6 +40,7 @@ type Loaded = {
 type Observed = {
 	readonly items: ReadonlyArray<ExpectedItem>;
 	readonly complete?: boolean;
+	readonly outside?: ReadonlyArray<string>;
 };
 
 /**
@@ -52,10 +53,11 @@ type Checker = {
 	readonly approximation?: string;
 	/**
 	 * Every item signature (`class`, or `class relation` in references) its
-	 * mapping can produce. A query expecting any other is declined, since it
-	 * could never pass, and stays specification.
+	 * mapping can produce. A query expecting any other could never pass.
 	 */
 	readonly expresses: ReadonlySet<string>;
+	/** Whether its answer names what lies outside the workspace. */
+	readonly observesOutside: boolean;
 	readonly declines?: (query: PlaceQuery, loaded: Loaded) => string | undefined;
 	readonly observe: (query: PlaceQuery, loaded: Loaded) => Promise<Observed>;
 };
@@ -119,6 +121,7 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	 */
 	definition: {
 		expresses: new Set(["confirmed", "ambiguous", "unresolved"]),
+		observesOutside: false,
 		observe: async (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const spans = loaded.workspace.definitions(file, text, offset);
@@ -151,6 +154,7 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			"ambiguous override",
 			"unresolved",
 		]),
+		observesOutside: false,
 		observe: async (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const report = await loaded.workspace.references(
@@ -190,6 +194,7 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	implementations: {
 		approximation: "approximated by relations",
 		expresses: new Set(["confirmed"]),
+		observesOutside: false,
 		declines: (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const isMethod = apexOf(loaded)
@@ -206,9 +211,6 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			}
 			if (query.expect.items.some((item) => item.at === query.at)) {
 				return "relations never lists the method itself";
-			}
-			if (query.expect.outside?.length) {
-				return "relations lists no outside names";
 			}
 			return undefined;
 		},
@@ -249,9 +251,13 @@ function itemLines(items: ReadonlyArray<ExpectedItem>): string[] {
 const signatureOf = (item: ExpectedItem) =>
 	item.relation ? `${item.class} ${item.relation}` : item.class;
 
-/** An answer in comparable form: one line per item, sorted, and `complete`. */
+/** An answer in comparable form: items and outside names sorted, `complete`. */
 function comparable(answer: Observed) {
-	return { items: itemLines(answer.items), complete: answer.complete };
+	return {
+		items: itemLines(answer.items),
+		complete: answer.complete,
+		outside: [...(answer.outside ?? [])].sort(),
+	};
 }
 
 /**
@@ -286,43 +292,82 @@ type Registration =
 			readonly query: PlaceQuery;
 	  }
 	| { readonly kind: "pending"; readonly reason: string }
-	/** A divergence recorded on a query no checker runs. */
+	/** A query whose fields contradict how it can run; it fails. */
 	| { readonly kind: "refused"; readonly reason: string };
 
-/** The checker that runs a query, or why none does. */
+/**
+ * The checker that runs a query; or `missing`, when its feature has no
+ * checker; or `cannot`, when the feature's checker cannot run this query.
+ */
 function checkerFor(
 	query: Query,
 	loaded: Loaded,
-): { checker: Checker; query: PlaceQuery } | { reason: string } {
+):
+	| { checker: Checker; query: PlaceQuery }
+	| { missing: string }
+	| { cannot: string } {
 	if (
 		query.feature === "documentSymbols" ||
 		query.feature === "workspaceSymbols"
 	) {
-		return { reason: `no ${query.feature} yet` };
+		return { missing: `no ${query.feature} yet` };
 	}
 	const checker = CHECKERS[query.feature];
 	if (!checker) {
-		return { reason: `no ${query.feature} yet` };
+		return { missing: `no ${query.feature} yet` };
 	}
 	const inexpressible = query.expect.items
 		.map(signatureOf)
 		.find((signature) => !checker.expresses.has(signature));
 	if (inexpressible) {
-		return { reason: `${query.feature} cannot express ${inexpressible}` };
+		return { cannot: `${query.feature} cannot express ${inexpressible}` };
+	}
+	if (query.expect.outside?.length && !checker.observesOutside) {
+		return { cannot: `${query.feature} cannot express outside names` };
 	}
 	const declined = checker.declines?.(query, loaded);
-	return declined === undefined ? { checker, query } : { reason: declined };
+	return declined === undefined ? { checker, query } : { cannot: declined };
 }
 
+/**
+ * A query of a feature with a checker becomes pending only when it says so
+ * with `unchecked`, so that editing a checked query never silently turns it
+ * into specification.
+ */
 function registrationOf(query: Query, loaded: Loaded): Registration {
 	const found = checkerFor(query, loaded);
+	const unchecked = "unchecked" in query ? query.unchecked : undefined;
 	if ("checker" in found) {
+		if (unchecked !== undefined) {
+			return {
+				kind: "refused",
+				reason: "it is marked unchecked, but its checker can run it",
+			};
+		}
 		return { kind: "checked", ...found };
 	}
-	if ("divergence" in query && query.divergence) {
-		return { kind: "refused", reason: found.reason };
+	if ("missing" in found) {
+		if ("divergence" in query && query.divergence) {
+			return {
+				kind: "refused",
+				reason: `a divergence needs a checked query, and ${found.missing}`,
+			};
+		}
+		if (unchecked !== undefined) {
+			return {
+				kind: "refused",
+				reason: `unchecked needs a checker, and ${found.missing}`,
+			};
+		}
+		return { kind: "pending", reason: found.missing };
 	}
-	return { kind: "pending", reason: found.reason };
+	if (unchecked === undefined) {
+		return {
+			kind: "refused",
+			reason: `${found.cannot}; correct the query, or give it unchecked with a reason`,
+		};
+	}
+	return { kind: "pending", reason: `unchecked, ${found.cannot}` };
 }
 
 function register(query: Query, loaded: Loaded) {
@@ -333,8 +378,10 @@ function register(query: Query, loaded: Loaded) {
 			it.todo(`${title}: specification, ${registration.reason}`);
 			return;
 		case "refused":
-			it(`${title}: a divergence needs a checked query`, () => {
-				throw new Error(`${title} is not checked (${registration.reason})`);
+			it(`${title}: refused`, () => {
+				throw new Error(
+					`${loaded.fixture.name}: ${title}: ${registration.reason}`,
+				);
 			});
 			return;
 		case "checked": {
@@ -454,12 +501,33 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 		expect(registrationOf(divergent, loaded).kind).toBe("refused");
 	});
 
-	it("keeps a query its checker cannot express as specification", () => {
+	it("keeps a query its checker cannot express pending only when marked unchecked", () => {
 		const loaded = load(join(FIXTURES, "unfinished-parameters"));
 		const { query } = queryAt(loaded, "definition", "site.solo");
 		expect(registrationOf(query, loaded)).toEqual({
 			kind: "pending",
-			reason: "definition cannot express possible",
+			reason: "unchecked, definition cannot express possible",
+		});
+		const { unchecked: _, ...unmarked } = query;
+		expect(registrationOf(unmarked, loaded).kind).toBe("refused");
+	});
+
+	it("refuses unchecked on a query its checker can run", () => {
+		const loaded = load(join(FIXTURES, "overloads"));
+		const { query } = queryAt(loaded, "definition", "site.null");
+		const marked: PlaceQuery = { ...query, unchecked: "made up" };
+		expect(registrationOf(marked, loaded).kind).toBe("refused");
+	});
+
+	it("refuses an edited class its checker cannot produce", () => {
+		const loaded = load(join(FIXTURES, "interface-implementers"));
+		const { query } = queryAt(loaded, "references", "Shape.area");
+		expect(registrationOf(query, loaded).kind).toBe("checked");
+		const edited = withClass(query, "site.area", "possible");
+		expect(registrationOf(edited, loaded)).toEqual({
+			kind: "refused",
+			reason:
+				"references cannot express possible direct; correct the query, or give it unchecked with a reason",
 		});
 	});
 });

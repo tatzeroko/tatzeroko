@@ -4,12 +4,26 @@
 		{
 			"feature": "definition",
 			"at": "use.Shape",
-			"expect": { "items": [{ "at": "Shape", "class": "confirmed" }] }
+			"expect": {
+				"items": [
+					{
+						"at": "Shape",
+						"class": "confirmed"
+					}
+				]
+			}
 		},
 		{
 			"feature": "definition",
 			"at": "site.area",
-			"expect": { "items": [{ "at": "Shape.area", "class": "confirmed" }] }
+			"expect": {
+				"items": [
+					{
+						"at": "Shape.area",
+						"class": "confirmed"
+					}
+				]
+			}
 		},
 		{
 			"feature": "implementations",
@@ -17,19 +31,32 @@
 			"note": "Classes below the interface, at any depth; ColoredShape is an interface and is not an implementation.",
 			"expect": {
 				"items": [
-					{ "at": "Circle", "class": "confirmed" },
-					{ "at": "Square", "class": "confirmed" }
+					{
+						"at": "Circle",
+						"class": "confirmed"
+					},
+					{
+						"at": "Square",
+						"class": "confirmed"
+					}
 				],
 				"complete": true
-			}
+			},
+			"unchecked": "Implementations of a type need descendants, which no question exposes yet; relations answers for methods only."
 		},
 		{
 			"feature": "implementations",
 			"at": "Shape.area",
 			"expect": {
 				"items": [
-					{ "at": "Circle.area", "class": "confirmed" },
-					{ "at": "Square.area", "class": "confirmed" }
+					{
+						"at": "Circle.area",
+						"class": "confirmed"
+					},
+					{
+						"at": "Square.area",
+						"class": "confirmed"
+					}
 				],
 				"complete": true
 			}
@@ -41,8 +68,14 @@
 			"note": "Direct subtypes only, as LSP asks one level at a time.",
 			"expect": {
 				"items": [
-					{ "at": "Circle", "class": "confirmed" },
-					{ "at": "ColoredShape", "class": "confirmed" }
+					{
+						"at": "Circle",
+						"class": "confirmed"
+					},
+					{
+						"at": "ColoredShape",
+						"class": "confirmed"
+					}
 				],
 				"complete": true
 			}
@@ -52,7 +85,12 @@
 			"at": "Square",
 			"direction": "supertypes",
 			"expect": {
-				"items": [{ "at": "ColoredShape", "class": "confirmed" }],
+				"items": [
+					{
+						"at": "ColoredShape",
+						"class": "confirmed"
+					}
+				],
 				"complete": true
 			}
 		},
@@ -62,7 +100,11 @@
 			"note": "circle.area() calls the implementation, which overrides the asked method; it reaches Shape.area only as a related declaration.",
 			"expect": {
 				"items": [
-					{ "at": "site.area", "class": "confirmed", "relation": "direct" },
+					{
+						"at": "site.area",
+						"class": "confirmed",
+						"relation": "direct"
+					},
 					{
 						"at": "site.circleArea",
 						"class": "possible",
@@ -77,7 +119,11 @@
 			"at": "Circle.area",
 			"expect": {
 				"items": [
-					{ "at": "site.area", "class": "possible", "relation": "mayDispatch" },
+					{
+						"at": "site.area",
+						"class": "possible",
+						"relation": "mayDispatch"
+					},
 					{
 						"at": "site.circleArea",
 						"class": "confirmed",

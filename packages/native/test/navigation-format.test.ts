@@ -95,6 +95,9 @@ describe("navigation expectations", () => {
 			/divergence and observed come together/,
 		);
 		expect(() =>
+			parse({ ...query, divergence: "why", observed, unchecked: "why not" }),
+		).toThrow(/an unchecked query has no divergence/);
+		expect(() =>
 			parse({
 				feature: "documentSymbols",
 				file: "A.cls",

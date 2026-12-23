@@ -4,12 +4,26 @@
 		{
 			"feature": "definition",
 			"at": "site.animalSound",
-			"expect": { "items": [{ "at": "Animal.sound", "class": "confirmed" }] }
+			"expect": {
+				"items": [
+					{
+						"at": "Animal.sound",
+						"class": "confirmed"
+					}
+				]
+			}
 		},
 		{
 			"feature": "definition",
 			"at": "site.superDescribe",
-			"expect": { "items": [{ "at": "Animal.describe", "class": "confirmed" }] }
+			"expect": {
+				"items": [
+					{
+						"at": "Animal.describe",
+						"class": "confirmed"
+					}
+				]
+			}
 		},
 		{
 			"feature": "implementations",
@@ -17,8 +31,14 @@
 			"note": "The abstract method has no body, so it is not its own implementation.",
 			"expect": {
 				"items": [
-					{ "at": "Dog.sound", "class": "confirmed" },
-					{ "at": "Puppy.sound", "class": "confirmed" }
+					{
+						"at": "Dog.sound",
+						"class": "confirmed"
+					},
+					{
+						"at": "Puppy.sound",
+						"class": "confirmed"
+					}
 				],
 				"complete": true
 			}
@@ -29,29 +49,48 @@
 			"note": "A method with a body is one of its own implementations.",
 			"expect": {
 				"items": [
-					{ "at": "Dog.sound", "class": "confirmed" },
-					{ "at": "Puppy.sound", "class": "confirmed" }
+					{
+						"at": "Dog.sound",
+						"class": "confirmed"
+					},
+					{
+						"at": "Puppy.sound",
+						"class": "confirmed"
+					}
 				],
 				"complete": true
-			}
+			},
+			"unchecked": "A method with a body is its own implementation, and relations never lists the asked method."
 		},
 		{
 			"feature": "implementations",
 			"at": "Animal.describe",
 			"expect": {
 				"items": [
-					{ "at": "Animal.describe", "class": "confirmed" },
-					{ "at": "Puppy.describe", "class": "confirmed" }
+					{
+						"at": "Animal.describe",
+						"class": "confirmed"
+					},
+					{
+						"at": "Puppy.describe",
+						"class": "confirmed"
+					}
 				],
 				"complete": true
-			}
+			},
+			"unchecked": "A method with a body is its own implementation, and relations never lists the asked method."
 		},
 		{
 			"feature": "typeHierarchy",
 			"at": "Puppy",
 			"direction": "supertypes",
 			"expect": {
-				"items": [{ "at": "Dog", "class": "confirmed" }],
+				"items": [
+					{
+						"at": "Dog",
+						"class": "confirmed"
+					}
+				],
 				"complete": true
 			}
 		},
@@ -60,7 +99,12 @@
 			"at": "Animal",
 			"direction": "subtypes",
 			"expect": {
-				"items": [{ "at": "Dog", "class": "confirmed" }],
+				"items": [
+					{
+						"at": "Dog",
+						"class": "confirmed"
+					}
+				],
 				"complete": true
 			}
 		},

@@ -102,6 +102,11 @@ export type PlaceQuery = QueryCommon & {
 	readonly divergence?: string;
 	/** Today's answer, in the shape of `expect`, while `divergence` is set. */
 	readonly observed?: ExpectedAnswer;
+	/**
+	 * Why a query of a feature that has a checker is not checked, as when the
+	 * checker cannot express its classes. Without it, such a query fails.
+	 */
+	readonly unchecked?: string;
 };
 
 export type DocumentSymbolsQuery = QueryCommon & {
@@ -319,6 +324,7 @@ class Validator {
 			"expect",
 			"divergence",
 			"observed",
+			"unchecked",
 			...optional,
 		]);
 		this.marker(query.at, `${where}.at`);
@@ -332,6 +338,12 @@ class Validator {
 		this.answer(query.expect, feature, `${where}.expect`);
 		if ((query.divergence === undefined) !== (query.observed === undefined)) {
 			throw new Error(`${where}: divergence and observed come together`);
+		}
+		if (query.unchecked !== undefined) {
+			this.string(query.unchecked, `${where}.unchecked`);
+			if (query.divergence !== undefined) {
+				throw new Error(`${where}: an unchecked query has no divergence`);
+			}
 		}
 		if (query.divergence !== undefined) {
 			this.string(query.divergence, `${where}.divergence`);
