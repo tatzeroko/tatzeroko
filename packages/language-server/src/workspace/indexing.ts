@@ -119,10 +119,6 @@ const indexWorkspace = async (
 	let files: number;
 	try {
 		workspace.setModel(scan.model);
-		// Org snapshots belong to the service, not to one workspace instance.
-		for (const [root, snapshot] of state.schemaSnapshots) {
-			workspace.setSchemaSnapshot(root, snapshot);
-		}
 
 		files = await loadScan(
 			context,
@@ -130,6 +126,13 @@ const indexWorkspace = async (
 			scan,
 			() => true,
 			() => {
+				// Org snapshots belong to the service, which gives them only to
+				// the current workspace. They are copied as the workspace becomes
+				// current, in the same step, so none set or cleared while it
+				// loaded is missed.
+				for (const [root, snapshot] of state.schemaSnapshots) {
+					workspace.setSchemaSnapshot(root, snapshot);
+				}
 				replaceWorkspace(state, workspace, engine);
 				publishTypings(context);
 				declarationsMs = Math.round(performance.now() - startedAt);
