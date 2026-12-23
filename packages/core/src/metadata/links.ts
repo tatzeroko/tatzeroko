@@ -277,16 +277,17 @@ const permissions: Reader = (text, _path, emit) =>
 
 /**
  * Files about one object whose `field` elements are its fields. `object`
- * finds that object from the path; fields are uncertain where it cannot.
+ * finds that object from the path and text; fields are uncertain where it
+ * cannot.
  * Whether a field is in a related list depends on nesting, so in a file whose
  * tags are not balanced and that has related lists, fields whose object comes
  * from nesting are left open. A related list naming more than one list leaves
  * its fields open too.
  */
 const fieldsOf =
-	(object: (path: string) => string | undefined): Reader =>
+	(object: (path: string, text: string) => string | undefined): Reader =>
 	(text, path, emit) => {
-		const owner = object(path);
+		const owner = object(path, text);
 		// Links in the order read, emitted once balance is known.
 		const heldLinks: Array<Parameters<Emit>> = [];
 		const emitLater: Emit = (...link) => {
@@ -382,8 +383,27 @@ const layoutObject = (path: string): string | undefined => {
 	return dash > 0 ? name.slice(0, dash) : undefined;
 };
 
-/** `Account.Call.quickAction` belongs to `Account`; global actions to none. */
-const actionObject = (path: string) => {
+/**
+ * The object of a quick action's fields: the record it creates or logs, which
+ * `<targetObject>` names (`Account.New_Address` creates an `Address__c`).
+ * Without one, as for an update, the action edits a record of the object its
+ * file is named after: `Account.Quick_Update` belongs to `Account`, and a
+ * global action to none. Two different targets, as after a bad merge, name
+ * none, and so does a target element whose name cannot be read.
+ */
+const actionObject = (path: string, text: string) => {
+	const targets = Array.from(
+		text.matchAll(/<targetObject>\s*([\w%]+)\s*<\/targetObject>/g),
+		(match) => match[1],
+	);
+	const elements = text.match(/<targetObject\b/g)?.length ?? 0;
+	if (elements > 0) {
+		// API names ignore case.
+		const names = new Set(targets.map((target) => target.toLowerCase()));
+		return names.size === 1 && targets.length === elements
+			? targets[0]
+			: undefined;
+	}
 	const name = /\/([^/]+)\.quickAction(?:-meta\.xml)?$/.exec(path)?.[1];
 	return name?.includes(".") ? name.split(".")[0] : undefined;
 };
