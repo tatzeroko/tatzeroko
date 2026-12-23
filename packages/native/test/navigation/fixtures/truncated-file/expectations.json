@@ -1,0 +1,59 @@
+{
+	"description": "A file cut off mid-edit, inside an unterminated string in a method body.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.count",
+			"expect": { "items": [{ "at": "Draft.count", "class": "confirmed" }] }
+		},
+		{
+			"feature": "references",
+			"at": "Draft.count",
+			"expect": {
+				"items": [
+					{ "at": "site.count", "class": "confirmed", "relation": "direct" }
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Draft.edit",
+			"note": "The body is cut off, so calls after the cut are unknown.",
+			"expect": {
+				"items": [
+					{ "at": "Draft.count", "from": "site.count", "class": "confirmed" }
+				],
+				"complete": false
+			}
+		},
+		{
+			"feature": "documentSymbols",
+			"file": "force-app/classes/Draft.cls",
+			"expect": {
+				"symbols": [
+					{
+						"at": "Draft",
+						"class": "confirmed",
+						"name": "Draft",
+						"kind": "class",
+						"children": [
+							{
+								"at": "Draft.count",
+								"class": "confirmed",
+								"name": "count",
+								"kind": "method"
+							},
+							{
+								"at": "Draft.edit",
+								"class": "confirmed",
+								"name": "edit",
+								"kind": "method"
+							}
+						]
+					}
+				]
+			}
+		}
+	]
+}

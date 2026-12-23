@@ -1,0 +1,128 @@
+{
+	"description": "A test class with fields, a property, a constructor, nested types and enum values, and a trigger.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "use.Inner",
+			"expect": { "items": [{ "at": "Outer.Inner", "class": "confirmed" }] }
+		},
+		{
+			"feature": "definition",
+			"at": "site.on",
+			"expect": { "items": [{ "at": "Outer.Mode.ON", "class": "confirmed" }] }
+		},
+		{
+			"feature": "documentSymbols",
+			"file": "force-app/classes/Outer.cls",
+			"note": "Each field declarator is its own symbol; details are annotations as written.",
+			"expect": {
+				"symbols": [
+					{
+						"at": "Outer",
+						"class": "confirmed",
+						"name": "Outer",
+						"kind": "class",
+						"detail": "@IsTest",
+						"children": [
+							{
+								"at": "Outer.first",
+								"class": "confirmed",
+								"name": "first",
+								"kind": "field"
+							},
+							{
+								"at": "Outer.second",
+								"class": "confirmed",
+								"name": "second",
+								"kind": "field"
+							},
+							{
+								"at": "Outer.label",
+								"class": "confirmed",
+								"name": "label",
+								"kind": "property"
+							},
+							{
+								"at": "Outer.ctor",
+								"class": "confirmed",
+								"name": "Outer",
+								"kind": "constructor"
+							},
+							{
+								"at": "Outer.check",
+								"class": "confirmed",
+								"name": "check",
+								"kind": "method",
+								"detail": "@IsTest"
+							},
+							{
+								"at": "Outer.Inner",
+								"class": "confirmed",
+								"name": "Inner",
+								"kind": "class",
+								"children": [
+									{
+										"at": "Outer.Inner.ping",
+										"class": "confirmed",
+										"name": "ping",
+										"kind": "method"
+									}
+								]
+							},
+							{
+								"at": "Outer.Port",
+								"class": "confirmed",
+								"name": "Port",
+								"kind": "interface",
+								"children": [
+									{
+										"at": "Outer.Port.open",
+										"class": "confirmed",
+										"name": "open",
+										"kind": "method"
+									}
+								]
+							},
+							{
+								"at": "Outer.Mode",
+								"class": "confirmed",
+								"name": "Mode",
+								"kind": "enum",
+								"children": [
+									{
+										"at": "Outer.Mode.ON",
+										"class": "confirmed",
+										"name": "ON",
+										"kind": "enumMember"
+									},
+									{
+										"at": "Outer.Mode.OFF",
+										"class": "confirmed",
+										"name": "OFF",
+										"kind": "enumMember"
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"feature": "documentSymbols",
+			"file": "force-app/triggers/AccountTrigger.trigger",
+			"note": "The SObject is the detail as written; it is not resolved.",
+			"expect": {
+				"symbols": [
+					{
+						"at": "AccountTrigger",
+						"class": "confirmed",
+						"name": "AccountTrigger",
+						"kind": "event",
+						"detail": "Account"
+					}
+				]
+			}
+		}
+	]
+}

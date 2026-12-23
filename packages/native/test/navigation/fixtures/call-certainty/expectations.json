@@ -1,0 +1,188 @@
+{
+	"description": "One caller with a call through an interface, a static call, a call on a non-virtual class and a call on a type the workspace does not declare.",
+	"queries": [
+		{
+			"feature": "definition",
+			"at": "site.interface",
+			"expect": {
+				"items": [
+					{
+						"at": "Greeter.greet",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "definition",
+			"at": "site.static",
+			"expect": {
+				"items": [
+					{
+						"at": "Shout.loud",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "definition",
+			"at": "site.concrete",
+			"expect": {
+				"items": [
+					{
+						"at": "English.greet",
+						"class": "confirmed"
+					}
+				]
+			}
+		},
+		{
+			"feature": "definition",
+			"at": "site.unresolved",
+			"note": "Missing is not declared in the workspace, so go() names nothing the files decide. An empty answer satisfies this query, so the positive queries at site.interface, site.static and site.concrete beside it show that the runner and the markers work.",
+			"expect": {
+				"items": [
+					{
+						"at": "site.unresolved",
+						"class": "unresolved"
+					}
+				]
+			}
+		},
+		{
+			"feature": "references",
+			"at": "English.greet",
+			"expect": {
+				"items": [
+					{
+						"at": "site.interface",
+						"class": "possible",
+						"relation": "mayDispatch"
+					},
+					{
+						"at": "site.concrete",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Greeter.greet",
+			"expect": {
+				"items": [
+					{
+						"at": "site.interface",
+						"class": "confirmed",
+						"relation": "direct"
+					},
+					{
+						"at": "site.concrete",
+						"class": "possible",
+						"relation": "override"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "references",
+			"at": "Shout.loud",
+			"expect": {
+				"items": [
+					{
+						"at": "site.static",
+						"class": "confirmed",
+						"relation": "direct"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "implementations",
+			"at": "Greeter.greet",
+			"expect": {
+				"items": [
+					{
+						"at": "English.greet",
+						"class": "confirmed"
+					},
+					{
+						"at": "French.greet",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "outgoingCalls",
+			"at": "Caller.run",
+			"note": "The unresolved call is listed as such; it does not make the answer incomplete, because it is listed.",
+			"expect": {
+				"items": [
+					{
+						"at": "English.greet",
+						"from": "site.interface",
+						"class": "possible",
+						"via": "Greeter.greet"
+					},
+					{
+						"at": "French.greet",
+						"from": "site.interface",
+						"class": "possible",
+						"via": "Greeter.greet"
+					},
+					{
+						"at": "Shout.loud",
+						"from": "site.static",
+						"class": "confirmed"
+					},
+					{
+						"at": "English.greet",
+						"from": "site.concrete",
+						"class": "confirmed"
+					},
+					{
+						"at": "site.unresolved",
+						"class": "unresolved"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "incomingCalls",
+			"at": "French.greet",
+			"expect": {
+				"items": [
+					{
+						"at": "Caller.run",
+						"from": "site.interface",
+						"class": "possible",
+						"via": "Greeter.greet"
+					}
+				],
+				"complete": true
+			}
+		},
+		{
+			"feature": "incomingCalls",
+			"at": "Shout.loud",
+			"expect": {
+				"items": [
+					{
+						"at": "Caller.run",
+						"from": "site.static",
+						"class": "confirmed"
+					}
+				],
+				"complete": true
+			}
+		}
+	]
+}
