@@ -44,8 +44,14 @@ export const references = async (
 		}
 		return references;
 	} catch (error) {
-		// Another question may have stopped the engine during this search.
-		if (workspace.apex) {
+		if (workspace !== context.state.workspace) {
+			// A rescan replaced the workspace during this search; its engine is
+			// freed once its searches end, and the current one is not affected.
+			context.options.log?.(
+				`[tatzeroko] a reference search failed in a replaced Apex engine: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		} else if (workspace.apex) {
+			// Another question may have stopped the engine during this search.
 			stopApex(context, workspace, error);
 		}
 		return [];
