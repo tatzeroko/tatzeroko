@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use crate::documents::Documents;
 use crate::semantic::{
     DeclarationPositions, ExposedMember, FileItems, LoweredDeclarations, MemberItem, MemberKey,
-    MemberKind, TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef,
-    lower_declarations_with_text, lower_file,
+    MemberKind, TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef, lower_file,
+    lower_text_facts,
 };
 
 mod assist;
@@ -449,9 +449,7 @@ impl WorkspaceIndex {
         let document = documents.document(path)?;
         let facts = documents.facts(path)?;
         let path = normalize_path(path);
-        let declarations =
-            lower_declarations_with_text(&path, Some((&document.text, &document.utf16)), facts);
-        let text = TextFingerprint::of(&document.text);
+        let (declarations, text) = lower_text_facts(&path, &document.text, &document.utf16, facts);
         Some(self.replace_file(&path, declarations, &facts.identifiers, text))
     }
 

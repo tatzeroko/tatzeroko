@@ -479,7 +479,8 @@ fn an_updated_index_equals_a_fresh_one() {
 fn an_open_document_indexes_like_its_text() {
     use crate::documents::{Change, Documents};
 
-    let text = "class C { /* é𝄞 */ void run() { work(); } }";
+    let text =
+        "class C { /* é𝄞 */ /** Runs. */ @AuraEnabled public static void run() { work(); } }";
     let mut documents = Documents::new(false);
     documents.open(CLIENT, 1, text.to_owned());
     let mut from_store = WorkspaceIndex::new(layout());
@@ -503,15 +504,19 @@ fn an_open_document_indexes_like_its_text() {
             .update_file_from_document(CLIENT, &documents)
             .unwrap();
         let edited = documents.text(CLIENT).unwrap();
+        let fresh = index(&[(CLIENT, edited)]);
+        assert_eq!(from_store.snapshot(), fresh.snapshot(), "{edited}");
+        // Positions, with an exposed member's, and the text's fingerprint.
+        assert!(!fresh.files[CLIENT].positions.exposed_members.is_empty());
         assert_eq!(
-            from_store.snapshot(),
-            index(&[(CLIENT, edited)]).snapshot(),
+            from_store.files[CLIENT].positions, fresh.files[CLIENT].positions,
             "{edited}"
         );
+        assert!(from_store.holds_text(CLIENT, edited));
     }
     assert_eq!(
         documents.text(CLIENT).unwrap(),
-        "class C { /* é𝄞 */ void run() { int x; rest(); } }"
+        "class C { /* é𝄞 */ /** Runs. */ @AuraEnabled public static void run() { int x; rest(); } }"
     );
     assert_eq!(from_store.files_mentioning("work"), [] as [&str; 0]);
     assert_eq!(from_store.files_mentioning("rest"), [CLIENT]);
