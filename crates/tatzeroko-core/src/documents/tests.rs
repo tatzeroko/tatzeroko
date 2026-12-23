@@ -113,6 +113,15 @@ fn says_a_doc_comment_edit_changes_declarations() {
 }
 
 #[test]
+fn says_an_unfinished_parameter_list_changes_the_interface() {
+    let mut documents = opened(CLASS);
+    // `add(Integer a)` loses its `)`: the parameters read are the same.
+    let close = u32::try_from(CLASS.find("a) {").unwrap() + 1).unwrap();
+    let changed = change(&mut documents, 2, &[edit(close, close + 1, "")]);
+    assert!(changed.facts && changed.interface && changed.declarations);
+}
+
+#[test]
 fn says_a_renamed_member_changes_the_interface() {
     let mut documents = opened(CLASS);
     let changed = change(&mut documents, 2, &[edit(at(2, 23), at(2, 26), "sum")]);

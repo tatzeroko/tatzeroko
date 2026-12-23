@@ -101,6 +101,9 @@ impl<'a> Resolver<'a> {
     /// certainly does not fit it. When exactly one of the rest matches every
     /// argument exactly, that one alone is meant; otherwise all remain, since
     /// Apex's own choice depends on conversions that are not modelled.
+    ///
+    /// A member whose parameter list is unfinished may take any arguments,
+    /// and while one remains no other is chosen alone.
     pub(super) fn select_overloads(
         &self,
         candidates: Vec<MemberRef>,
@@ -108,27 +111,41 @@ impl<'a> Resolver<'a> {
     ) -> Vec<MemberRef> {
         let fits: Vec<(MemberRef, Fit)> = candidates
             .into_iter()
-            .filter(|&member| self.declarations.member(member).params.len() == arguments.len())
-            .map(|member| {
+            .filter_map(|member| {
+                let item = self.declarations.member(member);
+                if item.incomplete {
+                    return Some((member, Fit::Maybe));
+                }
+                if item.params.len() != arguments.len() {
+                    return None;
+                }
                 let fit = (0..arguments.len())
                     .map(|index| self.fit(arguments[index].as_ref(), member, index))
                     .min()
                     .unwrap_or(Fit::Exact);
-                (member, fit)
+                Some((member, fit))
             })
             .filter(|&(_, fit)| fit != Fit::No)
             .collect();
+        let is_decidable = fits
+            .iter()
+            .all(|&(member, _)| !self.declarations.member(member).incomplete);
         let mut exact = fits.iter().filter(|&&(_, fit)| fit == Fit::Exact);
-        if let (Some(&(only, _)), None) = (exact.next(), exact.next()) {
+        if let (true, Some(&(only, _)), None) = (is_decidable, exact.next(), exact.next()) {
             return vec![only];
         }
         fits.into_iter().map(|(member, _)| member).collect()
     }
 
     /// Whether the arguments written so far may be passed to a member's first
-    /// parameters: `Exact` when every known one matches exactly.
+    /// parameters: `Exact` when every known one matches exactly. A member
+    /// whose parameter list is unfinished may take any.
     pub fn fits_arguments(&self, member: MemberRef, arguments: &[Option<TypeUse<'a>>]) -> Fit {
-        if self.declarations.member(member).params.len() < arguments.len() {
+        let item = self.declarations.member(member);
+        if item.incomplete {
+            return Fit::Maybe;
+        }
+        if item.params.len() < arguments.len() {
             return Fit::No;
         }
         arguments

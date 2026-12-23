@@ -592,7 +592,8 @@ fn field_items(object: &SchemaObject) -> Vec<CompletionItem> {
 }
 
 /// A member as `Type name(Type parameter, …)`, a field as its type alone, with
-/// the UTF-16 range of each parameter.
+/// the UTF-16 range of each parameter. An unfinished parameter list ends in
+/// `…`.
 fn describe(member: &MemberItem) -> (String, Vec<Range>) {
     let written = member
         .value_type
@@ -613,6 +614,14 @@ fn describe(member: &MemberItem) -> (String, Vec<Range>) {
         label.push(' ');
         label.push_str(name);
         parameters.push((start, label.encode_utf16().count() as u32));
+    }
+    if member.incomplete {
+        // Parameters may follow those read.
+        label.push_str(if member.params.is_empty() {
+            "…"
+        } else {
+            ", …"
+        });
     }
     label.push(')');
     (label, parameters)

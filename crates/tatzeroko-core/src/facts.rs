@@ -13,10 +13,10 @@ use rustc_hash::FxBuildHasher;
 
 use crate::syntax::Utf16Map;
 use crate::syntax::kinds::SyntaxKind::{
-    self, ANNOTATION, ANNOTATION_ARGS, BLOCK_COMMENT, CLASS_BODY, CLASS_DECL, CONSTRUCTOR_DECL,
-    DECLARATOR, ENUM_BODY, ENUM_DECL, ERROR, EXTENDS_CLAUSE, FIELD_DECL, GT, IDENT,
-    IMPLEMENTS_CLAUSE, INTERFACE_DECL, LINE_COMMENT, METHOD_DECL, MODIFIERS, PARAM, PARAM_LIST,
-    PROPERTY_DECL, TRIGGER_DECL, TYPE_ARGS, TYPE_REF, WHITESPACE,
+    self, ANNOTATION, ANNOTATION_ARGS, BLOCK_COMMENT, CLASS_BODY, CLASS_DECL, COMMA,
+    CONSTRUCTOR_DECL, DECLARATOR, ENUM_BODY, ENUM_DECL, ERROR, EXTENDS_CLAUSE, FIELD_DECL, GT,
+    IDENT, IMPLEMENTS_CLAUSE, INTERFACE_DECL, LINE_COMMENT, METHOD_DECL, MODIFIERS, PARAM,
+    PARAM_LIST, PROPERTY_DECL, R_PAREN, TRIGGER_DECL, TYPE_ARGS, TYPE_REF, WHITESPACE,
 };
 use crate::syntax::lexer::lex;
 use crate::syntax::tree::{NodeId, Tree, build_tree};
@@ -109,6 +109,11 @@ pub struct Member {
     pub type_name: String,
     /// Parameters of methods and constructors.
     pub params: Vec<Param>,
+    /// Whether the parameter list was recovered from unfinished text: not
+    /// closed, or with a parameter that could not be read. `params` are then
+    /// the parameters read so far, not the member's signature.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
     /// Lower case, in source order; `with sharing` and the like are one entry.
     pub modifiers: Vec<String>,
     /// In source order.
@@ -449,6 +454,7 @@ impl Reader<'_> {
                 name: self.token_text(token).to_string(),
                 type_name: String::new(),
                 params: Vec::new(),
+                incomplete: false,
                 modifiers: Vec::new(),
                 annotations: Vec::new(),
                 offset: self.offset(token),
@@ -526,15 +532,16 @@ impl Reader<'_> {
 
     fn member(&self, node: NodeId, kind: MemberKind, name: u32, type_name: String) -> Member {
         let (modifiers, annotations) = self.head(node);
-        let params = match kind {
+        let (params, incomplete) = match kind {
             MemberKind::Method | MemberKind::Constructor => self.params(node),
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
         Member {
             kind,
             name: self.token_text(name).to_string(),
             type_name,
             params,
+            incomplete,
             modifiers,
             annotations,
             offset: self.offset(name),
@@ -542,22 +549,42 @@ impl Reader<'_> {
         }
     }
 
-    fn params(&self, node: NodeId) -> Vec<Param> {
+    /// The parameters read, and whether the list is incomplete: the parser
+    /// recovered from it, so it holds something other than parameters with a
+    /// type and a name, one comma between each, and a closing `)`.
+    fn params(&self, node: NodeId) -> (Vec<Param>, bool) {
         let Some(list) = self.child(node, PARAM_LIST) else {
-            return Vec::new();
+            return (Vec::new(), true);
         };
-        self.tree
-            .children(list)
-            .filter(|&param| self.kind(param) == PARAM)
-            .filter_map(|param| {
-                let type_name = self.type_text(self.child(param, TYPE_REF)?)?;
-                let name = self.name_token(param)?;
-                Some(Param {
-                    name: self.token_text(name).to_string(),
-                    type_name,
-                })
-            })
-            .collect()
+        let mut params = Vec::new();
+        let mut incomplete = false;
+        for child in self.tree.children(list) {
+            match self.param(child) {
+                Some(param) => params.push(param),
+                None => incomplete = true,
+            }
+        }
+        let (mut commas, mut closer) = (0, None);
+        for token in self.tokens(list) {
+            let kind = self.tree.tok_kind[token as usize];
+            commas += usize::from(kind == COMMA);
+            closer = Some(kind);
+        }
+        incomplete |= closer != Some(R_PAREN) || commas != params.len().saturating_sub(1);
+        (params, incomplete)
+    }
+
+    /// A parameter with its type and name; `None` for anything else.
+    fn param(&self, node: NodeId) -> Option<Param> {
+        if self.kind(node) != PARAM {
+            return None;
+        }
+        let type_name = self.type_text(self.child(node, TYPE_REF)?)?;
+        let name = self.name_token(node)?;
+        Some(Param {
+            name: self.token_text(name).to_string(),
+            type_name,
+        })
     }
 
     /// Modifiers and annotations of a declaration, from its `MODIFIERS` node.
@@ -694,6 +721,56 @@ mod tests {
     fn gives_no_type_for_an_unclosed_type_argument_list() {
         let text = "class C {\n Map<String, Integer x;\n List<Id> ids;\n}";
         assert_eq!(members(text), [("C".into(), vec!["ids".into()])]);
+    }
+
+    #[test]
+    fn marks_a_parameter_list_recovered_from_unfinished_text() {
+        let signatures = |text: &str| -> Vec<(String, Vec<String>, bool)> {
+            extract(text).types[0]
+                .members
+                .iter()
+                .map(|m| {
+                    let params = m.params.iter().map(|p| p.name.clone()).collect();
+                    (m.name.clone(), params, m.incomplete)
+                })
+                .collect()
+        };
+        let signature = |name: &str, params: &[&str], incomplete| {
+            let params = params.iter().map(|&p| p.to_owned()).collect();
+            (name.to_owned(), params, incomplete)
+        };
+
+        // Not closed.
+        assert_eq!(
+            signatures("class C {\n void m(Integer a, }"),
+            [signature("m", &["a"], true)]
+        );
+        assert_eq!(
+            signatures("class C {\n void m(Integer a; void n() {}\n}"),
+            [signature("m", &["a"], true), signature("n", &[], false)]
+        );
+        // Closed, with a parameter that could not be read.
+        assert_eq!(
+            signatures("class C { void m(Integer a, String) {} }"),
+            [signature("m", &["a"], true)]
+        );
+        assert_eq!(
+            signatures("class C { void m(Integer a,) {} }"),
+            [signature("m", &["a"], true)]
+        );
+        assert_eq!(
+            signatures("class C { void m(Map<String, Integer a) {} }"),
+            [signature("m", &[], true)]
+        );
+        // Finished.
+        assert_eq!(
+            signatures("class C { C(final Integer a, List<String> b) {} void m() {} Integer f; }"),
+            [
+                signature("C", &["a", "b"], false),
+                signature("m", &[], false),
+                signature("f", &[], false)
+            ]
+        );
     }
 
     #[test]

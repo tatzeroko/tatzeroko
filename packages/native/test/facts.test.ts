@@ -40,6 +40,15 @@ global with sharing class Foo extends Base implements A, Batchable<Map<Id, B>> {
 		expect(text.slice(method.offset, method.offset + 4)).toBe("find");
 	});
 
+	it("marks a parameter list recovered from unfinished text", () => {
+		const [unfinished, finished] = only(
+			"class C { void m(Integer a; void n(Integer b) {} }",
+		).members;
+		expect(unfinished.params).toEqual([{ name: "a", type: "Integer" }]);
+		expect(unfinished.incomplete).toBe(true);
+		expect(finished).not.toHaveProperty("incomplete");
+	});
+
 	it("is case-insensitive about keywords", () => {
 		expect(summary("PUBLIC CLASS Foo { STATIC string s; }")).toEqual([
 			"field s:string",

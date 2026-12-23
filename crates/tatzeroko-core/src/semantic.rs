@@ -87,6 +87,9 @@ pub struct MemberItem {
     pub value_type: Option<TypeRef>,
     /// Parameter names and types in declaration order.
     pub params: Vec<(String, TypeRef)>,
+    /// Whether the parameters were recovered from an unfinished list, so are
+    /// not the member's signature: see [`crate::facts::Member::incomplete`].
+    pub incomplete: bool,
     /// Modifiers as extracted by the facts reader.
     pub modifiers: Vec<String>,
     /// Annotation names and arguments in source order.
@@ -279,6 +282,7 @@ pub fn lower_declarations_with_text(
                             )
                         })
                         .collect(),
+                    incomplete: member.incomplete,
                     modifiers: member.modifiers.clone(),
                     annotations: member
                         .annotations
