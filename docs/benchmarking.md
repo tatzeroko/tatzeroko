@@ -245,8 +245,9 @@ How the script reads what the requirements leave open, the stricter reading deci
   asking. Shown too: the first asking, and the other corpora.
 - **Call hierarchy p95:** warm, five rounds over 100 methods sampled where declared, asking the engine as the
   server's handler does, without reading files: `apexItemsAt` at each name finds the callable, and a sample is
-  `apexCallsFrom` for its key and the file's text, as `outgoingCalls` asks after reading the caller. Shown too: the
-  first asking, and the other corpora. Prepare, whose detail reads the same answer, is not a kind of its own.
+  `apexCallsFrom` for its key and the file's text, as `outgoingCalls` asks after reading the caller. A handler asks twice, before and after
+  reading the files it converts in (`askInIndexedTexts`); a sample is one asking. The methods of the largest file are
+  not measured separately. Shown too: the first asking, and the other corpora. Prepare, whose detail reads the same answer, is not a kind of its own.
 - **Incoming calls:** the same sampled methods, constructors among them, asked through the service's
   `apexIncomingCalls` with files read by the service, as the server's handler searches them, without converting
   offsets: the p95 warm and asked the first time. The heaviest names are the 5 method names the most files mention,

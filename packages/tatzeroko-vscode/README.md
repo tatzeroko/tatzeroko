@@ -54,7 +54,9 @@ subtypes that may be missing.
 **Apex call hierarchy.** **Show Call Hierarchy** on an Apex method, constructor or trigger, at its declaration or at a
 call, lists what its code calls. A call's static target is a plain entry; a declaration the call may run instead,
 below the receiver's type, is marked `possible: via` the target. Ambiguous calls and calls the files do not resolve are
-not listed, and the root's detail counts them. Incoming calls are not answered yet.
+not listed, and the root's detail counts them. Incoming calls list each caller once, marked `possible: via` when its
+calls may dispatch to the method through a supertype's declaration. Ambiguous and incomplete calls are not listed: the
+root's detail says when callers may be missing, and a search that lists nobody but left calls out shows an error.
 
 **Several Salesforce projects in one workspace.** Every `sfdx-project.json` in the workspace is a project, with its own
 namespace and package directories, and answers stay within it. A package that lists another package under
