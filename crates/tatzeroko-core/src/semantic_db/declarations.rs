@@ -1057,6 +1057,12 @@ pub(super) fn has_annotation(annotations: &[(String, String)], wanted: &str) -> 
         .any(|(name, _)| name.eq_ignore_ascii_case(wanted))
 }
 
+/// Whether a member is private, as written or by default: a class's member
+/// without an access modifier that is not virtual, abstract or an override.
+pub(super) fn is_private(owner: TypeKind, member: &MemberItem) -> bool {
+    matches!(modifier_of(owner, member), Some(Modifier::Private))
+}
+
 /// A member's access, or `None` where its default is not established. Enum
 /// values share their enum's, which type resolution has judged.
 fn modifier_of(owner: TypeKind, member: &MemberItem) -> Option<Modifier> {

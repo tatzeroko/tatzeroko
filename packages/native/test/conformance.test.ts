@@ -436,6 +436,30 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			// Every type answers; the inputs declare few types below others,
 			// and test:corpora checks edges on whole projects.
 			expect(answered).toBe(types.length);
+
+			// A method's or property's implementations, at its name.
+			const members = workspace
+				.workspaceSymbols("", 100_000)
+				.items.filter(({ kind }) => kind === "method" || kind === "property");
+			expect(members.length).toBeGreaterThan(1000);
+			let listed = 0;
+			for (const symbol of members) {
+				const text = files.get(symbol.file) ?? "";
+				const found = workspace.implementationsAt(
+					symbol.file,
+					text,
+					symbol.nameOffset,
+				);
+				expect(found, JSON.stringify(symbol.key)).toEqual(
+					otherWorkspace.implementationsAt(
+						symbol.file,
+						text,
+						symbol.nameOffset,
+					),
+				);
+				listed += found?.items.length ?? 0;
+			}
+			expect(listed).toBeGreaterThan(0);
 		} finally {
 			runtime.dispose();
 			otherRuntime.dispose();
