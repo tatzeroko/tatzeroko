@@ -191,6 +191,11 @@ impl<'t> QuestionText<'t> {
         }
     }
 
+    /// The text itself.
+    pub(super) fn text(self) -> &'t str {
+        self.text
+    }
+
     pub(super) fn source(self) -> Source<'t> {
         match self.kept {
             Some(kept) => Source::read(self.text, kept.lexed.get_or_init(|| Lexed::new(self.text))),

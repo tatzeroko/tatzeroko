@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -7,6 +7,7 @@ import {
 	parseProject,
 	WorkspaceModel,
 } from "../../../core/src";
+import type { ApexDocumentSymbol } from "../../../core/src/apex/engine";
 // The language server's own mapping, not a copy: the fixtures state what an
 // editor receives (LSP kinds, details, ranges), and a copy here could agree
 // with the fixtures while the server drifts from both.
@@ -17,12 +18,15 @@ import {
 	describeQuery,
 	type ExpectedItem,
 	type ExpectedSymbol,
+	type ExpectedWorkspaceSymbol,
 	type Feature,
 	type Fixture,
 	fixtureDirectories,
 	loadFixture,
 	type PlaceQuery,
 	type Query,
+	type SymbolKind,
+	type WorkspaceSymbolsQuery,
 } from "../navigation/format";
 import { BUILD, createWorkspace } from "./host";
 
@@ -299,6 +303,73 @@ function checkDocumentSymbols(query: DocumentSymbolsQuery, loaded: Loaded) {
 	).toEqual(query.expect.symbols);
 }
 
+/** As many workspace symbols as the server asks for. */
+const WORKSPACE_SYMBOL_LIMIT = 256;
+
+/** The engine's symbol kinds in the fixtures' terms, which are the editor's. */
+const WORKSPACE_SYMBOL_KINDS: Readonly<
+	Record<ApexDocumentSymbol["kind"], SymbolKind>
+> = {
+	class: "class",
+	interface: "interface",
+	enum: "enum",
+	trigger: "event",
+	constructor: "constructor",
+	method: "method",
+	property: "property",
+	field: "field",
+	enumValue: "enumMember",
+};
+
+/**
+ * The engine's workspace symbols in the expectation's terms, in order. Every
+ * entry is a declaration, so `confirmed`. The format lets an expectation
+ * leave out `packageDirectory` and `container`; where it does, they are left
+ * out of today's answer too, and compared wherever it gives them.
+ */
+function observeWorkspaceSymbols(
+	query: WorkspaceSymbolsQuery,
+	loaded: Loaded,
+): ExpectedWorkspaceSymbol[] {
+	const { root } = loaded.fixture;
+	// Fixtures write paths with "/", as `relative` does not on Windows.
+	const fromRoot = (path: string) =>
+		relative(root, path).split(sep).join("/") || ".";
+	const answer = apexOf(loaded).workspaceSymbols(
+		query.query,
+		WORKSPACE_SYMBOL_LIMIT,
+	);
+	expect(answer.complete, query.query).toBe(query.expect.complete);
+	return answer.items.map((symbol, index) => {
+		const expected = query.expect.items[index];
+		return {
+			at: nameOf(loaded, symbol.file, symbol.nameOffset),
+			class: "confirmed",
+			name: symbol.name,
+			kind: WORKSPACE_SYMBOL_KINDS[symbol.kind],
+			project:
+				symbol.project === undefined
+					? "outside every project"
+					: fromRoot(symbol.project),
+			namespace: symbol.namespace,
+			...(expected?.packageDirectory !== undefined &&
+			symbol.packageDirectory !== undefined
+				? { packageDirectory: fromRoot(symbol.packageDirectory) }
+				: {}),
+			...(expected?.container !== undefined && symbol.container !== undefined
+				? { container: symbol.container }
+				: {}),
+		};
+	});
+}
+
+function checkWorkspaceSymbols(query: WorkspaceSymbolsQuery, loaded: Loaded) {
+	expect(
+		observeWorkspaceSymbols(query, loaded),
+		`${loaded.fixture.name}: ${describeQuery(query)}`,
+	).toEqual(query.expect.items);
+}
+
 /** One line per item, sorted, so that a wrong class or place shows in a diff. */
 function itemLines(items: ReadonlyArray<ExpectedItem>): string[] {
 	return items
@@ -376,7 +447,7 @@ function checkerFor(
 	| { missing: string }
 	| { cannot: string } {
 	if (query.feature === "workspaceSymbols") {
-		return { missing: `no ${query.feature} yet` };
+		throw new Error("workspace symbols are checked by checkWorkspaceSymbols");
 	}
 	if (query.feature === "documentSymbols") {
 		throw new Error("document symbols are checked by checkDocumentSymbols");
@@ -444,6 +515,10 @@ function register(query: Query, loaded: Loaded) {
 	if (query.feature === "documentSymbols") {
 		it(`${title} (as the language server maps it)`, () =>
 			checkDocumentSymbols(query, loaded));
+		return;
+	}
+	if (query.feature === "workspaceSymbols") {
+		it(title, () => checkWorkspaceSymbols(query, loaded));
 		return;
 	}
 	const registration = registrationOf(query, loaded);
@@ -581,6 +656,38 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 				),
 			).toThrow();
 		}
+	});
+
+	it("fails workspace symbols in another order, project or kind", () => {
+		const loaded = load(join(FIXTURES, "duplicate-projects"));
+		const query = loaded.fixture.queries.find(
+			(candidate): candidate is WorkspaceSymbolsQuery =>
+				candidate.feature === "workspaceSymbols" && candidate.query === "Util",
+		);
+		if (!query) {
+			throw new Error("duplicate-projects lost its workspace symbols");
+		}
+		checkWorkspaceSymbols(query, loaded);
+		const [alpha, beta] = query.expect.items;
+		for (const items of [
+			[beta, alpha],
+			[{ ...alpha, project: "beta" }, beta],
+			[{ ...alpha, kind: "interface" as const }, beta],
+			[alpha],
+		]) {
+			expect(() =>
+				checkWorkspaceSymbols(
+					{ ...query, expect: { ...query.expect, items } },
+					loaded,
+				),
+			).toThrow();
+		}
+		expect(() =>
+			checkWorkspaceSymbols(
+				{ ...query, expect: { ...query.expect, complete: false } },
+				loaded,
+			),
+		).toThrow();
 	});
 
 	it("refuses a divergence on a query no checker runs", () => {

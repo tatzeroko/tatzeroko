@@ -253,6 +253,53 @@ export type ApexDocumentSymbols = {
 	readonly complete: boolean;
 };
 
+/**
+ * What identifies a workspace symbol across requests: its type by file and
+ * path of lower-case names, and a member by kind, lower-case name and
+ * ordinal among those of that kind and name.
+ */
+export type ApexSymbolKey = {
+	readonly file: string;
+	/** Lower-case type names, the outermost first. */
+	readonly path: ReadonlyArray<string>;
+	readonly member?: {
+		readonly kind: ApexMemberKind;
+		readonly name: string;
+		/** Moves when an overload is inserted before. */
+		readonly ordinal: number;
+		/** Parameter types as written, for methods and constructors. */
+		readonly parameters?: ReadonlyArray<string>;
+	};
+};
+
+/** One declaration of the workspace, read from the index alone. */
+export type ApexWorkspaceSymbol = {
+	readonly key: ApexSymbolKey;
+	readonly kind: ApexDocumentSymbol["kind"];
+	readonly name: string;
+	/**
+	 * The names as written of the types around it, the outermost first,
+	 * joined by `.`; absent for a top-level type.
+	 */
+	readonly container?: string;
+	/** The root of the file's project; absent outside every project. */
+	readonly project?: string;
+	/** Empty for none and outside every project. */
+	readonly namespace: string;
+	/** The root of the file's package directory, when it is in one. */
+	readonly packageDirectory?: string;
+	readonly file: string;
+	/** Offset of the name in the text last indexed for `file`. */
+	readonly nameOffset: number;
+};
+
+/** The workspace symbols matching a query, best first. */
+export type ApexWorkspaceSymbols = {
+	readonly items: ReadonlyArray<ApexWorkspaceSymbol>;
+	/** False when the limit left matching symbols out. */
+	readonly complete: boolean;
+};
+
 /** The package layout that decides what a file sees. */
 export type ApexLayout = {
 	readonly projects: ReadonlyArray<{
@@ -418,4 +465,29 @@ export type ApexEngine = {
 	) => SignatureHelp | undefined;
 	/** The declarations of a file's text, nested; any text, indexed or not. */
 	readonly documentSymbols: (file: string, text: string) => ApexDocumentSymbols;
+	/**
+	 * The declarations of every project whose simple name matches `query`, at
+	 * most `limit`. A name matches when the query's characters, case ignored
+	 * and white space dropped, occur in it in order. Exact names come first,
+	 * then prefixes, then names whose matched runs each start a word, then
+	 * any other; equal ranks by project root, then by file and type path,
+	 * each type before its members in source order. An empty query matches
+	 * every declaration.
+	 */
+	readonly workspaceSymbols: (
+		query: string,
+		limit: number,
+	) => ApexWorkspaceSymbols;
+	/**
+	 * The symbol a key names now, at its current offset; undefined when no
+	 * declaration has the key any more. When the key's ordinal now names a
+	 * member of other parameter types, the one member of its kind and name
+	 * with the key's parameter types is meant; with none or several,
+	 * undefined.
+	 */
+	readonly workspaceSymbol: (
+		key: ApexSymbolKey,
+	) => ApexWorkspaceSymbol | undefined;
+	/** Whether `text` is the text last indexed for the file. */
+	readonly holdsText: (file: string, text: string) => boolean;
 };

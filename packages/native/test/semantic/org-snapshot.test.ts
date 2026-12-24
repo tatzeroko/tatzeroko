@@ -234,6 +234,24 @@ describe("org schema snapshot: isolation", () => {
 		]);
 	});
 
+	it("lists no org object, org field or generated SObject class among workspace symbols", () => {
+		const ws = workspace();
+		ws.update(BOUND, "public class Probe { Order__c order; }");
+		expect(ws.sobjects.field("Order__c", "OrgOnly__c", BOUND)).toBeDefined();
+		const apex = ws.apex;
+		if (!apex) {
+			throw new Error("no Apex engine");
+		}
+		const listed = (query: string) =>
+			apex
+				.workspaceSymbols(query, 256)
+				.items.map(({ name, file }) => `${name} ${file}`);
+		expect(listed("")).toEqual([`Probe ${BOUND}`, `order ${BOUND}`]);
+		for (const query of ["Order__c", "OrgOnly", "SfdxOnly", "Widget", "What"]) {
+			expect(listed(query), query).toEqual([]);
+		}
+	});
+
 	it("replaces a project's snapshot as a whole", () => {
 		const ws = workspace();
 		ws.setSchemaSnapshot("/w", {

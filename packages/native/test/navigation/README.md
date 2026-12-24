@@ -3,11 +3,11 @@
 Small Apex workspaces whose expected navigation answers are written down,
 with how far the files decide each one. `test/semantic/navigation.test.ts`
 checks them against today's engine where a capability exists: definitions,
-references, method implementations through an approximation, and document
+references, method implementations through an approximation, document
 symbols as the language server maps them to LSP (its `document-symbols.ts`:
-kinds, names, details and the marker at each name). The others stay pending
-as specification for Batch 005: workspace symbols, type implementations,
-type hierarchy and call hierarchy.
+kinds, names, details and the marker at each name), and workspace symbols as
+the engine answers them. The others stay pending as specification for Batch
+005: type implementations, type hierarchy and call hierarchy.
 `format.ts` reads the format and knows nothing about the engine, so other
 tools can reuse it. `test/navigation-format.test.ts` tests the format once;
 the runner runs on each build.
@@ -133,6 +133,13 @@ The runner's `CHECKERS` map turns a feature's answer into items:
   `outside`. `relations` has no certainty classes, never lists the asked
   method and answers nothing for types. Other `implementations` queries
   carry `unchecked` with the reason, and stay specification.
+
+Workspace symbols are checked apart from that map, as their queries name
+no marker: the engine's `workspaceSymbols` at the server's limit of 256,
+compared in order. Each entry is `confirmed`; `project` and
+`packageDirectory` become relative to the fixture, a trigger is `event` and
+an enum value `enumMember`. Where an expected item leaves out
+`packageDirectory` or `container`, today's answer leaves it out too.
 
 Each checker lists the item signatures its mapping can produce: a class, or
 in references a class and a relation. It also says whether its answer names
