@@ -194,7 +194,9 @@ impl WorkspaceIndex {
     /// member of other parameter types, as after an overload was inserted
     /// before it, the one member of its kind and name with the key's
     /// parameter types is meant; with none or several, `None`. Parameter
-    /// types compare without ASCII case, as Apex compares type names.
+    /// types compare without ASCII case, as Apex compares type names. Members
+    /// of the same signature, which Apex rejects, are told apart only by
+    /// their ordinal.
     #[must_use]
     pub fn workspace_symbol(&self, key: &SymbolKey) -> Option<WorkspaceSymbol> {
         let type_key = TypeKey::new(super::normalize_path(&key.file), key.path.clone());
@@ -309,7 +311,6 @@ impl WorkspaceIndex {
     }
 }
 
-/// The parameter types as written of a method or constructor.
 /// Whether two lists of written parameter types name the same types, ASCII
 /// case aside.
 fn same_parameters(left: Option<&[String]>, right: Option<&[String]>) -> bool {
@@ -326,6 +327,7 @@ fn same_parameters(left: Option<&[String]>, right: Option<&[String]>) -> bool {
     }
 }
 
+/// The parameter types as written of a method or constructor.
 fn parameters(member: &MemberItem) -> Option<Vec<String>> {
     matches!(
         member.key.kind,
