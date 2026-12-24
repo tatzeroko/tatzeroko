@@ -103,13 +103,13 @@ fn implementations_of_a_type_are_its_classes_at_any_depth() {
 }
 
 #[test]
-fn implementations_are_asked_at_one_type_only() {
+fn implementations_are_asked_at_one_type_or_member_only() {
     let text = "public class User { void run() { Integer count; } }";
     let index = WorkspaceIndex::from_files(
         WorkspaceLayout::default(),
         CHAIN.into_iter().chain([("/w/User.cls", text)]),
     );
-    for name in ["run", "count", "Integer", "void"] {
+    for name in ["count", "Integer", "void"] {
         let byte = text.find(name).expect("in the text");
         let offset = text[..byte].encode_utf16().count() as u32;
         assert_eq!(
@@ -118,6 +118,13 @@ fn implementations_are_asked_at_one_type_only() {
             "{name}"
         );
     }
+    // A member answers too; this one is private by default, so it has none.
+    let byte = text.find("run").expect("in the text");
+    let run = index
+        .implementations_at(&NoSchema, "/w/User.cls", text, byte as u32)
+        .expect("a member");
+    assert_eq!(run.items, []);
+    assert!(run.complete);
 }
 
 #[test]

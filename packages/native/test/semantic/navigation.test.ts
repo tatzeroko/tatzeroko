@@ -60,18 +60,9 @@ type Observed = {
 
 /**
  * A feature the engine or core answers today, and how its answer reads as
- * an expectation. `declines` says why a query cannot be checked this way,
- * which keeps it as specification.
+ * an expectation.
  */
 type Checker = {
-	/**
-	 * Says how the answer to a query is obtained when it only approximates
-	 * the feature.
-	 */
-	readonly approximation?: (
-		query: PlaceQuery,
-		loaded: Loaded,
-	) => string | undefined;
 	/**
 	 * Every item signature (`class`, or `class relation` in references) its
 	 * mapping can produce. A query expecting any other could never pass.
@@ -79,7 +70,6 @@ type Checker = {
 	readonly expresses: ReadonlySet<string>;
 	/** Whether its answer names what lies outside the workspace. */
 	readonly observesOutside: boolean;
-	readonly declines?: (query: PlaceQuery, loaded: Loaded) => string | undefined;
 	readonly observe: (query: PlaceQuery, loaded: Loaded) => Promise<Observed>;
 };
 
@@ -233,65 +223,26 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	},
 
 	/*
-	 * A type's implementations are the engine's `implementationsAt`, whose
-	 * items are all confirmed. A method's are approximated: the engine's
-	 * `relations` lists the declarations that override it (`override`),
-	 * which are its implementations other than itself, and whether the
-	 * family may extend outside the workspace. It has no certainty classes
-	 * and never lists the method itself.
+	 * The engine's `implementationsAt`: a type's classes, all confirmed; a
+	 * method's or property's declarations with a body, confirmed, or
+	 * possible for an unfinished parameter list that begins as its own.
 	 */
 	implementations: {
-		approximation: (query, loaded) =>
-			isTypeAt(loaded, query.at) ? undefined : "approximated by relations",
-		expresses: new Set(["confirmed"]),
+		expresses: new Set(["confirmed", "possible"]),
 		observesOutside: false,
-		declines: (query, loaded) => {
-			if (isTypeAt(loaded, query.at)) {
-				return undefined;
-			}
-			const { file, text, offset } = placeOf(loaded, query.at);
-			const isMethod = apexOf(loaded)
-				.namesAt(file, text, offset)
-				.names.some(
-					(name) =>
-						name.kind === "declared" &&
-						name.file === file &&
-						name.offset === offset &&
-						name.member?.kind === "method",
-				);
-			if (!isMethod) {
-				return "relations answers only for methods";
-			}
-			if (query.expect.items.some((item) => item.at === query.at)) {
-				return "relations never lists the method itself";
-			}
-			return undefined;
-		},
 		observe: async (query, loaded) => {
 			const { file, text, offset } = placeOf(loaded, query.at);
-			if (isTypeAt(loaded, query.at)) {
-				const answer = apexOf(loaded).implementationsAt(file, text, offset);
-				if (!answer) {
-					throw new Error(`no implementations at ${query.at}`);
-				}
-				return {
-					items: answer.items.map(({ item, class: certainty }) => ({
-						at: nameOf(loaded, item.file, item.nameOffset),
-						class: certainty,
-					})),
-					complete: answer.complete,
-					outside: answer.outside ?? [],
-				};
+			const answer = apexOf(loaded).implementationsAt(file, text, offset);
+			if (!answer) {
+				throw new Error(`no implementations at ${query.at}`);
 			}
-			const relations = apexOf(loaded).relations([{ file, offset }]);
 			return {
-				items: relations.related
-					.filter((related) => related.relation === "override")
-					.map((related) => ({
-						at: nameOf(loaded, related.file, related.offset),
-						class: "confirmed" as const,
-					})),
-				complete: relations.isComplete,
+				items: answer.items.map(({ item, class: certainty }) => ({
+					at: nameOf(loaded, item.file, item.nameOffset),
+					class: certainty,
+				})),
+				complete: answer.complete,
+				outside: answer.outside ?? [],
 			};
 		},
 	},
@@ -451,11 +402,6 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 		},
 	},
 };
-
-/** Whether the asked marker names one type that the files decide. */
-function isTypeAt(loaded: Loaded, markerName: string): boolean {
-	return preparedAt(loaded, markerName) === `prepared ${markerName}`;
-}
 
 /** The protocol's `SymbolKind` values (LSP 3.17), by the fixtures' names. */
 const FIXTURE_KINDS: Readonly<Record<number, ExpectedSymbol["kind"]>> = {
@@ -693,7 +639,6 @@ type Registration =
  */
 function checkerFor(
 	query: Query,
-	loaded: Loaded,
 ):
 	| { checker: Checker; query: PlaceQuery }
 	| { missing: string }
@@ -717,8 +662,7 @@ function checkerFor(
 	if (query.expect.outside?.length && !checker.observesOutside) {
 		return { cannot: `${query.feature} cannot express outside names` };
 	}
-	const declined = checker.declines?.(query, loaded);
-	return declined === undefined ? { checker, query } : { cannot: declined };
+	return { checker, query };
 }
 
 /**
@@ -726,8 +670,8 @@ function checkerFor(
  * with `unchecked`, so that editing a checked query never silently turns it
  * into specification.
  */
-function registrationOf(query: Query, loaded: Loaded): Registration {
-	const found = checkerFor(query, loaded);
+function registrationOf(query: Query): Registration {
+	const found = checkerFor(query);
 	const unchecked = "unchecked" in query ? query.unchecked : undefined;
 	if ("checker" in found) {
 		if (unchecked !== undefined) {
@@ -777,7 +721,7 @@ function register(query: Query, loaded: Loaded) {
 		it(`${title}: items at its place and its expected types`, () =>
 			checkTypeHierarchyItems(query, loaded));
 	}
-	const registration = registrationOf(query, loaded);
+	const registration = registrationOf(query);
 	switch (registration.kind) {
 		case "pending":
 			it.todo(`${title}: specification, ${registration.reason}`);
@@ -791,12 +735,10 @@ function register(query: Query, loaded: Loaded) {
 			return;
 		case "checked": {
 			const { checker } = registration;
-			const approximation = checker.approximation?.(registration.query, loaded);
-			const label = approximation ? ` (${approximation})` : "";
 			const divergent = registration.query.divergence
 				? ": known divergence, today's answer as observed"
 				: "";
-			it(`${title}${label}${divergent}`, () =>
+			it(`${title}${divergent}`, () =>
 				check(checker, registration.query, loaded));
 		}
 	}
@@ -1061,8 +1003,8 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 		const checker = CHECKERS.incomingCalls;
 		delete CHECKERS.incomingCalls;
 		try {
-			expect(registrationOf(query, loaded).kind).toBe("pending");
-			expect(registrationOf(divergent, loaded).kind).toBe("refused");
+			expect(registrationOf(query).kind).toBe("pending");
+			expect(registrationOf(divergent).kind).toBe("refused");
 		} finally {
 			CHECKERS.incomingCalls = checker;
 		}
@@ -1071,27 +1013,27 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 	it("keeps a query its checker cannot express pending only when marked unchecked", () => {
 		const loaded = load(join(FIXTURES, "unfinished-parameters"));
 		const { query } = queryAt(loaded, "definition", "site.solo");
-		expect(registrationOf(query, loaded)).toEqual({
+		expect(registrationOf(query)).toEqual({
 			kind: "pending",
 			reason: "unchecked, definition cannot express incomplete",
 		});
 		const { unchecked: _, ...unmarked } = query;
-		expect(registrationOf(unmarked, loaded).kind).toBe("refused");
+		expect(registrationOf(unmarked).kind).toBe("refused");
 	});
 
 	it("refuses unchecked on a query its checker can run", () => {
 		const loaded = load(join(FIXTURES, "overloads"));
 		const { query } = queryAt(loaded, "definition", "site.null");
 		const marked: PlaceQuery = { ...query, unchecked: "made up" };
-		expect(registrationOf(marked, loaded).kind).toBe("refused");
+		expect(registrationOf(marked).kind).toBe("refused");
 	});
 
 	it("refuses an edited class its checker cannot produce", () => {
 		const loaded = load(join(FIXTURES, "interface-implementers"));
 		const { query } = queryAt(loaded, "references", "Shape.area");
-		expect(registrationOf(query, loaded).kind).toBe("checked");
+		expect(registrationOf(query).kind).toBe("checked");
 		const edited = withClass(query, "site.area", "possible");
-		expect(registrationOf(edited, loaded)).toEqual({
+		expect(registrationOf(edited)).toEqual({
 			kind: "refused",
 			reason:
 				"references cannot express possible direct; correct the query, or give it unchecked with a reason",

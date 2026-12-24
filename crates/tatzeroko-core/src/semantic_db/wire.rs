@@ -105,8 +105,8 @@ enum Question {
     Subtypes {
         key: SymbolKey,
     },
-    /// The implementations of the type the name at `offset` in the text
-    /// beside stands for.
+    /// The implementations of the type, method or property the name at
+    /// `offset` in the text beside stands for.
     ImplementationsAt {
         file: String,
         offset: u32,

@@ -72,6 +72,9 @@ pub enum Certainty {
     Ambiguous,
     /// The only candidate, whose declaration is unfinished.
     Incomplete,
+    /// What the files read so far allow but do not establish: a member
+    /// whose unfinished parameter list begins as another's.
+    Possible,
 }
 
 /// An item and how far the files decide it.
