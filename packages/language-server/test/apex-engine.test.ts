@@ -200,6 +200,34 @@ describe.each<ApexBackendKind>([
 		expect(logged).toEqual([]);
 	});
 
+	it("lists and navigates to a use whose only candidate is unfinished", async () => {
+		// The engine reports the use as incomplete; an editor still finds it.
+		const only = "public class Only { public static void solo(Integer count, }";
+		const use = "public class Use { void go() { Only.solo(1); } }";
+		write("base/src/classes/Only.cls", only);
+		write("base/src/classes/Use.cls", use);
+		const running = await start();
+
+		const call = {
+			file: at("base/src/classes/Use.cls"),
+			offset: use.indexOf("solo"),
+		};
+		expect(
+			await running.references(
+				at("base/src/classes/Only.cls"),
+				only,
+				only.indexOf("solo"),
+			),
+		).toContainEqual(expect.objectContaining(call));
+		expect(
+			running
+				.definitions(call.file, use, call.offset)
+				.map(({ file, offset }) => ({ file, offset })),
+		).toEqual([
+			{ file: at("base/src/classes/Only.cls"), offset: only.indexOf("solo") },
+		]);
+	});
+
 	it("reads the files of a scan in batches", async () => {
 		const batches: number[] = [];
 		await start(

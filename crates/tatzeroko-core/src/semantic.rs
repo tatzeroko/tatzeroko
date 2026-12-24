@@ -107,6 +107,12 @@ pub struct TypeItem {
     pub kind: TypeKind,
     /// Supertype names as written, without resolution.
     pub super_types: Vec<TypeRef>,
+    /// Whether the `extends` clause of a class was cut off: see
+    /// [`crate::facts::Type::incomplete_superclass`].
+    pub incomplete_superclass: bool,
+    /// Whether a list of interfaces was cut off: see
+    /// [`crate::facts::Type::incomplete_interfaces`].
+    pub incomplete_interfaces: bool,
     /// Modifiers as extracted by the facts reader.
     pub modifiers: Vec<String>,
     /// Annotation names and arguments in source order.
@@ -312,6 +318,8 @@ pub fn lower_declarations_with_text(
                     written: written.clone(),
                 })
                 .collect(),
+            incomplete_superclass: fact_type.incomplete_superclass,
+            incomplete_interfaces: fact_type.incomplete_interfaces,
             modifiers: fact_type.modifiers.clone(),
             annotations: fact_type
                 .annotations

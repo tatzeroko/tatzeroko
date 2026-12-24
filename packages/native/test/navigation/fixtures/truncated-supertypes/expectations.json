@@ -26,17 +26,6 @@
 					}
 				],
 				"complete": false
-			},
-			"divergence": "Today the report says complete. Facts read Base and Runner and drop the trailing comma without marking the list unfinished, so the override family looks complete. A defect against never guess; batch 005D adds the flag for cut supertype lists.",
-			"observed": {
-				"items": [
-					{
-						"at": "site.run",
-						"class": "confirmed",
-						"relation": "direct"
-					}
-				],
-				"complete": true
 			}
 		},
 		{
@@ -51,6 +40,16 @@
 					}
 				],
 				"complete": true
+			},
+			"divergence": "The approximation through relations says incomplete. relations reports the override family's completeness, which is false once a type in the family has a cut supertype list, as Cut has: the supertype still to be typed may declare stop() too. That is right for the family, which says what a call may reach, but says nothing about what lies below Runner. Not a defect of the engine: the implementations question, which batch 005F adds, reads completeness downwards, and the divergence closes when it replaces the approximation.",
+			"observed": {
+				"items": [
+					{
+						"at": "Cut.stop",
+						"class": "confirmed"
+					}
+				],
+				"complete": false
 			}
 		},
 		{

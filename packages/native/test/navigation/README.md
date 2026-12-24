@@ -125,8 +125,9 @@ The runner's `CHECKERS` map turns a feature's answer into items:
   none is `unresolved`.
 - `references`: `HostWorkspace.references`. A certain direct use is
   `confirmed`. A certain `mayDispatch` or `override` use is `possible`. A
-  use that is not certain is `ambiguous`, and an undecided one is
-  `unresolved`. `complete` is the report's.
+  use the report marks `incomplete` is `incomplete`; any other use that is
+  not certain is `ambiguous`, and an undecided one is `unresolved`.
+  `complete` is the report's.
 - `implementations`, approximated by the engine's `relations`, and labelled
   so in the test name. It checks only queries at a method whose expected
   items are all `confirmed`, without the method itself and without
@@ -200,10 +201,9 @@ those principles:
   there the list must not appear complete; the prepared item's `detail`
   says so.
 - A use whose only candidate is unfinished is `incomplete`, not
-  `ambiguous`. References need a reason beside `certain: false` to report
-  it; until they have one, the references at `Only.solo` in
-  `unfinished-parameters` stay `unchecked`, with today's answer in the
-  reason. Definitions still go to the unfinished candidate.
+  `ambiguous`. References report it as `certain: false` with
+  `incomplete: true`, and still list it. Definitions still go to the
+  unfinished candidate.
 
 These are readings the owner has not confirmed:
 
