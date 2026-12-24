@@ -42,7 +42,7 @@ global with sharing class Foo extends Base implements A, Batchable<Map<Id, B>> {
 
 	it("marks a parameter list recovered from unfinished text", () => {
 		const [unfinished, finished] = only(
-			"class C { void m(Integer a; void n(Integer b) {} }",
+			"class C { void m(Integer a, ; void n(Integer b) {} }",
 		).members;
 		expect(unfinished.params).toEqual([{ name: "a", type: "Integer" }]);
 		expect(unfinished.incomplete).toBe(true);

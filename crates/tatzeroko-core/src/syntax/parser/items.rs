@@ -286,7 +286,8 @@ pub(super) fn member(p: &mut Parser) {
         m.complete(p, ERROR);
         return;
     }
-    if !p.at(IDENT) {
+    // A reserved word is the next member's start, never this one's name.
+    if !p.at(IDENT) || super::is_reserved_name(p.nth_kw(0)) {
         p.error("expected member name");
         p.eat(SEMI);
         m.complete(p, FIELD_DECL);
@@ -346,7 +347,11 @@ fn property_body(p: &mut Parser) {
 
 pub(super) fn declarator(p: &mut Parser) {
     let m = p.start();
-    p.expect(IDENT, "expected name");
+    if super::is_reserved_name(p.nth_kw(0)) {
+        p.error("expected name");
+    } else {
+        p.expect(IDENT, "expected name");
+    }
     if p.eat(EQ) {
         exprs::expr(p);
     }
@@ -447,6 +452,16 @@ pub(super) fn param_list(p: &mut Parser) {
         if matches!(p.current(), L_BRACE | R_BRACE | SEMI) {
             break;
         }
+        // An unclosed list ends where the next member starts: no parameter
+        // starts with a reserved word but `final`, an annotation, or a type
+        // and a name followed by `(`.
+        if (p.nth_kw(0) != Kw::Final && super::is_reserved_name(p.nth_kw(0)))
+            || starts_declaration(p)
+            || exprs::scan_type(p, p.pos())
+                .is_some_and(|end| p.kind_at(end) == IDENT && p.kind_at(end + 1) == L_PAREN)
+        {
+            break;
+        }
         let before = p.pos();
         param(p);
         if !p.at(R_PAREN) && !p.expect(COMMA, "expected ',' or ')'") && p.pos() == before {
@@ -461,7 +476,11 @@ pub(super) fn param(p: &mut Parser) {
     let m = p.start();
     modifiers(p);
     if type_ref(p) {
-        p.expect(IDENT, "expected parameter name");
+        if super::is_reserved_name(p.nth_kw(0)) {
+            p.error("expected parameter name");
+        } else {
+            p.expect(IDENT, "expected parameter name");
+        }
     }
     m.complete(p, PARAM);
 }

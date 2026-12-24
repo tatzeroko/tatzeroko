@@ -379,15 +379,15 @@ describe("WorkspaceService", () => {
 	});
 
 	it("adds and removes modules", async () => {
-		const file = "app/classes/New.cls";
-		write(file, "class New { @AuraEnabled public static void go() {} }");
+		const file = "app/classes/Added.cls";
+		write(file, "class Added { @AuraEnabled public static void go() {} }");
 		await changed(file);
-		expect(declaration("@salesforce/apex/New.go")).toContain(
+		expect(declaration("@salesforce/apex/Added.go")).toContain(
 			"go: { (params?: {}): Promise<void>",
 		);
 		fs.rmSync(at(file));
 		await changed(file);
-		expect(project()?.modules).not.toHaveProperty("@salesforce/apex/New.go");
+		expect(project()?.modules).not.toHaveProperty("@salesforce/apex/Added.go");
 	});
 
 	it("forgets everything below a deleted folder", async () => {

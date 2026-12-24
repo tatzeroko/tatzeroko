@@ -645,8 +645,13 @@ fn signature_help_offers_the_overloads_a_call_can_reach() {
 #[test]
 fn signature_help_shows_an_unfinished_signature_as_unfinished() {
     assert_eq!(
-        signatures("class C { void m(Integer a; void run() { m(^); } }"),
+        signatures("class C { void m(Integer a, ; void run() { m(^); } }"),
         ["void m(Integer a, …)"]
+    );
+    // No parameter is followed by `;`: `Integer a;` may be a field.
+    assert_eq!(
+        signatures("class C { void m(Integer a; void run() { m(^); } }"),
+        ["void m(…)"]
     );
     assert_eq!(
         signatures("class C { void m(; void run() { m(^); } }"),

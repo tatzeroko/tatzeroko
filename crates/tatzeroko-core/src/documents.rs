@@ -307,8 +307,9 @@ impl Documents {
         self.open.get(name).map(|open| open.generation)
     }
 
-    /// The document's text for a semantic question, with its tree and its
-    /// tokens, which are read once per generation. `None` unless it is open
+    /// The document's text for a semantic question, with its tree, its facts
+    /// and its tokens, which are read once per generation by the first
+    /// question that needs them. `None` unless it is open
     /// at `generation` with `length` UTF-16 code units: a caller that is not
     /// sure of the text it means then passes that text instead.
     #[must_use]
@@ -322,8 +323,7 @@ impl Documents {
             .open
             .get(name)
             .filter(|open| open.generation == generation && open.doc.utf16.len_utf16() == length)?;
-        let lexed = open.lexed.get_or_init(|| Lexed::new(&open.doc.text));
-        Some(QuestionText::kept(&open.doc, lexed))
+        Some(QuestionText::kept(&open.doc, &open.lexed, &open.facts))
     }
 
     /// How many documents are open.
@@ -521,15 +521,7 @@ fn declaration(doc: &Document, node: NodeId, kind: &'static str, byte: u32) -> D
     }
     .filter(|&token| tree.tok_kind[token as usize] == IDENT);
 
-    let first = tree.node_first_tok[node as usize];
-    let mut last = tree.node_tok_end[node as usize];
-    while last > first && tree.tok_kind[last as usize - 1].is_trivia() {
-        last -= 1;
-    }
-    let mut start_token = first;
-    while start_token < last && tree.tok_kind[start_token as usize].is_trivia() {
-        start_token += 1;
-    }
+    let (start_token, last) = tree.trimmed_token_range(node);
     let start = doc.utf16.to_utf16(tree.tok_start[start_token as usize]);
     Declaration {
         kind,

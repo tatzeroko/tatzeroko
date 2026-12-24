@@ -144,6 +144,14 @@ proptest! {
         for question in other_questions(length) {
             prop_assert!(answer(&index, &NoSchema, &question, text.as_str().into()).is_ok());
         }
+        // A question about the whole file, from its text and from the store.
+        let outline = format!(r#"{{"kind":"documentSymbols","file":{}}}"#, quoted(FILE));
+        let kept = documents
+            .question_text(FILE, generation, length_u32)
+            .expect("the document is at this generation");
+        let from_text = answer(&index, &NoSchema, &outline, text.as_str().into());
+        prop_assert!(from_text.is_ok());
+        prop_assert_eq!(from_text.ok(), answer(&index, &NoSchema, &outline, kept).ok());
         // One past the end too: a host may ask where the text no longer reaches.
         for offset in 0..=length + 1 {
             for question in place_questions(offset) {

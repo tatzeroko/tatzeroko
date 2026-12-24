@@ -117,6 +117,7 @@ type Question =
 	| { kind: "resolveDeclarationTypes"; reference: string; fromFile: string }
 	| { kind: "completionAt"; file: string; offset: number }
 	| { kind: "signatureHelpAt"; file: string; offset: number }
+	| { kind: "documentSymbols"; file: string }
 	| { kind: "memory" };
 
 /** Either build's `describeObjects` answer, with `null` read as undefined. */
@@ -259,6 +260,8 @@ export const wrapSemanticWorkspace = (
 				{ kind: "signatureHelpAt", file, offset },
 				text,
 			) ?? undefined,
+		documentSymbols: (file, text) =>
+			ask({ kind: "documentSymbols", file }, text),
 
 		memory: () => ask({ kind: "memory" }),
 		dispose() {
