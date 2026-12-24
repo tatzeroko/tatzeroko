@@ -8,7 +8,7 @@
 
 use std::sync::OnceLock;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::declarations::{Declarations, MemberRef, has, is_overridable, platform_name};
 use super::labels::{LabelUse, LabelUses, label_use_at, label_uses_in};
@@ -114,7 +114,7 @@ pub struct Occurrence {
 }
 
 /// How a use of another declaration reaches the one asked about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Relation {
     /// A call through a supertype, which may run the declaration.
@@ -124,7 +124,7 @@ pub enum Relation {
 }
 
 /// A declaration related to another.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Related {
     /// Normalized path of the declaring file.
     pub file: String,
@@ -230,16 +230,9 @@ impl<'t> QuestionText<'t> {
             parsed = Document::open(self.text.to_owned());
             &parsed
         };
-        let tree = &document.tree;
-        let (start, end) = (document.utf16.to_byte(start), document.utf16.to_byte(end));
-        let last_end = (0..tree.token_count())
-            .rev()
-            .find(|&token| !tree.tok_kind[token].is_trivia())
-            .map_or(0, |token| tree.tok_range(token as u32).1);
-        let reaches_text_end = end >= last_end;
-        tree.errors.iter().any(|&(offset, _)| {
-            (start..=end).contains(&offset) || (reaches_text_end && offset >= end)
-        })
+        document
+            .tree
+            .has_error_between(document.utf16.to_byte(start), document.utf16.to_byte(end))
     }
 
     /// The text parsed, and the byte offset of a UTF-16 offset in it; `None`
@@ -472,7 +465,7 @@ fn reads_labels(resolver: &Resolver) -> bool {
         .is_empty()
 }
 
-fn member_at(declarations: &Declarations, file: &str, offset: u32) -> Option<MemberRef> {
+pub(super) fn member_at(declarations: &Declarations, file: &str, offset: u32) -> Option<MemberRef> {
     declarations
         .types_in(file)
         .iter()

@@ -173,6 +173,11 @@ pub struct Type {
     pub start: u32,
     /// End of the declaration's last token.
     pub end: u32,
+    /// Whether the parser reported a syntax error inside the declaration:
+    /// error recovery may then have placed its members, and their ranges,
+    /// otherwise than the text means.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_syntax_errors: bool,
 }
 
 /// What one file declares and which identifiers it mentions.
@@ -386,6 +391,12 @@ impl Reader<'_> {
 
     /// A node's range without trivia at either end, in UTF-16: where a
     /// declaration starts and ends.
+    /// Whether the parser reported an error inside a UTF-16 range.
+    fn has_error_between(&self, start: u32, end: u32) -> bool {
+        self.tree
+            .has_error_between(self.utf16.to_byte(start), self.utf16.to_byte(end))
+    }
+
     fn range(&self, node: NodeId) -> (u32, u32) {
         let (start, end) = self.tree.trimmed_token_range(node);
         (
@@ -434,6 +445,7 @@ impl Reader<'_> {
             offset: self.offset(name),
             start,
             end,
+            has_syntax_errors: self.has_error_between(start, end),
         });
     }
 
@@ -497,6 +509,7 @@ impl Reader<'_> {
             offset: self.offset(name),
             start,
             end,
+            has_syntax_errors: self.has_error_between(start, end),
         });
 
         let members = if let Some(body) = self.child(node, ENUM_BODY) {
@@ -877,6 +890,42 @@ mod tests {
     fn gives_no_type_for_an_unclosed_type_argument_list() {
         let text = "class C {\n Map<String, Integer x;\n List<Id> ids;\n}";
         assert_eq!(members(text), [("C".into(), vec!["ids".into()])]);
+    }
+
+    #[test]
+    fn marks_a_type_the_parser_reported_an_error_in() {
+        let flags = |text: &str| -> Vec<(String, bool)> {
+            extract(text)
+                .types
+                .into_iter()
+                .map(|found| (found.name, found.has_syntax_errors))
+                .collect()
+        };
+        let named = |pairs: &[(&str, bool)]| -> Vec<(String, bool)> {
+            pairs
+                .iter()
+                .map(|&(name, flag)| (name.to_owned(), flag))
+                .collect()
+        };
+        assert_eq!(flags("class A { void m() {} }"), named(&[("A", false)]));
+        assert_eq!(
+            flags("class A { void m() { if (x { } }"),
+            named(&[("A", true)])
+        );
+        // An error in an inner type is inside the outer one too.
+        assert_eq!(
+            flags("class A { class B { void m() { x = ; } } void n() {} }"),
+            named(&[("A", true), ("B", true)])
+        );
+        assert_eq!(
+            flags("class A { class B { void m() { x = ; } } class C {} }"),
+            named(&[("A", true), ("B", true), ("C", false)])
+        );
+        // Left unclosed at the end of the text.
+        assert_eq!(flags("class A { void m() {"), named(&[("A", true)]));
+        // Not serialized when false, so earlier recordings stay the same.
+        let json = serde_json::to_string(&extract("class A {}").types[0]).expect("json");
+        assert!(!json.contains("hasSyntaxErrors"), "{json}");
     }
 
     #[test]

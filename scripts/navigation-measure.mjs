@@ -1342,6 +1342,9 @@ async function measureReferences(workspace, apex, { members }, texts) {
 
 	// The sample first: its first asks are the first in this process.
 	const sampled = await askReferences(workspace, apex, sample, texts);
+	// Incoming calls on the same declarations, right after their references.
+	const memoryBeforeIncoming = await memorySample(apex);
+	const sampledIncoming = await askIncoming(workspace, apex, sample, texts);
 
 	settle();
 	const readText = async (other) =>
@@ -1384,7 +1387,206 @@ async function measureReferences(workspace, apex, { members }, texts) {
 			namesMentionedByFiles: stats(topNames.map(({ files }) => files)),
 			declarationsProbed: probed,
 			...(await askReferences(workspace, apex, heavy, texts)),
+			incoming: await askIncoming(workspace, apex, heavy, texts),
 		},
+		incoming: {
+			label: "incoming calls through the host: HostWorkspace.incomingCalls",
+			scope:
+				"the search alone, texts served from memory, asked right after references on the same declarations; no routing or conversion to locations",
+			...sampledIncoming,
+			memory: {
+				before: memoryBeforeIncoming,
+				after: await memorySample(apex),
+			},
+		},
+		cancellation: workspace.incomingCalls
+			? await measureCancellation(workspace, apex, heavy, texts)
+			: undefined,
+	};
+}
+
+/** The key of the method declared at a member's name, through `itemsAt`. */
+function keyOfMember(apex, file, text, offset) {
+	const [found] = apex
+		.itemsAt(file, text, offset)
+		.items.filter(
+			({ item }) => item.file === file && item.nameOffset === offset,
+		);
+	return found?.item.key;
+}
+
+/** Incoming calls of each declaration, asked twice through the host. */
+async function askIncoming(workspace, apex, asked, texts) {
+	if (!workspace.incomingCalls || !apex.itemsAt) {
+		return { capability: "no capability in this checkout" };
+	}
+	const first = [];
+	const warm = [];
+	const callers = [];
+	const sites = { confirmed: 0, possible: 0, ambiguous: 0, incomplete: 0 };
+	const results = [];
+	let incomplete = 0;
+	let unasked = 0;
+	const readText = async (other) =>
+		texts.get(other) ?? readFileSync(other, "utf8");
+	settle();
+	for (const { file, member } of asked) {
+		const key = keyOfMember(apex, file, texts.get(file), member.offset);
+		if (!key) {
+			unasked++;
+			continue;
+		}
+		const report = await askTwice(
+			() => workspace.incomingCalls(key, readText),
+			first,
+			warm,
+		);
+		callers.push(report.callers.length);
+		let count = 0;
+		for (const caller of report.callers) {
+			for (const kind of ["confirmed", "possible", "ambiguous", "incomplete"]) {
+				sites[kind] += caller[kind].length;
+				count += caller[kind].length;
+			}
+		}
+		results.push(count);
+		incomplete += report.complete ? 0 : 1;
+	}
+	return {
+		asked: asked.length - unasked,
+		unasked,
+		firstMs: stats(first),
+		warmMs: stats(warm),
+		callers: stats(callers),
+		results: stats(results),
+		sites,
+		notCompleteShare: share(incomplete, asked.length - unasked),
+	};
+}
+
+/** Delays after the start of a search at which it is cancelled, ms. */
+const CANCEL_DELAYS = [0, 2, 5, 10, 25, 50, 100];
+const CANCEL_RUNS = 20;
+
+/**
+ * Cancellation of the heaviest incoming-calls search, as the language
+ * server's token flips it: a timer callback sets the flag after a delay, and
+ * the latency is from that callback to the search's promise settling. Texts
+ * come from memory (reads settle without a turn of the event loop) and from
+ * disk. Garbage collections that overlap a cancellation are counted, since
+ * a collection pauses the loop the flag is set from.
+ */
+async function measureCancellation(workspace, apex, heavy, texts) {
+	const { PerformanceObserver } = await import("node:perf_hooks");
+	const { readFile } = await import("node:fs/promises");
+	const readers = {
+		memory: async (file) => texts.get(file) ?? readFileSync(file, "utf8"),
+		disk: (file) => readFile(file, "utf8").catch(() => undefined),
+	};
+	// The heaviest: the longest uncancelled search from memory.
+	let heaviest;
+	for (const { file, member } of heavy) {
+		const key = keyOfMember(apex, file, texts.get(file), member.offset);
+		if (!key) {
+			continue;
+		}
+		const started = performance.now();
+		await workspace.incomingCalls(key, readers.memory);
+		const ms = performance.now() - started;
+		if (!heaviest || ms > heaviest.ms) {
+			heaviest = { key, ms };
+		}
+	}
+	if (!heaviest) {
+		return undefined;
+	}
+
+	const collections = [];
+	const observer = new PerformanceObserver((list) => {
+		for (const entry of list.getEntries()) {
+			collections.push({
+				start: entry.startTime,
+				end: entry.startTime + entry.duration,
+			});
+		}
+	});
+	observer.observe({ entryTypes: ["gc"] });
+	const result = {};
+	try {
+		for (const [mode, read] of Object.entries(readers)) {
+			const full = [];
+			for (let run = 0; run < 5; run++) {
+				const started = performance.now();
+				await workspace.incomingCalls(heaviest.key, read);
+				full.push(performance.now() - started);
+			}
+			const byDelay = {};
+			for (const delay of CANCEL_DELAYS) {
+				const latencies = [];
+				const fromDue = [];
+				let finished = 0;
+				let withCollection = 0;
+				let worst;
+				for (let run = 0; run < CANCEL_RUNS; run++) {
+					let cancelledAt;
+					const due = performance.now() + delay;
+					const timer = setTimeout(() => {
+						cancelledAt = performance.now();
+					}, delay);
+					const report = await workspace.incomingCalls(
+						heaviest.key,
+						read,
+						() => cancelledAt !== undefined,
+					);
+					const settled = performance.now();
+					clearTimeout(timer);
+					if (!report?.cancelled || cancelledAt === undefined) {
+						finished++;
+						continue;
+					}
+					const latency = settled - cancelledAt;
+					latencies.push(latency);
+					fromDue.push(settled - due);
+					// Give the observer a turn to report collections.
+					await new Promise((resolve) => setImmediate(resolve));
+					const overlapping = collections.filter(
+						({ start, end }) => end > cancelledAt && start < settled,
+					);
+					withCollection += overlapping.length > 0 ? 1 : 0;
+					if (!worst || latency > worst.latencyMs) {
+						worst = {
+							latencyMs: round(latency),
+							collectionMs: round(
+								overlapping.reduce(
+									(sum, { start, end }) => sum + end - start,
+									0,
+								),
+							),
+						};
+					}
+				}
+				byDelay[delay] = {
+					cancelled: latencies.length,
+					finishedFirst: finished,
+					latencyMs: stats(latencies),
+					// As a cancellation arriving when the timer is due would wait:
+					// the timer runs only once the search lets the loop turn.
+					fromDueMs: stats(fromDue),
+					withCollection,
+					worst,
+				};
+			}
+			result[mode] = { uncancelledMs: stats(full), byDelay };
+		}
+	} finally {
+		observer.disconnect();
+	}
+	return {
+		label:
+			"cancellation of the heaviest incoming-calls search: `latencyMs` from the timer callback that sets the flag to the promise settling, `fromDueMs` from when the timer was due",
+		heaviestFirstMs: round(heaviest.ms),
+		runsPerDelay: CANCEL_RUNS,
+		...result,
 	};
 }
 

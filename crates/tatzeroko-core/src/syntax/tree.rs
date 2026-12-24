@@ -183,6 +183,21 @@ impl Tree {
         }
         (start, end)
     }
+    /// Whether the parser reported an error between two byte offsets, both
+    /// included, or at the end of the text when `end` is where its last
+    /// token ends, as for a declaration left unclosed: there the parser may
+    /// have read the text otherwise than it was meant.
+    #[must_use]
+    pub fn has_error_between(&self, start: u32, end: u32) -> bool {
+        let last_end = (0..self.token_count())
+            .rev()
+            .find(|&token| !self.tok_kind[token].is_trivia())
+            .map_or(0, |token| self.tok_range(token as u32).1);
+        let reaches_text_end = end >= last_end;
+        self.errors.iter().any(|&(offset, _)| {
+            (start..=end).contains(&offset) || (reaches_text_end && offset >= end)
+        })
+    }
     /// Index of the token containing byte `offset` (the last token for `offset == len`).
     #[must_use]
     pub fn token_at(&self, offset: u32) -> Option<u32> {

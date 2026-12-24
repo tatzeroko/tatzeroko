@@ -162,6 +162,20 @@ How they work together:
   dispatch to a type or method the files do not decide yet. Implicit calls
   (DML-fired triggers, accessors, constructor chaining) are never listed
   (`semantic_db/calls.rs`).
+- **Incoming calls are searched one file at a time.** The host asks
+  `relations` once for the callee, then `incomingCallsIn` for each file
+  that mentions its name, with that file's text. A call that resolves to
+  the callee alone is `confirmed`; one that resolves to a declaration the
+  callee overrides, on a receiver whose type may hold the callee's class
+  and not `super`, is `possible`, `via` that declaration, or a platform
+  member as written; one that may mean the callee or another is
+  `ambiguous`. A call of an override of the callee is not its call. Each
+  call is attributed to the innermost member whose indexed range holds it,
+  or else the innermost type, so the text must be the indexed one. A call
+  inside a type the parser reported an error in is `incomplete`, as
+  recovery may have attributed it wrongly. Between files the host lets the
+  event loop turn at least every 4 ms and stops once cancelled
+  (`semantic_db/callers.rs`, `core/src/semantic/calls.ts`).
 - **Type hierarchy reads one level per request.** `supertypes` resolves
   each supertype a type writes from its own file: one candidate is an item,
   several are listed as ambiguous with every candidate, none is outside as

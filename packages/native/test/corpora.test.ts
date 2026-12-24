@@ -348,6 +348,115 @@ it("answers every corpus type's hierarchy alike on both builds, each subtype wit
 	}
 });
 
+/** Every how many corpus methods and constructors incoming calls are asked of. */
+const CALLEE_STEP = 10;
+
+it("answers incoming calls alike on both builds, confirmed calls as outgoing calls list them", () => {
+	const native = loadBackend("native").createRuntime(4);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		const files = new Map(
+			[...apexFiles(corpora)].map((path) => [
+				path.replaceAll("\\", "/"),
+				readFileSync(path, "utf8"),
+			]),
+		);
+		nativeWorkspace.indexFiles([...files]);
+		wasmWorkspace.indexFiles([...files]);
+		const same = (left: object, right: object) =>
+			JSON.stringify(left) === JSON.stringify(right);
+
+		const symbols = nativeWorkspace.workspaceSymbols("", EVERY_SYMBOL).items;
+		const callees = symbols
+			.filter(
+				(symbol) => symbol.kind === "method" || symbol.kind === "constructor",
+			)
+			.filter((_, index) => index % CALLEE_STEP === 0);
+		let confirmed = 0;
+		// c in incoming(m) implies m in outgoing(c).
+		for (const symbol of callees) {
+			const callee = nativeWorkspace.itemOf(symbol.key);
+			if (!callee) {
+				throw new Error(`${symbol.file}: no item for an indexed declaration`);
+			}
+			const relations = nativeWorkspace.relations([
+				{ file: callee.file, offset: callee.nameOffset },
+			]);
+			for (const file of nativeWorkspace.filesMentioning(callee.name)) {
+				const text = files.get(file) ?? "";
+				const label = `${callee.file}@${callee.nameOffset} in ${file}`;
+				const answer = nativeWorkspace.incomingCallsIn(
+					file,
+					text,
+					symbol.key,
+					relations,
+				);
+				expect(
+					wasmWorkspace.incomingCallsIn(file, text, symbol.key, relations),
+					label,
+				).toEqual(answer);
+				for (const site of answer?.sites ?? []) {
+					if (site.class !== "confirmed") {
+						continue;
+					}
+					const outgoing = nativeWorkspace.callsFrom(site.caller.key, text);
+					expect(
+						outgoing?.items.some(
+							(item) =>
+								item.class === "confirmed" &&
+								same(item.item.key, symbol.key) &&
+								item.sites.includes(site.offset),
+						),
+						`${label}@${site.offset}`,
+					).toBe(true);
+					confirmed++;
+				}
+			}
+		}
+		// m in outgoing(c) implies c in incoming(m).
+		const callers = symbols
+			.filter((symbol) => symbol.kind === "method")
+			.filter((_, index) => index % CALLEE_STEP === 0);
+		for (const symbol of callers) {
+			const text = files.get(symbol.file) ?? "";
+			for (const item of nativeWorkspace.callsFrom(symbol.key, text)?.items ??
+				[]) {
+				if (item.class !== "confirmed") {
+					continue;
+				}
+				const relations = nativeWorkspace.relations([
+					{ file: item.item.file, offset: item.item.nameOffset },
+				]);
+				const sites =
+					nativeWorkspace.incomingCallsIn(
+						symbol.file,
+						text,
+						item.item.key,
+						relations,
+					)?.sites ?? [];
+				for (const offset of item.sites) {
+					expect(
+						sites.some(
+							(site) =>
+								site.class === "confirmed" &&
+								site.offset === offset &&
+								same(site.caller.key, symbol.key),
+						),
+						`${item.item.name} from ${symbol.file}@${offset}`,
+					).toBe(true);
+					confirmed++;
+				}
+			}
+		}
+		expect(confirmed).toBeGreaterThan(callees.length);
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
 /** Every how many corpus files one is edited, and edits per file. */
 const EDITED_FILE_STEP = 15;
 const EDITS_PER_FILE = 40;

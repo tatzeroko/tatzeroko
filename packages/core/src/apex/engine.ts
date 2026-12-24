@@ -403,6 +403,34 @@ export type ApexCallsFrom = {
 	readonly complete: boolean;
 };
 
+/** One call of a method or constructor, as `incomingCallsIn` lists it. */
+export type ApexCallerSite = {
+	/** Offset of the called name. */
+	readonly offset: number;
+	/**
+	 * `confirmed`: it resolves to the callee; `possible`: it may dispatch to
+	 * the callee, through `via`; `ambiguous`: it may mean the callee or
+	 * another; `incomplete`: see `reason`.
+	 */
+	readonly class: "confirmed" | "possible" | "ambiguous" | "incomplete";
+	/**
+	 * For a possible call: the declaration it resolves to statically, or a
+	 * platform member as written (`Database.Batchable<SObject>.execute`).
+	 */
+	readonly via?: ApexItem | string;
+	/**
+	 * For an incomplete call: the callee is its only candidate and is
+	 * unfinished, or the type around it has a syntax error, so that the
+	 * caller may be attributed wrongly.
+	 */
+	readonly reason?: "unfinished" | "unreadable";
+	/**
+	 * The innermost member whose range holds the call, or else the innermost
+	 * type (initializer blocks, a trigger's body).
+	 */
+	readonly caller: ApexItem;
+};
+
 /** An item the files decide, as hierarchy answers list them. */
 export type ApexConfirmedItem = {
 	readonly item: ApexItem;
@@ -666,6 +694,18 @@ export type ApexEngine = {
 		key: ApexSymbolKey,
 		text: string,
 	) => ApexCallsFrom | undefined;
+	/**
+	 * The calls in one file, read from `text`, of the method or constructor
+	 * a key names, in text order. `relations` is what `relations` answered
+	 * for the callee, passed unchanged to every file. Undefined when no
+	 * declaration has the key or `text` is not the text indexed for `file`.
+	 */
+	readonly incomingCallsIn: (
+		file: string,
+		text: string,
+		callee: ApexSymbolKey,
+		relations: Pick<ApexRelations, "related" | "platformTypes">,
+	) => { readonly sites: ReadonlyArray<ApexCallerSite> } | undefined;
 	/**
 	 * The types the type a key names directly extends or implements, each
 	 * resolved from its file; undefined when the key names no type now. A

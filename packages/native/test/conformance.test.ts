@@ -11,6 +11,18 @@ import { checkOutline } from "./outline";
  * rather than being skipped. `test:corpora` compares whole projects.
  */
 const CONFORMANCE = join(__dirname, "..", "conformance", "apex");
+/** Classes that call each other's methods and constructors, for incoming calls. */
+const CALLING_CLASSES: Readonly<Record<string, string>> = {
+	"Shape.cls": "public interface Shape { Decimal area(); }",
+	"Base.cls":
+		"public virtual class Base implements Shape {\n\tpublic virtual Decimal area() { return 0; }\n\tpublic Decimal twice() { return area() * 2; }\n}",
+	"Square.cls":
+		"public class Square extends Base {\n\tDecimal side;\n\tpublic Square(Decimal side) { this.side = side; }\n\tpublic Square() { this(1); }\n\tpublic override Decimal area() { return side * side + super.area(); }\n}",
+	"Totals.cls":
+		"public class Totals {\n\tShape first = new Square(2);\n\t{ new Square().twice(); }\n\tpublic static Decimal sum(List<Shape> shapes, Base base, Square square) {\n\t\tDecimal total = base.area() + square.area() + square.twice();\n\t\tfor (Shape shape : shapes) { total += shape.area(); }\n\t\treturn total + new Square(3).area();\n\t}\n}",
+	"Run.trigger":
+		"trigger Run on Account (before insert) {\n\tTotals.sum(new List<Shape>(), new Square(), new Square(4));\n}",
+};
 /** Enough random texts to reach lone surrogates and unterminated literals often. */
 const RANDOM_TEXTS = 2000;
 const RANDOM_LENGTH = 300;
@@ -436,6 +448,94 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			// Every type answers; the inputs declare few types below others,
 			// and test:corpora checks edges on whole projects.
 			expect(answered).toBe(types.length);
+		} finally {
+			runtime.dispose();
+			otherRuntime.dispose();
+		}
+	});
+
+	it("answers incoming calls as the other build does, each site inside its caller", () => {
+		const noObjects = {
+			object: () => undefined,
+			childRelationship: () => undefined,
+			objectNames: () => [],
+			childRelationshipNames: () => [],
+		};
+		const runtime = backend.createRuntime(1);
+		const otherRuntime = other.createRuntime(1);
+		const workspace = runtime.createSemanticWorkspace(noObjects);
+		const otherWorkspace = otherRuntime.createSemanticWorkspace(noObjects);
+		try {
+			// The inputs seldom call their own methods: calls between classes,
+			// through an interface and a virtual base, and constructors too.
+			const files = new Map<string, string>();
+			const sources: Array<[string, string]> = [
+				...inputs().map((name): [string, string] => [
+					name,
+					readFileSync(join(CONFORMANCE, name), "utf8"),
+				]),
+				...Object.entries(CALLING_CLASSES),
+			];
+			for (const [name, text] of sources) {
+				files.set(`/w/${name}`, text);
+				for (const [index, copy] of [...damaged(text)].entries()) {
+					files.set(`/w/damaged/${index}/${name}`, copy);
+				}
+			}
+			for (const each of [workspace, otherWorkspace]) {
+				each.indexFiles([...files]);
+			}
+
+			let sites = 0;
+			const callees = workspace.workspaceSymbols("", 1_000_000).items.filter(
+				(symbol) =>
+					(symbol.kind === "method" || symbol.kind === "constructor") &&
+					// Each damaged copy is still searched for them.
+					!symbol.file.startsWith("/w/damaged/"),
+			);
+			for (const symbol of callees) {
+				const callee = workspace.itemOf(symbol.key);
+				if (!callee) {
+					throw new Error(`${symbol.file}: no item for an indexed declaration`);
+				}
+				const relations = workspace.relations([
+					{ file: callee.file, offset: callee.nameOffset },
+				]);
+				for (const file of workspace.filesMentioning(callee.name)) {
+					const text = files.get(file) ?? "";
+					const label = `${callee.name} in ${file}`;
+					const answer = workspace.incomingCallsIn(
+						file,
+						text,
+						symbol.key,
+						relations,
+					);
+					expect(answer, label).toEqual(
+						otherWorkspace.incomingCallsIn(file, text, symbol.key, relations),
+					);
+					if (!answer) {
+						throw new Error(`${label}: no calls for the indexed text`);
+					}
+					for (const site of answer.sites) {
+						const { caller } = site;
+						expect(caller.file, label).toBe(file);
+						expect(caller.start <= site.offset, label).toBe(true);
+						expect(site.offset < caller.end, label).toBe(true);
+						expect(text.substr(site.offset, callee.name.length), label).toBe(
+							callee.name,
+						);
+						expect(site.via !== undefined, label).toBe(
+							site.class === "possible",
+						);
+						sites++;
+					}
+					// A text other than the one indexed is not read.
+					expect(
+						workspace.incomingCallsIn(file, `${text} `, symbol.key, relations),
+					).toBeUndefined();
+				}
+			}
+			expect(sites).toBeGreaterThan(100);
 		} finally {
 			runtime.dispose();
 			otherRuntime.dispose();

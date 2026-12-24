@@ -153,6 +153,30 @@ pub struct DeclarationPositions {
     pub members: HashMap<MemberKey, MemberPlace>,
     /// Source metadata needed to reproduce generated Apex declarations.
     pub exposed_members: HashMap<MemberKey, ExposedMember>,
+    /// Types inside which the parser reported a syntax error, as
+    /// [`crate::facts::Type::has_syntax_errors`] says: their members' ranges
+    /// may not be where the text means them. A fact about the text read,
+    /// so a change to it is a change of positions. A list, in source order:
+    /// it is almost always empty, and an empty one takes the least room in
+    /// every file's positions.
+    pub unreadable: Vec<TypeKey>,
+}
+
+impl DeclarationPositions {
+    /// Records where a type is, and whether it is unreadable.
+    fn add_type(&mut self, key: &TypeKey, fact_type: &facts::Type) {
+        self.types.insert(key.clone(), fact_type.offset);
+        self.type_spans.insert(
+            key.clone(),
+            Span {
+                start: fact_type.start,
+                end: fact_type.end,
+            },
+        );
+        if fact_type.has_syntax_errors {
+            self.unreadable.push(key.clone());
+        }
+    }
 }
 
 /// Where a declaration is, in UTF-16 code units: from its first annotation,
@@ -334,17 +358,7 @@ pub fn lower_declarations_with_text(
             })
             .collect();
 
-        lowered
-            .positions
-            .types
-            .insert(key.clone(), fact_type.offset);
-        lowered.positions.type_spans.insert(
-            key.clone(),
-            Span {
-                start: fact_type.start,
-                end: fact_type.end,
-            },
-        );
+        lowered.positions.add_type(&key, fact_type);
         lowered.items.types.push(TypeItem {
             key,
             name: fact_type.name.clone(),

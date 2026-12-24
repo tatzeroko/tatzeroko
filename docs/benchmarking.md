@@ -114,7 +114,10 @@ before and after 1,000 asks of each; outgoing calls on sampled methods and on ev
 exact `memory()` before and after 1,000 asks): facts extraction (on whole, truncated and half-typed files),
 typing through the document store and `updateFileFromDocument` as the server indexes an open document, `updateFile`,
 declaration counts, `typesNamed` on every supertype, `relations` and the references search on sampled methods and on
-the methods with the most uses among the most mentioned names, and memory after indexing. Each result names the
+the methods with the most uses among the most mentioned names, incoming calls through the host on the same methods
+right after their references, with exact `memory()` before and after, the cancellation of the heaviest incoming-calls
+search after delays from 0 to 100 ms (20 runs each, texts from memory and from disk, collections that overlap a
+cancellation counted), and memory after indexing. Each result names the
 primitive it measures, and a feature with no primitive says "no capability today". The references times are the
 search alone, with texts served from memory: without file I/O, routing or conversion to locations, they are a lower
 bound of a request. Each corpus runs in its own process. `--synthetic` generates workspaces with

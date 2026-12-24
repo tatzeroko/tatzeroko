@@ -49,7 +49,7 @@ type Settled =
  * comes, as reading it then would have. Every read started has settled by
  * the time this ends, early or not, so none outlives the search.
  */
-async function* textsInOrder(
+export async function* textsInOrder(
 	candidates: Iterable<string>,
 	file: string,
 	text: string,

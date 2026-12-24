@@ -5,6 +5,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import {
 	type HostWorkspace,
 	parseProject,
+	type Span,
 	WorkspaceModel,
 } from "../../../core/src";
 import type {
@@ -398,6 +399,55 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 				complete: answer.complete,
 				outside: answer.outside,
 			};
+		},
+	},
+
+	/*
+	 * Incoming calls are the host's `incomingCalls`, asked of the callee the
+	 * query's marker declares, over every fixture file. Each call is an item
+	 * at its caller, from its site, with its class and `via`.
+	 */
+	incomingCalls: {
+		expresses: new Set(["confirmed", "possible", "ambiguous", "incomplete"]),
+		observesOutside: false,
+		observe: async (query, loaded) => {
+			const callee = callerAt(loaded, query.at);
+			const answer = await loaded.workspace.incomingCalls(
+				callee.key,
+				async (file) => loaded.fixture.sources.get(file),
+			);
+			if (!answer) {
+				throw new Error(`${query.at}: no incoming calls`);
+			}
+			const at = (item: ApexItem) => nameOf(loaded, item.file, item.nameOffset);
+			const items: ExpectedItem[] = [];
+			for (const caller of answer.callers) {
+				const from = (site: Span) => nameOf(loaded, site.file, site.offset);
+				const add = (site: Span, itemClass: ExpectedItem["class"]) =>
+					items.push({
+						at: at(caller.caller),
+						from: from(site),
+						class: itemClass,
+					});
+				for (const site of caller.confirmed) {
+					add(site, "confirmed");
+				}
+				for (const { site, via } of caller.possible) {
+					items.push({
+						at: at(caller.caller),
+						from: from(site),
+						class: "possible",
+						via: typeof via === "string" ? via : at(via),
+					});
+				}
+				for (const site of caller.ambiguous) {
+					add(site, "ambiguous");
+				}
+				for (const site of caller.incomplete) {
+					add(site, "incomplete");
+				}
+			}
+			return { items, complete: answer.complete };
 		},
 	},
 };
@@ -1007,8 +1057,15 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 			divergence: "made up",
 			observed: { items: [], complete: true },
 		};
-		expect(registrationOf(query, loaded).kind).toBe("pending");
-		expect(registrationOf(divergent, loaded).kind).toBe("refused");
+		// Every place feature has a checker now: take one away to reach the rule.
+		const checker = CHECKERS.incomingCalls;
+		delete CHECKERS.incomingCalls;
+		try {
+			expect(registrationOf(query, loaded).kind).toBe("pending");
+			expect(registrationOf(divergent, loaded).kind).toBe("refused");
+		} finally {
+			CHECKERS.incomingCalls = checker;
+		}
 	});
 
 	it("keeps a query its checker cannot express pending only when marked unchecked", () => {
