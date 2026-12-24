@@ -358,6 +358,39 @@ impl WorkspaceIndex {
     }
 }
 
+/// Whether a class below `above`'s type runs `runner` for `above`'s
+/// signature, so that a call of `above` may reach `runner` though neither
+/// type inherits from the other: a class that inherits a method from its
+/// superclass for an interface it implements.
+pub(super) fn runs_below(declarations: &Declarations, above: MemberRef, runner: MemberRef) -> bool {
+    let Some(wanted) = declarations.signature(above) else {
+        return false;
+    };
+    declarations
+        .descendants(above.owner)
+        .into_iter()
+        .filter(|&class| declarations.item(class).kind == TypeKind::Class)
+        .any(|class| runs_for(declarations, class, &wanted) == Some(runner))
+}
+
+/// Whether an instance of `receiver` may run `member`: `member`'s own type
+/// may be below `receiver`, or a class below `member`'s type that inherits
+/// `member` is, as for an interface that class implements.
+pub(super) fn may_run_on(declarations: &Declarations, member: MemberRef, receiver: TypeId) -> bool {
+    if declarations.is_subtype(member.owner, receiver) != Some(false) {
+        return true;
+    }
+    let Some(wanted) = declarations.signature(member) else {
+        return false;
+    };
+    declarations
+        .descendants(member.owner)
+        .into_iter()
+        .filter(|&class| declarations.item(class).kind == TypeKind::Class)
+        .filter(|&class| declarations.is_subtype(class, receiver) != Some(false))
+        .any(|class| runs_for(declarations, class, &wanted) == Some(member))
+}
+
 /// The member a class runs for a signature: the nearest one in the class or
 /// its superclasses that a subclass inherits, when it has a body. Interfaces
 /// are passed over, as they hold no body; `None` when the nearest is

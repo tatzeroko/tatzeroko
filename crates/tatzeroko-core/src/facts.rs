@@ -182,12 +182,18 @@ pub struct Type {
 
 /// What one file declares and which identifiers it mentions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Facts {
     /// Every type in source order, each outer type before its inner ones.
     pub types: Vec<Type>,
     /// Every identifier in the file, lower case and unique, in order of first
     /// appearance.
     pub identifiers: Vec<String>,
+    /// Whether the parser reported a syntax error outside every type, as
+    /// [`Type::has_syntax_errors`] reads a type's range: code there, such as
+    /// a member after a stray closing brace, belongs to no declaration.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_syntax_errors_outside_types: bool,
 }
 
 /// Inner types are read to this depth and deeper ones are skipped whole:
@@ -210,7 +216,12 @@ pub fn extract_from(text: &str, tree: &Tree, utf16: &Utf16Map) -> Facts {
     if tree.node_count() > 0 {
         reader.top_level(0, &mut types);
     }
+    let ranges: Vec<(u32, u32)> = types
+        .iter()
+        .map(|found| (utf16.to_byte(found.start), utf16.to_byte(found.end)))
+        .collect();
     Facts {
+        has_syntax_errors_outside_types: tree.has_error_outside(&ranges),
         types,
         identifiers: identifiers(text, tree),
     }
@@ -389,14 +400,14 @@ impl Reader<'_> {
         (token < count).then_some(token)
     }
 
-    /// A node's range without trivia at either end, in UTF-16: where a
-    /// declaration starts and ends.
     /// Whether the parser reported an error inside a UTF-16 range.
     fn has_error_between(&self, start: u32, end: u32) -> bool {
         self.tree
             .has_error_between(self.utf16.to_byte(start), self.utf16.to_byte(end))
     }
 
+    /// A node's range without trivia at either end, in UTF-16: where a
+    /// declaration starts and ends.
     fn range(&self, node: NodeId) -> (u32, u32) {
         let (start, end) = self.tree.trimmed_token_range(node);
         (

@@ -13,7 +13,8 @@ import type { ReadText, Span } from "./types";
  * turns a cancellation, or any other request, waits for the whole search.
  * The longest engine question measured between two checks takes 2.1 ms
  * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
- * about 10 ms.
+ * about 10 ms. A read from disk does not hold a cancellation up: the search
+ * stops without waiting for it.
  */
 const YIELD_AFTER_MS = 4;
 
@@ -48,7 +49,10 @@ export type IncomingCallsReport = {
 	/**
 	 * False when a type outside the workspace may declare the callee too, so
 	 * that calls through it are not listed, when a file that may hold calls
-	 * could not be read or is `stale`, or when the search was cancelled.
+	 * could not be read or is `stale`, when a file has code outside every
+	 * type, or when the search was cancelled. Calls on a receiver whose type
+	 * the files do not decide (`unknownThing.log()`) are left out and leave
+	 * it true, as outgoing calls leave them out.
 	 */
 	readonly complete: boolean;
 	/**
@@ -73,14 +77,14 @@ type MutableCaller = {
  * Undefined when no declaration has the key. Files that mention the
  * callee's name are read with `readText` and asked one at a time; between
  * them the search lets the event loop turn at least every
- * {@link YIELD_AFTER_MS}, and it stops, cancelled, after the first file at
- * which `isCancelled` says so.
+ * {@link YIELD_AFTER_MS}. Once `signal` is aborted it asks no other file
+ * and stops, cancelled, without waiting for reads in flight.
  */
 export async function incomingCallsOf(
 	apex: ApexEngine,
 	key: ApexSymbolKey,
 	readText: ReadText,
-	isCancelled: () => boolean = () => false,
+	signal?: AbortSignal,
 ): Promise<IncomingCallsReport | undefined> {
 	const callee = apex.itemOf(key);
 	if (!callee) {
@@ -92,6 +96,7 @@ export async function incomingCallsOf(
 		complete: false,
 		cancelled: true,
 	};
+	const isCancelled = () => signal?.aborted === true;
 	if (isCancelled()) {
 		return cancelled;
 	}
@@ -111,12 +116,21 @@ export async function incomingCallsOf(
 		"",
 		"",
 		readText,
+		signal,
 	)) {
+		// Reads from disk let the loop turn on their own: a cancellation
+		// seen there stops the search before another file is asked.
+		if (isCancelled()) {
+			return cancelled;
+		}
 		if (source === undefined) {
 			complete = false;
 		} else {
 			const found = apex.incomingCallsIn(candidate, source, key, relations);
 			if (found) {
+				if (found.incomplete) {
+					complete = false;
+				}
 				for (const site of found.sites) {
 					add(callers, site, { file: candidate, offset: site.offset, length });
 				}
@@ -126,17 +140,11 @@ export async function incomingCallsOf(
 			}
 		}
 
-		// Reads from disk let the loop turn on their own, and a cancellation
-		// seen there stops the search at once.
-		if (isCancelled()) {
-			return cancelled;
-		}
+		// A cancellation seen in this turn stops the search at the next
+		// file, or below once it has none.
 		if (performance.now() - lastYield > YIELD_AFTER_MS) {
 			await new Promise((resolve) => setImmediate(resolve));
 			lastYield = performance.now();
-			if (isCancelled()) {
-				return cancelled;
-			}
 		}
 	}
 

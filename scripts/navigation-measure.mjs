@@ -1573,13 +1573,15 @@ async function measureCancellation(workspace, apex, heavy, texts) {
 				for (let run = 0; run < CANCEL_RUNS; run++) {
 					let cancelledAt;
 					const due = performance.now() + delay;
+					const controller = new AbortController();
 					const timer = setTimeout(() => {
 						cancelledAt = performance.now();
+						controller.abort();
 					}, delay);
 					const report = await workspace.incomingCalls(
 						heaviest.key,
 						read,
-						() => cancelledAt !== undefined,
+						controller.signal,
 					);
 					const settled = performance.now();
 					clearTimeout(timer);

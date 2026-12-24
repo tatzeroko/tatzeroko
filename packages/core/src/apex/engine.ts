@@ -716,7 +716,17 @@ export type ApexEngine = {
 		text: string,
 		callee: ApexSymbolKey,
 		relations: Pick<ApexRelations, "related" | "platformTypes">,
-	) => { readonly sites: ReadonlyArray<ApexCallerSite> } | undefined;
+	) =>
+		| {
+				readonly sites: ReadonlyArray<ApexCallerSite>;
+				/**
+				 * The parser reported a syntax error outside every type, or a
+				 * call of the callee's name lies outside every type: calls in
+				 * code that belongs to no declaration are not listed.
+				 */
+				readonly incomplete?: true;
+		  }
+		| undefined;
 	/**
 	 * The types the type a key names directly extends or implements, each
 	 * resolved from its file; undefined when the key names no type now. A

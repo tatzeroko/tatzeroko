@@ -9,12 +9,24 @@
 //! implements, on a receiver whose type may hold the callee's class, may
 //! dispatch to it: possible, through that declaration. A call that may mean
 //! the callee or another is ambiguous, and one whose only candidate is the
-//! unfinished callee is incomplete. A call of an override of the callee is
-//! not a call of the callee and is left out. Offsets are UTF-16 code units.
+//! unfinished callee is incomplete, as is every call of its name in a type
+//! the parser reported a syntax error in. A call of an override of the
+//! callee is not a call of the callee and is left out. A file with code
+//! outside every type is incomplete as a whole.
+//!
+//! A call on a receiver whose type the files do not decide, such as
+//! `unknownThing.log()` or `make().log()`, resolves to nothing and is left
+//! out without making the answer incomplete, as outgoing calls leave out
+//! such a call: listing every method of the name would be guessing.
+//! Offsets are UTF-16 code units.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use serde::Serialize;
 
 use super::declarations::{Declarations, MemberRef};
+use super::hierarchy::may_run_on;
 use super::items::Item;
 use super::questions::{QuestionText, Related, Relation, member_at, with_resolver};
 use super::resolver::{Reference, Resolver};
@@ -84,6 +96,11 @@ pub struct CallerSite {
 pub struct IncomingCalls {
     /// In text order.
     pub sites: Vec<CallerSite>,
+    /// Set when the parser reported a syntax error outside every type, or a
+    /// call of the callee's name lies outside every type: such code belongs
+    /// to no declaration, so calls there are not listed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
 }
 
 impl WorkspaceIndex {
@@ -92,7 +109,9 @@ impl WorkspaceIndex {
     /// its `MayDispatch` members are those a call may reach the callee
     /// through, and `platform_types` the platform types, as `relations`
     /// spells them, that it may be called through. Nothing is listed for a
-    /// key of another declaration. `None` when no declaration has the key,
+    /// key of another declaration. Calls on a receiver whose type the files
+    /// do not decide are left out, and leave the answer complete. `None`
+    /// when no declaration has the key,
     /// or when `text` is not the text last indexed for `file`, whose
     /// declarations' offsets would be read against another text.
     #[must_use]
@@ -114,7 +133,12 @@ impl WorkspaceIndex {
             return Some(IncomingCalls::default());
         };
         let callee = MemberRef { owner, index };
-        Some(with_resolver(self, schema, file, text, |resolver, _| {
+        let file = normalize_path(file);
+        let has_errors_outside_types = self
+            .files
+            .get(&file)
+            .is_some_and(|state| state.positions.has_errors_outside_types);
+        Some(with_resolver(self, schema, &file, text, |resolver, _| {
             let declarations = resolver.declarations;
             let item = declarations.member(callee);
             if !matches!(item.key.kind, MemberKind::Method | MemberKind::Constructor) {
@@ -135,15 +159,32 @@ impl WorkspaceIndex {
                 dispatchers,
                 platform_types,
                 callers: Callers::of(self, declarations, resolver.file),
+                runs_on: RefCell::default(),
             };
-            IncomingCalls {
-                sites: resolver
-                    .occurrences(&item.name)
-                    .filter_map(|token| search.site(token))
-                    .collect(),
+            let mut found = IncomingCalls {
+                incomplete: has_errors_outside_types,
+                ..IncomingCalls::default()
+            };
+            for token in resolver.occurrences(&item.name) {
+                match search.site(token) {
+                    Found::Site(site) => found.sites.push(*site),
+                    Found::OutsideTypes => found.incomplete = true,
+                    Found::Nothing => {}
+                }
             }
+            found
         }))
     }
+}
+
+/// What one occurrence of the callee's name is.
+enum Found {
+    /// A call that may reach the callee.
+    Site(Box<CallerSite>),
+    /// A call of the name in code that belongs to no type.
+    OutsideTypes,
+    /// Not a call of the callee.
+    Nothing,
 }
 
 /// One file's search for the calls of a callee.
@@ -156,44 +197,56 @@ struct Search<'i, 'r, 'a, 'p> {
     dispatchers: Vec<MemberRef>,
     platform_types: &'p [String],
     callers: Callers,
+    /// [`Self::may_run_on`]'s answers by receiver type.
+    runs_on: RefCell<HashMap<TypeId, bool>>,
 }
 
 impl Search<'_, '_, '_, '_> {
-    /// The call whose called name is a token, if it may reach the callee.
-    fn site(&self, token: isize) -> Option<CallerSite> {
+    /// What the occurrence of the callee's name at a token is. In a type the
+    /// parser reported an error in, every call of the name is incomplete,
+    /// whatever it resolves to: recovery may have read the receiver or the
+    /// caller otherwise than the text means.
+    fn site(&self, token: isize) -> Found {
         let resolver = self.resolver;
         let source = &resolver.source;
         if !resolver.is_call_site(token) {
-            return None;
+            return Found::Nothing;
         }
         let is_constructed = source.is_word(source.chain_start(token) - 1, "new");
         if is_constructed != self.is_constructor {
-            return None;
+            return Found::Nothing;
         }
-        let (class, via) = if is_constructed {
-            let (_, constructors) = resolver.constructors_called(token)?;
-            self.classify(&constructors)?
-        } else {
-            self.classify_call(token)?
-        };
         let offset = source.start(token);
-        let (caller, is_unreadable) = self.callers.at(self.index, offset)?;
+        let Some((caller, is_unreadable)) = self.callers.at(self.index, offset) else {
+            return Found::OutsideTypes;
+        };
         // Only a possible call goes through `via`: an unreadable one may
         // not even be the caller's.
         let (class, via, reason) = if is_unreadable {
             (CallerClass::Incomplete, None, Some(Unsettled::Unreadable))
-        } else if class == CallerClass::Incomplete {
-            (class, via, Some(Unsettled::Unfinished))
         } else {
-            (class, via, None)
+            let classified = if is_constructed {
+                resolver
+                    .constructors_called(token)
+                    .and_then(|(_, constructors)| self.classify(&constructors))
+            } else {
+                self.classify_call(token)
+            };
+            match classified {
+                None => return Found::Nothing,
+                Some((CallerClass::Incomplete, via)) => {
+                    (CallerClass::Incomplete, via, Some(Unsettled::Unfinished))
+                }
+                Some((class, via)) => (class, via, None),
+            }
         };
-        Some(CallerSite {
+        Found::Site(Box::new(CallerSite {
             offset,
             class,
             via,
             reason,
             caller,
-        })
+        }))
     }
 
     /// A method call: by what it resolves to, or by a platform receiver.
@@ -215,7 +268,12 @@ impl Search<'_, '_, '_, '_> {
             return self.through_dispatcher(token, target);
         }
         if !targets.is_empty() {
-            return None;
+            // Overloads the files do not choose between, one of which may
+            // dispatch to the callee: the call may mean it or another.
+            return targets
+                .iter()
+                .any(|&target| self.through_dispatcher(token, target).is_some())
+                .then_some((CallerClass::Ambiguous, None));
         }
         // A call of a platform type the callee's class extends or implements.
         let receiver = found.receiver?;
@@ -242,8 +300,8 @@ impl Search<'_, '_, '_, '_> {
     }
 
     /// A call of a declaration the callee overrides or implements, which
-    /// may dispatch to the callee: on any receiver but `super`, whose
-    /// static type the callee's class may be below.
+    /// may dispatch to the callee: on any receiver but `super` or a type's
+    /// name, whose static type the callee's class may be below.
     fn through_dispatcher(
         &self,
         token: isize,
@@ -261,6 +319,10 @@ impl Search<'_, '_, '_, '_> {
                 return None;
             }
             let value = resolver.evaluate(before);
+            // A static call names its method: it does not dispatch.
+            if value.as_ref().is_some_and(|value| value.is_type) {
+                return None;
+            }
             value.and_then(|value| declarations.resolve_one(&value.of.written, value.of.file))
         } else {
             resolver
@@ -270,21 +332,39 @@ impl Search<'_, '_, '_, '_> {
         };
         // A receiver of unknown type may hold anything the target is in.
         if let Some(receiver) = receiver
-            && declarations.is_subtype(self.callee.owner, receiver) == Some(false)
+            && !self.may_run_on(receiver)
         {
             return None;
         }
         let via = self.index.member_item(target)?;
         Some((CallerClass::Possible, Some(Via::Declared(Box::new(via)))))
     }
+
+    /// Whether an instance of a receiver's type may run the callee, asked
+    /// once per type: the answer walks the classes below the callee's.
+    fn may_run_on(&self, receiver: TypeId) -> bool {
+        *self
+            .runs_on
+            .borrow_mut()
+            .entry(receiver)
+            .or_insert_with(|| may_run_on(self.resolver.declarations, self.callee, receiver))
+    }
 }
 
 /// The declarations of one file, to attribute a call to the one whose code
 /// makes it.
 struct Callers {
-    /// Each type with its range, its members' ranges and whether it is
-    /// unreadable.
-    types: Vec<(TypeId, Span, Vec<Span>, bool)>,
+    types: Vec<CallerType>,
+}
+
+/// A type of the file, as [`Callers`] reads it.
+struct CallerType {
+    id: TypeId,
+    span: Span,
+    /// Its members' ranges, by member index.
+    members: Vec<Span>,
+    /// Whether the parser reported a syntax error inside it.
+    is_unreadable: bool,
 }
 
 impl Callers {
@@ -301,9 +381,13 @@ impl Callers {
                     .members(id)
                     .map(|member| declarations.member_place(member).span)
                     .collect();
-                let is_unreadable =
-                    unreadable.is_some_and(|keys| keys.contains(&declarations.item(id).key));
-                (id, declarations.type_span(id), members, is_unreadable)
+                CallerType {
+                    id,
+                    span: declarations.type_span(id),
+                    members,
+                    is_unreadable: unreadable
+                        .is_some_and(|keys| keys.contains(&declarations.item(id).key)),
+                }
             })
             .collect();
         Self { types }
@@ -314,15 +398,15 @@ impl Callers {
     /// `None` outside every type.
     fn at(&self, index: &WorkspaceIndex, offset: u32) -> Option<(Item, bool)> {
         let holds = |span: &Span| span.start <= offset && offset < span.end;
-        let around = || self.types.iter().filter(|(_, span, _, _)| holds(span));
-        let is_unreadable = around().any(|(_, _, _, is_unreadable)| *is_unreadable);
-        let (id, _, members, _) = around().max_by_key(|(_, span, _, _)| span.start)?;
-        let caller = match members.iter().position(holds) {
+        let around = || self.types.iter().filter(|found| holds(&found.span));
+        let is_unreadable = around().any(|found| found.is_unreadable);
+        let innermost = around().max_by_key(|found| found.span.start)?;
+        let caller = match innermost.members.iter().position(holds) {
             Some(member) => index.member_item(MemberRef {
-                owner: *id,
+                owner: innermost.id,
                 index: member,
             }),
-            None => index.type_item(*id),
+            None => index.type_item(innermost.id),
         }?;
         Some((caller, is_unreadable))
     }
