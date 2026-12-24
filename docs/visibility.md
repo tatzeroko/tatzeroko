@@ -60,7 +60,7 @@ The five cases asked are:
 
 | Index | Own | Declared | Same namespace, unrelated | Other namespace | Several |
 |---|---|---|---|---|---|
-| Apex types: `Declarations::resolve` (`crates/tatzeroko-core/src/semantic_db/declarations.rs`) | `own`; a sibling package it does not declare is `undeclared` | `declared` | not at all; with `crossProjectApex`, `undeclared`, and only `global` or `@NamespaceAccessible` types, an inner type also within its outer types' modifiers | written `ns.Name`, `global` types only (and inner types only within `global` outer types); `declared`, or with `crossProjectApex` `undeclared` | all of the best rank (`own`, then `declared`, then `undeclared`); callers must not pick |
+| Apex types: `Declarations::resolve` (`crates/tatzeroko-core/src/semantic_db/declarations.rs`) | `own`; a sibling package it does not declare is `undeclared` | `declared` | not from Apex; from metadata, or with `crossProjectApex`, `undeclared`, and only `global` or `@NamespaceAccessible` types, an inner type also within its outer types' modifiers | written `ns.Name`, `global` types only (and inner types only within `global` outer types); `declared`; from metadata, or with `crossProjectApex`, also `undeclared` | all of the best rank (`own`, then `declared`, then `undeclared`); callers must not pick |
 | Apex members: `Resolver::is_accessible` (`semantic_db/resolver.rs`) | the access modifier decides | the type's rule, then the modifier | as declared | `global` members only | overloads the compiler would see; then those the arguments fit |
 | SObjects and fields: `SObjectIndex.object` (`metadata/sobject-index.ts`) | yes | yes, through `reaches` | no | yes, prefixed `ns__`, no dependency needed | merged into one view; a field they declare differently (type, referenced object, relationship or roll-up, compared without case) is left out |
 | Child relationships: `SObjectIndex.childRelationship` | yes | **no** (see below) | no | no | none unless exactly one; a lookup counts only where the field view answers it from the same file, so identical duplicates count once and a field declared differently not at all |
@@ -83,13 +83,19 @@ Notes:
   boundary: a sibling package directory of the same project stays visible,
   ranked `undeclared`, and a file outside every project sees no project's
   classes. Files outside every project see each other.
-  - The engine applies it (`Declarations::visibility`): without the option, a
-    type of another project that the file does not reach through a declared
-    dependency does not resolve. Every step of an expression, every
-    supertype and every field or return type resolves from the file that
-    declares it through the same rule, so no answer rests on such a type
+  - The engine applies it (`Declarations::resolve`): without the option, a
+    type of another project that an Apex file does not reach through a
+    declared dependency does not resolve. Every step of an expression, every
+    supertype and every field or return type resolves from the Apex file
+    that writes it through the same rule, so no answer rests on such a type
     (#292). The server reads the option at start and passes it to the engine
     in the layout (`apexLayout` in `semantic/apex-host.ts`).
+  - The rule applies only where the asking file is Apex (`.cls`,
+    `.trigger`), as the server's routing does. Metadata and markup that name
+    a class, such as a Visualforce page's or an Aura component's controller
+    and a Flow's Apex action, find it in any project, as before. A supertype
+    of that class still resolves from the class's own file, within its
+    project.
   - Members inherited from a supertype that does not resolve this way are
     unknown, as for a supertype missing from the workspace: the type's own
     members are still answered, the hierarchy is incomplete, and an

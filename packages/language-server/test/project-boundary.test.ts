@@ -135,7 +135,14 @@ describe("Apex answers across projects", () => {
 	});
 
 	/** The handlers as the server registers them, over `service`. */
-	const handlersFor = (options: ServerOptions): Map<string, Handler> => {
+	/**
+	 * The handlers as the server registers them, over the service started
+	 * with the same `crossProjectApex` unless `over` names another.
+	 */
+	const handlersFor = (
+		options: ServerOptions,
+		over?: WorkspaceService,
+	): Map<string, Handler> => {
 		const handlers = new Map<string, Handler>();
 		const connection = new Proxy(
 			{},
@@ -160,7 +167,8 @@ describe("Apex answers across projects", () => {
 			connection,
 			documents,
 			state: {
-				service: options.crossProjectApex === true ? openService : service,
+				service:
+					over ?? (options.crossProjectApex === true ? openService : service),
 				options,
 				connected: createConnectedSchemas(),
 				canWatchFiles: false,
@@ -182,10 +190,11 @@ describe("Apex answers across projects", () => {
 		file: string,
 		needle: string,
 		options: ServerOptions = {},
+		over?: WorkspaceService,
 	) => {
 		const text = FILES[file];
 		const document = TextDocument.create("file:///x", "apex", 1, text);
-		const handler = handlersFor(options).get(request);
+		const handler = handlersFor(options, over).get(request);
 		if (!handler) {
 			throw new Error(`no ${request} handler registered`);
 		}
@@ -198,16 +207,26 @@ describe("Apex answers across projects", () => {
 			CancellationToken.None,
 		);
 	};
-	const labels = async (file: string, needle: string, options = {}) =>
+	const labels = async (
+		file: string,
+		needle: string,
+		options = {},
+		over?: WorkspaceService,
+	) =>
 		(
-			((await ask("onCompletion", file, needle, options)) ??
+			((await ask("onCompletion", file, needle, options, over)) ??
 				[]) as CompletionItem[]
 		)
 			.map(({ label }) => label)
 			.sort();
-	const signatures = async (file: string, needle: string, options = {}) =>
+	const signatures = async (
+		file: string,
+		needle: string,
+		options = {},
+		over?: WorkspaceService,
+	) =>
 		(
-			((await ask("onSignatureHelp", file, needle, options)) as
+			((await ask("onSignatureHelp", file, needle, options, over)) as
 				| SignatureHelp
 				| undefined) ?? { signatures: [] }
 		).signatures.map(({ label }) => label);
@@ -218,8 +237,9 @@ describe("Apex answers across projects", () => {
 		file: string,
 		needle: string,
 		options = {},
+		over?: WorkspaceService,
 	) =>
-		(((await ask(request, file, needle, options)) ?? []) as Location[])
+		(((await ask(request, file, needle, options, over)) ?? []) as Location[])
 			.map(
 				({ uri, range }) =>
 					`${path.relative(root, fileURLToPath(uri))}:${range.start.line}`,
@@ -315,6 +335,25 @@ describe("Apex answers across projects", () => {
 		expect(
 			await places("onDefinition", NAMES, "Chain.inst.he", options),
 		).toEqual(["gamma/src/classes/Thing.cls:1"]);
+	});
+
+	// The engine keeps to the boundary itself; the handlers check each answer
+	// again. Over an engine started with crossProjectApex, routing with it
+	// off must still drop what crosses.
+	it("drops answers across the boundary in the handlers too", async () => {
+		const over = openService;
+		expect(await labels(GAMMA, "Util.", {}, over)).toEqual([]);
+		expect(await signatures(GAMMA, "Util.go(", {}, over)).toEqual([]);
+		expect(await places("onDefinition", GAMMA, "Util.g", {}, over)).toEqual([]);
+		expect(await places("onReferences", GAMMA, "Util.g", {}, over)).toEqual([]);
+		// The engine does answer them, so the handlers are what drops them.
+		expect(await labels(GAMMA, "Util.", { crossProjectApex: true })).toEqual([
+			"Nested",
+			"go",
+		]);
+		expect(
+			await places("onDefinition", GAMMA, "Util.g", { crossProjectApex: true }),
+		).toEqual(["alpha/src/classes/Util.cls:1"]);
 	});
 
 	it("answers a namespaced type along a declared dependency", async () => {

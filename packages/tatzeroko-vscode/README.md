@@ -85,8 +85,10 @@ that has not reached the Marketplace.
   where Salesforce's Apex extension does not, or wherever it is not installed and enabled. What it does not answer comes
   from a test suite that measures its pinned version; Tatzeroko never sees another extension's answers. If that
   extension is enabled but its server cannot start (no Java, say), choose `always`. Both take effect without a reload.
-- `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
-  projects that the package does not declare as a dependency. Reload the window after changing it.
+- `tatzeroko.experimental.crossProjectApex` (off by default): let Apex use classes of other projects that the package
+  does not declare as a dependency, in go to definition, references, completion and signature help, and in every type
+  an expression goes through, such as a field's type or a supertype. Off, such a class is unknown to Apex. Visualforce,
+  Aura and Flow metadata that names a class follows it either way. Reload the window after changing it.
 - `tatzeroko.experimental.apexFactsBackend`: `native` (default) or `wasm`, the build of Tatzeroko's Rust engine that
   reads Apex. Both give the same answers. If the native build cannot load, Tatzeroko uses the WebAssembly build, which
   every VSIX includes. If neither loads, or the engine fails later, Apex has no answers until the workspace is scanned

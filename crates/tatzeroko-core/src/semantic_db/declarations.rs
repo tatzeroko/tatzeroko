@@ -354,6 +354,9 @@ impl<'a> Declarations<'a> {
             let Some(visibility) = self.visibility(from, id) else {
                 continue;
             };
+            if self.is_beyond_boundary(from_file, from, id, visibility) {
+                continue;
+            }
             // A class named like a platform type shadows it only where it is
             // surely deployed: not from undeclared packages, nor into code
             // outside package directories, which is deployed on its own.
@@ -368,6 +371,29 @@ impl<'a> Declarations<'a> {
             candidates.retain(|&(_, visibility)| visibility == best);
         }
         candidates
+    }
+
+    /// Whether the project boundary keeps a type from an Apex file, as the
+    /// host's: an undeclared type of another project, or of none, unless the
+    /// layout allows [`WorkspaceLayout::cross_project_apex`]. Sibling package
+    /// directories of one project stay within it.
+    ///
+    /// Every step of an expression, supertype and member type resolves from
+    /// the Apex file that writes it, so none can rest on a type its project
+    /// cannot compile against (#292). Metadata and markup that name a class,
+    /// such as a page's controller, are not kept to it, as the host's routing
+    /// does not keep them.
+    fn is_beyond_boundary(
+        &self,
+        from_file: &str,
+        from: Owner,
+        id: TypeId,
+        visibility: Visibility,
+    ) -> bool {
+        visibility == Visibility::Undeclared
+            && !self.index.layout.cross_project_apex
+            && is_apex_file(from_file)
+            && self.record(id).owner.project != from.project
     }
 
     /// The one type a reference means, or `None` when there is none or several.
@@ -400,25 +426,10 @@ impl<'a> Declarations<'a> {
 
     /// How code owned by `from` sees a type, or `None` when it cannot.
     ///
-    /// The boundary is the project, as the host's: an undeclared type of
-    /// another project, or of no project, is not seen unless the layout allows
-    /// [`WorkspaceLayout::cross_project_apex`]. Every step of an expression,
-    /// supertype and member type resolves through here, so none of them can
-    /// rest on a type the asker's project cannot compile against. Sibling
-    /// package directories of one project stay `Undeclared` and seen.
-    pub fn visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
-        let visibility = self.package_visibility(from, id)?;
-        let crosses_projects =
-            visibility == Visibility::Undeclared && self.record(id).owner.project != from.project;
-        (!crosses_projects || self.index.layout.cross_project_apex).then_some(visibility)
-    }
-
-    /// How code owned by `from` sees a type by package directory alone.
-    ///
     /// An inner type is never more visible than the types that enclose it, and
     /// managed code exposes only what is `global`, or `@NamespaceAccessible`
-    /// within its namespace.
-    fn package_visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
+    /// within its namespace. The project boundary is [`Self::resolve`]'s.
+    pub fn visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
         let owner = self.record(id).owner;
         let Some(from_unit) = from.unit else {
             // Code outside package directories belongs to its project as a
@@ -955,6 +966,14 @@ pub(super) fn is_overridable(member: &MemberItem) -> bool {
     matches!(member.key.kind, MemberKind::Method | MemberKind::Property)
         && !has(&member.modifiers, "static")
         && !has(&member.modifiers, "private")
+}
+
+/// Whether a normalized path is an Apex class or trigger, as the host's
+/// `isApexFile` judges it.
+fn is_apex_file(file: &str) -> bool {
+    file.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.eq_ignore_ascii_case("cls") || extension.eq_ignore_ascii_case("trigger")
+    })
 }
 
 #[cfg(test)]

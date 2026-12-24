@@ -1353,3 +1353,22 @@ fn types_of_several_undeclared_projects_stay_ambiguous() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn files_that_are_not_apex_name_classes_of_undeclared_projects() {
+    // A page's controller or a Flow's action is not kept to the project, as
+    // the host's routing does not keep metadata to it.
+    let index = WorkspaceIndex::from_files(boundary_layout(false), boundary_files());
+    let holder = [("/alpha/src/Holder.cls".into(), Visibility::Undeclared)];
+
+    assert_eq!(
+        files_named(&index, "Holder", "/gamma/src/pages/P.page"),
+        holder
+    );
+    assert_eq!(
+        files_named(&index, "Holder", "/gamma/src/flows/F.flow-meta.xml"),
+        holder
+    );
+    assert_eq!(files_named(&index, "Holder", "/gamma/src/Other.CLS"), []);
+    assert_eq!(files_named(&index, "Holder", "/gamma/src/On.trigger"), []);
+}
