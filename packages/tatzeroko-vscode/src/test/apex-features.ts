@@ -190,3 +190,34 @@ export const documentSymbolStatus = async () => {
 		requests: Number(requests),
 	};
 };
+
+/**
+ * Every provider's workspace symbols for a query, merged as VS Code merges
+ * them for its symbol search. The command does not resolve them: a symbol
+ * whose provider resolves its range on selection has none here.
+ */
+export const workspaceSymbols = async (
+	query: string,
+): Promise<vscode.SymbolInformation[]> =>
+	(await vscode.commands.executeCommand<vscode.SymbolInformation[]>(
+		"vscode.executeWorkspaceSymbolProvider",
+		query,
+	)) ?? [];
+
+/** `Kind container.name file` per Apex symbol, sorted, the order VS Code's own being by score. */
+export const apexSymbolLines = (
+	symbols: ReadonlyArray<vscode.SymbolInformation>,
+): string[] =>
+	symbols
+		.filter(({ location }) => /\.(cls|trigger)$/.test(location.uri.fsPath))
+		.map(
+			({ kind, containerName, name, location }) =>
+				`${vscode.SymbolKind[kind]} ${containerName ? `${containerName}.` : ""}${name} ${path.basename(location.uri.fsPath)}`,
+		)
+		.sort();
+
+/** NavigationProbe's symbols that `sides` finds, as `apexSymbolLines` gives them. */
+export const SIDES_SYMBOLS = [
+	"Method NavigationProbe.Base.sides NavigationProbe.cls",
+	"Method NavigationProbe.Square.sides NavigationProbe.cls",
+];

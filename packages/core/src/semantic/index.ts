@@ -3,6 +3,9 @@ import type {
 	ApexDocumentSymbols,
 	ApexEngine,
 	ApexSchema,
+	ApexSymbolKey,
+	ApexWorkspaceSymbol,
+	ApexWorkspaceSymbols,
 	SignatureHelp,
 } from "../apex/engine";
 import { lwcImports } from "../lwc/facts";
@@ -368,5 +371,33 @@ export class HostWorkspace implements WorkspaceIndexes {
 		return isApexFile(file)
 			? this.apex?.documentSymbols(file, text)
 			: undefined;
+	}
+
+	/**
+	 * The Apex declarations of every project whose simple name matches
+	 * `query`, at most `limit`, best first, read from the index alone.
+	 * Undefined without an engine.
+	 */
+	apexWorkspaceSymbols(
+		query: string,
+		limit: number,
+	): ApexWorkspaceSymbols | undefined {
+		return this.apex?.workspaceSymbols(query, limit);
+	}
+
+	/**
+	 * The workspace symbol a key from `apexWorkspaceSymbols` names now, at its
+	 * current offset; undefined when none has it, or without an engine.
+	 */
+	apexWorkspaceSymbol(key: ApexSymbolKey): ApexWorkspaceSymbol | undefined {
+		return this.apex?.workspaceSymbol(key);
+	}
+
+	/**
+	 * Whether `text` is the text the engine last indexed for an Apex file, so
+	 * that its offsets may be converted in it. False without an engine.
+	 */
+	apexHoldsText(path: string, text: string): boolean {
+		return this.apex?.holdsText(normalizePath(path), text) ?? false;
 	}
 }

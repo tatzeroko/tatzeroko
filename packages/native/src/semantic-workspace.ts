@@ -1,4 +1,9 @@
-import type { ApexDescribed, ApexEngine, ApexSchema } from "@tatzeroko/core";
+import type {
+	ApexDescribed,
+	ApexEngine,
+	ApexSchema,
+	ApexSymbolKey,
+} from "@tatzeroko/core";
 import type { ApexDocuments } from ".";
 
 /** What replacing or removing one file changed. */
@@ -119,7 +124,7 @@ type Question =
 	| { kind: "signatureHelpAt"; file: string; offset: number }
 	| { kind: "documentSymbols"; file: string }
 	| { kind: "workspaceSymbols"; query: string; limit: number }
-	| { kind: "workspaceSymbol"; key: object }
+	| { kind: "workspaceSymbol"; key: ApexSymbolKey }
 	| { kind: "holdsText"; file: string }
 	| { kind: "memory" };
 

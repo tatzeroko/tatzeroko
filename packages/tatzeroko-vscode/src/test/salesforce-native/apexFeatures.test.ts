@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
+	apexSymbolLines,
 	documentSymbolStatus,
 	documentSymbols,
 	NAVIGATION_OUTLINE,
@@ -11,6 +12,8 @@ import {
 	probeOverloads,
 	probeSoql,
 	readyStatus,
+	SIDES_SYMBOLS,
+	workspaceSymbols,
 } from "../apex-features";
 import { poll } from "../support";
 
@@ -50,5 +53,17 @@ suite("Apex signature help, Salesforce's Apex extension enabled", () => {
 		const status = await documentSymbolStatus();
 		assert.strictEqual(status.mode, "auto");
 		assert.strictEqual(status.salesforce, "disabled");
+	});
+
+	// Salesforce's Apex server advertises no workspace symbols (the
+	// salesforce-coverage suite), so Tatzeroko's are the Apex ones, once.
+	test("gives Tatzeroko's workspace symbols, once", async function () {
+		this.timeout(120000);
+		const symbols = await poll(
+			() => workspaceSymbols("sides"),
+			(answer) => apexSymbolLines(answer).length > 0,
+			60000,
+		);
+		assert.deepStrictEqual(apexSymbolLines(symbols), SIDES_SYMBOLS);
 	});
 });

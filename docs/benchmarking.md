@@ -182,6 +182,13 @@ TypeScript engine has no outline, per build, through the workspace service:
 - **Edit-to-outline p95:** below 100 ms.
 - **Engine memory:** `memory()` is the same after the outline requests as before.
 
+Workspace symbols, frozen for Batch 005 with the other navigation budgets, are absolute too, per build, through the
+workspace service, and binding on NPSP:
+
+- **Workspace symbols p95:** 10 ms native, 20 ms WebAssembly, over fixed queries; every answer holds at most 256
+  symbols, the server's cap. On synthetic large, through `navigation-measure.mjs`: 30 / 60 ms.
+- **Engine memory:** `memory()` is the same after the workspace symbol requests as before.
+
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
 
 - **Cold initialization:** loading the engine (WebAssembly compiles its module) plus indexing, median of all
@@ -195,6 +202,9 @@ How the script reads what the requirements leave open, the stricter reading deci
 - **Document symbols p95:** warm, over the question files up to 150 KiB, and over the largest file, whose size picks
   its budget; the largest is NebulaLogger's `Logger_Tests.cls` and under 150 KiB in the other corpora. Shown too: the
   first asking, and the files over 150 KiB. Edit-to-outline is from each typed character until the outline.
+- **Workspace symbols p95:** warm, five rounds of the fixed queries: empty, one letter, and the 3-letter prefix and
+  whole name of ten sampled type names (file names) and ten member names (declared methods), capped at 256 as the
+  server asks. Shown too: the first asking, and the other corpora, which have no budget.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is

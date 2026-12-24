@@ -261,7 +261,10 @@ export type ApexDocumentSymbols = {
 /**
  * What identifies a workspace symbol across requests: its type by file and
  * path of lower-case names, and a member by kind, lower-case name and
- * ordinal among those of that kind and name.
+ * ordinal among those of that kind and name, with a method's or
+ * constructor's parameter types as written. Two members of one kind, name
+ * and parameter types, which Apex refuses to compile, cannot be told apart
+ * once an overload before them moves the ordinal: the key then names none.
  */
 export type ApexSymbolKey = {
 	readonly file: string;
@@ -478,6 +481,11 @@ export type ApexEngine = {
 	 * any other; equal ranks by project root, then by file and type path,
 	 * each type before its members in source order. An empty query matches
 	 * every declaration.
+	 *
+	 * `limit` crosses as an unsigned 32-bit integer: anything else, such as
+	 * a negative, fractional or non-finite number or one of 2^32 or more,
+	 * fails the question, as a failure of the engine. Callers pass a small
+	 * constant, as the server passes its cap of 256.
 	 */
 	readonly workspaceSymbols: (
 		query: string,
@@ -493,6 +501,10 @@ export type ApexEngine = {
 	readonly workspaceSymbol: (
 		key: ApexSymbolKey,
 	) => ApexWorkspaceSymbol | undefined;
-	/** Whether `text` is the text last indexed for the file. */
+	/**
+	 * Whether `text` is the text last indexed for the file, by fingerprint:
+	 * its length and a 64-bit hash, not the text itself. A different text of
+	 * the same length and hash, vanishingly unlikely, passes.
+	 */
 	readonly holdsText: (file: string, text: string) => boolean;
 };

@@ -69,6 +69,9 @@ and the same options.
 | 24 | `classes/NavigationProbe.cls` | Explorer's **Outline**, and the breadcrumbs | `NavigationProbe` with `Shape`, `Base`, `Square` and the methods nested; `measure (Shape)`, `helper (Integer)`; sticky scroll shows the class and method lines |
 | 25 | same file | on a new line before `public static Integer start()` type `void typed(Integer a, String` | `typed (Integer…` in the outline; `start ()` and the other members stay. Delete it again |
 | 26 | Settings | `tatzeroko.apex.documentSymbols` to `off`, then `auto` | No outline while off; back without a reload |
+| 31 | Any file | **Go to Symbol in Workspace** (Ctrl+T, Cmd+T on macOS), type `sides` | `sides` twice, in `NavigationProbe.Base` and `NavigationProbe.Square`; choosing one selects the name in `NavigationProbe.cls` |
+| 32 | same | type `Mp` | `MpUtil`, `MpGuess`, `MpUse`, `MpUserHelper` and `MpProbe`: every project, also `multi/other`, which declares no dependency |
+| 33 | `classes/NavigationProbe.cls` | add `public class TypedProbe {}` at the end, unsaved; then **Go to Symbol in Workspace** with `TypedProbe`, and choose it. Undo the edit | Listed, and choosing it selects the name in the edited text |
 
 ## 4. Beside Salesforce's extensions (optional)
 
@@ -95,6 +98,7 @@ checks 4, 7 and 8 and:
 | 28 | Settings | set Salesforce's `advanced.capabilities.documentSymbols` to `enabled`; choose **Restart Only** in Salesforce's prompt ("Clean Apex DB and Restart? Or Restart Only?") | No outline until Salesforce's server has restarted, then one outline, Salesforce's (methods named `measure(NavigationProbe.Shape) : Integer`) |
 | 29 | Settings | set `tatzeroko.apex.documentSymbols` to `always`, then back to `auto` | Two outlines, one labelled Tatzeroko, while `always`; one after |
 | 30 | Settings | set Salesforce's setting back to `disabled`, and dismiss its restart prompt | Two outlines (Salesforce's stays until its server restarts); **SFDX: Restart Apex Language Server** leaves one, Tatzeroko's |
+| 34 | Any file | check 31 again | The same two symbols, each once: Salesforce's server gives no workspace symbols |
 
 ## 5. TypeScript 7 native preview (optional, experimental)
 

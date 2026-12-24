@@ -11,7 +11,9 @@ import {
 type PositionAt = (offset: number) => Position;
 
 /** How each declaration shows in an outline. A trigger is an event on its object. */
-const SYMBOL_KINDS: Readonly<Record<ApexDocumentSymbol["kind"], SymbolKind>> = {
+export const SYMBOL_KINDS: Readonly<
+	Record<ApexDocumentSymbol["kind"], SymbolKind>
+> = {
 	class: SymbolKind.Class,
 	interface: SymbolKind.Interface,
 	enum: SymbolKind.Enum,

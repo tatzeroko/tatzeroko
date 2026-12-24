@@ -65,6 +65,11 @@ type ServerState = {
 	 * often the editor asks, for the status report.
 	 */
 	documentSymbolRequests?: number;
+	/**
+	 * The client resolves a workspace symbol's `location.range`, so symbols
+	 * are answered without ranges and resolved one at a time.
+	 */
+	canResolveWorkspaceSymbols?: boolean;
 	/** The roots are the client's workspace folders, which it reports changing. */
 	canFollowWorkspaceFolders: boolean;
 };
