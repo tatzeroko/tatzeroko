@@ -243,7 +243,7 @@ const openNotes = (
 			(written) => `${written} (not resolved)`,
 		),
 	];
-	if (item.incomplete) {
+	if (item.incomplete || supertypes?.complete === false) {
 		notes.push("supertype list unfinished");
 	}
 	if (subtypes && !subtypes.complete) {

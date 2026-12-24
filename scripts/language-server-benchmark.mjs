@@ -918,17 +918,19 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 		soleType(service.apexItemsAt(file, text, offset))
 			? service.apexImplementationsAt(file, text, offset)
 			: undefined;
-	const keys = places.flatMap((place) => {
-		const prepared = prepare(...place);
-		return prepared ? [prepared.key] : [];
-	});
+	// Collected while the first round asks, so that round's prepare samples
+	// are the first askings.
+	const keys = [];
 	for (const section of ["firstAsked", "warm"]) {
 		const rounds = section === "warm" ? TYPE_HIERARCHY_ROUNDS : 1;
 		const samples = result[section];
 		for (let round = 0; round < rounds; round++) {
 			for (const place of places) {
-				const [preparing] = await timed(() => prepare(...place));
+				const [preparing, prepared] = await timed(() => prepare(...place));
 				samples.prepare.push(preparing);
+				if (section === "firstAsked" && prepared) {
+					keys.push(prepared.key);
+				}
 				const [implementing, found] = await timed(() => implement(...place));
 				samples.implementation.push(implementing);
 				if (section === "firstAsked") {

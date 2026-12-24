@@ -284,6 +284,47 @@ describe("type hierarchy and implementations over the protocol", () => {
 		]);
 	});
 
+	it("says that a supertype list the engine cut off is unfinished", async () => {
+		const self = "public class Self extends Self {}\n";
+		fs.writeFileSync(alpha("Self.cls"), self);
+		await start();
+		expect(names(await prepare(alpha("Self.cls"), self, "Self"))).toEqual([
+			"Self (supertype list unfinished)",
+		]);
+	});
+
+	it("leaves out the subscribers note for what they cannot extend", async () => {
+		const beta = (name: string) =>
+			path.join(base, "beta/force-app/classes", name);
+		const files: ReadonlyArray<[string, string, string]> = [
+			[alpha("Open.cls"), "global virtual class Open {}\n", "Open"],
+			[beta("Sealed.cls"), "global class Sealed {}\n", "Sealed"],
+			[beta("Inner.cls"), "public virtual class Inner {}\n", "Inner"],
+		];
+		for (const [file, text] of files) {
+			fs.writeFileSync(file, text);
+		}
+		await start();
+		for (const [file, text, name] of files) {
+			expect(names(await prepare(file, text, name)), name).toEqual([
+				name === "Sealed" || name === "Inner" ? `${name} (beta)` : name,
+			]);
+		}
+	});
+
+	it("prepares nothing for a type whose file changed on disk, until it is indexed again", async () => {
+		await start();
+		const changed = `\n\n${BASE}`;
+		// No watcher tells the server: the engine still holds the old text.
+		fs.writeFileSync(alpha("Base.cls"), changed);
+		expect(await prepare(alpha("Square.cls"), SQUARE, "Base", 10)).toBe(null);
+		const later = await eventually(
+			() => prepare(alpha("Square.cls"), SQUARE, "Base", 10),
+			(items) => items !== null,
+		);
+		expect(later?.[0]?.selectionRange).toEqual(rangeOf(changed, "Base"));
+	});
+
 	it("answers ContentModified for a type no longer declared, and null for foreign data", async () => {
 		await start();
 		const [base] = (await prepare(alpha("Base.cls"), BASE, "Base")) ?? [];
@@ -408,7 +449,10 @@ const item = (
  * A source over fixed answers in two projects, `/a` and `/b`, where `/b`
  * declares a dependency on `/a` and `/c` on none.
  */
-const fakeSource = (items: ReadonlyArray<ApexItem>) => {
+const fakeSource = (
+	items: ReadonlyArray<ApexItem>,
+	overrides: Partial<TypeHierarchySource> = {},
+) => {
 	const confirmed = items.map((found) => ({
 		item: found,
 		class: "confirmed" as const,
@@ -433,6 +477,7 @@ const fakeSource = (items: ReadonlyArray<ApexItem>) => {
 		sameProject: (source, target) => projectOf(source) === projectOf(target),
 		declaresDependency: (source, target) =>
 			projectOf(source) === "b" && projectOf(target) === "a",
+		...overrides,
 	};
 	return source;
 };
@@ -526,6 +571,22 @@ describe("type hierarchy routing", () => {
 				source,
 				{},
 				{ file: "/c/Asker.cls", text: "", offset: 0 },
+				() => false,
+			),
+		).toBe(null);
+	});
+
+	it("prepares nothing at a sole candidate whose parameter list is unfinished", async () => {
+		const source = fakeSource([owner], {
+			apexItemsAt: () => ({
+				items: [{ item: owner, class: "incomplete" }],
+			}),
+		});
+		expect(
+			await prepareTypeHierarchy(
+				source,
+				{},
+				{ file: "/a/Asker.cls", text: "", offset: 0 },
 				() => false,
 			),
 		).toBe(null);
