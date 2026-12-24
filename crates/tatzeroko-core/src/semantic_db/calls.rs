@@ -177,9 +177,6 @@ struct Calls<'i, 'r, 'a> {
     answer: CallsFrom,
     /// Each callee's place in `answer.items`, by target, class and `via`.
     listed: HashMap<(MemberRef, CallClass, Option<MemberRef>), usize>,
-    /// Types the files may place below others without the index listing
-    /// them there, read on the first call that may dispatch.
-    unlisted: Option<Unlisted>,
 }
 
 impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
@@ -192,7 +189,6 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
                 ..CallsFrom::default()
             },
             listed: HashMap::new(),
-            unlisted: None,
         }
     }
 
@@ -362,12 +358,11 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
             }
         }
 
-        let known: HashSet<TypeId> = below.iter().copied().chain([receiver]).collect();
-        let index = self.index;
-        is_complete &= !self
-            .unlisted
-            .get_or_insert_with(|| Unlisted::of(index, declarations))
-            .may_be_below(index, declarations, &known);
+        // The receiver and every type known to be below it: no other type
+        // may still name one of them as its supertype.
+        let known: Vec<TypeId> = [receiver].into_iter().chain(below).collect();
+        let known_set: HashSet<TypeId> = known.iter().copied().collect();
+        is_complete &= declarations.is_below_complete(&known, &known_set);
         self.answer.complete &= is_complete;
     }
 
@@ -436,76 +431,6 @@ fn parameters_begin(declarations: &Declarations, member: MemberRef, target: Memb
     };
     let (read, wanted) = (canonical(member), canonical(target));
     read.len() <= wanted.len() && wanted.starts_with(&read)
-}
-
-/// Types whose place below others the index does not list: those with a
-/// list of supertypes cut off, and those that write a supertype that may
-/// mean several types.
-struct Unlisted {
-    /// Types with a cut `extends` clause or list of interfaces.
-    cut: Vec<TypeId>,
-    /// Each type that writes an ambiguous supertype, with its candidates.
-    maybe_below: Vec<(TypeId, Vec<TypeId>)>,
-}
-
-impl Unlisted {
-    fn of(index: &WorkspaceIndex, declarations: &Declarations) -> Self {
-        let mut unlisted = Self {
-            cut: Vec::new(),
-            maybe_below: Vec::new(),
-        };
-        for &id in index.type_ids.values() {
-            let item = declarations.item(id);
-            // A trigger's supertype is its object, which it does not extend.
-            if item.kind == TypeKind::Trigger {
-                continue;
-            }
-            if item.incomplete_superclass || item.incomplete_interfaces {
-                unlisted.cut.push(id);
-            }
-            for super_type in &item.super_types {
-                let candidates = declarations.resolve(&super_type.written, declarations.file(id));
-                if candidates.len() > 1 {
-                    let candidates = candidates.into_iter().map(|(candidate, _)| candidate);
-                    unlisted.maybe_below.push((id, candidates.collect()));
-                }
-            }
-        }
-        unlisted
-    }
-
-    /// Whether a type outside `known` may be below one of `known`, which
-    /// holds a type and every type known to be below it: it writes a
-    /// supertype that may mean one of them, or it can see one of them and
-    /// has a cut list that may yet name it, an `extends` clause for a
-    /// class, a list of interfaces for an interface.
-    fn may_be_below(
-        &self,
-        index: &WorkspaceIndex,
-        declarations: &Declarations,
-        known: &HashSet<TypeId>,
-    ) -> bool {
-        let maybe_named = self.maybe_below.iter().any(|(id, candidates)| {
-            !known.contains(id) && candidates.iter().any(|candidate| known.contains(candidate))
-        });
-        maybe_named
-            || self
-                .cut
-                .iter()
-                .filter(|id| !known.contains(id))
-                .any(|&cut| {
-                    let item = declarations.item(cut);
-                    let from = index.owner_of(declarations.file(cut));
-                    known.iter().any(|&target| {
-                        let may_name = match declarations.item(target).kind {
-                            TypeKind::Class => item.incomplete_superclass,
-                            TypeKind::Interface => item.incomplete_interfaces,
-                            TypeKind::Enum | TypeKind::Trigger => false,
-                        };
-                        may_name && declarations.visibility(from, target).is_some()
-                    })
-                })
-    }
 }
 
 #[cfg(test)]

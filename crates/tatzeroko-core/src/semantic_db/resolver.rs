@@ -178,10 +178,15 @@ impl<'a> Resolver<'a> {
             && !source.is_any_word(token, KEYWORDS_BEFORE_PAREN)
             && !source.is_any_word(token, &["this", "super"])
             && !source.is(token - 1, b'@')
-            // A trigger's object, `on Account (before insert)`.
-            && !source.is_word(token - 1, "on")
+            && !self.is_trigger_object(token)
             && !source.is_soql_outside_binds(token)
             && self.declaration_at(source.start(token)).is_none()
+    }
+
+    /// Whether a token is the object in a trigger's header, `trigger Name on
+    /// Account (before insert)`, and not the expression of `switch on f() {`.
+    fn is_trigger_object(&self, token: isize) -> bool {
+        self.source.is_word(token - 1, "on") && self.source.is_word(token - 3, "trigger")
     }
 
     /// Every identifier token spelled `name`, ignoring case, in file order.

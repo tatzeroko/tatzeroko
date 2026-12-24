@@ -1,5 +1,8 @@
 use super::{CallClass, CallsFrom};
-use crate::semantic_db::{Item, NoSchema, SymbolKey, WorkspaceIndex, WorkspaceLayout, answer};
+use crate::semantic_db::{
+    DependencySpec, Item, NoSchema, PackageUnit, ProjectSpec, SymbolKey, WorkspaceIndex,
+    WorkspaceLayout, answer,
+};
 
 /// Files of a workspace, `(path, text)`.
 type Files<'a> = &'a [(&'a str, &'a str)];
@@ -558,4 +561,219 @@ fn every_site_lies_in_the_declarations_range() {
             }
         }
     }
+}
+
+/// The calls of a declaration of an index built with a layout.
+fn calls_in(index: &WorkspaceIndex, file: &str, text: &str, name: &str) -> (Vec<String>, bool) {
+    let key = key_at(index, file, text, name, 0);
+    let answer = index
+        .calls_from(&NoSchema, &key, text)
+        .expect("an answer for the indexed text");
+    (lines(&answer, text), answer.complete)
+}
+
+fn unit(root: &str, package: &str, dependencies: &[&str]) -> PackageUnit {
+    PackageUnit {
+        root: root.into(),
+        package_name: Some(package.into()),
+        dependencies: dependencies
+            .iter()
+            .map(|&name| DependencySpec::name(name))
+            .collect(),
+        ..PackageUnit::default()
+    }
+}
+
+fn project(root: &str, units: Vec<PackageUnit>) -> ProjectSpec {
+    ProjectSpec {
+        root: root.into(),
+        namespace: String::new(),
+        units,
+    }
+}
+
+#[test]
+fn an_expression_after_switch_on_is_a_call_but_a_triggers_object_is_not() {
+    let switcher = "public class Switcher {
+    Integer compute() { return 1; }
+    void run() {
+        switch on compute() {
+            when 1 { }
+            when else { }
+        }
+    }
+}";
+    let (lines, complete) = calls(
+        &[("/w/Switcher.cls", switcher)],
+        "/w/Switcher.cls",
+        "run",
+        0,
+    );
+    assert_eq!(lines, ["Confirmed switcher.compute from compute@95"]);
+    assert!(complete);
+
+    // `on Account (` is the trigger's header, outside its body anyway; the
+    // trigger's code still lists its calls.
+    let handler = "public class Handler { public static void handle() {} }";
+    let trigger = "trigger Before on Account (before insert) {\n    Handler.handle();\n}";
+    let (lines, _) = calls(
+        &[("/w/Handler.cls", handler), ("/w/Before.trigger", trigger)],
+        "/w/Before.trigger",
+        "Before",
+        0,
+    );
+    assert_eq!(lines, ["Confirmed handler.handle from handle@56"]);
+}
+
+#[test]
+fn annotations_statement_keywords_and_constructor_chaining_are_not_calls() {
+    let shapes = "public virtual class Shapes {
+    public Shapes() { this(1); }
+    public Shapes(Integer n) {}
+    public Integer marker(Integer n) { return n; }
+    public Boolean ready() { return true; }
+    public void run() {
+        if (ready()) { }
+        for (Integer i = 0; i < 1; i++) { }
+        while (ready()) { }
+        try { } catch (Exception e) { }
+    }
+}";
+    let sub = "public class Sub extends Shapes { public Sub() { super(2); } }";
+    let files = [("/w/Shapes.cls", shapes), ("/w/Sub.cls", sub)];
+    let (lines, complete) = calls(&files, "/w/Shapes.cls", "run", 0);
+    assert_eq!(
+        lines,
+        [
+            "Confirmed shapes.ready from ready@226",
+            "Confirmed shapes.ready from ready@298",
+        ]
+    );
+    assert!(complete);
+    // An annotation between members is read among the type's own tokens.
+    let marked = "public class Marked {
+    public Integer marker(Integer n) { return n; }
+    @marker(1)
+    public Integer field;
+    @marker(2)
+    public class Inner {}
+}";
+    let (lines, complete) = calls(&[("/w/Marked.cls", marked)], "/w/Marked.cls", "Marked", 0);
+    assert_eq!(lines, Vec::<String>::new());
+    assert!(complete);
+    let (lines, _) = calls(&files, "/w/Shapes.cls", "Shapes", 1);
+    assert_eq!(lines, Vec::<String>::new());
+    let (lines, _) = calls(&files, "/w/Sub.cls", "Sub", 1);
+    assert_eq!(lines, Vec::<String>::new());
+}
+
+#[test]
+fn an_abstract_method_in_the_middle_of_the_hierarchy_is_not_run() {
+    let runner = "public interface Runner { void go(); }";
+    let mid = "public abstract class Mid implements Runner { public abstract void go(); }";
+    let leaf = "public class Leaf extends Mid { public override void go() {} }";
+    let user = "public class User { void run(Runner runner) { runner.go(); } }";
+    let (lines, complete) = calls(
+        &[
+            ("/w/Runner.cls", runner),
+            ("/w/Mid.cls", mid),
+            ("/w/Leaf.cls", leaf),
+            ("/w/User.cls", user),
+        ],
+        "/w/User.cls",
+        "run",
+        0,
+    );
+    assert_eq!(
+        lines,
+        [
+            "Confirmed runner.go from go@53",
+            "Possible leaf.go via runner.go from go@53",
+        ]
+    );
+    assert!(complete);
+}
+
+#[test]
+fn a_subclass_that_inherits_the_target_is_not_listed_as_running_it_instead() {
+    let base = "public virtual class Base { public virtual void go() {} }";
+    let sub = "public class Sub extends Base {}";
+    let user = "public class User { void run(Base base) { base.go(); } }";
+    let (lines, complete) = calls(
+        &[
+            ("/w/Base.cls", base),
+            ("/w/Sub.cls", sub),
+            ("/w/User.cls", user),
+        ],
+        "/w/User.cls",
+        "run",
+        0,
+    );
+    assert_eq!(lines, ["Confirmed base.go from go@47"]);
+    assert!(complete);
+}
+
+#[test]
+fn a_supertype_that_may_mean_the_target_leaves_dispatch_incomplete() {
+    // Sibling package directories of one project see each other undeclared:
+    // two Shapes make `implements Shape` in a third ambiguous, and the type
+    // may be one that implements the first Shape.
+    let layout = WorkspaceLayout {
+        projects: vec![project(
+            "/w",
+            vec![
+                unit("/w/a", "A", &[]),
+                unit("/w/b", "B", &[]),
+                unit("/w/c", "C", &[]),
+            ],
+        )],
+        ..WorkspaceLayout::default()
+    };
+    let shape = "public interface Shape { Decimal area(); }";
+    let user = "public class User { Decimal run(Shape shape) { return shape.area(); } }";
+    let files = [
+        ("/w/a/Shape.cls", shape),
+        ("/w/a/User.cls", user),
+        ("/w/b/Shape.cls", shape),
+        (
+            "/w/c/Child.cls",
+            "public class Child implements Shape { public Decimal area() { return 1; } }",
+        ),
+    ];
+    let index = WorkspaceIndex::from_files(layout.clone(), files);
+    let (lines, complete) = calls_in(&index, "/w/a/User.cls", user, "run");
+    assert_eq!(lines, ["Confirmed shape.area from area@60"]);
+    assert!(!complete);
+
+    // Without the third directory's type, nothing may be below Shape.
+    let index = WorkspaceIndex::from_files(layout, [files[0], files[1], files[2]]);
+    assert!(calls_in(&index, "/w/a/User.cls", user, "run").1);
+}
+
+#[test]
+fn a_cut_list_beyond_the_project_boundary_does_not_leave_dispatch_incomplete() {
+    // B does not depend on A, so its cut `implements` list cannot name A's
+    // Shape; the same list in A may.
+    let layout = WorkspaceLayout {
+        projects: vec![
+            project("/a", vec![unit("/a/src", "A", &[])]),
+            project("/b", vec![unit("/b/src", "B", &[])]),
+        ],
+        ..WorkspaceLayout::default()
+    };
+    let shape = "public interface Shape { Decimal area(); }";
+    let user = "public class User { Decimal run(Shape shape) { return shape.area(); } }";
+    let cut = "public class Cut implements Other, {\n    public Decimal area() { return 1; }\n}";
+    let build = |cut_file: &'static str| {
+        WorkspaceIndex::from_files(
+            layout.clone(),
+            [
+                ("/a/src/Shape.cls", shape),
+                ("/a/src/User.cls", user),
+                (cut_file, cut),
+            ],
+        )
+    };
+    assert!(calls_in(&build("/b/src/Cut.cls"), "/a/src/User.cls", user, "run").1);
+    assert!(!calls_in(&build("/a/src/Cut.cls"), "/a/src/User.cls", user, "run").1);
 }
