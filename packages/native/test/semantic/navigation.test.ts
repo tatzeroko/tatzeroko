@@ -1,4 +1,4 @@
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -332,7 +332,9 @@ function observeWorkspaceSymbols(
 	loaded: Loaded,
 ): ExpectedWorkspaceSymbol[] {
 	const { root } = loaded.fixture;
-	const fromRoot = (path: string) => relative(root, path) || ".";
+	// Fixtures write paths with "/", as `relative` does not on Windows.
+	const fromRoot = (path: string) =>
+		relative(root, path).split(sep).join("/") || ".";
 	const answer = apexOf(loaded).workspaceSymbols(
 		query.query,
 		WORKSPACE_SYMBOL_LIMIT,
