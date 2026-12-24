@@ -614,7 +614,19 @@ export type ApexEngine = {
 				readonly dynamic: ReadonlyArray<number>;
 		  }
 		| undefined;
+	/** Files that mention a name, in path order. */
 	readonly filesMentioning: (name: string) => ReadonlyArray<string>;
+	/**
+	 * The first `limit` files, in path order, that mention a name and whose
+	 * paths sort after `after`; `hasMore` when more follow. The engine's
+	 * work grows with `limit`, not with how many files mention the name, so
+	 * a host can ask in pages and let the event loop turn between them.
+	 */
+	readonly filesMentioningPage: (
+		name: string,
+		after: string | undefined,
+		limit: number,
+	) => { readonly files: ReadonlyArray<string>; readonly hasMore?: true };
 	/** Relations of the methods declared at some places. */
 	readonly relations: (
 		members: ReadonlyArray<{ readonly file: string; readonly offset: number }>,
@@ -710,12 +722,19 @@ export type ApexEngine = {
 	 * a key names, in text order. `relations` is what `relations` answered
 	 * for the callee, passed unchanged to every file. Undefined when no
 	 * declaration has the key or `text` is not the text indexed for `file`.
+	 *
+	 * With `window`, only `limit` of the file's occurrences of the callee's
+	 * name, from the `from`th, are read, so the engine's work is bounded by
+	 * `limit`; `next` says where the next window starts. The windows from 0
+	 * list together what one question without a window lists, and the file
+	 * is incomplete when any of them says so.
 	 */
 	readonly incomingCallsIn: (
 		file: string,
 		text: string,
 		callee: ApexSymbolKey,
 		relations: Pick<ApexRelations, "related" | "platformTypes">,
+		window?: { readonly from: number; readonly limit: number },
 	) =>
 		| {
 				readonly sites: ReadonlyArray<ApexCallerSite>;
@@ -725,6 +744,8 @@ export type ApexEngine = {
 				 * code that belongs to no declaration are not listed.
 				 */
 				readonly incomplete?: true;
+				/** With a window, where the next one starts; absent after the last. */
+				readonly next?: number;
 		  }
 		| undefined;
 	/**

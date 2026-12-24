@@ -1531,3 +1531,57 @@ fn files_that_are_not_apex_name_classes_of_undeclared_projects() {
     assert_eq!(files_named(&index, "Holder", "/gamma/src/Other.CLS"), []);
     assert_eq!(files_named(&index, "Holder", "/gamma/src/On.trigger"), []);
 }
+
+#[test]
+fn pages_of_files_mentioning_a_name_list_together_what_one_question_lists() {
+    let files: Vec<(String, String)> = (0..7)
+        .map(|n| {
+            (
+                format!("/w/C{}.cls", 7 - n),
+                format!(
+                    "class C{n} {{ void a() {{ {} }} }}",
+                    if n == 3 { "" } else { "run();" }
+                ),
+            )
+        })
+        .collect();
+    let index = WorkspaceIndex::from_files(
+        WorkspaceLayout::default(),
+        files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let whole = index.files_mentioning("run");
+    assert_eq!(whole.len(), 6);
+    for limit in 1..=8 {
+        let mut listed: Vec<String> = Vec::new();
+        loop {
+            let page = index.files_mentioning_page("run", listed.last().map(String::as_str), limit);
+            assert!(page.files.len() <= limit);
+            assert_eq!(
+                page.has_more,
+                page.files.len() == limit && listed.len() + limit < whole.len()
+            );
+            listed.extend(page.files);
+            if !page.has_more {
+                break;
+            }
+        }
+        assert_eq!(listed, whole, "pages of {limit}");
+    }
+    assert_eq!(
+        index.files_mentioning_page("absent", None, 2),
+        FilesPage::default()
+    );
+    let wired = answer(
+        &index,
+        &NoSchema,
+        r#"{"kind":"filesMentioning","name":"run","after":"/w/C2.cls","limit":2}"#,
+        "".into(),
+    )
+    .expect("an answer");
+    assert_eq!(
+        wired,
+        r#"{"files":["/w/C3.cls","/w/C5.cls"],"hasMore":true}"#
+    );
+}

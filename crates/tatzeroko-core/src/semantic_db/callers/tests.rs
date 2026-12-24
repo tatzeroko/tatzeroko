@@ -1,4 +1,4 @@
-use super::{CallerClass, IncomingCalls, Via};
+use super::{CallerClass, IncomingCalls, Via, Window};
 use crate::semantic_db::{NoSchema, Relation, SymbolKey, WorkspaceIndex, WorkspaceLayout, answer};
 
 /// Files of a workspace, `(path, text)`.
@@ -568,6 +568,89 @@ fn a_stale_text_or_an_unknown_key_has_no_answer_and_a_field_no_calls() {
     assert_eq!(calls.sites, []);
 }
 
+/// Every window size from 1 to past the occurrences: the windows' sites,
+/// read from each one's `next`, are the one-shot sites, and the file is
+/// incomplete exactly when one window says so.
+fn assert_windows_concatenate(files: Files, callee_file: &str, name: &str, file: &str) {
+    let index = index(files);
+    let key = key_at(&index, callee_file, text_of(files, callee_file), name, 0);
+    let relations = index.relations([(callee_file, offset(text_of(files, callee_file), name, 0))]);
+    let text = text_of(files, file);
+    let ask = |window| {
+        index
+            .incoming_calls_in_window(
+                &NoSchema,
+                file,
+                text,
+                &key,
+                &relations.related,
+                &relations.platform_types,
+                window,
+            )
+            .expect("the indexed text")
+    };
+    let whole = ask(None);
+    assert_eq!(whole.next, None);
+    let occurrences = text.matches(name).count() as u32;
+    for limit in 1..=occurrences + 1 {
+        let mut sites = Vec::new();
+        let mut incomplete = false;
+        let mut from = 0;
+        let mut asked = 0;
+        loop {
+            let part = ask(Some(Window { from, limit }));
+            assert!(part.sites.len() <= limit as usize);
+            sites.extend(part.sites);
+            incomplete |= part.incomplete;
+            asked += 1;
+            match part.next {
+                Some(next) => {
+                    assert_eq!(next, from + limit);
+                    from = next;
+                }
+                None => break,
+            }
+        }
+        assert_eq!(sites, whole.sites, "windows of {limit}");
+        assert_eq!(incomplete, whole.incomplete, "windows of {limit}");
+        assert!(
+            asked <= occurrences.div_ceil(limit).max(1),
+            "windows of {limit}"
+        );
+    }
+}
+
+#[test]
+fn windows_of_occurrences_list_together_what_one_question_lists() {
+    let files = greeting_files();
+    assert_windows_concatenate(&files, "/w/English.cls", "greet", "/w/Caller.cls");
+    assert_windows_concatenate(&files, "/w/Caller.cls", "count", "/w/Caller.cls");
+    let util = "public class Util { public static void log() {} }";
+    let stray =
+        "Util.log();\npublic class Stray { void b() { Util.log(); if (x { } Util.log(); } }";
+    let files = [("/w/Util.cls", util), ("/w/Stray.cls", stray)];
+    assert_windows_concatenate(&files, "/w/Util.cls", "log", "/w/Stray.cls");
+}
+
+#[test]
+fn a_window_past_the_occurrences_lists_nothing() {
+    let files = greeting_files();
+    let index = index(&files);
+    let key = key_at(&index, "/w/English.cls", ENGLISH, "greet", 0);
+    let calls = index
+        .incoming_calls_in_window(
+            &NoSchema,
+            "/w/Caller.cls",
+            CALLER,
+            &key,
+            &[],
+            &[],
+            Some(Window { from: 99, limit: 4 }),
+        )
+        .expect("the indexed text");
+    assert_eq!(calls, IncomingCalls::default());
+}
+
 #[test]
 fn the_wire_answers_as_the_method_does() {
     let files = greeting_files();
@@ -592,6 +675,24 @@ fn the_wire_answers_as_the_method_does() {
         .expect("calls");
     assert_eq!(wired, serde_json::to_string(&direct).expect("json"));
     assert!(wired.contains(r#""class":"possible","via":{"#), "{wired}");
+    let windowed = question.replace(
+        r#""platformTypes":[]"#,
+        r#""platformTypes":[],"from":1,"limit":1"#,
+    );
+    let wired = answer(&index, &NoSchema, &windowed, CALLER.into()).expect("an answer");
+    let direct = index
+        .incoming_calls_in_window(
+            &NoSchema,
+            "/w/Caller.cls",
+            CALLER,
+            &key,
+            &relations.related,
+            &[],
+            Some(Window { from: 1, limit: 1 }),
+        )
+        .expect("calls");
+    assert_eq!(wired, serde_json::to_string(&direct).expect("json"));
+    assert!(wired.ends_with(r#""next":2}"#), "{wired}");
 }
 
 #[test]
