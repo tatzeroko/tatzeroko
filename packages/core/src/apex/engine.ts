@@ -403,6 +403,48 @@ export type ApexCallsFrom = {
 	readonly complete: boolean;
 };
 
+/** An item the files decide, as hierarchy answers list them. */
+export type ApexConfirmedItem = {
+	readonly item: ApexItem;
+	readonly class: "confirmed";
+};
+
+/** The types a type directly extends or implements. */
+export type ApexSupertypes = {
+	/** Each supertype that resolves to one workspace type, as written in order. */
+	readonly items: ReadonlyArray<ApexConfirmedItem>;
+	/** Supertypes that may mean several types, with every candidate. */
+	readonly ambiguous: ReadonlyArray<{
+		readonly written: string;
+		readonly candidates: ReadonlyArray<ApexItem>;
+	}>;
+	/**
+	 * Supertypes that resolve to none, as written, type arguments kept:
+	 * platform and managed types, and types the file cannot see.
+	 */
+	readonly outside: ReadonlyArray<string>;
+	/** False when a supertype is ambiguous or outside, or a list was cut off. */
+	readonly complete: boolean;
+};
+
+/** The types that directly extend or implement a type, in key order. */
+export type ApexSubtypes = {
+	readonly items: ReadonlyArray<ApexConfirmedItem>;
+	/**
+	 * False when a type not listed may still name this one: a supertype it
+	 * writes may mean several types, or its list of supertypes was cut off.
+	 */
+	readonly complete: boolean;
+};
+
+/** The implementations of a type, in key order. */
+export type ApexImplementations = {
+	readonly items: ReadonlyArray<ApexConfirmedItem>;
+	readonly complete: boolean;
+	/** Names as written outside the workspace that may hold more. */
+	readonly outside?: ReadonlyArray<string>;
+};
+
 /** The package layout that decides what a file sees. */
 export type ApexLayout = {
 	readonly projects: ReadonlyArray<{
@@ -624,4 +666,26 @@ export type ApexEngine = {
 		key: ApexSymbolKey,
 		text: string,
 	) => ApexCallsFrom | undefined;
+	/**
+	 * The types the type a key names directly extends or implements, each
+	 * resolved from its file; undefined when the key names no type now. A
+	 * trigger has none.
+	 */
+	readonly supertypes: (key: ApexSymbolKey) => ApexSupertypes | undefined;
+	/**
+	 * The types that directly extend or implement the type a key names;
+	 * undefined when the key names no type now.
+	 */
+	readonly subtypes: (key: ApexSymbolKey) => ApexSubtypes | undefined;
+	/**
+	 * The classes that extend or implement the type the name at an offset
+	 * stands for, at any depth, abstract ones included: the classes
+	 * `subtypes` reaches level by level, each edge judged from the file that
+	 * writes it. Undefined unless the name stands for exactly one type.
+	 */
+	readonly implementationsAt: (
+		file: string,
+		text: string,
+		offset: number,
+	) => ApexImplementations | undefined;
 };

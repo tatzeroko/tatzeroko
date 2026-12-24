@@ -254,6 +254,100 @@ it("answers outgoing calls alike on both builds, each site inside its caller", (
 	}
 });
 
+it("answers every corpus type's hierarchy alike on both builds, each subtype with the type among its supertypes", () => {
+	const native = loadBackend("native").createRuntime(4);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		const files = new Map(
+			[...apexFiles(corpora)].map((path) => [
+				path.replaceAll("\\", "/"),
+				readFileSync(path, "utf8"),
+			]),
+		);
+		nativeWorkspace.indexFiles([...files]);
+		wasmWorkspace.indexFiles([...files]);
+
+		const typeKinds = new Set(["class", "interface", "enum", "trigger"]);
+		const types = nativeWorkspace
+			.workspaceSymbols("", EVERY_SYMBOL)
+			.items.filter((symbol) => typeKinds.has(symbol.kind));
+		const keyOf = (key: object) => JSON.stringify(key);
+		const supertypesOf = new Map<string, Set<string>>();
+		const subtypesOf = new Map<string, Set<string>>();
+		let edges = 0;
+		let implementations = 0;
+		for (const symbol of types) {
+			const label = `${symbol.file}@${symbol.nameOffset}`;
+			const above = nativeWorkspace.supertypes(symbol.key);
+			const below = nativeWorkspace.subtypes(symbol.key);
+			expect(above, label).toBeDefined();
+			expect(wasmWorkspace.supertypes(symbol.key), label).toEqual(above);
+			expect(wasmWorkspace.subtypes(symbol.key), label).toEqual(below);
+			const listed = [
+				...(above?.items ?? []).map(({ item }) => item),
+				...(above?.ambiguous ?? []).flatMap(({ candidates }) => candidates),
+				...(below?.items ?? []).map(({ item }) => item),
+			];
+			for (const item of listed) {
+				const text = files.get(item.file) ?? "";
+				expect(item.start, label).toBeLessThanOrEqual(item.nameOffset);
+				expect(item.nameOffset, label).toBeLessThan(item.end);
+				expect(text.substr(item.nameOffset, item.name.length), label).toBe(
+					item.name,
+				);
+			}
+			supertypesOf.set(
+				keyOf(symbol.key),
+				new Set((above?.items ?? []).map(({ item }) => keyOf(item.key))),
+			);
+			subtypesOf.set(
+				keyOf(symbol.key),
+				new Set((below?.items ?? []).map(({ item }) => keyOf(item.key))),
+			);
+
+			const text = files.get(symbol.file) ?? "";
+			const found = nativeWorkspace.implementationsAt(
+				symbol.file,
+				text,
+				symbol.nameOffset,
+			);
+			expect(
+				wasmWorkspace.implementationsAt(symbol.file, text, symbol.nameOffset),
+				label,
+			).toEqual(found);
+			for (const { item } of found?.items ?? []) {
+				expect(item.kind, label).toBe("class");
+				implementations++;
+			}
+		}
+		// S is a subtype of T exactly when T is a supertype of S.
+		for (const [type, subtypes] of subtypesOf) {
+			for (const subtype of subtypes) {
+				expect(
+					supertypesOf.get(subtype)?.has(type),
+					`${subtype} < ${type}`,
+				).toBe(true);
+				edges++;
+			}
+		}
+		for (const [type, supertypes] of supertypesOf) {
+			for (const supertype of supertypes) {
+				expect(
+					subtypesOf.get(supertype)?.has(type),
+					`${type} < ${supertype}`,
+				).toBe(true);
+			}
+		}
+		expect(edges).toBeGreaterThan(100);
+		expect(implementations).toBeGreaterThan(100);
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
 /** Every how many corpus files one is edited, and edits per file. */
 const EDITED_FILE_STEP = 15;
 const EDITS_PER_FILE = 40;

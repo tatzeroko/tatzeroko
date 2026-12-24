@@ -14,7 +14,8 @@
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts,
 // each Apex file's outline (document symbols), the engine's items at
-// sampled names, outgoing calls of sampled methods, workspace symbols for a
+// sampled names, outgoing calls of sampled methods, each declared type's
+// supertypes, subtypes and implementations, workspace symbols for a
 // fixed list of queries per corpus, definitions, hovers,
 // completion and signature help at sampled positions,
 // references from a sample of names, LWC, link and named indexes, template
@@ -493,6 +494,50 @@ function recordApexAnswers(workspace, file, text, write) {
 			}),
 		);
 	}
+	if (apex?.supertypes && outline) {
+		recordTypeHierarchy(apex, file, text, outline.items, write);
+	}
+}
+
+/**
+ * Each type of an outline, at its name: its supertypes and subtypes, by the
+ * key `itemsAt` prepares there, and its implementations.
+ */
+function recordTypeHierarchy(apex, file, text, symbols, write) {
+	const typeKinds = new Set(["class", "interface", "enum", "trigger"]);
+	const types = [];
+	const collect = (list) => {
+		for (const symbol of list) {
+			if (typeKinds.has(symbol.kind)) {
+				types.push(symbol.nameOffset);
+			}
+			collect(symbol.children ?? []);
+		}
+	};
+	collect(symbols);
+	write(
+		"apex type hierarchy",
+		types.map((offset) => {
+			const prepared = apex.itemsAt(file, text, offset).items;
+			const key = prepared.length === 1 ? prepared[0].item.key : undefined;
+			return [
+				offset,
+				key
+					? {
+							supertypes: apex.supertypes(key) ?? null,
+							subtypes: apex.subtypes(key) ?? null,
+						}
+					: null,
+			];
+		}),
+	);
+	write(
+		"apex implementations",
+		types.map((offset) => [
+			offset,
+			apex.implementationsAt(file, text, offset) ?? null,
+		]),
+	);
 }
 
 /** Outgoing calls with each declaration named by its file and offset. */
