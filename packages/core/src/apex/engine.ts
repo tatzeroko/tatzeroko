@@ -245,8 +245,10 @@ export type ApexDocumentSymbols = {
 	/** The top-level types, in source order. */
 	readonly items: ReadonlyArray<ApexDocumentSymbol>;
 	/**
-	 * False when the text has syntax errors: the parser may then have read
-	 * declarations into others, so the outline can lack some.
+	 * False when the parser reported syntax errors: it may then have read
+	 * declarations into others, so the outline can lack some. Only that:
+	 * true does not make every declaration certain, and false does not say
+	 * which ones are affected.
 	 */
 	readonly complete: boolean;
 };

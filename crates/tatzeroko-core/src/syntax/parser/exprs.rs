@@ -288,6 +288,9 @@ fn primary(p: &mut Parser) -> Option<Completed> {
                 }
                 Kw::New => return Some(new_expr(p)),
                 Kw::None => {}
+                // `void name` is the next method, where an expression is still
+                // missing; `void.class` is an expression.
+                Kw::Void if p.nth(1) == IDENT => return None,
                 // The next member, where an expression is still missing.
                 _ if items::starts_declaration(p) => return None,
                 _ => {}

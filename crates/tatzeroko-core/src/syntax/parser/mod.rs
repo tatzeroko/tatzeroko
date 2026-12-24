@@ -81,6 +81,7 @@ pub enum Kw {
     Upsert,
     Virtual,
     Webservice,
+    Void,
     When,
     While,
     With,
@@ -107,7 +108,8 @@ fn keyword(word: &[u8]) -> Kw {
         Implements, Inherited, Insert, Instanceof, Interface, Limit, Merge, New, None, Null,
         Offset, On, Order, Override, Private, Protected, Public, Return, Returning, Select, Set,
         Sharing, Static, Super, Switch, Testmethod, This, Throw, Transient, Trigger, True, Try,
-        Undelete, Update, Upsert, Using, Virtual, Webservice, When, Where, While, With, Without,
+        Undelete, Update, Upsert, Using, Virtual, Void, Webservice, When, Where, While, With,
+        Without,
     };
     if word.len() > 12 || word.len() < 2 {
         return Kw::None;
@@ -167,6 +169,7 @@ fn keyword(word: &[u8]) -> Kw {
         b"update" => Update,
         b"upsert" => Upsert,
         b"virtual" => Virtual,
+        b"void" => Void,
         b"webservice" => Webservice,
         b"when" => When,
         b"while" => While,
@@ -185,6 +188,32 @@ fn keyword(word: &[u8]) -> Kw {
         b"returning" => Returning,
         _ => None,
     }
+}
+
+/// Whether a word Apex reserves can never name a declaration, a parameter or
+/// a variable: a modifier, a type keyword, `void`, or a word that starts a
+/// statement or an expression. Words Apex lets code use as names, such as
+/// `get`, `set`, `on`, `after`, `sharing` or the query keywords, are not
+/// among them. Recovery ends a broken declaration at such a word, and facts
+/// never take one for a name.
+pub(crate) fn is_reserved_name(kw: Kw) -> bool {
+    items::is_modifier(kw)
+        || stmts::is_statement_keyword(kw)
+        || matches!(
+            kw,
+            Kw::Class
+                | Kw::Interface
+                | Kw::Enum
+                | Kw::Trigger
+                | Kw::Extends
+                | Kw::Implements
+                | Kw::Void
+        )
+}
+
+/// [`is_reserved_name`] for a word as written, in any case.
+pub(crate) fn is_reserved_word(word: &str) -> bool {
+    is_reserved_name(keyword(word.as_bytes()))
 }
 
 /// The parser's view of the tokens: trivia removed, keywords classified.

@@ -161,24 +161,137 @@ fn counts_offsets_in_utf16_after_astral_characters_and_across_crlf() {
     assert_ne!(m.name_offset as usize, text.find("m()").unwrap());
 }
 
+/// Each symbol's line up to the declaration's text: kind, name and extras.
+fn heads(lines: &[String]) -> Vec<&str> {
+    lines
+        .iter()
+        .map(|line| line.split(':').next().unwrap())
+        .collect()
+}
+
 #[test]
 fn shows_an_unfinished_parameter_list_as_parsed_and_marks_it() {
-    // The parameter list takes in the next method, which the outline then
-    // lacks: the parser's recovery, which `complete` reports.
-    let text = "class C {\n    void m(Integer a,\n    void n() {}\n}";
-    let (lines, complete) = outline(text);
-    assert!(!complete);
-    assert_eq!(lines.len(), 2);
-    assert!(
-        lines[1].starts_with("  Method m (Integer, void) incomplete: void m(Integer a,"),
-        "{lines:?}"
-    );
+    // A parameter is kept only when what may follow one follows it. The
+    // list ends at the reserved word that starts the next member, which the
+    // outline keeps.
+    for (text, expected) in [
+        (
+            "class C {\n    void m(Integer a,\n    void n() {}\n}",
+            [
+                "Class C",
+                "  Method m (Integer) incomplete",
+                "  Method n ()",
+            ],
+        ),
+        (
+            "class C {\n    void m(Integer a\n    void n() {}\n}",
+            [
+                "Class C",
+                "  Method m (Integer) incomplete",
+                "  Method n ()",
+            ],
+        ),
+        (
+            "class C {\n    void m(Integer a,\n    Integer n;\n    void k() {}\n}",
+            [
+                "Class C",
+                "  Method m (Integer) incomplete",
+                "  Method k ()",
+            ],
+        ),
+        (
+            "class C {\n    public void x(\n    public void m() {}\n}",
+            ["Class C", "  Method x () incomplete", "  Method m ()"],
+        ),
+        (
+            "class C {\n    public void x(String s, \n    public Integer f;\n}",
+            ["Class C", "  Method x (String) incomplete", "  Field f"],
+        ),
+        (
+            "class C {\n    void m(Integer a,\n    @IsTest void n() {}\n}",
+            [
+                "Class C",
+                "  Method m (Integer) incomplete",
+                "  Method n @IsTest ()",
+            ],
+        ),
+        (
+            "class C {\n    void m(\n    String n() { return null; }\n}",
+            ["Class C", "  Method m () incomplete", "  Method n ()"],
+        ),
+    ] {
+        let (lines, complete) = outline(text);
+        assert!(!complete, "{text:?}");
+        assert_eq!(heads(&lines), expected, "{text:?}");
+    }
 
     let (lines, complete) = outline("class C {\n    void m(Integer a, String");
     assert!(!complete);
     assert_eq!(
         &lines[1..],
         ["  Method m (Integer) incomplete: void m(Integer a, String"]
+    );
+}
+
+#[test]
+fn takes_no_reserved_word_for_a_name() {
+    // The reserved word starts the next member, which keeps its own range.
+    for (text, method) in [
+        ("class C {\n    Integer \n    void m() {}\n}", "void m() {}"),
+        (
+            "class C {\n    public Integer \n    public void m() {}\n}",
+            "public void m() {}",
+        ),
+        (
+            "class C {\n    public void \n    public void m() {}\n}",
+            "public void m() {}",
+        ),
+        ("class C { Integer void m() {} }", "void m() {}"),
+    ] {
+        let (lines, complete) = outline(text);
+        assert!(!complete, "{text:?}");
+        assert_eq!(
+            &lines[1..],
+            [format!("  Method m (): {method}")],
+            "{text:?}"
+        );
+    }
+
+    // A field whose value is missing ends before the next method.
+    let (lines, _) = outline("class C {\n    Integer x =\n    void n() {}\n}");
+    assert_eq!(
+        &lines[1..],
+        ["  Field x: Integer x =", "  Method n (): void n() {}"]
+    );
+
+    // Reserved words name no type, enum value, declarator or parameter; words
+    // Apex lets code use as names still name things.
+    assert_eq!(outline("class public {}").0, Vec::<String>::new());
+    assert_eq!(
+        outline("trigger void on Account {}").0,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        heads(&outline("enum E { A, void, B }").0),
+        ["Enum E", "  EnumValue A", "  EnumValue B"]
+    );
+    assert_eq!(
+        heads(&outline("class C { Integer a, static; }").0),
+        ["Class C", "  Field a"]
+    );
+    assert_eq!(
+        heads(&outline("class C { void m(Integer a, Integer if) {} }").0),
+        ["Class C", "  Method m (Integer) incomplete"]
+    );
+    assert_eq!(
+        heads(&outline("class C { Integer get; String set; Id after; void sharing() {} }").0),
+        [
+            "Class C",
+            "  Field get",
+            "  Field set",
+            "  Field after",
+            "  Method sharing ()"
+        ]
     );
 }
 

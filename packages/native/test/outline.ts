@@ -1,7 +1,29 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { type MockInstance, vi } from "vitest";
 import type {
 	ApexDocumentSymbol,
 	ApexDocumentSymbols,
 } from "../../core/src/apex/engine";
+import { addonName, type BackendKind } from "../src";
+
+/**
+ * Watches the calls in which a build's store answers a question, so that a
+ * test can tell an answer from kept facts from one read from the text. Call
+ * after `loadBackend`, whose loaded module it watches; `mockRestore` ends it.
+ */
+export const watchStoreAnswers = (
+	kind: BackendKind,
+	artifacts: string,
+): MockInstance => {
+	const require = createRequire(__filename);
+	const loaded = require(
+		kind === "native"
+			? join(artifacts, addonName())
+			: join(artifacts, "wasm", "tatzeroko_wasm.js"),
+	) as { SemanticWorkspace: { prototype: { askDocument: () => unknown } } };
+	return vi.spyOn(loaded.SemanticWorkspace.prototype, "askDocument");
+};
 
 /**
  * What every outline must hold, whatever the text: each name is the text at

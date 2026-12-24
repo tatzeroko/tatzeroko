@@ -77,8 +77,10 @@ pub struct DocumentSymbol {
 pub struct DocumentSymbols {
     /// The top-level types, in source order.
     pub items: Vec<DocumentSymbol>,
-    /// False when the text has syntax errors: the parser may then have read
-    /// declarations into others, or not at all.
+    /// False when the parser reported syntax errors: it may then have read
+    /// declarations into others, or not at all. It says nothing more: true
+    /// does not make every declaration certain, and false does not say which
+    /// ones are affected.
     pub complete: bool,
 }
 

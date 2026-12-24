@@ -15,10 +15,12 @@ use crate::syntax::Utf16Map;
 use crate::syntax::kinds::SyntaxKind::{
     self, ANNOTATION, ANNOTATION_ARGS, BLOCK_COMMENT, CLASS_BODY, CLASS_DECL, COMMA,
     CONSTRUCTOR_DECL, DECLARATOR, ENUM_BODY, ENUM_DECL, ERROR, EXTENDS_CLAUSE, FIELD_DECL, GT,
-    IDENT, IMPLEMENTS_CLAUSE, INTERFACE_DECL, L_PAREN, LINE_COMMENT, METHOD_DECL, MODIFIERS, PARAM,
-    PARAM_LIST, PROPERTY_DECL, R_PAREN, TRIGGER_DECL, TYPE_ARGS, TYPE_REF, WHITESPACE,
+    IDENT, IMPLEMENTS_CLAUSE, INTERFACE_DECL, L_BRACE, L_PAREN, LINE_COMMENT, METHOD_DECL,
+    MODIFIERS, PARAM, PARAM_LIST, PROPERTY_DECL, R_PAREN, SEMI, TRIGGER_DECL, TYPE_ARGS, TYPE_REF,
+    WHITESPACE,
 };
 use crate::syntax::lexer::lex;
+use crate::syntax::parser::is_reserved_word;
 use crate::syntax::tree::{NodeId, Tree, build_tree};
 
 /// Which kind of declaration a type is; triggers count as types.
@@ -350,6 +352,27 @@ impl Reader<'_> {
             .find(|&token| self.tree.tok_kind[token as usize] == IDENT)
     }
 
+    /// Whether a token can name a declaration: an identifier that is not a
+    /// word Apex reserves, which the lexer reads as an identifier too.
+    fn is_name(&self, token: u32) -> bool {
+        self.tree.tok_kind[token as usize] == IDENT && !is_reserved_word(self.token_text(token))
+    }
+
+    /// The name a declaration node gives: its first identifier, unless that
+    /// is a reserved word, which names nothing (never the word after it).
+    fn declared_name(&self, node: NodeId) -> Option<u32> {
+        self.name_token(node).filter(|&token| self.is_name(token))
+    }
+
+    /// The first token that is not trivia from `token` on; `None` at the end.
+    fn next_token(&self, mut token: u32) -> Option<u32> {
+        let count = self.tree.token_count() as u32;
+        while token < count && self.tree.tok_kind[token as usize].is_trivia() {
+            token += 1;
+        }
+        (token < count).then_some(token)
+    }
+
     /// A node's range without trivia at either end, in UTF-16: where a
     /// declaration starts and ends.
     fn range(&self, node: NodeId) -> (u32, u32) {
@@ -375,7 +398,9 @@ impl Reader<'_> {
 
     fn trigger(&self, node: NodeId, types: &mut Vec<Type>) {
         let mut words = self.tokens(node).skip(1);
-        let Some(name) = words.next() else { return };
+        let Some(name) = words.next().filter(|&token| self.is_name(token)) else {
+            return;
+        };
         // Core reads a trigger only with `on` after its name.
         let has_on = words
             .next()
@@ -383,9 +408,7 @@ impl Reader<'_> {
         if !has_on {
             return;
         }
-        let target = words
-            .next()
-            .filter(|&token| self.tree.tok_kind[token as usize] == IDENT);
+        let target = words.next().filter(|&token| self.is_name(token));
         let (start, end) = self.range(node);
         types.push(Type {
             kind: TypeKind::Trigger,
@@ -410,10 +433,7 @@ impl Reader<'_> {
         // The keyword is the first direct token; the name must follow it.
         let mut words = self.tokens(node);
         let _keyword = words.next();
-        let Some(name) = words
-            .next()
-            .filter(|&token| self.tree.tok_kind[token as usize] == IDENT)
-        else {
+        let Some(name) = words.next().filter(|&token| self.is_name(token)) else {
             return;
         };
         let name_text = self.token_text(name).to_string();
@@ -464,7 +484,7 @@ impl Reader<'_> {
 
     fn enum_values(&self, body: NodeId) -> Vec<Member> {
         self.tokens(body)
-            .filter(|&token| self.tree.tok_kind[token as usize] == IDENT)
+            .filter(|&token| self.is_name(token))
             .map(|token| {
                 let (start, end) = self.tree.tok_range(token);
                 Member {
@@ -501,7 +521,7 @@ impl Reader<'_> {
                 }
                 CONSTRUCTOR_DECL => {
                     // Core takes `Name(` for a constructor only with the type's own name.
-                    let Some(name) = self.name_token(node) else {
+                    let Some(name) = self.declared_name(node) else {
                         continue;
                     };
                     if !self.token_text(name).eq_ignore_ascii_case(type_name) {
@@ -519,7 +539,7 @@ impl Reader<'_> {
                     let (Some(type_text), Some(name)) = (
                         self.child(node, TYPE_REF)
                             .and_then(|type_ref| self.type_text(type_ref)),
-                        self.name_token(node),
+                        self.declared_name(node),
                     ) else {
                         continue;
                     };
@@ -537,36 +557,32 @@ impl Reader<'_> {
                     else {
                         continue;
                     };
-                    // The first declarator starts with the declaration and the
-                    // last ends with it: one alone spans it all, and several
-                    // do not overlap.
+                    // The first named declarator starts with the declaration
+                    // and the last ends with it: one alone spans it all, and
+                    // several do not overlap.
                     let (start, end) = self.range(node);
-                    let mut declarators = self
+                    let named: Vec<(NodeId, u32)> = self
                         .tree
                         .children(node)
                         .filter(|&child| self.kind(child) == DECLARATOR)
-                        .peekable();
-                    let mut is_first = true;
-                    while let Some(declarator) = declarators.next() {
+                        .filter_map(|declarator| {
+                            Some((declarator, self.declared_name(declarator)?))
+                        })
+                        .collect();
+                    let last = named.len().saturating_sub(1);
+                    for (index, &(declarator, name)) in named.iter().enumerate() {
                         let own = self.range(declarator);
                         let range = (
-                            if is_first { start } else { own.0 },
-                            if declarators.peek().is_none() {
-                                end
-                            } else {
-                                own.1
-                            },
+                            if index == 0 { start } else { own.0 },
+                            if index == last { end } else { own.1 },
                         );
-                        is_first = false;
-                        if let Some(name) = self.name_token(declarator) {
-                            members.push(self.member(
-                                node,
-                                MemberKind::Field,
-                                name,
-                                type_text.clone(),
-                                range,
-                            ));
-                        }
+                        members.push(self.member(
+                            node,
+                            MemberKind::Field,
+                            name,
+                            type_text.clone(),
+                            range,
+                        ));
                     }
                 }
                 _ => {}
@@ -629,8 +645,12 @@ impl Reader<'_> {
                 let Some(child) = children.next() else { break };
                 incomplete |= is_closed || !is_param_due;
                 match self.param(child) {
-                    Some(param) => params.push(param),
-                    None => incomplete = true,
+                    Some(param) if self.ends_param(list, child) => params.push(param),
+                    None if !self.has_reserved_type(child) => incomplete = true,
+                    // The next member read into an unclosed list: no
+                    // parameter is followed by `(`, `;` or `{`, or has a
+                    // reserved word for its type. Nothing after it is one.
+                    _ => return (params, true),
                 }
                 is_param_due = false;
                 continue;
@@ -652,13 +672,38 @@ impl Reader<'_> {
         (params, incomplete || !is_closed)
     }
 
+    /// Whether what follows a parameter is what may follow one: a comma, `)`,
+    /// or the end of its list where nothing it could belong to follows, as
+    /// when the text ends or the list stops before a reserved word.
+    fn ends_param(&self, list: NodeId, param: NodeId) -> bool {
+        let Some(next) = self.next_token(self.tree.node_tok_end[param as usize]) else {
+            return true;
+        };
+        match self.tree.tok_kind[next as usize] {
+            COMMA | R_PAREN => true,
+            L_PAREN | SEMI | L_BRACE => false,
+            _ => next >= self.tree.node_tok_end[list as usize],
+        }
+    }
+
+    /// Whether a parameter's type starts with a reserved word, as `void`.
+    fn has_reserved_type(&self, param: NodeId) -> bool {
+        self.child(param, TYPE_REF).is_some_and(|type_ref| {
+            let (first, end) = self.tree.trimmed_token_range(type_ref);
+            first < end && is_reserved_word(self.token_text(first))
+        })
+    }
+
     /// A parameter with its type and name; `None` for anything else.
     fn param(&self, node: NodeId) -> Option<Param> {
         if self.kind(node) != PARAM {
             return None;
         }
+        if self.has_reserved_type(node) {
+            return None;
+        }
         let type_name = self.type_text(self.child(node, TYPE_REF)?)?;
-        let name = self.name_token(node)?;
+        let name = self.declared_name(node)?;
         Some(Param {
             name: self.token_text(name).to_string(),
             type_name,
@@ -823,9 +868,10 @@ mod tests {
             signatures("class C {\n void m(Integer a, }"),
             [signature("m", &["a"], true)]
         );
+        // A parameter followed by what no parameter is: none from there on.
         assert_eq!(
             signatures("class C {\n void m(Integer a; void n() {}\n}"),
-            [signature("m", &["a"], true), signature("n", &[], false)]
+            [signature("m", &[], true), signature("n", &[], false)]
         );
         // Closed, with a parameter that could not be read.
         assert_eq!(
@@ -836,10 +882,11 @@ mod tests {
             signatures("class C { void m(Integer a,) {} }"),
             [signature("m", &["a"], true)]
         );
-        // A missing comma, balanced by a trailing one.
+        // A missing comma, balanced by a trailing one: only the parameters
+        // before it, as `a` may be the start of something else.
         assert_eq!(
             signatures("class C { void m(Integer a String b,) {} }"),
-            [signature("m", &["a", "b"], true)]
+            [signature("m", &[], true)]
         );
         assert_eq!(
             signatures("class C { void m(, Integer a) {} void n(Integer a,, String b) {} }"),

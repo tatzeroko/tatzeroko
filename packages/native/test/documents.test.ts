@@ -19,7 +19,7 @@ import {
 	type OffsetChange,
 	type SemanticWorkspace,
 } from "../src";
-import { checkOutline } from "./outline";
+import { checkOutline, watchStoreAnswers } from "./outline";
 
 /**
  * Open documents in both builds, changed as an editor changes them: after
@@ -238,6 +238,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		const documents = backend.createDocuments();
 		const kept = runtime.createSemanticWorkspace(NO_OBJECTS);
 		const given = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const storeAnswers = watchStoreAnswers(kind, artifacts);
 		try {
 			let seed = 0x5eed_0201;
 			let outlines = 0;
@@ -256,7 +257,10 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				});
 			}
 			expect(outlines).toBeGreaterThan(1000);
+			// Each outline of `kept` came from the store, none of `given`'s.
+			expect(storeAnswers).toHaveBeenCalledTimes(outlines);
 		} finally {
+			storeAnswers.mockRestore();
 			documents.dispose();
 			runtime.dispose();
 		}

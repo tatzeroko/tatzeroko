@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { type BackendKind, loadBackend } from "../src";
-import { checkOutline } from "./outline";
+import { ARTIFACTS, type BackendKind, loadBackend } from "../src";
+import { checkOutline, watchStoreAnswers } from "./outline";
 
 /**
  * Both builds against each other on every Apex file of whole projects: the
@@ -139,6 +139,7 @@ it.each<BackendKind>([
 	try {
 		const kept = runtime.createSemanticWorkspace(NO_OBJECTS);
 		const given = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const storeAnswers = watchStoreAnswers(kind, ARTIFACTS);
 		let edits = 0;
 		const paths = [...apexFiles(corpora)].filter(
 			(_, index) => index % EDITED_FILE_STEP === 0,
@@ -170,6 +171,9 @@ it.each<BackendKind>([
 			documents.close(path);
 		}
 		expect(edits).toBeGreaterThan(0);
+		// Each outline of `kept` came from the store, none of `given`'s.
+		expect(storeAnswers).toHaveBeenCalledTimes(edits);
+		storeAnswers.mockRestore();
 	} finally {
 		documents.dispose();
 		runtime.dispose();
