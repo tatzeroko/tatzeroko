@@ -173,6 +173,88 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("lists workspace symbols as the other build does, names in place", () => {
+		const noObjects = {
+			object: () => undefined,
+			childRelationship: () => undefined,
+			objectNames: () => [],
+			childRelationshipNames: () => [],
+		};
+		const runtime = backend.createRuntime(1);
+		const otherRuntime = other.createRuntime(1);
+		const workspace = runtime.createSemanticWorkspace(noObjects);
+		const otherWorkspace = otherRuntime.createSemanticWorkspace(noObjects);
+		try {
+			const files = new Map<string, string>();
+			for (const name of inputs()) {
+				const text = readFileSync(join(CONFORMANCE, name), "utf8");
+				files.set(`/w/${name}`, text);
+				for (const [index, copy] of [...damaged(text)].entries()) {
+					files.set(`/w/damaged/${index}/${name}`, copy);
+				}
+			}
+			const layout = {
+				projects: [
+					{
+						root: "/w",
+						namespace: "ns",
+						units: [
+							{
+								root: "/w/damaged",
+								dependencies: [],
+								transitiveDependencies: false,
+								packageIds: [],
+								versionIds: [],
+							},
+						],
+					},
+				],
+			};
+			for (const each of [workspace, otherWorkspace]) {
+				each.setLayout(layout);
+				each.indexFiles([...files]);
+			}
+
+			let symbols = 0;
+			for (const query of ["", "a", "get", "Acc", "gS", "zzqx", "é"]) {
+				for (const limit of [0, 1, 256, 100_000]) {
+					const answer = workspace.workspaceSymbols(query, limit);
+					expect(answer, `${query} ${limit}`).toEqual(
+						otherWorkspace.workspaceSymbols(query, limit),
+					);
+					expect(answer.items.length).toBeLessThanOrEqual(limit);
+					for (const symbol of answer.items) {
+						const text = files.get(symbol.file) ?? "";
+						expect(
+							text.substr(symbol.nameOffset, symbol.name.length),
+							symbol.file,
+						).toBe(symbol.name);
+						symbols++;
+					}
+				}
+			}
+			expect(symbols).toBeGreaterThan(10_000);
+
+			const all = workspace.workspaceSymbols("", 100_000);
+			expect(all.complete).toBe(true);
+			for (const symbol of all.items.filter((_, index) => index % 97 === 0)) {
+				expect(workspace.workspaceSymbol(symbol.key)).toEqual(symbol);
+				expect(otherWorkspace.workspaceSymbol(symbol.key)).toEqual(symbol);
+			}
+			expect(
+				workspace.workspaceSymbol({ file: "/w/none.cls", path: ["none"] }),
+			).toBeUndefined();
+
+			const [file, text] = [...files][0];
+			expect(workspace.holdsText(file, text)).toBe(true);
+			expect(otherWorkspace.holdsText(file, `${text} `)).toBe(false);
+			expect(workspace.holdsText("/w/none.cls", text)).toBe(false);
+		} finally {
+			runtime.dispose();
+			otherRuntime.dispose();
+		}
+	});
+
 	it("gives the same facts on every call", () => {
 		const text = readFileSync(join(CONFORMANCE, "declarations.cls"), "utf8");
 		const first = backend.extractFacts(text);

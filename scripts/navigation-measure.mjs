@@ -1,9 +1,9 @@
 // What the engine primitives that Batch 005's navigation features would build
-// on cost and answer today, per corpus and engine build. None of those
-// features exists: no document symbols, workspace symbols, implementation,
-// type hierarchy or call hierarchy. Each result is labelled as the existing
-// primitive it measures, or as "no capability today"; nothing here is a
-// baseline of a feature.
+// on cost and answer today, per corpus and engine build. Each result is
+// labelled as the existing primitive it measures, or as "no capability
+// today"; nothing here is a baseline of a feature. Of the features' own
+// engine questions, only `workspaceSymbols` is measured, where the checkout
+// has it.
 //
 //   node scripts/navigation-measure.mjs measure <checkout> <out.json> [corpora folder]
 //       [--corpus <name>...] [--root <folder> --label <label> [--private]]
@@ -38,7 +38,11 @@
 //     `updateFile` after an edit;
 //   - workspace symbols: declarations per project and package directory,
 //     duplicate type names, namespaces, nested project roots, engine
-//     `memory()` and RSS after indexing;
+//     `memory()` and RSS after indexing; and, where the engine has the
+//     question, `workspaceSymbols` itself at the server's limit of 256 for
+//     typical queries: empty, one letter, 3-letter prefixes of type names,
+//     whole member names, the capitals of camel-case type names, and a
+//     query nothing matches, with `memory()` before and after;
 //   - type hierarchy: supertype edges from facts, each resolved with
 //     `typesNamed`, depth and subtype fan-out over every resolved edge;
 //   - implementations: `relations` on a sample of overridable methods;
@@ -90,6 +94,12 @@ const HEAVY_REFERENCE_QUERIES = 5;
  * name the most files mention, a cheap lookup, ties in path order.
  */
 const HEAVY_DECLARATIONS_PER_NAME = 8;
+/** Names sampled per kind of workspace symbol query. */
+const WORKSPACE_SYMBOL_QUERIES = 40;
+/** Asks per kind of workspace symbol query, at least: queries repeat to reach it. */
+const WORKSPACE_SYMBOL_SAMPLES = 40;
+/** As many workspace symbols as the server asks for. */
+const WORKSPACE_SYMBOL_LIMIT = 256;
 /** Fewer samples than this give no p95. */
 const MIN_SAMPLES_FOR_P95 = 20;
 /** Typed into the largest Apex file, one character at a time. */
@@ -309,6 +319,9 @@ function runDescription(checkout) {
 			SUPERTYPE_QUERIES,
 			RELATION_QUERIES,
 			REFERENCE_QUERIES,
+			WORKSPACE_SYMBOL_QUERIES,
+			WORKSPACE_SYMBOL_SAMPLES,
+			WORKSPACE_SYMBOL_LIMIT,
 			HEAVY_REFERENCE_QUERIES,
 			HEAVY_DECLARATIONS_PER_NAME,
 			MIN_SAMPLES_FOR_P95,
@@ -407,6 +420,11 @@ async function measureCorpus(checkout, root, isPrivate) {
 		declarations,
 		isPrivate,
 	);
+	workspaceSymbols.queries = await measureWorkspaceSymbols(
+		apex,
+		declarations,
+		memoryAfterIndex,
+	);
 	// References first, so that their first asks come before the other
 	// questions about the same declarations.
 	const incomingCalls = await measureReferences(
@@ -421,7 +439,9 @@ async function measureCorpus(checkout, root, isPrivate) {
 		afterIndex: memoryAfterIndex,
 		afterQuestions: await memorySample(apex),
 		peakRssMiB: mib(process.resourceUsage().maxRSS * 1024),
-		capability: "no capability today: no query latency to measure",
+		...(workspaceSymbols.queries
+			? {}
+			: { capability: "no capability today: no query latency to measure" }),
 	};
 
 	return {
@@ -847,6 +867,87 @@ function measureDeclarations(model, root, { types, members }, isPrivate) {
 }
 
 /**
+ * `workspaceSymbols` through the binding, by kind of query, each kind asked
+ * at least `WORKSPACE_SYMBOL_SAMPLES` times (its queries in turn), after one
+ * warm-up ask of every query; and `memory()` before and after. Undefined
+ * when the engine has no such question.
+ */
+async function measureWorkspaceSymbols(apex, { types, members }, memoryBefore) {
+	if (!apex.workspaceSymbols) {
+		return undefined;
+	}
+	const typeNames = spread(
+		types.map(({ type }) => type.name),
+		WORKSPACE_SYMBOL_QUERIES,
+	);
+	const camelCase = spread(
+		types
+			.map(({ type }) => type.name.replace(/[^A-Z]/g, ""))
+			.filter((capitals) => capitals.length >= 2),
+		WORKSPACE_SYMBOL_QUERIES,
+	);
+	const kinds = {
+		empty: [""],
+		oneLetter: ["a", "c", "s"],
+		typePrefix: typeNames.map((name) => name.slice(0, 3)),
+		memberName: spread(
+			members.map(({ member }) => member.name),
+			WORKSPACE_SYMBOL_QUERIES,
+		),
+		camelCase,
+		noMatch: ["zzqx", "qqqqqqqq"],
+	};
+	for (const queries of Object.values(kinds)) {
+		for (const query of queries) {
+			apex.workspaceSymbols(query, WORKSPACE_SYMBOL_LIMIT);
+		}
+	}
+	settle();
+
+	const all = [];
+	const byKind = {};
+	for (const [kind, queries] of Object.entries(kinds)) {
+		if (queries.length === 0) {
+			continue;
+		}
+		const times = [];
+		const results = [];
+		let incomplete = 0;
+		const asks = Math.max(WORKSPACE_SYMBOL_SAMPLES, queries.length);
+		for (let ask = 0; ask < asks; ask++) {
+			const query = queries[ask % queries.length];
+			const started = performance.now();
+			const answer = apex.workspaceSymbols(query, WORKSPACE_SYMBOL_LIMIT);
+			const elapsed = performance.now() - started;
+			times.push(elapsed);
+			all.push(elapsed);
+			results.push(answer.items.length);
+			incomplete += answer.complete ? 0 : 1;
+		}
+		byKind[kind] = {
+			queries: queries.length,
+			ms: stats(times),
+			results: stats(results),
+			capped: share(incomplete, asks),
+		};
+	}
+	const memoryAfter = await memorySample(apex);
+	return {
+		label: "workspaceSymbols through the binding",
+		limit: WORKSPACE_SYMBOL_LIMIT,
+		ms: stats(all),
+		byKind,
+		memory: {
+			beforeEngineMiB: memoryBefore.engineMiB,
+			afterEngineMiB: memoryAfter.engineMiB,
+			engineBytesUnchanged:
+				JSON.stringify(memoryBefore.engine) ===
+				JSON.stringify(memoryAfter.engine),
+		},
+	};
+}
+
+/**
  * Asks a question twice, adding the first ask's time to `first` and the
  * second's to `warm`. Returns the second answer.
  */
@@ -1256,6 +1357,46 @@ function summarize(outputs) {
 			},
 		),
 		table(
+			"Workspace symbols (workspaceSymbols through the binding, limit 256)",
+			[
+				"all p50 ms",
+				"p95",
+				"max",
+				"empty p95",
+				"one letter p95",
+				"type prefix p95",
+				"member name p95",
+				"camel case p95",
+				"no match p95",
+				"results max",
+				"engine MiB before",
+				"after",
+			],
+			(row) => {
+				const queries = row.workspaceSymbols.queries;
+				if (!queries) {
+					return ["no capability"];
+				}
+				const p95 = (kind) => queries.byKind[kind]?.ms.p95;
+				return [
+					queries.ms.p50,
+					queries.ms.p95,
+					queries.ms.max,
+					p95("empty"),
+					p95("oneLetter"),
+					p95("typePrefix"),
+					p95("memberName"),
+					p95("camelCase"),
+					p95("noMatch"),
+					Math.max(
+						...Object.values(queries.byKind).map((kind) => kind.results.max),
+					),
+					queries.memory.beforeEngineMiB,
+					queries.memory.afterEngineMiB,
+				];
+			},
+		),
+		table(
 			"Type hierarchy groundwork (existing primitive: superTypes + typesNamed)",
 			[
 				"edges",
@@ -1372,8 +1513,8 @@ function summarize(outputs) {
 			[
 				"### Synthetic scaling",
 				"",
-				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
-				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
+				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 				...synthetic
 					.map((row) =>
 						[
@@ -1385,6 +1526,7 @@ function summarize(outputs) {
 							row.workspaceSymbols.memory.afterIndex.engineMiB,
 							row.workspaceSymbols.memory.afterIndex.rssMiB,
 							row.documentSymbols.extractMs.p95,
+							row.workspaceSymbols.queries?.ms.p95 ?? "",
 							row.typeHierarchy.typesNamedWarmMs.p95,
 							row.implementations.warmMs.p95,
 							row.incomingCalls.firstMs.p95,
@@ -1404,7 +1546,7 @@ function summarize(outputs) {
 		);
 	}
 	sections.push(
-		`No capability today: document symbols, workspace symbols, implementation, type hierarchy (prepare, supertypes, subtypes), call hierarchy (incoming, outgoing). Every number above is an existing primitive; times are milliseconds through the host, the first ask in the process (not cold) unless named warm. An empty p95 means fewer than ${MIN_SAMPLES_FOR_P95} samples.`,
+		`No capability today, unless a table above measures it: document symbols, workspace symbols, implementation, type hierarchy (prepare, supertypes, subtypes), call hierarchy (incoming, outgoing). Every number above is an existing primitive; times are milliseconds through the host, the first ask in the process (not cold) unless named warm. An empty p95 means fewer than ${MIN_SAMPLES_FOR_P95} samples.`,
 	);
 	return sections.join("\n");
 }
