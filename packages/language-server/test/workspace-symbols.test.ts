@@ -2,9 +2,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import type {
-	ApexWorkspaceSymbol,
-	ApexWorkspaceSymbols,
+import {
+	type ApexWorkspaceSymbol,
+	type ApexWorkspaceSymbols,
+	normalizePath,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -56,6 +57,11 @@ describe("workspace symbols over the protocol", () => {
 	const beta = () => path.join(base, "beta/force-app/classes/Util.cls");
 	const shapes = () => path.join(base, "alpha/force-app/classes/Shapes.cls");
 	const uriOf = (file: string) => pathToFileURL(file).href;
+	/**
+	 * The URI the server answers for a file: of its normalized path, as the
+	 * engine keeps it, so that a Windows drive letter is lower case.
+	 */
+	const answeredUri = (file: string) => pathToFileURL(normalizePath(file)).href;
 
 	const start = async (capabilities: object = RESOLVING) => {
 		session = await startProtocolSession({
@@ -146,18 +152,18 @@ describe("workspace symbols over the protocol", () => {
 				name: "Util",
 				kind: SymbolKind.Class,
 				containerName: undefined,
-				location: { uri: uriOf(alpha()) },
+				location: { uri: answeredUri(alpha()) },
 			},
 			{
 				name: "Util",
 				kind: SymbolKind.Class,
 				containerName: "beta",
-				location: { uri: uriOf(beta()) },
+				location: { uri: answeredUri(beta()) },
 			},
 		]);
 		const resolved = await resolve(symbols[1]);
 		expect(resolved.location).toEqual({
-			uri: uriOf(beta()),
+			uri: answeredUri(beta()),
 			range: rangeOf(UTIL_BETA, "Util"),
 		});
 
@@ -168,7 +174,7 @@ describe("workspace symbols over the protocol", () => {
 			"Util",
 		]);
 		expect((await resolve(go)).location).toEqual({
-			uri: uriOf(alpha()),
+			uri: answeredUri(alpha()),
 			range: rangeOf(UTIL_ALPHA, "go"),
 		});
 	});
@@ -191,7 +197,7 @@ describe("workspace symbols over the protocol", () => {
 				"range" in symbol.location && symbol.location.range.start.line === 2,
 		);
 		expect(resolved.location).toEqual({
-			uri: uriOf(shapes()),
+			uri: answeredUri(shapes()),
 			range: rangeOf(edited, "draw"),
 		});
 	});
@@ -203,13 +209,13 @@ describe("workspace symbols over the protocol", () => {
 		// No watcher tells the server: the engine still holds the old text.
 		fs.writeFileSync(shapes(), changed);
 		const stale = await resolve(draw);
-		expect(stale.location).toEqual({ uri: uriOf(shapes()) });
+		expect(stale.location).toEqual({ uri: answeredUri(shapes()) });
 		const resolved = await eventually(
 			() => resolve(draw),
 			(symbol) => "range" in symbol.location,
 		);
 		expect(resolved.location).toEqual({
-			uri: uriOf(shapes()),
+			uri: answeredUri(shapes()),
 			range: rangeOf(changed, "draw"),
 		});
 	});
@@ -253,12 +259,18 @@ describe("workspace symbols over the protocol", () => {
 			{
 				name: "Util",
 				containerName: undefined,
-				location: { uri: uriOf(alpha()), range: rangeOf(UTIL_ALPHA, "Util") },
+				location: {
+					uri: answeredUri(alpha()),
+					range: rangeOf(UTIL_ALPHA, "Util"),
+				},
 			},
 			{
 				name: "Util",
 				containerName: "beta",
-				location: { uri: uriOf(beta()), range: rangeOf(UTIL_BETA, "Util") },
+				location: {
+					uri: answeredUri(beta()),
+					range: rangeOf(UTIL_BETA, "Util"),
+				},
 			},
 		]);
 	});

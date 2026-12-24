@@ -22,7 +22,11 @@ suite("Apex workspace symbols, Salesforce's Apex extension absent", () => {
 		assert.deepStrictEqual(apexSymbolLines(symbols), SIDES_SYMBOLS);
 		for (const symbol of symbols) {
 			if (symbol.location.uri.fsPath.endsWith(".cls")) {
-				assert.strictEqual(symbol.location.uri.fsPath, navigationProbe());
+				// Through `Uri`, which spells a Windows drive letter one way.
+				assert.strictEqual(
+					symbol.location.uri.fsPath,
+					vscode.Uri.file(navigationProbe()).fsPath,
+				);
 			}
 		}
 	});
