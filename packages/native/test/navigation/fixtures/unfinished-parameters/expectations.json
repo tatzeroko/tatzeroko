@@ -4,16 +4,16 @@
 		{
 			"feature": "definition",
 			"at": "site.solo",
-			"note": "The only candidate has an unfinished parameter list: it is a useful place to go, but not a decided target. Definitions carry no certainty, so no checker can read possible from them, and this query stays specification.",
+			"note": "The only candidate has an unfinished parameter list: it is a useful place to go, but not a decided target, so it is incomplete. Definitions carry no certainty, so no checker can read incomplete from them, and this query stays specification.",
 			"expect": {
 				"items": [
 					{
 						"at": "Only.solo",
-						"class": "possible"
+						"class": "incomplete"
 					}
 				]
 			},
-			"unchecked": "The expected class is possible, and definitions carry no certainty."
+			"unchecked": "The expected class is incomplete, and definitions carry no certainty."
 		},
 		{
 			"feature": "definition",
@@ -51,24 +51,14 @@
 				"items": [
 					{
 						"at": "site.solo",
-						"class": "ambiguous",
+						"class": "incomplete",
 						"relation": "direct"
 					}
 				],
 				"complete": true
 			},
-			"divergence": "Today the use is certain. The report sets certain to false only when a use also fits an unrelated declaration, and the unfinished parameter list of the only candidate does not lower it. A defect against the rule that an unfinished method never yields a decided call; what the report lists is right, what it claims is not.",
-			"note": "Written as references would answer through their existing contract once they obey the rule that an unfinished method never yields a decided call: certain false, which the runner reads as ambiguous. That contract cannot tell an ambiguous use from one whose only candidate is unfinished; see Readings awaiting the owner in README.md.",
-			"observed": {
-				"items": [
-					{
-						"at": "site.solo",
-						"class": "confirmed",
-						"relation": "direct"
-					}
-				],
-				"complete": true
-			}
+			"note": "The only candidate of the use has an unfinished parameter list, so the use is incomplete: it is listed, but the files do not decide that it calls Only.solo. One candidate is not several indistinguishable ones, so it is not ambiguous.",
+			"unchecked": "references cannot express incomplete yet. Today the use is certain, which the runner reads as confirmed direct: a defect against the rule that a call whose only candidate is unfinished remains uncertain."
 		},
 		{
 			"feature": "references",
@@ -122,7 +112,7 @@
 					{
 						"at": "Only.solo",
 						"from": "site.solo",
-						"class": "possible"
+						"class": "incomplete"
 					},
 					{
 						"at": "Pair.two.String",
@@ -135,6 +125,11 @@
 						"class": "ambiguous"
 					},
 					{
+						"at": "Step.run",
+						"from": "site.step",
+						"class": "confirmed"
+					},
+					{
 						"at": "Partial.run",
 						"from": "site.step",
 						"class": "possible",
@@ -142,7 +137,8 @@
 					}
 				],
 				"complete": false
-			}
+			},
+			"note": "site.solo's only candidate is unfinished, so it is incomplete; site.two fits a finished overload and an unfinished one of unknown arity, so both are ambiguous. step.run() resolves statically to Step.run, which is confirmed; Partial.run is possible via it, as its parameters are partial evidence."
 		},
 		{
 			"feature": "documentSymbols",

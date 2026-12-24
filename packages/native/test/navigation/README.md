@@ -85,21 +85,26 @@ An item is `{ "at": "<marker>", "class": "<class>" }`. The fields are:
   such as the interface method.
 - `relation` is `direct`, `mayDispatch` or `override`, in references.
 
-These are the four classes:
+These are the five classes:
 
 | Class | Meaning |
 |---|---|
 | `confirmed` | The files decide it: a static call, a declared override, a name that resolves to one declaration. |
 | `possible` | The files justify it but do not decide it. Examples are a call through an interface or a virtual method that may dispatch here, and a method whose unfinished parameter list is partial evidence. |
 | `ambiguous` | One of several candidates the files do not choose between, such as an argument that fits two overloads. Each candidate is listed. |
+| `incomplete` | The only candidate, whose declaration is unfinished, such as a method whose parameter list is still being typed. It is a useful place to go, but one candidate is not several, and the files do not decide it. |
 | `unresolved` | A place whose target the files do not decide at all, such as a call on a type the workspace does not declare. |
 
 The rules from the owner's decisions are:
 
 - Runtime dispatch is never `confirmed`.
 - A method with an unfinished parameter list never establishes a signature,
-  an arity, an overload choice or an override. Calls to it are `possible` or
-  `ambiguous`, never `confirmed`.
+  an arity, an overload choice or an override. A call whose only candidate
+  it is, is `incomplete`; beside other candidates it is `ambiguous`; as an
+  implementation it is `possible`. It is never `confirmed`.
+- A call's static target is `confirmed`, also when it is abstract or an
+  interface method. The declarations it may dispatch to are `possible`, with
+  `via` naming that target.
 - Where the files do not decide, the class says so. Nothing is a likely guess.
 
 Document and workspace symbols list declarations, which syntax decides, so
@@ -138,7 +143,7 @@ Without `unchecked` it fails, naming what the checker cannot express, so
 editing a checked query never silently makes it pending. `unchecked` on a
 query the checker can run fails too, as does `unchecked` on a feature
 without a checker. The definition at `site.solo` in `unfinished-parameters`
-is one such query: it expects `possible`, and definitions carry no
+is one such query: it expects `incomplete`, and definitions carry no
 certainty. The validator does not refuse such pairs, because the format is
 the same for every checker and a later checker may produce them.
 
@@ -172,34 +177,40 @@ never adjusted to fit. Replace an approximation, such as `implementations`
 through `relations`, with the real question in the same way. Its declined
 queries then become checked.
 
-## Readings awaiting the owner
+## Readings
 
-These expectations are a reading of the owner's decisions that the owner has
-not confirmed yet:
+These expectations read the owner's certainty principles where the files
+alone do not say how to write them. Three were revised after review against
+those principles:
+
+- Outgoing calls through an interface or an overridable method list the
+  method the call resolves to statically as `confirmed`, and the
+  implementations as `possible` with `via` naming it. A call's static target
+  is decided by the files; only the dispatch is not.
+- An unresolved call is listed as `unresolved` and does not make outgoing
+  calls incomplete: the call sites are complete, and the answer says which
+  target it could not decide. An LSP answer leaves unresolved calls out, so
+  there the list must not appear complete; the prepared item's `detail`
+  says so.
+- A use whose only candidate is unfinished is `incomplete`, not
+  `ambiguous`. References need a reason beside `certain: false` to report
+  it; until they have one, the references at `Only.solo` in
+  `unfinished-parameters` stay `unchecked`, with today's answer in the
+  reason. Definitions still go to the unfinished candidate.
+
+These are readings the owner has not confirmed:
 
 - A certain `override` use in references is `possible`: it calls a
   declaration that overrides the asked one, and reaches the asked one only
   if that declaration calls it.
-- Outgoing calls through an interface list the implementations as
-  `possible`, with `via` naming the interface method, and do not list the
-  interface method the call resolves to statically.
-- Workspace symbols of the same name are ordered by project root.
+- Workspace symbols of the same name are ordered by project root. Editors
+  may sort them again, so this is a rule for a deterministic answer.
 - Document symbols list a trigger as `event` with its SObject as written as
   the detail. A method's or constructor's detail is its parameter types as
   written, such as `(Integer, String)`, then its annotations such as
   `@IsTest` (the owner's decision for 005B); a type's detail is its
   annotations. Each field declarator is its own symbol.
 - Type hierarchy subtypes are direct subtypes only.
-- An unresolved call does not make outgoing calls incomplete, because it is
-  listed.
-- References cannot tell an ambiguous use from a use whose only candidate
-  is unfinished: once the rule is applied, both would be `certain: false`,
-  which the runner reads as `ambiguous`. Today the use at `site.solo` is
-  `certain: true`, as its `observed` records. The references at `Only.solo` in `unfinished-parameters` are
-  therefore written as `ambiguous`, which is what the existing contract
-  would give once the engine obeys the rule. Whether references need a
-  separate signal for this is an open question; the format adds no class
-  for it.
 
 ## Later: semantic diagnostics
 

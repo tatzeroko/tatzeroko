@@ -606,7 +606,7 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 		const { query } = queryAt(loaded, "definition", "site.solo");
 		expect(registrationOf(query, loaded)).toEqual({
 			kind: "pending",
-			reason: "unchecked, definition cannot express possible",
+			reason: "unchecked, definition cannot express incomplete",
 		});
 		const { unchecked: _, ...unmarked } = query;
 		expect(registrationOf(unmarked, loaded).kind).toBe("refused");

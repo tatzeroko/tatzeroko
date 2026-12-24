@@ -135,9 +135,14 @@
 		{
 			"feature": "outgoingCalls",
 			"at": "Kennel.hear",
-			"note": "Puppy is not virtual, so puppy.sound() is a static target.",
+			"note": "animal.sound() resolves statically to Animal.sound, which is confirmed although it is abstract; its overrides are possible via it. Puppy is not virtual, so puppy.sound() is a static target.",
 			"expect": {
 				"items": [
+					{
+						"at": "Animal.sound",
+						"from": "site.animalSound",
+						"class": "confirmed"
+					},
 					{
 						"at": "Dog.sound",
 						"from": "site.animalSound",
@@ -162,9 +167,14 @@
 		{
 			"feature": "outgoingCalls",
 			"at": "Animal.describe",
-			"note": "An implicit this call to an abstract method dispatches to every implementation.",
+			"note": "An implicit this call to an abstract method resolves statically to it, which is confirmed, and dispatches to every implementation, which is possible.",
 			"expect": {
 				"items": [
+					{
+						"at": "Animal.sound",
+						"from": "site.selfSound",
+						"class": "confirmed"
+					},
 					{
 						"at": "Dog.sound",
 						"from": "site.selfSound",
