@@ -6,9 +6,9 @@ checks them against today's engine where a capability exists: definitions,
 references, type hierarchy, implementations of types, methods and
 properties, document
 symbols as the language server maps them to LSP (its `document-symbols.ts`:
-kinds, names, details and the marker at each name), and workspace symbols as
-the engine answers them. The others stay pending as specification for Batch
-005: call hierarchy.
+kinds, names, details and the marker at each name), workspace symbols and
+outgoing calls as the engine answers them. The others stay pending as
+specification for Batch 005: incoming calls.
 `format.ts` reads the format and knows nothing about the engine, so other
 tools can reuse it. `test/navigation-format.test.ts` tests the format once;
 the runner runs on each build.
@@ -145,6 +145,13 @@ compared in order. Each entry is `confirmed`; `project` and
 an enum value `enumMember`. Where an expected item leaves out
 `packageDirectory` or `container`, today's answer leaves it out too.
 
+- `outgoingCalls`: the engine's `callsFrom`, asked of the caller that
+  `itemsAt` gives at the query's marker, which must be one `confirmed`
+  declaration. Each callee is an item per call site, with the engine's
+  class and `via`; each candidate of an ambiguous call is `ambiguous` from
+  its site; an unresolved call is `unresolved` at its site. `complete` and
+  `outside` are the engine's.
+
 A type hierarchy query also checks, beside its specification, where a
 hierarchy would be prepared: the engine's `itemsAt` at the query's marker,
 and at each expected item's, gives one `confirmed` type declared there,
@@ -152,7 +159,7 @@ which `itemOf` finds again by its key.
 
 Each checker lists the item signatures its mapping can produce: a class, or
 in references a class and a relation. It also says whether its answer names
-`outside` names; only `typeHierarchy` does, from `supertypes`. A query that expects anything else could
+`outside` names; only `typeHierarchy`, from `supertypes`, and `outgoingCalls` do. A query that expects anything else could
 never pass. Such a query must say so with `"unchecked": "<reason>"`; it then stays specification.
 Without `unchecked` it fails, naming what the checker cannot express, so
 editing a checked query never silently makes it pending. `unchecked` on a
