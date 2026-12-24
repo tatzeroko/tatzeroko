@@ -585,9 +585,14 @@ error's text nor anything but "No callers" for an empty list or a
 complete search with no caller answers an empty list.
 
 The token aborts the search's `AbortSignal`, so a cancelled request stops at
-the next file without waiting for the reads in flight, and answers
-`RequestCancelled`; the token is read before the search and after the
-reads too.
+the next engine question without waiting for the reads in flight, and
+answers `RequestCancelled`; the token is read before the search and after
+the reads too. Every question the search asks is bounded, so that the event
+loop turns at least every 4 ms plus one question: the files that mention
+the name come in pages of 256 (`filesMentioningPage`), and a file's
+occurrences of the name are read in windows of 64 (`incomingCallsIn` with
+`from` and `limit`), whose calls are added once the last window is read. A
+window that finds the file stale leaves all of its calls out.
 
 Salesforce's pinned Apex server advertises no call hierarchy and fails the
 request (the `salesforce-coverage` suite), so there is no routing around it
