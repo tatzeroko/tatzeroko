@@ -160,7 +160,15 @@ How they work together:
   that writes it, as references judge a use by its own project. Downward answers are complete unless a
   type not listed may still name the type: a supertype it writes is
   ambiguous among candidates that include it, or its list of supertypes was
-  cut off where the type could follow (`semantic_db/hierarchy.rs`).
+  cut off where the type could follow (`semantic_db/hierarchy.rs`). At a
+  method or property, `implementationsAt` lists the declarations with a
+  body that a call runs on the type or one below it: the member itself
+  when it has one, its overrides below, and a member a class below
+  inherits for it from elsewhere, all `confirmed`; a member below whose
+  unfinished parameter list begins as the member's is `possible`, and
+  leaves the answer incomplete. A static or private member, a constructor,
+  a field or an enum value has none. Completeness reads downwards only:
+  what lies above the type holds no implementation of it.
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`). The engine's questions about objects to the
   host's callback, and the JSON it answers with, are also handled there

@@ -350,7 +350,11 @@ export type ApexItem = {
 };
 
 /** How far the files decide that an item is the one meant. */
-export type ApexItemClass = "confirmed" | "ambiguous" | "incomplete";
+export type ApexItemClass =
+	| "confirmed"
+	| "ambiguous"
+	| "incomplete"
+	| "possible";
 
 /** The declarations the name at a place stands for. */
 export type ApexItemsAt = {
@@ -398,9 +402,16 @@ export type ApexSubtypes = {
 	readonly complete: boolean;
 };
 
-/** The implementations of a type, in key order. */
+/**
+ * The implementations of a type, in key order and all `confirmed`, or of a
+ * method or property, by file and offset: `confirmed`, or `possible` for a
+ * member whose unfinished parameter list begins as the member's.
+ */
 export type ApexImplementations = {
-	readonly items: ReadonlyArray<ApexConfirmedItem>;
+	readonly items: ReadonlyArray<{
+		readonly item: ApexItem;
+		readonly class: "confirmed" | "possible";
+	}>;
 	readonly complete: boolean;
 	/** Names as written outside the workspace that may hold more. */
 	readonly outside?: ReadonlyArray<string>;
@@ -632,7 +643,11 @@ export type ApexEngine = {
 	 * The classes that extend or implement the type the name at an offset
 	 * stands for, at any depth, abstract ones included: the classes
 	 * `subtypes` reaches level by level, each edge judged from the file that
-	 * writes it. Undefined unless the name stands for exactly one type.
+	 * writes it. For a method or property, the declarations with a body that
+	 * a call runs on its type or one below: itself when it has a body, its
+	 * overrides below, and a member a class below inherits for it; a static
+	 * or private member, a constructor, a field or an enum value has none.
+	 * Undefined unless the name stands for exactly one type or member.
 	 */
 	readonly implementationsAt: (
 		file: string,

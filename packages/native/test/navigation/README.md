@@ -3,12 +3,12 @@
 Small Apex workspaces whose expected navigation answers are written down,
 with how far the files decide each one. `test/semantic/navigation.test.ts`
 checks them against today's engine where a capability exists: definitions,
-references, type hierarchy, implementations of types, method
-implementations through an approximation, document
+references, type hierarchy, implementations of types, methods and
+properties, document
 symbols as the language server maps them to LSP (its `document-symbols.ts`:
 kinds, names, details and the marker at each name), and workspace symbols as
 the engine answers them. The others stay pending as specification for Batch
-005: method implementations beyond the approximation, and call hierarchy.
+005: call hierarchy.
 `format.ts` reads the format and knows nothing about the engine, so other
 tools can reuse it. `test/navigation-format.test.ts` tests the format once;
 the runner runs on each build.
@@ -129,13 +129,10 @@ The runner's `CHECKERS` map turns a feature's answer into items:
   use the report marks `incomplete` is `incomplete`; any other use that is
   not certain is `ambiguous`, and an undecided one is `unresolved`.
   `complete` is the report's.
-- `implementations`: at a type, the engine's `implementationsAt`, whose
-  items are `confirmed`. At a method, approximated by the engine's
-  `relations`, and labelled so in the test name. It checks only queries at
-  a method whose expected items are all `confirmed`, without the method
-  itself and without `outside`. `relations` has no certainty classes and
-  never lists the asked method. Other method queries carry `unchecked`
-  with the reason, and stay specification.
+- `implementations`: the engine's `implementationsAt`. At a type its items
+  are `confirmed`; at a method or property they are `confirmed`, or
+  `possible` for a member whose unfinished parameter list begins as the
+  asked one's. `complete` is the answer's.
 - `typeHierarchy`: prepared with `itemsAt` at the marker, then `supertypes`
   or `subtypes` of the prepared key. Items are `confirmed`; each candidate
   of a supertype that may mean several types is `ambiguous`; `outside` and
@@ -156,8 +153,7 @@ which `itemOf` finds again by its key.
 Each checker lists the item signatures its mapping can produce: a class, or
 in references a class and a relation. It also says whether its answer names
 `outside` names; only `typeHierarchy` does, from `supertypes`. A query that expects anything else could
-never pass. Such a query, or one a checker declines for another reason,
-must say so with `"unchecked": "<reason>"`; it then stays specification.
+never pass. Such a query must say so with `"unchecked": "<reason>"`; it then stays specification.
 Without `unchecked` it fails, naming what the checker cannot express, so
 editing a checked query never silently makes it pending. `unchecked` on a
 query the checker can run fails too, as does `unchecked` on a feature
@@ -192,9 +188,7 @@ question and maps its answer to items with the same classes. If the answer
 already carries certainty, the mapping only renames it. From then on every
 query of that feature runs. Each one that fails is either a defect to fix or
 an expected difference to record as `divergence`. The expectation itself is
-never adjusted to fit. Replace an approximation, such as `implementations`
-through `relations`, with the real question in the same way. Its declined
-queries then become checked.
+never adjusted to fit.
 
 ## Readings
 

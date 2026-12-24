@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::declarations::Declarations;
+use super::declarations::{Declarations, MemberRef, has, is_overridable, is_private};
 use super::items::{Certainty, ClassifiedItem, Item};
 use super::questions::{QuestionText, query_place, with_resolver};
 use super::resolver::Reference;
@@ -56,10 +56,11 @@ pub struct Subtypes {
     pub complete: bool,
 }
 
-/// The implementations of a type.
+/// The implementations of a type or member.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Implementations {
-    /// In key order.
+    /// A type's in key order, `confirmed`; a member's by file and offset,
+    /// `confirmed` or `possible`.
     pub items: Vec<ClassifiedItem>,
     /// False when the files leave an implementation open.
     pub complete: bool,
@@ -138,8 +139,10 @@ impl WorkspaceIndex {
     /// listed is reached along declared dependencies (or
     /// `cross_project_apex`), as references judge a use by its own project,
     /// and the classes listed are exactly the classes `subtypes` reaches
-    /// level by level. `None` unless the name stands for exactly one type;
-    /// the implementations of members are not answered yet.
+    /// level by level.
+    ///
+    /// For a method or property, see [`Self::member_implementations`]. `None`
+    /// unless the name stands for exactly one type or member.
     #[must_use]
     pub fn implementations_at<'t>(
         &self,
@@ -154,10 +157,14 @@ impl WorkspaceIndex {
         }
         with_resolver(self, schema, file, text, |resolver, _| {
             let references = resolver.at(offset).references;
-            let &[Reference::Type(owner)] = references.as_slice() else {
-                return None;
-            };
             let declarations = resolver.declarations;
+            let owner = match *references.as_slice() {
+                [Reference::Type(owner)] => owner,
+                [Reference::Member(member)] => {
+                    return Some(self.member_implementations(declarations, member));
+                }
+                _ => return None,
+            };
             if declarations.item(owner).kind == TypeKind::Trigger {
                 return None;
             }
@@ -175,6 +182,135 @@ impl WorkspaceIndex {
                 outside: Vec::new(),
             })
         })
+    }
+
+    /// The implementations of a method or property: the declarations with a
+    /// body that a call to it runs on an object of its type or a type below.
+    ///
+    /// Confirmed: the member itself when it has a body, each member of its
+    /// override family declared below its type, and the member a class
+    /// below its type inherits from elsewhere for it (a base class's method
+    /// that implements an interface's). A member without a body, abstract or
+    /// of an interface, runs nowhere and is left out. Possible: a member of
+    /// its name with a body and an unfinished parameter list, below its type
+    /// or inherited by a class below it, when the types read so far begin
+    /// its parameter types; it is never taken for an override. A static or private member (a class's member without an
+    /// access modifier is private unless virtual, abstract or an override), a
+    /// constructor, a field or an enum value has none: an empty answer.
+    ///
+    /// `complete` is false when a type not listed may still be below the
+    /// type ([`Declarations::is_below_complete`]), or a member of its name
+    /// with an unfinished parameter list is below it or inherited by a class
+    /// below it. What lies above the type does not matter: the member
+    /// overrides any implementation there.
+    fn member_implementations(
+        &self,
+        declarations: &Declarations,
+        member: MemberRef,
+    ) -> Implementations {
+        let item = declarations.member(member);
+        let none = |complete| Implementations {
+            items: Vec::new(),
+            complete,
+            outside: Vec::new(),
+        };
+        if !is_overridable(item) || is_private(declarations.item(member.owner).kind, item) {
+            return none(true);
+        }
+        // An unfinished list of its own: the signature is not known.
+        let Some(wanted) = declarations.signature(member) else {
+            return none(false);
+        };
+
+        let owner = member.owner;
+        let descendants = declarations.descendants(owner);
+        let below: HashSet<TypeId> = descendants.iter().copied().collect();
+        let family = declarations.override_family(member);
+        let mut confirmed: Vec<MemberRef> = family
+            .members
+            .iter()
+            .copied()
+            .filter(|other| *other == member || below.contains(&other.owner))
+            .collect();
+        for &class in &descendants {
+            if declarations.item(class).kind != TypeKind::Class {
+                continue;
+            }
+            // The member the class runs for this signature, from wherever it
+            // inherits it.
+            let runs = declarations
+                .resolve_member(class, &item.name)
+                .into_iter()
+                .find(|&candidate| declarations.signature(candidate).as_ref() == Some(&wanted));
+            if let Some(runs) = runs.filter(|runs| family.members.contains(runs)) {
+                confirmed.push(runs);
+            }
+        }
+
+        // Where a member of its name with an unfinished parameter list may
+        // be one a call runs: in a type below, or in one a class below
+        // inherits from. Above the type, any is overridden by the member.
+        let above = declarations.ancestors(owner);
+        let mut unfinished_in: Vec<TypeId> = descendants.clone();
+        for &class in &descendants {
+            if declarations.item(class).kind == TypeKind::Class {
+                unfinished_in.extend(&declarations.ancestors(class).types);
+            }
+        }
+        unfinished_in.sort_unstable();
+        unfinished_in.dedup();
+        let mut has_unfinished = false;
+        let mut possible = Vec::new();
+        let wanted_types = parameter_types(declarations, member);
+        for &in_type in &unfinished_in {
+            if in_type == owner || above.types.contains(&in_type) {
+                continue;
+            }
+            for candidate in declarations.members(in_type) {
+                let found = declarations.member(candidate);
+                if !found.incomplete
+                    || !is_overridable(found)
+                    || !found.name.eq_ignore_ascii_case(&item.name)
+                {
+                    continue;
+                }
+                has_unfinished = true;
+                if has_body(declarations, candidate)
+                    && wanted_types.starts_with(&parameter_types(declarations, candidate))
+                {
+                    possible.push(candidate);
+                }
+            }
+        }
+
+        let mut targets = vec![owner];
+        targets.extend(&descendants);
+        let mut items: Vec<ClassifiedItem> = confirmed
+            .into_iter()
+            .filter(|&found| has_body(declarations, found))
+            .map(|found| (found, Certainty::Confirmed))
+            .chain(
+                possible
+                    .into_iter()
+                    .map(|found| (found, Certainty::Possible)),
+            )
+            .filter_map(|(found, class)| {
+                Some(ClassifiedItem {
+                    item: self.member_item(found)?,
+                    class,
+                })
+            })
+            .collect();
+        items.sort_by(|left, right| {
+            (&left.item.file, left.item.name_offset)
+                .cmp(&(&right.item.file, right.item.name_offset))
+        });
+        items.dedup_by(|left, right| left.item.key == right.item.key);
+        Implementations {
+            items,
+            complete: !has_unfinished && declarations.is_below_complete(&targets, &below),
+            outside: Vec::new(),
+        }
     }
 
     /// The type a key names; `None` for a member's key or a key that names
@@ -214,5 +350,27 @@ impl WorkspaceIndex {
     }
 }
 
+/// Whether a member runs code of its own: not abstract, not an
+/// interface's method.
+fn has_body(declarations: &Declarations, member: MemberRef) -> bool {
+    let item = declarations.member(member);
+    !(has(&item.modifiers, "abstract")
+        || declarations.item(member.owner).kind == TypeKind::Interface)
+}
+
+/// A member's parameter types as read, canonical, so that equal types
+/// compare equal across files; for an unfinished list, those read so far.
+fn parameter_types(declarations: &Declarations, member: MemberRef) -> Vec<String> {
+    let file = declarations.file(member.owner);
+    declarations
+        .member(member)
+        .params
+        .iter()
+        .map(|(_, written)| declarations.canonical_type(&written.written, file))
+        .collect()
+}
+
+#[cfg(test)]
+mod member_tests;
 #[cfg(test)]
 mod tests;
