@@ -1,4 +1,5 @@
 import { HostWorkspace, normalizePath } from "@tatzeroko/core";
+import { WORKSPACE_SYMBOL_LIMIT } from "../workspace-symbols";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
 import { changeWorkspaceFolders } from "./folders";
 import { answerApex, readText, rescan } from "./indexing";
@@ -99,6 +100,27 @@ export const createWorkspaceService = (
 			answerApex(context, () =>
 				state.workspace.apexDocumentSymbols(file, text),
 			),
+		apexWorkspaceSymbols: (query, limit) => {
+			// Outside `answerApex`: a bad limit is the caller's error, and the
+			// engine, which takes a u32, would fail on it and be stopped.
+			if (
+				!Number.isInteger(limit) ||
+				limit < 0 ||
+				limit > WORKSPACE_SYMBOL_LIMIT
+			) {
+				throw new RangeError(
+					`a workspace symbol limit is an integer from 0 to ${WORKSPACE_SYMBOL_LIMIT}, not ${limit}`,
+				);
+			}
+			return answerApex(context, () =>
+				state.workspace.apexWorkspaceSymbols(query, limit),
+			);
+		},
+		apexWorkspaceSymbol: (key) =>
+			answerApex(context, () => state.workspace.apexWorkspaceSymbol(key)),
+		apexHoldsText: (file, text) =>
+			answerApex(context, () => state.workspace.apexHoldsText(file, text)) ??
+			false,
 		apexHover: (file, text, offset) =>
 			answerApex(context, () => state.workspace.apexHover(file, text, offset)),
 		templateHover: (file, text, offset) =>

@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
+	apexSymbolLines,
 	documentSymbols,
 	memberLabels,
 	NAVIGATION_OUTLINE,
@@ -10,6 +11,8 @@ import {
 	outlineLines,
 	probeOverloads,
 	readyStatus,
+	SIDES_SYMBOLS,
+	workspaceSymbols,
 } from "../apex-features";
 import { poll } from "../support";
 
@@ -44,5 +47,14 @@ suite("Apex signature help, Salesforce's Apex extension disabled", () => {
 			60000,
 		);
 		assert.deepStrictEqual(outlineLines(symbols), NAVIGATION_OUTLINE);
+	});
+
+	test("gives Tatzeroko's workspace symbols", async () => {
+		const symbols = await poll(
+			() => workspaceSymbols("sides"),
+			(answer) => apexSymbolLines(answer).length > 0,
+			60000,
+		);
+		assert.deepStrictEqual(apexSymbolLines(symbols), SIDES_SYMBOLS);
 	});
 });

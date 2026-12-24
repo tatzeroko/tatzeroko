@@ -147,6 +147,10 @@ const decorateInitialize = ({
 			documentSymbol?.dynamicRegistration === true;
 		state.canNestDocumentSymbols =
 			documentSymbol?.hierarchicalDocumentSymbolSupport === true;
+		state.canResolveWorkspaceSymbols =
+			params.capabilities.workspace?.symbol?.resolveSupport?.properties?.includes(
+				"location.range",
+			) === true;
 		// The `workspaceRoot` option fixes the one folder indexed.
 		state.canFollowWorkspaceFolders =
 			params.capabilities.workspace?.workspaceFolders === true &&
@@ -201,6 +205,8 @@ const decorateInitialize = ({
 				},
 				signatureHelpProvider: { triggerCharacters: ["(", ","] },
 				referencesProvider: true,
+				// Apex types and members of every project; ranges on resolve.
+				workspaceSymbolProvider: { resolveProvider: true },
 				// A static capability takes no selector, so a client that
 				// registers it dynamically gets it for Apex files only, later.
 				...(state.canRegisterDocumentSymbols

@@ -39,6 +39,10 @@ the component's attributes or the `@api` declaration an attribute sets.
 and enum values, with parameter types and annotations as written, for example `check (Integer, String) @IsTest`. A
 trigger shows as an event on its object. The outline comes from the file's syntax only.
 
+**Apex workspace symbols.** **Go to Symbol in Workspace** (Ctrl+T, Cmd+T on macOS) finds the Apex types and members of
+every project by name, exact names first, then prefixes and word starts such as `NaPr` for `NavigationProbe`, at most
+256, each with its namespace and enclosing types.
+
 **Several Salesforce projects in one workspace.** Every `sfdx-project.json` in the workspace is a project, with its own
 namespace and package directories, and answers stay within it. A package that lists another package under
 `dependencies` in its `sfdx-project.json` is followed into that package's project.

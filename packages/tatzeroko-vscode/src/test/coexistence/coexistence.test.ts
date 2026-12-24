@@ -2,12 +2,14 @@ import * as assert from "node:assert";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import {
+	apexSymbolLines,
 	completionLabels,
 	memberLabels,
 	OVERLOADS,
 	openNestedProbe,
 	probeOverloads,
 	probeSoql,
+	workspaceSymbols,
 } from "../apex-features";
 import { hoverText, poll } from "../support";
 
@@ -171,6 +173,24 @@ suite("with the official Salesforce extensions", () => {
 		console.log(`references with Apex server: ${references}`);
 		assert.ok(references.some((name) => name.startsWith("contactViewer.js")));
 		assert.strictEqual(new Set(references).size, references.length);
+	});
+
+	// After the test above Salesforce's Apex server has answered. It offers
+	// no workspace symbols (the salesforce-coverage suite), so each Apex
+	// declaration is listed once, by Tatzeroko.
+	test("lists Apex workspace symbols once beside Salesforce's server", async function () {
+		this.timeout(120000);
+		const lines = await poll(
+			async () => apexSymbolLines(await workspaceSymbols("ContactController")),
+			(answer) => answer.length > 0,
+			60000,
+		);
+		console.log(`workspace symbols with Apex server: ${lines}`);
+		assert.ok(
+			lines.includes("Class ContactController ContactController.cls"),
+			lines.join("\n"),
+		);
+		assert.strictEqual(new Set(lines).size, lines.length);
 	});
 
 	// Salesforce's Apex extension active and its server answering: signature

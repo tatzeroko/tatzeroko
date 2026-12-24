@@ -9,7 +9,7 @@ This describes the source branch. For the released extension, see the
 | package | published | role |
 |---|---|---|
 | `packages/core` (`@tatzeroko/core`) | no, private, 0.0.0 | What a Salesforce workspace holds apart from Apex: project discovery from `sfdx-project.json`, metadata, LWC, typings, and `HostWorkspace`, which joins them with the Apex engine it is given. No editor or LSP code. Bundled into the language server by esbuild. |
-| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, signature help, document symbols, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
+| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, signature help, document and workspace symbols, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
 | `packages/native` (`@tatzeroko/native`) | no, private, 0.0.0 | One API over the Rust crates' Node-API addon and WebAssembly module ([decision 8](decisions/0008-rust-workspace.md)). Bundled into the language server like core. The builds themselves are files: the extension names their folder, and the npm package carries the WebAssembly one. |
 | `crates/tatzeroko-core`, `-node`, `-wasm` | no, private | The Apex engine, and its Node-API and WebAssembly bindings, which only convert values. |
@@ -328,6 +328,37 @@ setting `enabled`, its server may never start: Java is missing, or the folder
 has no `sfdx-project.json`, so the extension does not activate. Then `auto`
 yields to an outline that never comes, and there is none. Set `always`, as
 for completion.
+
+### Apex workspace symbols
+
+`workspace/symbol` lists the Apex types and members of every project whose
+simple name matches the query, best first, at most 256
+(`WORKSPACE_SYMBOL_LIMIT` in `workspace-symbols.ts`), from the engine's
+`workspaceSymbols` question. No project boundary applies, as the query is
+asked from no file: `containerName` is the namespace and the types around
+the declaration, `beta.Outer.Inner`, and VS Code shows the file's path
+beside it. Kinds are those of the outline.
+
+A client that resolves `location.range` (VS Code does) gets symbols with
+only a URI and `data: { v: 1, key }`, so no file is read while the query is
+typed. `workspaceSymbol/resolve` reads the file's text, asks `holdsText`,
+and only then looks the key up again with `workspaceSymbol`, with no
+`await` between, so the offset belongs to the text it is converted in. A
+file whose text the engine does not hold, as when it changed on disk before
+a watcher said so, is indexed again and the symbol comes back without a
+range; so does a key no declaration has any more, and `data` the server did
+not write. A key cannot tell apart two members of one kind, name and
+parameter types, which Apex refuses to compile: once an overload before
+them moves the ordinal, it names neither. `holdsText` compares a
+fingerprint, the length and a 64-bit hash, not the text. A client that cannot resolve gets ranges at once: each file is
+read once, eight at a time, the symbols are asked again after the reads,
+and those of a file the engine does not hold are left out and the file is
+indexed again.
+
+Salesforce's pinned Apex server advertises no `workspaceSymbolProvider` and
+does not answer `workspace/symbol` (the `salesforce-coverage` suite), so
+there is no routing and no setting: the capability is static, and VS Code
+merges Tatzeroko's list with those of other languages' providers.
 
 ## TypeScript 7
 

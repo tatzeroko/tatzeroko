@@ -11,6 +11,7 @@ import {
 	ResponseError,
 	type SignatureHelp,
 	type SymbolInformation,
+	type WorkspaceSymbol,
 } from "vscode-languageserver/node";
 import {
 	type DocumentPosition,
@@ -32,6 +33,12 @@ import {
 	shouldReturnReference,
 } from "./routing";
 import { createTextSnapshot } from "./snapshot";
+import {
+	resolveWorkspaceSymbol,
+	toLocatedSymbols,
+	toUnresolvedSymbols,
+	WORKSPACE_SYMBOL_LIMIT,
+} from "./workspace-symbols";
 
 /**
  * How many times a references search runs while other files it read are
@@ -50,6 +57,7 @@ export const decorateLanguageHandlers = (context: ServerContext): void => {
 	decorateHover(context);
 	decorateReferences(context);
 	decorateDocumentSymbols(context);
+	decorateWorkspaceSymbols(context);
 };
 
 const decorateDefinition = ({
@@ -430,4 +438,58 @@ const decorateDocumentSymbols = ({
 				: toSymbolInformation(outline.items, textDocument.uri, positionAt);
 		},
 	);
+};
+
+/**
+ * Registers workspace symbols: the Apex types and members of every project
+ * whose name matches the query, at most `WORKSPACE_SYMBOL_LIMIT`, from the
+ * engine's index. Salesforce's pinned Apex server offers none (the
+ * `salesforce-coverage` suite), so there is nothing to route around, and no
+ * setting. No project boundary applies: the query is asked from no file,
+ * and each symbol's container and path name its project. Other languages'
+ * providers answer beside it, and VS Code merges the lists.
+ *
+ * A client that resolves `location.range` gets symbols without ranges, so
+ * no file is read while the query is typed, and `workspaceSymbol/resolve`
+ * gives the range of the one chosen. Any other client gets each range now,
+ * from texts the engine is checked to hold. The token is read before the
+ * engine call and before the answer.
+ */
+const decorateWorkspaceSymbols = ({ connection, state }: ServerContext) => {
+	connection.onWorkspaceSymbol(
+		async (
+			{ query },
+			token,
+		): Promise<
+			WorkspaceSymbol[] | SymbolInformation[] | ResponseError<void>
+		> => {
+			const cancelled = () =>
+				new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			if (token.isCancellationRequested) {
+				return cancelled();
+			}
+			const { service } = state;
+			const answer = service?.apexWorkspaceSymbols(
+				query,
+				WORKSPACE_SYMBOL_LIMIT,
+			);
+			if (!service || !answer) {
+				return [];
+			}
+			if (state.canResolveWorkspaceSymbols) {
+				return toUnresolvedSymbols(answer);
+			}
+			const located = await toLocatedSymbols(
+				service,
+				query,
+				answer,
+				() => token.isCancellationRequested,
+			);
+			return located ?? cancelled();
+		},
+	);
+	connection.onWorkspaceSymbolResolve(async (symbol) => {
+		const { service } = state;
+		return service ? resolveWorkspaceSymbol(service, symbol) : symbol;
+	});
 };

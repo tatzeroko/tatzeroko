@@ -16,6 +16,9 @@ export type {
 	ApexFacts,
 	ApexLayout,
 	ApexSchema,
+	ApexSymbolKey,
+	ApexWorkspaceSymbol,
+	ApexWorkspaceSymbols,
 	SignatureHelp,
 } from "./apex/engine";
 export { lwcImports } from "./lwc/facts";

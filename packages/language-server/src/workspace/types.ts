@@ -1,6 +1,9 @@
 import type {
 	ApexCompletion,
 	ApexDocumentSymbols,
+	ApexSymbolKey,
+	ApexWorkspaceSymbol,
+	ApexWorkspaceSymbols,
 	HostWorkspace,
 	ProjectTypings,
 	SchemaSnapshot,
@@ -184,6 +187,26 @@ export type WorkspaceService = {
 		file: string,
 		text: string,
 	) => ApexDocumentSymbols | undefined;
+	/**
+	 * The Apex declarations of every project whose simple name matches
+	 * `query`, at most `limit`, best first. Offsets are in the text the engine
+	 * indexed for each file, which `apexHoldsText` checks. `limit` must be an
+	 * integer from 0 to 256 (`WORKSPACE_SYMBOL_LIMIT`); any other throws a
+	 * `RangeError` before the engine is asked, which would fail on it.
+	 */
+	readonly apexWorkspaceSymbols: (
+		query: string,
+		limit: number,
+	) => ApexWorkspaceSymbols | undefined;
+	/** The workspace symbol a key names now, at its current offset. */
+	readonly apexWorkspaceSymbol: (
+		key: ApexSymbolKey,
+	) => ApexWorkspaceSymbol | undefined;
+	/**
+	 * Whether `text` is the text the engine last indexed for an Apex file, by
+	 * fingerprint (length and a 64-bit hash).
+	 */
+	readonly apexHoldsText: (file: string, text: string) => boolean;
 	/** Markdown for a label or a name in inline SOQL in Apex, as core answers it. */
 	readonly apexHover: (
 		file: string,

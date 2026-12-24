@@ -96,6 +96,21 @@ const OUTLINE_BUDGETS = {
 	editMilliseconds: 100,
 };
 
+/**
+ * The workspace symbol budgets frozen for Batch 005 (docs/benchmarking.md):
+ * absolute, p95 per build over the fixed queries, binding on NPSP. Every
+ * answer holds at most `limit` symbols, the server's cap.
+ */
+const WORKSPACE_SYMBOL_BUDGETS = {
+	corpus: "NPSP",
+	milliseconds: { native: 10, wasm: 20 },
+	limit: 256,
+};
+/** Sampled type and member names, each asked as a 3-letter prefix and whole. */
+const WORKSPACE_SYMBOL_NAMES = 10;
+/** Each query is asked this often, warm, after its first asking. */
+const WORKSPACE_SYMBOL_ROUNDS = 5;
+
 /** The accepted requirements of 2026-12-21, docs/benchmarking.md. */
 const LIMITS = {
 	coldRatio: 1.2,
@@ -504,10 +519,40 @@ async function makePlan(job) {
 			others.filter((file) => bodyOffset(texts.get(file)) >= 0),
 			SOAK_FILES,
 		),
+		workspaceQueries: workspaceSymbolQueries(files, texts),
 	};
 	await service.dispose();
 	return plan;
 }
+
+/**
+ * The fixed workspace symbol queries: empty, one letter, and the 3-letter
+ * prefix and whole name of sampled type names (from file names) and member
+ * names (declared methods), as typing them asks.
+ */
+const workspaceSymbolQueries = (files, texts) => {
+	const types = spread(
+		files.map((file) => path.basename(file, ".cls")),
+		WORKSPACE_SYMBOL_NAMES,
+	);
+	const members = spread(
+		[
+			...new Set(
+				files.flatMap((file) =>
+					[...texts.get(file).matchAll(/\b(\w+)(?=\s*\([^()]*\)\s*\{)/g)]
+						.map(([name]) => name)
+						.filter((name) => !/^(if|for|while|catch|switch)$/i.test(name)),
+				),
+			),
+		],
+		WORKSPACE_SYMBOL_NAMES,
+	);
+	return [
+		"",
+		"a",
+		...[...types, ...members].flatMap((name) => [name.slice(0, 3), name]),
+	];
+};
 
 // ---------------------------------------------------------------------------
 // What a sample does
@@ -662,6 +707,9 @@ async function measureSession(job, plan, isWhole) {
 	result.documentSymbol = service.apexDocumentSymbols
 		? await measureOutline({ engine, service, corpus, texts }, plan, document)
 		: null;
+	result.workspaceSymbol = service.apexWorkspaceSymbols
+		? await measureWorkspaceSymbols(engine, service, plan)
+		: null;
 	assertRunning(service, build);
 	await service.dispose();
 	return result;
@@ -736,6 +784,44 @@ async function measureOutline(
 	}
 	document.edit(plan.at, plan.at + OUTLINE_TYPED.length, "");
 	await service.idle();
+	return result;
+}
+
+/**
+ * Workspace symbols through the service, as the server asks them: each
+ * fixed query, capped, the first time and then warm. The engine's own
+ * memory is read before and after, which must leave it as it was.
+ */
+async function measureWorkspaceSymbols(engine, service, plan) {
+	const engineBytes = () =>
+		sum(
+			Object.values(engine.workspace?.memory?.() ?? {}).filter(
+				(value) => typeof value === "number",
+			),
+		);
+	const result = {
+		firstAsked: [],
+		warm: [],
+		counts: [],
+		digests: [],
+		engineBytesBefore: engineBytes(),
+	};
+	const ask = (query) =>
+		timed(() =>
+			service.apexWorkspaceSymbols(query, WORKSPACE_SYMBOL_BUDGETS.limit),
+		);
+	for (const query of plan.workspaceQueries ?? []) {
+		const [elapsed, answer] = await ask(query);
+		result.firstAsked.push(elapsed);
+		result.counts.push(answer?.items.length ?? 0);
+		result.digests.push(digest(answer ?? null));
+	}
+	for (let round = 0; round < WORKSPACE_SYMBOL_ROUNDS; round++) {
+		for (const query of plan.workspaceQueries ?? []) {
+			result.warm.push((await ask(query))[0]);
+		}
+	}
+	result.engineBytesAfter = engineBytes();
 	return result;
 }
 
@@ -1040,12 +1126,16 @@ function runAll({
 /** Digests of every answer are only worth keeping once per engine. */
 const keepFirstDigests = (sessions) => {
 	for (const results of Object.values(sessions)) {
-		for (const { answers, answersInLargest, documentSymbol } of results.slice(
-			1,
-		)) {
+		for (const {
+			answers,
+			answersInLargest,
+			documentSymbol,
+			workspaceSymbol,
+		} of results.slice(1)) {
 			delete answers.digests;
 			delete answersInLargest.digests;
 			delete documentSymbol?.digests;
+			delete workspaceSymbol?.digests;
 		}
 	}
 };
@@ -1338,6 +1428,12 @@ function judge(report, baselineLabel) {
 				report.engines?.[label]?.build,
 				add,
 			);
+			judgeWorkspaceSymbols(
+				corpus,
+				sessions(label),
+				report.engines?.[label]?.build,
+				add,
+			);
 
 			const soaks = judgeSoaks(results.soak?.[label] ?? []);
 			if (soaks.length === 0) {
@@ -1498,6 +1594,76 @@ function printJudgement(report, baselineLabel) {
 	return failures.length === 0;
 }
 
+/**
+ * The `workspaceSymbol` kind against its absolute budgets, binding on
+ * NPSP and shown elsewhere. An engine whose service has no workspace
+ * symbols recorded `null`, and is not judged.
+ */
+function judgeWorkspaceSymbols(corpus, sessions, build, add) {
+	if (
+		sessions.length > 0 &&
+		sessions.every(({ workspaceSymbol }) => workspaceSymbol === null)
+	) {
+		return;
+	}
+	const runs = sessions
+		.map(({ workspaceSymbol }) => workspaceSymbol)
+		.filter(Boolean);
+	const isBinding = corpus === WORKSPACE_SYMBOL_BUDGETS.corpus;
+	const limit = WORKSPACE_SYMBOL_BUDGETS.milliseconds[build];
+	for (const [measure, section] of [
+		["fixed queries, warm", "warm"],
+		["fixed queries, asked the first time", "firstAsked"],
+	]) {
+		const samples = runs.flatMap((run) => run[section]);
+		const isSectionBinding = isBinding && section === "warm";
+		if (samples.length === 0 || (isSectionBinding && limit === undefined)) {
+			add("Workspace symbols p95", measure, {
+				isBinding: isSectionBinding,
+				isMissing: true,
+			});
+			continue;
+		}
+		const value = p95(samples);
+		add("Workspace symbols p95", measure, {
+			isBinding: isSectionBinding,
+			value,
+			limit,
+			samples: samples.length,
+			isPassing: limit === undefined || value <= limit,
+		});
+	}
+	const counts = runs.flatMap(({ counts }) => counts);
+	add("Workspace symbols", "symbols in an answer, most", {
+		isBinding,
+		...(counts.length === 0
+			? { isMissing: true }
+			: {
+					value: Math.max(...counts),
+					limit: WORKSPACE_SYMBOL_BUDGETS.limit,
+					isPassing: Math.max(...counts) <= WORKSPACE_SYMBOL_BUDGETS.limit,
+				}),
+	});
+	const growth = runs.map(
+		({ engineBytesBefore, engineBytesAfter }) =>
+			engineBytesAfter - engineBytesBefore,
+	);
+	add(
+		"Engine memory",
+		"memory() after workspace symbol requests, bytes added",
+		{
+			isBinding,
+			...(growth.length === 0
+				? { isMissing: true }
+				: {
+						value: Math.max(...growth),
+						limit: 0,
+						isPassing: Math.max(...growth) <= 0,
+					}),
+		},
+	);
+}
+
 /** What each engine measured, a row per measure. */
 function printTables(report) {
 	for (const [corpus, results] of Object.entries(report.corpora)) {
@@ -1549,6 +1715,16 @@ function printTables(report) {
 				print(title, (label) =>
 					results.sessions[label].flatMap(
 						(run) => run.documentSymbol?.[section] ?? [],
+					),
+				);
+			}
+			for (const [title, section] of [
+				["workspace symbols first asked", "firstAsked"],
+				["workspace symbols warm", "warm"],
+			]) {
+				print(title, (label) =>
+					results.sessions[label].flatMap(
+						(run) => run.workspaceSymbol?.[section] ?? [],
 					),
 				);
 			}
@@ -1614,6 +1790,22 @@ function printAnswers({ sessions }, labels) {
 					(answer, index) => answer !== other?.[index],
 				).length;
 				return `${sum(outline.symbols)}, ${outline.largestSymbols}; ${different} differ`;
+			})
+			.join(" | ")} |`,
+	);
+	const symbolsOf = (label) => sessions[label][0].workspaceSymbol;
+	console.log(
+		`| workspace symbols: listed, most in one; differ | ${labels
+			.map((label) => {
+				const symbols = symbolsOf(label);
+				if (!symbols) {
+					return "—";
+				}
+				const other = labels.map(symbolsOf).find(Boolean)?.digests;
+				const different = symbols.digests.filter(
+					(answer, index) => answer !== other?.[index],
+				).length;
+				return `${sum(symbols.counts)}, ${Math.max(0, ...symbols.counts)}; ${different} differ`;
 			})
 			.join(" | ")} |`,
 	);
