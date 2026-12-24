@@ -25,11 +25,14 @@ import {
 import type { WorkspaceService } from "./workspace";
 import { readSymbolKey } from "./workspace/symbol-keys";
 
-/** Version of the `data` a type hierarchy item carries to the next request. */
-const DATA_VERSION = 1;
+/**
+ * Version of the `data` a type hierarchy or call hierarchy item carries to
+ * the next request.
+ */
+export const DATA_VERSION = 1;
 
 /** Separates the parts of an item's `detail`, as VS Code shows it dimmed. */
-const DETAIL_SEPARATOR = " · ";
+export const DETAIL_SEPARATOR = " · ";
 
 /** The kinds of item a type hierarchy starts at: types, triggers left out. */
 const HIERARCHY_KINDS: ReadonlySet<ApexItem["kind"]> = new Set([
@@ -46,7 +49,7 @@ export type TypeHierarchySource = IndexedTextSource &
 		"apexItemsAt" | "apexSupertypes" | "apexSubtypes" | "apexImplementationsAt"
 	>;
 
-const cancelled = () =>
+export const cancelled = () =>
 	new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
 
 /**
@@ -306,7 +309,7 @@ const toHierarchyItem = (
 	};
 };
 
-const rangeIn = (
+export const rangeIn = (
 	document: TextDocument,
 	start: number,
 	end: number,
@@ -315,7 +318,7 @@ const rangeIn = (
 	end: document.positionAt(end),
 });
 
-const nameRange = (document: TextDocument, item: ApexItem): Range =>
+export const nameRange = (document: TextDocument, item: ApexItem): Range =>
 	rangeIn(document, item.nameOffset, item.nameOffset + item.name.length);
 
 /**

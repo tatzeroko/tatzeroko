@@ -229,7 +229,7 @@ const hierarchyLine = ({
 	detail,
 	uri,
 	selectionRange,
-}: vscode.TypeHierarchyItem) =>
+}: vscode.TypeHierarchyItem | vscode.CallHierarchyItem) =>
 	`${vscode.SymbolKind[kind]} ${name}${detail ? ` (${detail})` : ""} ${path.basename(uri.fsPath)}:${selectionRange.start.line + 1}`;
 
 /**
@@ -313,3 +313,52 @@ export const probeImplementations = async (at: string): Promise<string[]> => {
 
 /** The classes implementing NavigationProbe's `Shape`, as `probeImplementations` gives them. */
 export const SHAPE_IMPLEMENTATIONS = ["NavigationProbe.cls:13"];
+
+/**
+ * The call hierarchy at the first `at` in NavigationProbe, once indexed:
+ * the prepared items, then the first one's outgoing calls with the lines
+ * of the calls, as VS Code's commands give them from the one provider it
+ * asks.
+ */
+export const probeOutgoingCalls = async (at: string) => {
+	const document = await vscode.workspace.openTextDocument(navigationProbe());
+	await vscode.window.showTextDocument(document);
+	const offset = document.getText().indexOf(at);
+	assert.ok(offset >= 0, `${at} is not in ${document.fileName}`);
+	const position = document.positionAt(offset + 1);
+	const prepared = await poll(
+		async () =>
+			(await vscode.commands.executeCommand<vscode.CallHierarchyItem[]>(
+				"vscode.prepareCallHierarchy",
+				document.uri,
+				position,
+			)) ?? [],
+		(items) => items.length > 0,
+		60_000,
+	);
+	const [first] = prepared;
+	const outgoing = first
+		? ((await vscode.commands.executeCommand<
+				vscode.CallHierarchyOutgoingCall[]
+			>("vscode.provideOutgoingCalls", first)) ?? [])
+		: [];
+	return {
+		prepared: prepared.map(hierarchyLine),
+		outgoing: outgoing.map(
+			({ to, fromRanges }) =>
+				`${hierarchyLine(to)} <- ${fromRanges.map(({ start }) => start.line + 1).join(",")}`,
+		),
+	};
+};
+
+/** NavigationProbe's call hierarchy at `measure(`, as `probeOutgoingCalls` gives it. */
+export const MEASURE_CALLS = {
+	prepared: [
+		"Method measure (NavigationProbe · (Shape)) NavigationProbe.cls:21",
+	],
+	outgoing: [
+		"Method helper (NavigationProbe) NavigationProbe.cls:24 <- 22",
+		"Method area (NavigationProbe.Shape) NavigationProbe.cls:6 <- 22",
+		"Method area (possible: via NavigationProbe.Shape.area · NavigationProbe.Square) NavigationProbe.cls:14 <- 22",
+	],
+};

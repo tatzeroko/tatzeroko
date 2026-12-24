@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import {
 	apexSymbolLines,
 	documentSymbols,
+	MEASURE_CALLS,
 	memberLabels,
 	NAVIGATION_OUTLINE,
 	navigationProbe,
@@ -10,6 +11,7 @@ import {
 	openProbe,
 	outlineLines,
 	probeImplementations,
+	probeOutgoingCalls,
 	probeOverloads,
 	probeTypeHierarchy,
 	readyStatus,
@@ -72,5 +74,10 @@ suite("Apex signature help, Salesforce's Apex extension disabled", () => {
 			await probeImplementations("Shape {"),
 			SHAPE_IMPLEMENTATIONS,
 		);
+	});
+
+	test("gives Tatzeroko's outgoing calls", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(await probeOutgoingCalls("measure("), MEASURE_CALLS);
 	});
 });

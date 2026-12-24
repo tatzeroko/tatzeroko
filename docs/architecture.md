@@ -462,6 +462,53 @@ static with an Apex-only selector, `**/*.{cls,trigger}` on `file:`, so
 scripts keep TypeScript's call hierarchy and implementations (the
 `coexistence` suite).
 
+### Apex call hierarchy
+
+`textDocument/prepareCallHierarchy` gives the one declaration with code that
+the name at a place stands for, from the engine's `itemsAt`: a method or
+constructor, at its declaration, at a call, or at `new T(` where one
+constructor is selected, and a trigger's name. An ambiguous or unfinished
+name, a type without a declared constructor, a field, and a declaration the
+asking file may not be shown (`canSeeApexDeclaration`) give none.
+`callHierarchy/outgoingCalls` lists what its code calls, from `callsFrom`,
+by the key the item carries in `data: { v: 1, key }`, checked by
+`readSymbolKey` before the engine sees it; `data` the server did not write
+answers null, and a key that names no declaration any more, or whose file
+changed on disk and is indexed again, answers `ContentModified`. Incoming
+calls are not answered yet, so no `callHierarchy/incomingCalls` handler is
+registered.
+
+The engine answers only from the caller's text it indexed, so the server
+reads the item's own file first and asks with it. Offsets are converted as
+type hierarchy converts them (`askInIndexedTexts`), in the text of each
+file the answer names: the call sites in the caller's file, each callee's
+range in the callee's. A callee in a file the engine does not hold is left
+out. A call's `fromRange` is the identifier written at the site.
+
+Each callee is one row. The call's static target is a plain row, also when
+it is abstract or a method of an interface. The declarations below the
+receiver's type that the call may dispatch to are rows whose `detail` says
+`possible: via Greeter.greet`, then their container. A declaration reached
+both ways is one row with the confirmed calls only and `+1 possible via
+Greeter.greet` after its container, as two rows of one URI and range would
+be one entry in VS Code's tree. Ambiguous calls, calls to one unfinished
+method and unresolved calls are left out: the protocol cannot show their
+certainty, and the prepared item's `detail` counts them,
+`2 unresolved calls not listed`, with `calls may be missing` when the files
+do not decide a dispatch yet, and `parameter list unfinished`. Its detail
+also holds the container and the parameter types as written.
+
+Each callee is judged from the caller's file, as a supertype is: it must be
+one the caller's file may be shown (`canSeeApexDeclaration`). A callee in
+another project follows the same rule as references.
+
+Salesforce's pinned Apex server advertises no call hierarchy and fails the
+request (the `salesforce-coverage` suite), so there is no routing around it
+and no setting. VS Code asks only the first call hierarchy provider of a
+document, so the capability is static with the Apex-only selector,
+`**/*.{cls,trigger}` on `file:`, and TypeScript's call hierarchy stays
+alone in scripts (the `coexistence` suite).
+
 ## TypeScript 7
 
 Experimental. TypeScript 7's native server loads no tsserver plugins, so the

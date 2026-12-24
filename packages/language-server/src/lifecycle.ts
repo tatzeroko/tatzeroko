@@ -214,6 +214,8 @@ const decorateInitialize = ({
 				// document alone, so a wider selector would hide others'.
 				typeHierarchyProvider: { documentSelector: APEX_SELECTOR },
 				implementationProvider: { documentSelector: APEX_SELECTOR },
+				// Apex only, for the same reason as the type hierarchy.
+				callHierarchyProvider: { documentSelector: APEX_SELECTOR },
 				// A static capability takes no selector, so a client that
 				// registers it dynamically gets it for Apex files only, later.
 				...(state.canRegisterDocumentSymbols
