@@ -1,7 +1,8 @@
 //! Every question about a place in arbitrary text, and its outline, has an
 //! answer, never a panic, and an open document answers it as its text does.
 //! The text as a workspace symbol query lists symbols that their keys find,
-//! and every item at the place is found again by its key.
+//! and every item at the place is found again by its key, each of its
+//! subtypes with it among their supertypes.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -24,7 +25,13 @@ fuzz_target!(|input: (&str, u16)| {
     let generation = documents.generation(FILE).expect("open");
 
     let offset = usize::from(at) % (length + 2);
-    let questions = ["namesAt", "completionAt", "signatureHelpAt", "itemsAt"]
+    let questions = [
+        "namesAt",
+        "completionAt",
+        "signatureHelpAt",
+        "itemsAt",
+        "implementationsAt",
+    ]
         .map(|kind| format!(r#"{{"kind":"{kind}","file":"{FILE}","offset":{offset}}}"#));
     let outline = format!(r#"{{"kind":"documentSymbols","file":"{FILE}"}}"#);
     for question in questions.iter().chain([&outline]) {
@@ -46,5 +53,10 @@ fuzz_target!(|input: (&str, u16)| {
         assert!(found.item.start <= found.item.name_offset);
         assert!(found.item.name_offset < found.item.end);
         assert_eq!(index.item_of(&found.item.key).as_ref(), Some(&found.item));
+        // Each subtype has the type among its supertypes.
+        for child in index.subtypes(&found.item.key).map_or_default(|below| below.items) {
+            let above = index.supertypes(&child.item.key).expect("a listed type");
+            assert!(above.items.iter().any(|parent| parent.item.key == found.item.key));
+        }
     }
 });

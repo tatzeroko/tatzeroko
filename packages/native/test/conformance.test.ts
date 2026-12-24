@@ -316,6 +316,73 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("answers type hierarchies and implementations as the other build does", () => {
+		const noObjects = {
+			object: () => undefined,
+			childRelationship: () => undefined,
+			objectNames: () => [],
+			childRelationshipNames: () => [],
+		};
+		const runtime = backend.createRuntime(1);
+		const otherRuntime = other.createRuntime(1);
+		const workspace = runtime.createSemanticWorkspace(noObjects);
+		const otherWorkspace = otherRuntime.createSemanticWorkspace(noObjects);
+		try {
+			const files = new Map<string, string>();
+			for (const name of inputs()) {
+				const text = readFileSync(join(CONFORMANCE, name), "utf8");
+				files.set(`/w/${name}`, text);
+				for (const [index, copy] of [...damaged(text)].entries()) {
+					files.set(`/w/damaged/${index}/${name}`, copy);
+				}
+			}
+			for (const each of [workspace, otherWorkspace]) {
+				each.indexFiles([...files]);
+			}
+			const typeKinds = new Set(["class", "interface", "enum", "trigger"]);
+			const types = workspace
+				.workspaceSymbols("", 100_000)
+				.items.filter((symbol) => typeKinds.has(symbol.kind));
+			expect(types.length).toBeGreaterThan(1000);
+			let answered = 0;
+			for (const symbol of types) {
+				const label = JSON.stringify(symbol.key);
+				const above = workspace.supertypes(symbol.key);
+				expect(above, label).toEqual(otherWorkspace.supertypes(symbol.key));
+				answered += above ? 1 : 0;
+				const below = workspace.subtypes(symbol.key);
+				expect(below, label).toEqual(otherWorkspace.subtypes(symbol.key));
+				for (const { item } of below?.items ?? []) {
+					const parents = workspace.supertypes(item.key)?.items ?? [];
+					expect(
+						parents.some(
+							(parent) =>
+								JSON.stringify(parent.item.key) === JSON.stringify(symbol.key),
+						),
+						label,
+					).toBe(true);
+				}
+				const text = files.get(symbol.file) ?? "";
+				expect(
+					workspace.implementationsAt(symbol.file, text, symbol.nameOffset),
+					label,
+				).toEqual(
+					otherWorkspace.implementationsAt(
+						symbol.file,
+						text,
+						symbol.nameOffset,
+					),
+				);
+			}
+			// Every type answers; the inputs declare few types below others,
+			// and test:corpora checks edges on whole projects.
+			expect(answered).toBe(types.length);
+		} finally {
+			runtime.dispose();
+			otherRuntime.dispose();
+		}
+	});
+
 	it("gives the same facts on every call", () => {
 		const text = readFileSync(join(CONFORMANCE, "declarations.cls"), "utf8");
 		const first = backend.extractFacts(text);

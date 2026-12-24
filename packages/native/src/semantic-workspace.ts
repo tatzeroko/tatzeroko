@@ -128,6 +128,9 @@ type Question =
 	| { kind: "holdsText"; file: string }
 	| { kind: "itemsAt"; file: string; offset: number }
 	| { kind: "itemOf"; key: object }
+	| { kind: "supertypes"; key: object }
+	| { kind: "subtypes"; key: object }
+	| { kind: "implementationsAt"; file: string; offset: number }
 	| { kind: "memory" };
 
 /** Either build's `describeObjects` answer, with `null` read as undefined. */
@@ -289,6 +292,22 @@ export const wrapSemanticWorkspace = (
 				kind: "itemOf",
 				key,
 			}) ?? undefined,
+		// `null` where the key names no type, or the name no single type.
+		supertypes: (key) =>
+			ask<ReturnType<ApexEngine["supertypes"]> | null>({
+				kind: "supertypes",
+				key,
+			}) ?? undefined,
+		subtypes: (key) =>
+			ask<ReturnType<ApexEngine["subtypes"]> | null>({
+				kind: "subtypes",
+				key,
+			}) ?? undefined,
+		implementationsAt: (file, text, offset) =>
+			ask<ReturnType<ApexEngine["implementationsAt"]> | null>(
+				{ kind: "implementationsAt", file, offset },
+				text,
+			) ?? undefined,
 
 		memory: () => ask({ kind: "memory" }),
 		dispose() {

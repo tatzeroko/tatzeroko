@@ -255,9 +255,23 @@ pub(super) fn reaching_units(layout: &WorkspaceLayout) -> HashSet<(UnitId, UnitI
 pub(super) struct Declarations<'a> {
     pub index: &'a WorkspaceIndex,
     ancestors: RefCell<HashMap<TypeId, Rc<Ancestors>>>,
+    /// Who extends or implements whom, built once per request.
+    below: OnceCell<Below>,
+}
+
+/// Every type's place below others, as the supertypes the files write
+/// resolve: what a downward question reads.
+#[derive(Debug, Default)]
+struct Below {
     /// Types each supertype is directly extended or implemented by, in key
-    /// order.
-    children: OnceCell<HashMap<TypeId, Vec<TypeId>>>,
+    /// order, each once.
+    children: HashMap<TypeId, Vec<TypeId>>,
+    /// Types that write a supertype which may mean each of several types,
+    /// by each of those types, in key order: they may be its children, and
+    /// the files do not say.
+    maybe_children: HashMap<TypeId, Vec<TypeId>>,
+    /// Types with a list of supertypes cut off, in key order.
+    cut: Vec<TypeId>,
 }
 
 impl<'a> Declarations<'a> {
@@ -265,7 +279,7 @@ impl<'a> Declarations<'a> {
         Self {
             index,
             ancestors: RefCell::default(),
-            children: OnceCell::new(),
+            below: OnceCell::new(),
         }
     }
 
@@ -553,9 +567,9 @@ impl<'a> Declarations<'a> {
         types
     }
 
-    fn children(&self) -> &HashMap<TypeId, Vec<TypeId>> {
-        self.children.get_or_init(|| {
-            let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
+    fn below(&self) -> &Below {
+        self.below.get_or_init(|| {
+            let mut below = Below::default();
             for &id in self.index.type_ids.values() {
                 let record = self.record(id);
                 // A trigger's supertype is its object, which it does not
@@ -563,14 +577,93 @@ impl<'a> Declarations<'a> {
                 if record.item.kind == TypeKind::Trigger {
                     continue;
                 }
+                if record.item.incomplete_superclass || record.item.incomplete_interfaces {
+                    below.cut.push(id);
+                }
                 for super_type in &record.item.super_types {
-                    if let Some(parent) = self.resolve_one(&super_type.written, &record.file) {
-                        children.entry(parent).or_default().push(id);
+                    let (edges, parents) =
+                        match self.resolve(&super_type.written, &record.file).as_slice() {
+                            &[(parent, _)] => (&mut below.children, vec![parent]),
+                            [] => continue,
+                            candidates => (
+                                &mut below.maybe_children,
+                                candidates.iter().map(|&(parent, _)| parent).collect(),
+                            ),
+                        };
+                    for parent in parents {
+                        let listed = edges.entry(parent).or_default();
+                        // One type writes the same supertype twice at most
+                        // in a row: its supertypes are read together.
+                        if listed.last() != Some(&id) {
+                            listed.push(id);
+                        }
                     }
                 }
             }
-            children
+            below
         })
+    }
+
+    /// The types that directly extend or implement a type, in key order.
+    pub fn subtypes(&self, owner: TypeId) -> &[TypeId] {
+        self.below().children.get(&owner).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the files say every type below some `targets` is among
+    /// `known`: no other type may still name one of them as its supertype.
+    ///
+    /// One may when a supertype it writes may mean several types, a target
+    /// among them; or when it has a list of supertypes cut off and can see a
+    /// target that the cut list could name: a class for a cut `extends`
+    /// clause, an interface for a cut list of interfaces. A supertype
+    /// outside the workspace cannot lead to a workspace type, and a target
+    /// itself is never below the others. `targets` are a type, for its
+    /// direct subtypes, or a type and its descendants, for every type below
+    /// it.
+    pub fn is_below_complete(&self, targets: &[TypeId], known: &HashSet<TypeId>) -> bool {
+        let below = self.below();
+        let is_open = |id: &TypeId| !known.contains(id) && !targets.contains(id);
+        let maybe_named = targets
+            .iter()
+            .flat_map(|target| below.maybe_children.get(target).into_iter().flatten())
+            .any(is_open);
+        if maybe_named {
+            return false;
+        }
+        !below.cut.iter().filter(|id| is_open(id)).any(|&cut| {
+            let item = self.item(cut);
+            targets.iter().any(|&target| {
+                let may_name = match self.item(target).kind {
+                    TypeKind::Class => item.incomplete_superclass,
+                    TypeKind::Interface => item.incomplete_interfaces,
+                    TypeKind::Enum | TypeKind::Trigger => false,
+                };
+                may_name && self.can_resolve_to(self.file(cut), target)
+            })
+        })
+    }
+
+    /// Whether a name written in a file may resolve to a type: the file sees
+    /// it, within the project boundary. A better candidate of the same name
+    /// may still win.
+    fn can_resolve_to(&self, from_file: &str, id: TypeId) -> bool {
+        let from = self.index.owner_of(from_file);
+        self.visibility(from, id)
+            .is_some_and(|visibility| !self.is_beyond_boundary(from_file, from, id, visibility))
+    }
+
+    /// Whether code in an Apex file is shown a declaration across projects,
+    /// as the host's `canSeeApexDeclaration` judges it: one of its own
+    /// project, one it reaches as its own or along a declared dependency, or
+    /// any where the layout allows `cross_project_apex`.
+    pub fn sees_across_projects(&self, from_file: &str, id: TypeId) -> bool {
+        let from = self.index.owner_of(from_file);
+        from.project == self.record(id).owner.project
+            || self.index.layout.cross_project_apex
+            || matches!(
+                self.visibility(from, id),
+                Some(Visibility::Own | Visibility::Declared)
+            )
     }
 
     /// Every workspace type that extends or implements a type, at any depth.
@@ -579,7 +672,7 @@ impl<'a> Declarations<'a> {
         let mut found = Vec::new();
         let mut pending = vec![owner];
         while let Some(current) = pending.pop() {
-            for &child in self.children().get(&current).into_iter().flatten() {
+            for &child in self.subtypes(current) {
                 if seen.insert(child) {
                     found.push(child);
                     pending.push(child);

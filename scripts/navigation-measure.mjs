@@ -53,7 +53,8 @@
 //     memory, and the server's routing and conversion to locations are not
 //     included: the times are a lower bound of a request;
 //   - type hierarchy questions, where the engine has them: prepare
-//     (`itemsAt` at a type's name) and `itemOf`, each asked 1,000 times over
+//     (`itemsAt` at a type's name), `itemOf`, `supertypes`, `subtypes` and
+//     `implementationsAt` a type's name, each asked 1,000 times over
 //     types spread over the corpus, with exact `memory()` before and after;
 //   - outgoing calls: no capability today.
 // Times are milliseconds through the host (binding and decoding included),
@@ -961,8 +962,8 @@ async function measureWorkspaceSymbols(apex, { types, members }, memoryBefore) {
 
 /**
  * The engine's type hierarchy questions through the binding, where the
- * checkout has them: prepare (`itemsAt` at a type's name) and `itemOf` its
- * key. Each kind is asked `HIERARCHY_QUESTIONS` times over types spread over
+ * checkout has them: prepare (`itemsAt` at a type's name), `itemOf`,
+ * `supertypes` and `subtypes` of its key, and `implementationsAt` its name. Each kind is asked `HIERARCHY_QUESTIONS` times over types spread over
  * the corpus, after one warm-up ask of each, with `memory()` before and
  * after. Triggers are left out, as a hierarchy is never prepared on one.
  */
@@ -989,6 +990,17 @@ async function measureHierarchyQuestions(apex, { types }, texts) {
 	const kinds = {
 		prepare: { questions: sample, ask: prepare },
 		itemOf: { questions: keys, ask: (key) => apex.itemOf(key) },
+		...(apex.supertypes
+			? {
+					supertypes: { questions: keys, ask: (key) => apex.supertypes(key) },
+					subtypes: { questions: keys, ask: (key) => apex.subtypes(key) },
+					implementation: {
+						questions: sample,
+						ask: ({ file, type }) =>
+							apex.implementationsAt(file, texts.get(file), type.offset),
+					},
+				}
+			: {}),
 	};
 	for (const { questions, ask } of Object.values(kinds)) {
 		for (const question of questions) {
@@ -1522,6 +1534,15 @@ function summarize(outputs) {
 				"itemOf p50 ms",
 				"p95",
 				"max",
+				"supertypes p50 ms",
+				"p95",
+				"max",
+				"subtypes p50 ms",
+				"p95",
+				"max",
+				"implementation p50 ms",
+				"p95",
+				"max",
 				"engine bytes unchanged",
 			],
 			(row) => {
@@ -1539,6 +1560,15 @@ function summarize(outputs) {
 					ms("itemOf").p50,
 					ms("itemOf").p95,
 					ms("itemOf").max,
+					ms("supertypes").p50,
+					ms("supertypes").p95,
+					ms("supertypes").max,
+					ms("subtypes").p50,
+					ms("subtypes").p95,
+					ms("subtypes").max,
+					ms("implementation").p50,
+					ms("implementation").p95,
+					ms("implementation").max,
 					questions.memory.engineBytesUnchanged,
 				];
 			},
@@ -1626,8 +1656,8 @@ function summarize(outputs) {
 			[
 				"### Synthetic scaling",
 				"",
-				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
-				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | supertypes p95 ms | subtypes p95 ms | implementation p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
+				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 				...synthetic
 					.map((row) =>
 						[
@@ -1641,6 +1671,9 @@ function summarize(outputs) {
 							row.documentSymbols.extractMs.p95,
 							row.workspaceSymbols.queries?.ms.p95 ?? "",
 							row.typeHierarchyQuestions?.byKind?.prepare?.ms.p95 ?? "",
+							row.typeHierarchyQuestions?.byKind?.supertypes?.ms.p95 ?? "",
+							row.typeHierarchyQuestions?.byKind?.subtypes?.ms.p95 ?? "",
+							row.typeHierarchyQuestions?.byKind?.implementation?.ms.p95 ?? "",
 							row.typeHierarchy.typesNamedWarmMs.p95,
 							row.implementations.warmMs.p95,
 							row.incomingCalls.firstMs.p95,

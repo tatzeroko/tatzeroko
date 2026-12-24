@@ -3,11 +3,12 @@
 Small Apex workspaces whose expected navigation answers are written down,
 with how far the files decide each one. `test/semantic/navigation.test.ts`
 checks them against today's engine where a capability exists: definitions,
-references, method implementations through an approximation, document
+references, type hierarchy, implementations of types, method
+implementations through an approximation, document
 symbols as the language server maps them to LSP (its `document-symbols.ts`:
 kinds, names, details and the marker at each name), and workspace symbols as
 the engine answers them. The others stay pending as specification for Batch
-005: type implementations, type hierarchy and call hierarchy.
+005: method implementations beyond the approximation, and call hierarchy.
 `format.ts` reads the format and knows nothing about the engine, so other
 tools can reuse it. `test/navigation-format.test.ts` tests the format once;
 the runner runs on each build.
@@ -128,12 +129,17 @@ The runner's `CHECKERS` map turns a feature's answer into items:
   use the report marks `incomplete` is `incomplete`; any other use that is
   not certain is `ambiguous`, and an undecided one is `unresolved`.
   `complete` is the report's.
-- `implementations`, approximated by the engine's `relations`, and labelled
-  so in the test name. It checks only queries at a method whose expected
-  items are all `confirmed`, without the method itself and without
-  `outside`. `relations` has no certainty classes, never lists the asked
-  method and answers nothing for types. Other `implementations` queries
-  carry `unchecked` with the reason, and stay specification.
+- `implementations`: at a type, the engine's `implementationsAt`, whose
+  items are `confirmed`. At a method, approximated by the engine's
+  `relations`, and labelled so in the test name. It checks only queries at
+  a method whose expected items are all `confirmed`, without the method
+  itself and without `outside`. `relations` has no certainty classes and
+  never lists the asked method. Other method queries carry `unchecked`
+  with the reason, and stay specification.
+- `typeHierarchy`: prepared with `itemsAt` at the marker, then `supertypes`
+  or `subtypes` of the prepared key. Items are `confirmed`; each candidate
+  of a supertype that may mean several types is `ambiguous`; `outside` and
+  `complete` are the answer's.
 
 Workspace symbols are checked apart from that map, as their queries name
 no marker: the engine's `workspaceSymbols` at the server's limit of 256,

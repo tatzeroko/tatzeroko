@@ -26,6 +26,7 @@ use crate::semantic::{
 
 mod assist;
 mod declarations;
+mod hierarchy;
 mod items;
 mod labels;
 mod outline;
@@ -44,6 +45,7 @@ pub use assist::{
     Completion, CompletionContext, CompletionItem, CompletionKind, Signature, SignatureHelp,
 };
 use declarations::{Declarations, MemberRef, Owner, UnitId, has, has_annotation, reaching_units};
+pub use hierarchy::{Ambiguous, Implementations, Subtypes, Supertypes};
 pub use items::{Certainty, ClassifiedItem, Item, ItemsAt};
 pub use labels::{LabelUse, LabelUses, label_uses};
 pub use outline::{DocumentSymbol, DocumentSymbols, SymbolKind, document_symbols};
