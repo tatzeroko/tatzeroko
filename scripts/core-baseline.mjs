@@ -13,7 +13,8 @@
 // rust-dual-engine-c15a5e9` compares with it.
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts,
-// each Apex file's outline (document symbols), definitions, hovers,
+// each Apex file's outline (document symbols), workspace symbols for a
+// fixed list of queries per corpus, definitions, hovers,
 // completion and signature help at sampled positions,
 // references from a sample of names, LWC, link and named indexes, template
 // answers, generated typings and their source maps, the answers on truncated
@@ -160,6 +161,10 @@ const SOURCE_MAP_POSITIONS_PER_FILE = 200;
 
 const COMPLETIONS_PER_APEX_FILE = 10;
 const SIGNATURES_PER_APEX_FILE = 10;
+/** Names whose prefixes and word starts are asked as workspace symbol queries. */
+const WORKSPACE_SYMBOL_NAMES = 20;
+/** As many workspace symbols as the server asks for. */
+const WORKSPACE_SYMBOL_LIMIT = 256;
 
 const isFull = process.env.TZ_BASELINE_FULL === "1";
 
@@ -329,6 +334,9 @@ async function recordCorpus(opened, root) {
 	write("load", "paths", sorted(workspace.paths()));
 
 	recordApex(opened, workspace, scan, texts, write);
+	recordWorkspaceSymbols(workspace, (key, value) =>
+		write("workspace symbols", key, value),
+	);
 	await recordReferences(opened, workspace, scan, texts, write);
 	await recordOtherFiles(core, workspace, scan, texts, write);
 	recordTruncated(opened, workspace, scan, texts, write);
@@ -364,6 +372,32 @@ function recordApex({ apexFacts }, workspace, scan, texts, write) {
 		recordApexAnswers(workspace, file, text, (section, value) =>
 			write(section, file, value),
 		);
+	}
+}
+
+/**
+ * Workspace symbols for queries drawn from the corpus's own declarations:
+ * the empty query, one letter, a prefix and the word starts of names spread
+ * over every symbol, and a query nothing matches.
+ */
+function recordWorkspaceSymbols(workspace, write) {
+	// An engine from before the question has no symbols to record.
+	const apex = workspace.apex;
+	if (!apex?.workspaceSymbols) {
+		return;
+	}
+	const ask = (query) =>
+		write(`"${query}"`, apex.workspaceSymbols(query, WORKSPACE_SYMBOL_LIMIT));
+	// The largest limit both builds take.
+	const everySymbol = apex.workspaceSymbols("", 2 ** 32 - 1);
+	write("count", everySymbol.items.length);
+	const queries = new Set(["", "a", "zzqx"]);
+	for (const { name } of spread(everySymbol.items, WORKSPACE_SYMBOL_NAMES)) {
+		queries.add(name.slice(0, 3));
+		queries.add(name.replace(/[^A-Z]/g, "") || name.slice(0, 1));
+	}
+	for (const query of [...queries].sort()) {
+		ask(query);
 	}
 }
 
@@ -758,6 +792,11 @@ function recordIncremental(workspace, scan, texts, write) {
 			recordApexAnswers(workspace, file, edited, (section, value) =>
 				write(`incremental ${section}`, `${file} ${step}`, value),
 			);
+			if (step !== "body") {
+				recordAddedSymbols(workspace, (value) =>
+					write("incremental workspace symbols", `${file} ${step}`, value),
+				);
+			}
 		}
 	}
 
@@ -772,6 +811,21 @@ function recordIncremental(workspace, scan, texts, write) {
 		workspace.update(file, text);
 		recordApexAnswers(workspace, file, text, (section, value) =>
 			write(`incremental ${section}`, `${file} re-add`, value),
+		);
+		recordWorkspaceSymbols(workspace, (key, value) =>
+			write("incremental workspace symbols", `re-add ${key}`, value),
+		);
+	}
+}
+
+/** The symbols the incremental declaration edit adds, listed or not. */
+function recordAddedSymbols(workspace, write) {
+	const apex = workspace.apex;
+	if (apex?.workspaceSymbols) {
+		write(
+			["BaselineAdded", "baselineMethod"].map((query) =>
+				apex.workspaceSymbols(query, WORKSPACE_SYMBOL_LIMIT),
+			),
 		);
 	}
 }
