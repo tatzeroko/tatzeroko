@@ -141,13 +141,14 @@ function serve(checkout, sample) {
 				connection.onReferences = probe(
 					connection.onReferences.bind(connection),
 				);
-				const languages = connection.languages;
-				const hierarchy = languages?.callHierarchy;
-				if (hierarchy?.onIncomingCalls) {
-					hierarchy.onIncomingCalls = probe(
-						hierarchy.onIncomingCalls.bind(hierarchy),
-					);
-				}
+				// `languages.callHierarchy` is a new object at each reading, so
+				// its methods cannot be replaced; it registers through onRequest.
+				const onRequest = connection.onRequest.bind(connection);
+				connection.onRequest = (type, handler, ...more) =>
+					(typeof type === "string" ? type : type?.method) ===
+						"callHierarchy/incomingCalls" && typeof handler === "function"
+						? probe((wrapped) => onRequest(type, wrapped, ...more))(handler)
+						: onRequest(type, handler, ...more);
 				return connection;
 			},
 		};
