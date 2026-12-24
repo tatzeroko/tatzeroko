@@ -4,21 +4,8 @@ import type {
 	ApexItem,
 	ApexSymbolKey,
 } from "../apex/engine";
-import { textsInOrder } from "./references";
+import { textsInOrder, YIELD_AFTER_MS } from "./references";
 import type { ReadText, Span } from "./types";
-
-/**
- * How long a search runs between turns of the event loop, in milliseconds.
- * With texts in memory every read settles without one, so without these
- * turns a cancellation, or any other request, waits for the whole search.
- * Every engine question it asks is bounded ({@link FILES_PER_PAGE},
- * {@link SITES_PER_QUESTION}), so a cancellation waits at most this long
- * plus one question. A read from disk does not hold a cancellation up: the
- * search stops without waiting for it. The search also turns once after
- * its start, before the first question that grows with the workspace, so
- * that a cancellation read during the start stops it there.
- */
-const YIELD_AFTER_MS = 4;
 
 /**
  * Files asked per `filesMentioningPage`. The engine's work for a page grows

@@ -45,6 +45,42 @@ type Settled =
 const ABORTED = Symbol("aborted");
 
 /**
+ * How long a search runs between turns of the event loop, in milliseconds.
+ * With texts in memory every read settles without one, so without these
+ * turns a cancellation, or any other request, waits for the whole search.
+ * The longest engine question measured between two checks takes 2.1 ms
+ * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
+ * about 10 ms. A read from disk does not hold a cancellation up: the search
+ * stops without waiting for it.
+ */
+export const YIELD_AFTER_MS = 4;
+
+/**
+ * Paces a search over files: the first `pace` takes a turn of the event
+ * loop, so that a cancellation read with the request is seen before any
+ * file is asked, and later ones take one once `YIELD_AFTER_MS` have passed
+ * since the last. Each answers whether `signal` is aborted.
+ */
+export const createPacer = (signal: AbortSignal | undefined) => {
+	let lastTurn = Number.NEGATIVE_INFINITY;
+	return async (): Promise<boolean> => {
+		if (performance.now() - lastTurn > YIELD_AFTER_MS) {
+			await new Promise((resolve) => setImmediate(resolve));
+			lastTurn = performance.now();
+		}
+		return signal?.aborted === true;
+	};
+};
+
+/** A search's answer once its signal is aborted. */
+const CANCELLED_REFERENCES: ReferenceReport = {
+	references: [],
+	undecided: [],
+	complete: false,
+	cancelled: true,
+};
+
+/**
  * Each candidate with its text, in candidate order. Up to
  * {@link READ_AHEAD} later candidates are read while one is searched, so
  * the reads wait on the disk together rather than one after another: with
@@ -132,7 +168,11 @@ export async function referencesAt(
 	text: string,
 	offset: number,
 	readText: ReadText,
+	signal?: AbortSignal,
 ): Promise<ReferenceReport> {
+	if (signal?.aborted) {
+		return CANCELLED_REFERENCES;
+	}
 	const { apex, sobjects } = indexes;
 	const symbols = symbolsAt(indexes, file, text, offset);
 	const names = new Set(symbols.map(nameOf));
@@ -143,7 +183,7 @@ export async function referencesAt(
 	// One kind for all of them: symbolsAt never mixes kinds.
 	const [symbol] = symbols;
 	if (symbol.kind === "named") {
-		return namedReferences(indexes, symbols, file, text, readText);
+		return namedReferences(indexes, symbols, file, text, readText, signal);
 	}
 
 	if (symbol.kind === "api") {
@@ -182,12 +222,19 @@ export async function referencesAt(
 	const stale: string[] = [];
 	const name = nameOf(symbol);
 	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
+	const pace = createPacer(signal);
 	for await (const [candidate, source] of textsInOrder(
 		apex.filesMentioning(name),
 		file,
 		text,
 		readText,
+		signal,
 	)) {
+		// After the previous file's question, so that a cancellation read in
+		// the turn it took stops the search before another file is asked.
+		if (await pace()) {
+			return CANCELLED_REFERENCES;
+		}
 		if (source === undefined) {
 			complete = false;
 			continue;
@@ -249,6 +296,9 @@ export async function referencesAt(
 		}
 	}
 
+	if (signal?.aborted) {
+		return CANCELLED_REFERENCES;
+	}
 	return {
 		references,
 		undecided,
@@ -508,6 +558,7 @@ async function namedReferences(
 	file: string,
 	text: string,
 	readText: ReadText,
+	signal: AbortSignal | undefined,
 ): Promise<ReferenceReport> {
 	const targets = new Set(symbols.map(keyOf));
 	const definitions = symbols.flatMap((symbol) =>
@@ -597,12 +648,17 @@ async function namedReferences(
 			...apex.filesMentioning(name),
 			...apex.filesMentioning("Label"),
 		]);
+		const pace = createPacer(signal);
 		for await (const [candidate, source] of textsInOrder(
 			candidates,
 			file,
 			text,
 			readText,
+			signal,
 		)) {
+			if (await pace()) {
+				return CANCELLED_REFERENCES;
+			}
 			if (source === undefined) {
 				complete = false;
 				continue;
@@ -640,6 +696,9 @@ async function namedReferences(
 		}
 	}
 
+	if (signal?.aborted) {
+		return CANCELLED_REFERENCES;
+	}
 	return {
 		references: [...referencesByPosition.values()],
 		undecided,

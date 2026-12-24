@@ -37,12 +37,13 @@ export const references = async (
 	offset: number,
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
+	signal?: AbortSignal,
 ): Promise<ReadonlyArray<Span>> =>
 	(
 		await search(
 			context,
 			"reference",
-			(workspace) => workspace.references(file, text, offset, read),
+			(workspace) => workspace.references(file, text, offset, read, signal),
 			(found) => found.stale,
 		)
 	)?.references ?? [];

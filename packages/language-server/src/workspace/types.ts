@@ -162,12 +162,15 @@ export type WorkspaceService = {
 	/**
 	 * Uses of the symbol at an offset. `readText`, when given, reads every
 	 * other file the search needs, so that a caller can keep the texts read.
+	 * Once `signal` is aborted the search asks no other file and answers
+	 * none, without waiting for reads in flight.
 	 */
 	readonly references: (
 		file: string,
 		text: string,
 		offset: number,
 		readText?: (file: string) => Promise<string | undefined>,
+		signal?: AbortSignal,
 	) => Promise<ReadonlyArray<Span>>;
 	readonly templateCompletion: (
 		file: string,
