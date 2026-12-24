@@ -99,6 +99,12 @@ export type NativeType = {
 export type NativeFacts = {
 	readonly types: ReadonlyArray<NativeType>;
 	readonly identifiers: ReadonlyArray<string>;
+	/**
+	 * The parser reported a syntax error outside every type, so code there,
+	 * such as a member after a stray closing brace, belongs to no
+	 * declaration.
+	 */
+	readonly hasSyntaxErrorsOutsideTypes?: true;
 };
 
 /**

@@ -300,15 +300,16 @@ export class HostWorkspace implements WorkspaceIndexes {
 	 * caller, in every file that mentions its name, read with `readText`.
 	 * Undefined without an Apex engine or when no declaration has the key.
 	 * The search lets the event loop turn between files and stops, answering
-	 * `cancelled`, once `isCancelled` says so.
+	 * `cancelled`, once `signal` is aborted, without waiting for reads in
+	 * flight.
 	 */
 	incomingCalls(
 		key: ApexSymbolKey,
 		readText: ReadText,
-		isCancelled?: () => boolean,
+		signal?: AbortSignal,
 	): Promise<IncomingCallsReport | undefined> {
 		return this.apex
-			? incomingCallsOf(this.apex, key, readText, isCancelled)
+			? incomingCallsOf(this.apex, key, readText, signal)
 			: Promise.resolve(undefined);
 	}
 

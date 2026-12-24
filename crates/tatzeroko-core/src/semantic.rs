@@ -160,6 +160,10 @@ pub struct DeclarationPositions {
     /// it is almost always empty, and an empty one takes the least room in
     /// every file's positions.
     pub unreadable: Vec<TypeKey>,
+    /// Whether the parser reported a syntax error outside every type, as
+    /// [`crate::facts::Facts::has_syntax_errors_outside_types`] says: code
+    /// there belongs to no declaration.
+    pub has_errors_outside_types: bool,
 }
 
 impl DeclarationPositions {
@@ -290,6 +294,7 @@ pub fn lower_declarations_with_text(
     source: &Facts,
 ) -> LoweredDeclarations {
     let mut lowered = LoweredDeclarations::default();
+    lowered.positions.has_errors_outside_types = source.has_syntax_errors_outside_types;
     let mut paths_by_name: HashMap<String, Vec<String>> = HashMap::new();
 
     for fact_type in &source.types {

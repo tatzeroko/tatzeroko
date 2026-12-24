@@ -166,15 +166,24 @@ How they work together:
   `relations` once for the callee, then `incomingCallsIn` for each file
   that mentions its name, with that file's text. A call that resolves to
   the callee alone is `confirmed`; one that resolves to a declaration the
-  callee overrides, on a receiver whose type may hold the callee's class
-  and not `super`, is `possible`, `via` that declaration, or a platform
-  member as written; one that may mean the callee or another is
-  `ambiguous`. A call of an override of the callee is not its call. Each
-  call is attributed to the innermost member whose indexed range holds it,
-  or else the innermost type, so the text must be the indexed one. A call
-  inside a type the parser reported an error in is `incomplete`, as
-  recovery may have attributed it wrongly. Between files the host lets the
-  event loop turn at least every 4 ms and stops once cancelled
+  callee overrides or implements, on a receiver that is neither `super`
+  nor a type's name and whose type may hold a class that runs the callee,
+  is `possible`, `via` that declaration, or a platform member as written;
+  one that may mean the callee or another, overloads that may dispatch to
+  it among them, is `ambiguous`. An interface's method dispatches to a
+  method a class below the callee's type inherits for it, as `relations`
+  says. A call of an override of the callee is not its call. Each call is
+  attributed to the innermost member whose indexed range holds it, or else
+  the innermost type, so the text must be the indexed one. Every call of
+  the name inside a type the parser reported an error in is `incomplete`,
+  whatever it resolves to, as recovery may have read it or attributed it
+  wrongly; a file with a syntax error or a call of the name outside every
+  type makes the answer incomplete. A call on a receiver whose type the
+  files do not decide (`unknownThing.log()`, `make().log()`) is left out
+  and leaves the answer complete, as outgoing calls leave it out: listing
+  every method of the name would be guessing. Between files the host lets
+  the event loop turn at least every 4 ms; once its signal is aborted it
+  asks no other file and stops without waiting for reads in flight
   (`semantic_db/callers.rs`, `core/src/semantic/calls.ts`).
 - **Type hierarchy reads one level per request.** `supertypes` resolves
   each supertype a type writes from its own file: one candidate is an item,
@@ -187,7 +196,18 @@ How they work together:
   that writes it, as references judge a use by its own project. Downward answers are complete unless a
   type not listed may still name the type: a supertype it writes is
   ambiguous among candidates that include it, or its list of supertypes was
-  cut off where the type could follow (`semantic_db/hierarchy.rs`).
+  cut off where the type could follow (`semantic_db/hierarchy.rs`). At a
+  method or property, `implementationsAt` lists the declarations with a
+  body that a call runs on the type or one below it: the member itself
+  when it has one, and what each class below runs for it (the nearest
+  member of its signature with a body in the class or its superclasses,
+  interfaces passed over), all `confirmed`; a member below whose
+  unfinished parameter list begins as the member's is `possible`, and
+  leaves the answer incomplete. So does a class below, not abstract, that
+  finds no body among the superclasses the files decide; its supertypes
+  outside the workspace are `outside`. A static or private member, a constructor,
+  a field or an enum value has none. Completeness reads downwards only:
+  what lies above the type holds no implementation of it.
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`). The engine's questions about objects to the
   host's callback, and the JSON it answers with, are also handled there

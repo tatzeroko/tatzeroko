@@ -55,7 +55,10 @@
 //   - type hierarchy questions, where the engine has them: prepare
 //     (`itemsAt` at a type's name), `itemOf`, `supertypes`, `subtypes` and
 //     `implementationsAt` a type's name, each asked 1,000 times over
-//     types spread over the corpus, with exact `memory()` before and after;
+//     types spread over the corpus, and `implementationsAt` the name of a
+//     method or property not written static or private, asked 1,000
+//     times over such members spread over the corpus, with exact
+//     `memory()` before and after;
 //   - outgoing calls, where the engine has them: `callsFrom` on methods and
 //     constructors spread over the corpus, asked 1,000 times in turn, and
 //     once on each method and constructor of the largest Apex file, with
@@ -972,8 +975,11 @@ async function measureWorkspaceSymbols(apex, { types, members }, memoryBefore) {
  * `supertypes` and `subtypes` of its key, and `implementationsAt` its name. Each kind is asked `HIERARCHY_QUESTIONS` times over types spread over
  * the corpus, after one warm-up ask of each, with `memory()` before and
  * after. Triggers are left out, as a hierarchy is never prepared on one.
+ * `memberImplementation` is `implementationsAt` a method's or property's
+ * name, over members not written static or private (the others answer
+ * empty at once), spread over the corpus.
  */
-async function measureHierarchyQuestions(apex, { types }, texts) {
+async function measureHierarchyQuestions(apex, { types, members }, texts) {
 	if (!apex.itemsAt) {
 		return {
 			capability:
@@ -993,6 +999,19 @@ async function measureHierarchyQuestions(apex, { types }, texts) {
 	const keys = prepared.flatMap(({ items }) =>
 		items.length === 1 ? [items[0].item.key] : [],
 	);
+	const memberSample = spread(
+		members.filter(
+			({ member }) =>
+				(member.kind === "method" || member.kind === "property") &&
+				!member.modifiers.some((modifier) =>
+					["static", "private"].includes(modifier),
+				),
+		),
+		HIERARCHY_QUESTIONS,
+	);
+	const memberImplementations = memberSample.map(({ file, member }) =>
+		apex.implementationsAt(file, texts.get(file), member.offset),
+	);
 	const kinds = {
 		prepare: { questions: sample, ask: prepare },
 		itemOf: { questions: keys, ask: (key) => apex.itemOf(key) },
@@ -1004,6 +1023,16 @@ async function measureHierarchyQuestions(apex, { types }, texts) {
 						questions: sample,
 						ask: ({ file, type }) =>
 							apex.implementationsAt(file, texts.get(file), type.offset),
+					},
+				}
+			: {}),
+		// A checkout from before member implementations answers none.
+		...(memberImplementations.some(Boolean)
+			? {
+					memberImplementation: {
+						questions: memberSample,
+						ask: ({ file, member }) =>
+							apex.implementationsAt(file, texts.get(file), member.offset),
 					},
 				}
 			: {}),
@@ -1035,6 +1064,20 @@ async function measureHierarchyQuestions(apex, { types }, texts) {
 		label: "type hierarchy questions through the binding",
 		types: sample.length,
 		preparedOne: share(keys.length, sample.length),
+		members: memberSample.length,
+		memberImplementations: memberImplementations.some(Boolean)
+			? {
+					items: stats(
+						memberImplementations.map((answer) => answer?.items.length ?? 0),
+					),
+					possible: memberImplementations.filter((answer) =>
+						answer?.items.some((found) => found.class === "possible"),
+					).length,
+					notComplete: memberImplementations.filter(
+						(answer) => answer && !answer.complete,
+					).length,
+				}
+			: undefined,
 		byKind,
 		memory: {
 			before: memoryBefore.engineBytes,
@@ -1530,13 +1573,15 @@ async function measureCancellation(workspace, apex, heavy, texts) {
 				for (let run = 0; run < CANCEL_RUNS; run++) {
 					let cancelledAt;
 					const due = performance.now() + delay;
+					const controller = new AbortController();
 					const timer = setTimeout(() => {
 						cancelledAt = performance.now();
+						controller.abort();
 					}, delay);
 					const report = await workspace.incomingCalls(
 						heaviest.key,
 						read,
-						() => cancelledAt !== undefined,
+						controller.signal,
 					);
 					const settled = performance.now();
 					clearTimeout(timer);
@@ -1860,6 +1905,12 @@ function summarize(outputs) {
 				"implementation p50 ms",
 				"p95",
 				"max",
+				"members",
+				"member implementation p50 ms",
+				"p95",
+				"max",
+				"member items p95",
+				"not complete",
 				"engine bytes unchanged",
 			],
 			(row) => {
@@ -1886,6 +1937,12 @@ function summarize(outputs) {
 					ms("implementation").p50,
 					ms("implementation").p95,
 					ms("implementation").max,
+					questions.members ?? "",
+					ms("memberImplementation").p50,
+					ms("memberImplementation").p95,
+					ms("memberImplementation").max,
+					questions.memberImplementations?.items.p95 ?? "",
+					questions.memberImplementations?.notComplete ?? "",
 					questions.memory.engineBytesUnchanged,
 				];
 			},
@@ -2018,8 +2075,8 @@ function summarize(outputs) {
 			[
 				"### Synthetic scaling",
 				"",
-				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | supertypes p95 ms | subtypes p95 ms | implementation p95 ms | outgoing calls p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
-				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | supertypes p95 ms | subtypes p95 ms | implementation p95 ms | member implementation p95 ms | outgoing calls p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
+				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 				...synthetic
 					.map((row) =>
 						[
@@ -2036,6 +2093,8 @@ function summarize(outputs) {
 							row.typeHierarchyQuestions?.byKind?.supertypes?.ms.p95 ?? "",
 							row.typeHierarchyQuestions?.byKind?.subtypes?.ms.p95 ?? "",
 							row.typeHierarchyQuestions?.byKind?.implementation?.ms.p95 ?? "",
+							row.typeHierarchyQuestions?.byKind?.memberImplementation?.ms
+								.p95 ?? "",
 							row.outgoingCalls?.sampleMs?.p95 ?? "",
 							row.typeHierarchy.typesNamedWarmMs.p95,
 							row.implementations.warmMs.p95,

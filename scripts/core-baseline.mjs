@@ -15,7 +15,8 @@
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts,
 // each Apex file's outline (document symbols), the engine's items at
 // sampled names, outgoing calls of sampled methods, each declared type's
-// supertypes, subtypes and implementations, workspace symbols for a
+// supertypes, subtypes and implementations, the implementations of a
+// sample of methods and properties, workspace symbols for a
 // fixed list of queries per corpus, definitions, hovers,
 // completion and signature help at sampled positions,
 // references from a sample of names, incoming calls of the methods among
@@ -346,6 +347,7 @@ async function recordCorpus(opened, root) {
 	);
 	await recordReferences(opened, workspace, scan, texts, write);
 	await recordIncomingCalls(opened, workspace, scan, texts, write);
+	recordMemberImplementations(opened, workspace, scan, texts, write);
 	await recordOtherFiles(core, workspace, scan, texts, write);
 	recordTruncated(opened, workspace, scan, texts, write);
 	recordPaths(core, root, scan, write);
@@ -622,6 +624,41 @@ function referenceQueries(apexFacts, scan, texts) {
 			offset === 0 ? 0 : identifierAt(texts.get(file), offset),
 		],
 	);
+}
+
+/**
+ * The implementations of methods and properties, at the name of each of
+ * `REFERENCE_QUERIES_PER_CORPUS` spread over the corpus, as references are
+ * sampled. An engine from before the question records none.
+ */
+function recordMemberImplementations(
+	{ apexFacts },
+	workspace,
+	scan,
+	texts,
+	write,
+) {
+	const apex = workspace.apex;
+	if (!apex?.implementationsAt) {
+		return;
+	}
+	const members = [];
+	for (const file of sorted(scan.apexFiles)) {
+		for (const type of apexFacts(texts.get(file))) {
+			for (const member of type.members) {
+				if (member.kind === "method" || member.kind === "property") {
+					members.push([file, member.offset]);
+				}
+			}
+		}
+	}
+	for (const [file, offset] of spread(members, REFERENCE_QUERIES_PER_CORPUS)) {
+		write(
+			"apex member implementations",
+			`${file}@${offset}`,
+			apex.implementationsAt(file, texts.get(file), offset) ?? null,
+		);
+	}
 }
 
 async function recordReferences(

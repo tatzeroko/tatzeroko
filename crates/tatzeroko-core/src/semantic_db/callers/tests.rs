@@ -1,5 +1,5 @@
 use super::{CallerClass, IncomingCalls, Via};
-use crate::semantic_db::{NoSchema, SymbolKey, WorkspaceIndex, WorkspaceLayout, answer};
+use crate::semantic_db::{NoSchema, Relation, SymbolKey, WorkspaceIndex, WorkspaceLayout, answer};
 
 /// Files of a workspace, `(path, text)`.
 type Files<'a> = &'a [(&'a str, &'a str)];
@@ -70,6 +70,18 @@ fn lines(calls: &IncomingCalls, text: &str) -> Vec<String> {
 /// The calls in `file` of the declaration named by the `nth` `name` in
 /// `callee_file`, with the family `relations` gives for it.
 fn incoming(files: Files, callee_file: &str, name: &str, nth: usize, file: &str) -> Vec<String> {
+    let (calls, text) = incoming_answer(files, callee_file, name, nth, file);
+    lines(&calls, text)
+}
+
+/// The whole answer [`incoming`] reads, with the text of `file`.
+fn incoming_answer<'a>(
+    files: Files<'a>,
+    callee_file: &str,
+    name: &str,
+    nth: usize,
+    file: &str,
+) -> (IncomingCalls, &'a str) {
     let index = index(files);
     let key = key_at(&index, callee_file, text_of(files, callee_file), name, nth);
     let place = offset(text_of(files, callee_file), name, nth);
@@ -85,7 +97,7 @@ fn incoming(files: Files, callee_file: &str, name: &str, nth: usize, file: &str)
             &relations.platform_types,
         )
         .expect("the indexed text");
-    lines(&calls, text)
+    (calls, text)
 }
 
 const GREETER: &str = "public interface Greeter { String greet(); }";
@@ -209,6 +221,87 @@ fn a_call_on_a_sibling_type_never_reaches_the_callee() {
 }
 
 #[test]
+fn a_call_on_a_sibling_that_inherits_the_base_method_never_reaches_the_callee() {
+    let animal = "public abstract class Animal { public virtual String sound() { return ''; } }";
+    let dog =
+        "public class Dog extends Animal { public override String sound() { return 'woof'; } }";
+    let cat = "public class Cat extends Animal {}";
+    let kennel = "public class Kennel { String hear(Cat cat, Animal a) { return cat.sound() + a.sound(); } }";
+    let files = [
+        ("/w/Animal.cls", animal),
+        ("/w/Dog.cls", dog),
+        ("/w/Cat.cls", cat),
+        ("/w/Kennel.cls", kennel),
+    ];
+    // cat.sound() resolves to Animal.sound, but a Cat is never a Dog.
+    assert_eq!(
+        incoming(&files, "/w/Dog.cls", "sound", 0, "/w/Kennel.cls"),
+        ["Possible via Animal.sound in Kennel.hear at sound"]
+    );
+}
+
+#[test]
+fn a_call_through_an_interface_reaches_a_method_a_class_below_inherits_for_it() {
+    let runnable = "public interface Runnable { void run(); }";
+    let base = "public virtual class Base { public virtual void run() {} }";
+    let derived = "public class Derived extends Base implements Runnable {}";
+    let user = "public class User {\n    void go(Runnable r, Base b) { r.run(); b.run(); }\n}";
+    let files = [
+        ("/w/Runnable.cls", runnable),
+        ("/w/Base.cls", base),
+        ("/w/Derived.cls", derived),
+        ("/w/User.cls", user),
+    ];
+    let index = index(&files);
+    let relations = index.relations([("/w/Base.cls", offset(base, "run", 0))]);
+    assert_eq!(
+        relations
+            .related
+            .iter()
+            .map(|related| (related.file.as_str(), related.relation))
+            .collect::<Vec<_>>(),
+        [("/w/Runnable.cls", Relation::MayDispatch)]
+    );
+    let relations = index.relations([("/w/Runnable.cls", offset(runnable, "run", 0))]);
+    assert_eq!(
+        relations
+            .related
+            .iter()
+            .map(|related| (related.file.as_str(), related.relation))
+            .collect::<Vec<_>>(),
+        [("/w/Base.cls", Relation::Override)]
+    );
+    assert_eq!(
+        incoming(&files, "/w/Base.cls", "run", 0, "/w/User.cls"),
+        [
+            "Possible via Runnable.run in User.go at run",
+            "Confirmed in User.go at run",
+        ]
+    );
+    // Without the class below, a Runnable never runs Base.run.
+    let alone = [
+        ("/w/Runnable.cls", runnable),
+        ("/w/Base.cls", base),
+        ("/w/User.cls", user),
+    ];
+    assert_eq!(
+        incoming(&alone, "/w/Base.cls", "run", 0, "/w/User.cls"),
+        ["Confirmed in User.go at run"]
+    );
+}
+
+#[test]
+fn a_static_call_does_not_dispatch() {
+    let base = "public virtual class Base { public virtual void run() {} public void go() { this.run(); Base.run(); } }";
+    let derived = "public class Derived extends Base { public override void run() {} }";
+    let files = [("/w/Base.cls", base), ("/w/Derived.cls", derived)];
+    assert_eq!(
+        incoming(&files, "/w/Derived.cls", "run", 0, "/w/Base.cls"),
+        ["Possible via Base.run in Base.go at run"]
+    );
+}
+
+#[test]
 fn a_super_call_is_bound_statically() {
     let files = chain_files();
     assert_eq!(
@@ -252,6 +345,26 @@ fn overloads_the_arguments_do_not_decide_are_ambiguous_and_unfinished_ones_incom
     assert_eq!(
         incoming(&files, "/w/Printer.cls", "draft", 0, "/w/Job.cls"),
         ["Incomplete (Unfinished) in Job.run at draft"]
+    );
+}
+
+#[test]
+fn overloads_that_may_dispatch_to_the_callee_are_ambiguous() {
+    let base = "public virtual class Base {\n    public virtual void run(String s) {}\n    public virtual void run(Integer i) {}\n}";
+    let derived =
+        "public class Derived extends Base {\n    public override void run(String s) {}\n}";
+    let user = "public class User {\n    void go(Base b) { b.run(null); b.run('x'); }\n}";
+    let files = [
+        ("/w/Base.cls", base),
+        ("/w/Derived.cls", derived),
+        ("/w/User.cls", user),
+    ];
+    assert_eq!(
+        incoming(&files, "/w/Derived.cls", "run", 0, "/w/User.cls"),
+        [
+            "Ambiguous in User.go at run",
+            "Possible via Base.run in User.go at run",
+        ]
     );
 }
 
@@ -347,6 +460,73 @@ fn a_call_in_a_type_with_a_syntax_error_is_incomplete() {
 }
 
 #[test]
+fn an_error_in_an_outer_type_makes_calls_in_a_readable_inner_type_incomplete() {
+    let util = "public class Util { public static void log() {} }";
+    let outer = "public class Outer {
+    class Inner { void run() { Util.log(); } }
+    void broken() { if (x { } }
+}";
+    let flags: Vec<_> = crate::facts::extract(outer)
+        .types
+        .iter()
+        .map(|found| (found.name.clone(), found.has_syntax_errors))
+        .collect();
+    // Recovery kept the inner type, and it holds no error of its own.
+    assert_eq!(
+        flags,
+        [("Outer".to_owned(), true), ("Inner".to_owned(), false)]
+    );
+    let files = [("/w/Util.cls", util), ("/w/Outer.cls", outer)];
+    assert_eq!(
+        incoming(&files, "/w/Util.cls", "log", 0, "/w/Outer.cls"),
+        ["Incomplete (Unreadable) in Outer.Inner.run at log"]
+    );
+}
+
+#[test]
+fn in_an_unreadable_type_a_call_of_the_name_is_incomplete_whatever_it_resolves_to() {
+    let util = "public class Util { public void log() {} }";
+    for user in [
+        "public class User {\n    void go() { Util u = new Util(; u.log(); }\n}",
+        "public class User {\n    void go(Util u { u.log(); }\n}",
+        "public class User {\n    void go() { for (Util u : ) { u.log(); } }\n}",
+    ] {
+        let files = [("/w/Util.cls", util), ("/w/User.cls", user)];
+        let found = incoming(&files, "/w/Util.cls", "log", 0, "/w/User.cls");
+        assert!(
+            found.len() == 1 && found[0].starts_with("Incomplete (Unreadable) in User"),
+            "{user}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn code_outside_every_type_makes_the_file_incomplete() {
+    let util = "public class Util { public static void log() {} }";
+    let stray =
+        "public class Stray {\n    void a() { if (x) { } } }\n    void b() { Util.log(); }\n}";
+    let facts = crate::facts::extract(stray);
+    assert!(facts.has_syntax_errors_outside_types);
+    assert!(facts.types.iter().all(|found| !found.has_syntax_errors));
+    let fine = "public class Fine { void run() { Util.log(); } }";
+    let files = [
+        ("/w/Util.cls", util),
+        ("/w/Stray.cls", stray),
+        ("/w/Fine.cls", fine),
+    ];
+    let (calls, _) = incoming_answer(&files, "/w/Util.cls", "log", 0, "/w/Stray.cls");
+    assert!(calls.sites.is_empty() && calls.incomplete, "{calls:?}");
+    let (calls, _) = incoming_answer(&files, "/w/Util.cls", "log", 0, "/w/Fine.cls");
+    assert!(!calls.incomplete, "{calls:?}");
+    // Errors outside types mark a file even where no call of the name is.
+    let garbage = "public class Quiet { void run() { Util.log(); } }\n)";
+    let files = [("/w/Util.cls", util), ("/w/Quiet.cls", garbage)];
+    let (calls, text) = incoming_answer(&files, "/w/Util.cls", "log", 0, "/w/Quiet.cls");
+    assert_eq!(lines(&calls, text), ["Confirmed in Quiet.run at log"]);
+    assert!(calls.incomplete);
+}
+
+#[test]
 fn a_trigger_body_is_its_caller() {
     let handler = "public class Handler { public static void handle() {} }";
     let trigger = "trigger Before on Account (before insert) {\n    Handler.handle();\n}";
@@ -418,49 +598,81 @@ fn the_wire_answers_as_the_method_does() {
 fn confirmed_incoming_and_outgoing_calls_agree() {
     let files = chain_files();
     let index = index(&files);
-    for (callee_file, callee_text) in &files {
-        for at in 0..callee_text.encode_utf16().count() as u32 {
-            for found in index
-                .items_at(&NoSchema, callee_file, *callee_text, at)
-                .items
-            {
-                if found.item.file != *callee_file || found.item.name_offset != at {
-                    continue;
-                }
-                let callee = found.item;
-                let relations = index.relations([(callee.file.as_str(), callee.name_offset)]);
-                for (file, text) in &files {
-                    let calls = index
-                        .incoming_calls_in(
-                            &NoSchema,
-                            file,
-                            *text,
-                            &callee.key,
-                            &relations.related,
-                            &relations.platform_types,
-                        )
-                        .expect("the indexed text");
-                    for site in calls
-                        .sites
-                        .iter()
-                        .filter(|site| site.class == CallerClass::Confirmed)
-                    {
-                        let outgoing = index
-                            .calls_from(&NoSchema, &site.caller.key, *text)
-                            .expect("the indexed text");
-                        assert!(
-                            outgoing.items.iter().any(|item| item.item.key == callee.key
-                                && item.class == crate::semantic_db::CallClass::Confirmed
-                                && item.sites.contains(&site.offset)),
-                            "{} at {} in {file}",
-                            callee.name,
-                            site.offset
-                        );
-                    }
-                }
+    let declared: Vec<_> = files
+        .iter()
+        .flat_map(|(file, text)| {
+            let index = &index;
+            (0..text.encode_utf16().count() as u32).flat_map(move |at| {
+                index
+                    .items_at(&NoSchema, file, *text, at)
+                    .items
+                    .into_iter()
+                    .map(|found| found.item)
+                    .filter(move |item| item.file == *file && item.name_offset == at)
+            })
+        })
+        .collect();
+    let confirmed_in = |callee: &crate::semantic_db::Item, file: &str, text: &str| {
+        let relations = index.relations([(callee.file.as_str(), callee.name_offset)]);
+        index
+            .incoming_calls_in(
+                &NoSchema,
+                file,
+                text,
+                &callee.key,
+                &relations.related,
+                &relations.platform_types,
+            )
+            .expect("the indexed text")
+            .sites
+            .into_iter()
+            .filter(|site| site.class == CallerClass::Confirmed)
+            .map(|site| (site.caller.key, site.offset))
+            .collect::<Vec<_>>()
+    };
+    let mut checked = (0, 0);
+    // Each confirmed incoming call is a confirmed outgoing call of its caller.
+    for callee in &declared {
+        for (file, text) in &files {
+            for (caller, offset) in confirmed_in(callee, file, text) {
+                let outgoing = index
+                    .calls_from(&NoSchema, &caller, *text)
+                    .expect("the indexed text");
+                assert!(
+                    outgoing.items.iter().any(|item| item.item.key == callee.key
+                        && item.class == crate::semantic_db::CallClass::Confirmed
+                        && item.sites.contains(&offset)),
+                    "{} at {offset} in {file}",
+                    callee.name
+                );
+                checked.0 += 1;
             }
         }
     }
+    // And each confirmed outgoing call a confirmed incoming call of its callee.
+    for caller in &declared {
+        let text = text_of(&files, &caller.file);
+        let Some(outgoing) = index.calls_from(&NoSchema, &caller.key, text) else {
+            continue;
+        };
+        for item in outgoing
+            .items
+            .iter()
+            .filter(|item| item.class == crate::semantic_db::CallClass::Confirmed)
+        {
+            let incoming = confirmed_in(&item.item, &caller.file, text);
+            for offset in &item.sites {
+                assert!(
+                    incoming.contains(&(caller.key.clone(), *offset)),
+                    "{} calls {} at {offset}",
+                    caller.name,
+                    item.item.name
+                );
+                checked.1 += 1;
+            }
+        }
+    }
+    assert!(checked.0 > 0 && checked.1 > 0, "{checked:?}");
 }
 
 #[test]
