@@ -8,8 +8,17 @@ import { basename, join, relative } from "node:path";
  * runner, a future diagnostics suite or a CLI can share it.
  */
 
-/** How far the files decide an item. */
-export type Certainty = "confirmed" | "possible" | "ambiguous" | "unresolved";
+/**
+ * How far the files decide an item. `incomplete` is a place whose only
+ * candidate is unfinished: one candidate is not several the files do not
+ * choose between, but the files do not decide it either.
+ */
+export type Certainty =
+	| "confirmed"
+	| "possible"
+	| "ambiguous"
+	| "incomplete"
+	| "unresolved";
 
 export type Feature =
 	| "definition"
@@ -238,6 +247,7 @@ const CERTAINTIES: ReadonlySet<string> = new Set([
 	"confirmed",
 	"possible",
 	"ambiguous",
+	"incomplete",
 	"unresolved",
 ]);
 const RELATIONS: ReadonlySet<string> = new Set([

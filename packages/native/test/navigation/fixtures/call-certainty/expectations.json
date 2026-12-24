@@ -122,9 +122,14 @@
 		{
 			"feature": "outgoingCalls",
 			"at": "Caller.run",
-			"note": "The unresolved call is listed as such; it does not make the answer incomplete, because it is listed.",
+			"note": "The call through the interface resolves statically to Greeter.greet, so that is confirmed; the implementations are possible via it. The call sites are complete: the unresolved call is listed as such, so this answer stays complete. Its target is not known, though: an LSP answer, which leaves unresolved calls out, must not appear complete, and says so in the prepared item's detail.",
 			"expect": {
 				"items": [
+					{
+						"at": "Greeter.greet",
+						"from": "site.interface",
+						"class": "confirmed"
+					},
 					{
 						"at": "English.greet",
 						"from": "site.interface",

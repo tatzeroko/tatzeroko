@@ -29,8 +29,16 @@ export type Relation =
 /** A use of a declaration and how it reaches it. */
 export type Reference = Span & {
 	readonly relation: Relation;
-	/** False when the use also fits a declaration that is not related. */
+	/**
+	 * False when the use also fits a declaration that is not related, or is
+	 * `incomplete`.
+	 */
 	readonly certain: boolean;
+	/**
+	 * The use's only candidate is a method whose parameter list is
+	 * unfinished: it is listed, but the files do not decide that it is a use.
+	 */
+	readonly incomplete?: true;
 };
 
 /** The answer to a references question, with what it could not decide. */

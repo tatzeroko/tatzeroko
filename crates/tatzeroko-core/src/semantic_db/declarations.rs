@@ -42,12 +42,27 @@ pub(super) struct Ancestors {
     /// Supertypes that did not resolve to one workspace type, ambiguous ones
     /// included, as [`platform_name`] spells them.
     pub outside: HashSet<String>,
+    /// Whether the type or one of `types` has an `extends` clause of a class
+    /// that was cut off, so that a superclass not yet written may follow.
+    pub truncated_superclass: bool,
+    /// Whether the type or one of `types` has a list of interfaces that was
+    /// cut off, so that an interface not yet written may follow.
+    pub truncated_interfaces: bool,
 }
 
 impl Ancestors {
-    /// Whether every supertype is a known workspace type.
+    /// Whether every supertype is a known workspace type and every list of
+    /// them is finished.
     pub fn is_complete(&self) -> bool {
-        self.outside.is_empty()
+        self.outside.is_empty() && !self.truncated_superclass && !self.truncated_interfaces
+    }
+
+    /// Whether the known classes are all the type's superclasses: no list was
+    /// cut where a superclass may follow. An interface not yet written
+    /// cannot add a superclass. A supertype outside the workspace may be a
+    /// class, as `outside` does not say which clause named it.
+    pub fn are_superclasses_complete(&self) -> bool {
+        self.outside.is_empty() && !self.truncated_superclass
     }
 }
 
@@ -483,7 +498,8 @@ impl<'a> Declarations<'a> {
 
     /// Supertypes breadth first, one inheritance level at a time, each resolved
     /// from the file that declares it. A supertype that is not exactly one
-    /// workspace type ends its branch and is recorded as outside.
+    /// workspace type ends its branch and is recorded as outside; a list cut
+    /// off anywhere on the walk marks the whole answer truncated.
     pub fn ancestors(&self, owner: TypeId) -> Rc<Ancestors> {
         if let Some(known) = self.ancestors.borrow().get(&owner) {
             return Rc::clone(known);
@@ -494,6 +510,9 @@ impl<'a> Declarations<'a> {
         while !level.is_empty() {
             let mut next = Vec::new();
             for current in level {
+                let item = self.item(current);
+                found.truncated_superclass |= item.incomplete_superclass;
+                found.truncated_interfaces |= item.incomplete_interfaces;
                 for super_type in &self.item(current).super_types {
                     match self.resolve_one(&super_type.written, self.file(current)) {
                         Some(id) => {
@@ -529,6 +548,11 @@ impl<'a> Declarations<'a> {
             let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
             for &id in self.index.type_ids.values() {
                 let record = self.record(id);
+                // A trigger's supertype is its object, which it does not
+                // extend.
+                if record.item.kind == TypeKind::Trigger {
+                    continue;
+                }
                 for super_type in &record.item.super_types {
                     if let Some(parent) = self.resolve_one(&super_type.written, &record.file) {
                         children.entry(parent).or_default().push(id);
@@ -556,7 +580,8 @@ impl<'a> Declarations<'a> {
     }
 
     /// Whether `subtype` is `supertype` or inherits from it; `None` when an
-    /// unresolved supertype might still lead there.
+    /// unresolved or unwritten supertype might still lead there. Only a
+    /// superclass can lead to a class.
     pub fn is_subtype(&self, subtype: TypeId, supertype: TypeId) -> Option<bool> {
         if subtype == supertype {
             return Some(true);
@@ -565,7 +590,12 @@ impl<'a> Declarations<'a> {
         if ancestors.types.contains(&supertype) {
             return Some(true);
         }
-        ancestors.is_complete().then_some(false)
+        let is_decided = if self.item(supertype).kind == TypeKind::Interface {
+            ancestors.is_complete()
+        } else {
+            ancestors.are_superclasses_complete()
+        };
+        is_decided.then_some(false)
     }
 
     /// Members of a name on a type and its known supertypes. Of members with
@@ -804,7 +834,7 @@ impl<'a> Declarations<'a> {
             if ancestors.types.contains(&owner) {
                 return Some(true);
             }
-            is_complete &= ancestors.is_complete();
+            is_complete &= ancestors.are_superclasses_complete();
         }
         is_complete.then_some(false)
     }
