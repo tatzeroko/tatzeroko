@@ -239,11 +239,13 @@ export type WorkspaceService = {
 	 */
 	readonly apexSubtypes: (key: ApexSymbolKey) => ApexSubtypes | undefined;
 	/**
-	 * The classes that extend or implement the type the name at an offset
-	 * stands for, at any depth. Each edge is judged from the file that writes
-	 * it, so a class below the first level need not be of a project that sees
-	 * the type; the host checks that the asker does. Undefined unless the
-	 * name stands for exactly one type.
+	 * For the type the name at an offset stands for, the classes that extend
+	 * or implement it at any depth; for a method or property, the
+	 * declarations with a body that a call to it runs, `confirmed` or
+	 * `possible`. Each edge is judged from the file that writes it, so a
+	 * class below the first level need not be of a project that sees the
+	 * type; the host checks that the asker does. Undefined unless the name
+	 * stands for exactly one type, method or property.
 	 */
 	readonly apexImplementationsAt: (
 		file: string,

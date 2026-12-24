@@ -313,3 +313,6 @@ export const probeImplementations = async (at: string): Promise<string[]> => {
 
 /** The classes implementing NavigationProbe's `Shape`, as `probeImplementations` gives them. */
 export const SHAPE_IMPLEMENTATIONS = ["NavigationProbe.cls:13"];
+
+/** The method implementing NavigationProbe's `Shape.area`, as `probeImplementations` gives it. */
+export const AREA_IMPLEMENTATIONS = ["NavigationProbe.cls:14"];
