@@ -368,5 +368,6 @@ export const MEASURE_CALLS = {
 	],
 	incoming: ["Method start (NavigationProbe) NavigationProbe.cls:27 <- 28"],
 };
+
 /** The method implementing NavigationProbe's `Shape.area`, as `probeImplementations` gives it. */
 export const AREA_IMPLEMENTATIONS = ["NavigationProbe.cls:14"];
