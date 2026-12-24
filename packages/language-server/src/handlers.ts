@@ -383,6 +383,12 @@ const decorateReferences = ({
  * the outline to Salesforce's extension, there is none. A client that
  * registers dynamically is not registered then (`syncDocumentSymbols`);
  * this check serves the others and a request already on its way.
+ *
+ * The token is read before the engine call and again before the answer.
+ * Both reads fall in one synchronous turn, so with the default cancellation
+ * strategy, which delivers a cancellation as a message, the second sees only
+ * what the first saw. It is kept for a strategy that can cancel during the
+ * call.
  */
 const decorateDocumentSymbols = ({
 	connection,

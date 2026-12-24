@@ -280,41 +280,59 @@ const decorateInitialized = (context: ServerContext) => {
  * an engine to ask; nor after a shutdown. Changes run one at a time, each
  * deciding from the options of its own turn.
  */
-const syncDocumentSymbols = ({ connection, state }: ServerContext): void => {
+const syncDocumentSymbols = (context: ServerContext): void => {
+	const { connection, state } = context;
 	if (!state.canRegisterDocumentSymbols || !state.isFirstScanDone) {
 		return;
 	}
 	const previous = state.documentSymbolSync ?? Promise.resolve();
-	state.documentSymbolSync = previous.then(async () => {
-		const shouldRegister =
-			state.service !== undefined &&
-			shouldAnswerApexDocumentSymbols(state.options);
-		const registration = state.documentSymbolRegistration;
-		if (shouldRegister === (registration !== undefined)) {
-			return;
-		}
-		if (registration) {
-			state.documentSymbolRegistration = undefined;
-			state.documentSymbolsRegisteredAt = undefined;
-			registration.dispose();
-			return;
-		}
-		try {
-			state.documentSymbolRegistration = await connection.client.register(
-				DocumentSymbolRequest.type,
-				{
-					documentSelector: DOCUMENT_SYMBOL_SELECTOR,
-					label: DOCUMENT_SYMBOL_LABEL,
-				},
-			);
-			state.documentSymbolsRegisteredAt = Date.now();
-		} catch (error) {
+	// Every step ends caught, so that one failure, such as a connection
+	// already closed, neither stops the changes after it nor goes unhandled.
+	state.documentSymbolSync = previous
+		.then(() => changeDocumentSymbolRegistration(context))
+		.catch((error: unknown) => {
 			connection.console.error(
-				`[tatzeroko] Apex document symbols are not answered: the client refused to register them (${error instanceof Error ? error.message : String(error)})`,
+				`[tatzeroko] Apex document symbols: the registration could not follow the settings (${describeError(error)})`,
 			);
-		}
-	});
+		});
 };
+
+/** One step of `syncDocumentSymbols`, deciding from the current options. */
+const changeDocumentSymbolRegistration = async ({
+	connection,
+	state,
+}: ServerContext): Promise<void> => {
+	const shouldRegister =
+		state.service !== undefined &&
+		shouldAnswerApexDocumentSymbols(state.options);
+	const registration = state.documentSymbolRegistration;
+	if (shouldRegister === (registration !== undefined)) {
+		return;
+	}
+	if (registration) {
+		state.documentSymbolRegistration = undefined;
+		state.documentSymbolsRegisteredAt = undefined;
+		registration.dispose();
+		return;
+	}
+	try {
+		state.documentSymbolRegistration = await connection.client.register(
+			DocumentSymbolRequest.type,
+			{
+				documentSelector: DOCUMENT_SYMBOL_SELECTOR,
+				label: DOCUMENT_SYMBOL_LABEL,
+			},
+		);
+		state.documentSymbolsRegisteredAt = Date.now();
+	} catch (error) {
+		connection.console.error(
+			`[tatzeroko] Apex document symbols are not answered: the client refused to register them (${describeError(error)})`,
+		);
+	}
+};
+
+const describeError = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error);
 
 const decorateShutdown = ({ connection, state }: ServerContext) => {
 	connection.onShutdown(async () => {

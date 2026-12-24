@@ -274,10 +274,9 @@ describe("document symbols over the protocol", () => {
 		await start();
 		await open(outer(), OUTER);
 		const original = await nestedSymbolsOf(outer());
-		// Typing a parameter list as the class's last member, as an editor
-		// sends it. Before another member, the parser's recovery would read
-		// that member into the list (a known limit, docs/architecture.md).
-		const at = positionOf(OUTER, "}\n", OUTER.length - 2);
+		// Typing a parameter list before another member, as an editor sends
+		// it: the list stops where the member starts, which stays outlined.
+		const at = positionOf(OUTER, "\tpublic enum Mode");
 		const typed = "\tvoid typed(Integer a, String\n";
 		await session.client.sendNotification("textDocument/didChange", {
 			textDocument: { uri: uriOf(outer()), version: 2 },
@@ -288,6 +287,11 @@ describe("document symbols over the protocol", () => {
 			line.includes("typed"),
 		);
 		expect(methods).toEqual(["  Method typed (Integer…"]);
+		expect(lines(edited ?? []).slice(-3)).toEqual([
+			"  Enum Mode",
+			"    EnumMember ON",
+			"    EnumMember OFF",
+		]);
 		const typedMethod = edited?.[0].children?.find(
 			({ name }) => name === "typed",
 		);
@@ -499,7 +503,9 @@ describe("document symbols over the protocol", () => {
 		expect(
 			isCancelled(handler?.(params, { isCancellationRequested: true })),
 		).toBe(true);
-		// Cancelled while the engine answered: read once before it, once after.
+		// A token that turns cancelled between its reads before and after the
+		// engine. The default strategy cannot do this within one turn; one that
+		// cancels during the call could.
 		let reads = 0;
 		const cancelledDuring = {
 			get isCancellationRequested() {

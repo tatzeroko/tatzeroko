@@ -92,9 +92,11 @@ that has not reached the Marketplace.
 - `tatzeroko.apex.documentSymbols`: `auto` (default), `always` or `off`. `auto` gives the outline unless Salesforce's
   Apex extension is installed and enabled and its `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols` is
   `enabled`. Salesforce applies a change of that setting only when its Apex server restarts, while Tatzeroko follows it
-  at once, so until then there may be no outline or two: choose **Restart** in Salesforce's prompt, or, if it was
-  dismissed, run **Developer: Reload Window**. `always` keeps Tatzeroko's outline whatever Salesforce's state; `off`
-  leaves Salesforce's alone.
+  at once, so until then there may be no outline or two. Choose **Restart Only** in Salesforce's prompt. If the prompt
+  was dismissed, run **SFDX: Restart Apex Language Server**, or **Developer: Reload Window**. `always` keeps
+  Tatzeroko's outline whatever Salesforce's state; `off` leaves Salesforce's alone. `auto` also yields when
+  Salesforce's extension is installed and enabled but not running, for example without Java or in a folder without
+  `sfdx-project.json`. There is no outline then; choose `always`.
 - `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
   projects that the package does not declare as a dependency. Reload the window after changing it.
 - `tatzeroko.experimental.apexFactsBackend`: `native` (default) or `wasm`, the build of Tatzeroko's Rust engine that

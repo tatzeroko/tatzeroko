@@ -268,9 +268,11 @@ types as written, `(Integer, String)`, then its annotations, `@IsTest`; an
 unfinished parameter list shows the types parsed and ends in `…`, and is
 never completed. The handler reads the open document's text, so the store's
 kept parse answers, and converts offsets with that document's `positionAt`
-without an `await` between. Where the parser recovers from unfinished text by
-reading the next member into it (a parameter list left open, a missing `}`),
-that member is missing from the outline until the text is finished.
+without an `await` between. An unfinished parameter list stops where the
+next member starts, so `void m(Integer a, String` before an enum shows
+`(Integer…` and the enum stays in the outline. Where recovery still reads
+the next member into unfinished text, such as a missing `}`, that member is
+missing from the outline until the text is finished.
 
 The server registers document symbols dynamically, for `**/*.{cls,trigger}`
 with the label `Tatzeroko`, once the first scan has started the engine, and
@@ -290,21 +292,28 @@ it on only when `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols`
 is `enabled`; the default is `disabled` (the `salesforce-coverage-symbols`
 suite). `tatzeroko.apex.documentSymbols` is `auto`, `always` or `off`. `auto`
 answers unless VS Code lists Salesforce's Apex extension and that setting is
-exactly `enabled` (`shouldAnswerApexDocumentSymbols` in `routing.ts`); any
-other value, or no such setting, leaves the outline to Tatzeroko, so the
-worst case is two outlines, never none. VS Code merges every provider's
-outline and shows each by its label.
+exactly `enabled` (`shouldAnswerApexDocumentSymbols` in `routing.ts`). Any
+other value, or no such setting, leaves the outline to Tatzeroko, so a
+setting Tatzeroko misreads, or one Salesforce renames, gives two outlines
+rather than none. VS Code merges every provider's outline and shows each by
+its label.
 
 Salesforce applies a change of its setting only when its Apex language
 server restarts: a change offers a restart that can be dismissed. Tatzeroko
 follows the setting at once. Turning Salesforce's outline on leaves no
 outline until its server restarts; turning it off shows two until then. To
-recover, choose **Restart** in Salesforce's prompt; if the prompt was
-dismissed, run **Developer: Reload Window**; or set
+recover, choose **Restart Only** in Salesforce's prompt ("Clean Apex DB and
+Restart? Or Restart Only?"). If the prompt was dismissed, run **SFDX:
+Restart Apex Language Server**, or **Developer: Reload Window**. Or set
 `tatzeroko.apex.documentSymbols` to `always` (Tatzeroko's outline whatever
-Salesforce's state) or `off` (Salesforce's alone). With Salesforce's
-setting `enabled` and its server unable to start (no Java), `auto` yields to
-an outline that never comes; `always` is the remedy, as for completion.
+Salesforce's state) or `off` (Salesforce's alone).
+
+`auto` yields wherever VS Code lists Salesforce's Apex extension as
+installed and enabled, whether or not it is running. With Salesforce's
+setting `enabled`, its server may never start: Java is missing, or the folder
+has no `sfdx-project.json`, so the extension does not activate. Then `auto`
+yields to an outline that never comes, and there is none. Set `always`, as
+for completion.
 
 ## TypeScript 7
 

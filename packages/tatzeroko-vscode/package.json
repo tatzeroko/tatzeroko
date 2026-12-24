@@ -87,7 +87,7 @@
 					],
 					"default": "auto",
 					"scope": "window",
-					"markdownDescription": "The outline of Apex classes and triggers: types, members and enum values, with parameter types and annotations as written. It comes from the file's syntax only. Salesforce applies a change of its `advanced.capabilities.documentSymbols` setting only when its Apex language server restarts, while `auto` follows it at once: until then there may be no outline, or two. Choose **Restart** in Salesforce's prompt; if the prompt was dismissed, run **Developer: Reload Window**. To keep Tatzeroko's outline whatever Salesforce's state, choose `always`; for Salesforce's alone, `off`."
+					"markdownDescription": "The outline of Apex classes and triggers: types, members and enum values, with parameter types and annotations as written. It comes from the file's syntax only. Salesforce applies a change of its `advanced.capabilities.documentSymbols` setting only when its Apex language server restarts, while `auto` follows it at once: until then there may be no outline, or two. Choose **Restart Only** in Salesforce's prompt. If the prompt was dismissed, run **SFDX: Restart Apex Language Server**, or **Developer: Reload Window**. `auto` also yields when Salesforce's extension is installed but not running, for example without Java or in a folder without `sfdx-project.json`; choose `always` then. To keep Tatzeroko's outline whatever Salesforce's state, choose `always`; for Salesforce's alone, `off`."
 				},
 				"tatzeroko.experimental.crossProjectApex": {
 					"type": "boolean",

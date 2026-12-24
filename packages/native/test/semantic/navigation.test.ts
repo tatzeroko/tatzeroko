@@ -7,6 +7,9 @@ import {
 	parseProject,
 	WorkspaceModel,
 } from "../../../core/src";
+// The language server's own mapping, not a copy: the fixtures state what an
+// editor receives (LSP kinds, details, ranges), and a copy here could agree
+// with the fixtures while the server drifts from both.
 import { toDocumentSymbols } from "../../../language-server/src/document-symbols";
 import {
 	type Certainty,
