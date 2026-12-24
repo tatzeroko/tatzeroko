@@ -1,6 +1,10 @@
 import type {
 	ApexCompletion,
 	ApexDocumentSymbols,
+	ApexImplementations,
+	ApexItemsAt,
+	ApexSubtypes,
+	ApexSupertypes,
 	ApexSymbolKey,
 	ApexWorkspaceSymbol,
 	ApexWorkspaceSymbols,
@@ -212,6 +216,38 @@ export type WorkspaceService = {
 	 * fingerprint (length and a 64-bit hash).
 	 */
 	readonly apexHoldsText: (file: string, text: string) => boolean;
+	/**
+	 * The Apex declarations the name at an offset stands for, as items whose
+	 * keys `apexSupertypes` and `apexSubtypes` take. Offsets are in the text
+	 * the engine indexed for each item's file, which `apexHoldsText` checks.
+	 */
+	readonly apexItemsAt: (
+		file: string,
+		text: string,
+		offset: number,
+	) => ApexItemsAt | undefined;
+	/**
+	 * The types the type a key names directly extends or implements;
+	 * undefined when it names no type now. A key the engine cannot read
+	 * (`readSymbolKey`) throws a `TypeError` before it is asked.
+	 */
+	readonly apexSupertypes: (key: ApexSymbolKey) => ApexSupertypes | undefined;
+	/**
+	 * The types that directly extend or implement the type a key names;
+	 * undefined when it names no type now. A key the engine cannot read
+	 * throws a `TypeError` before it is asked.
+	 */
+	readonly apexSubtypes: (key: ApexSymbolKey) => ApexSubtypes | undefined;
+	/**
+	 * The classes that extend or implement the type the name at an offset
+	 * stands for, at any depth, each of a project that can see the type.
+	 * Undefined unless the name stands for exactly one type.
+	 */
+	readonly apexImplementationsAt: (
+		file: string,
+		text: string,
+		offset: number,
+	) => ApexImplementations | undefined;
 	/** Markdown for a label or a name in inline SOQL in Apex, as core answers it. */
 	readonly apexHover: (
 		file: string,

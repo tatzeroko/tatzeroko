@@ -111,6 +111,26 @@ const WORKSPACE_SYMBOL_NAMES = 10;
 /** Each query is asked this often, warm, after its first asking. */
 const WORKSPACE_SYMBOL_ROUNDS = 5;
 
+/**
+ * The type hierarchy and implementation budgets frozen for Batch 005
+ * (docs/benchmarking.md): absolute, p95 per build, binding on NPSP.
+ */
+const TYPE_HIERARCHY_BUDGETS = {
+	corpus: "NPSP",
+	milliseconds: {
+		prepare: { native: 2, wasm: 3 },
+		supertypes: { native: 2, wasm: 3 },
+		subtypes: { native: 5, wasm: 10 },
+		implementation: { native: 5, wasm: 10 },
+	},
+};
+/** Type names sampled where declared, extended or implemented. */
+const TYPE_HIERARCHY_PLACES = 100;
+/** Each place is asked this often, warm, after its first asking. */
+const TYPE_HIERARCHY_ROUNDS = 5;
+/** The kinds an item prepares at, as the server's type hierarchy does. */
+const HIERARCHY_KINDS = new Set(["class", "interface", "enum"]);
+
 /** The accepted requirements of 2026-12-21, docs/benchmarking.md. */
 const LIMITS = {
 	coldRatio: 1.2,
@@ -520,6 +540,21 @@ async function makePlan(job) {
 			SOAK_FILES,
 		),
 		workspaceQueries: workspaceSymbolQueries(files, texts),
+		hierarchyPlaces: spread(
+			files.flatMap((file) =>
+				[
+					...texts
+						.get(file)
+						.matchAll(
+							/\b(?:class|interface|extends|implements)\s+([A-Za-z_]\w*)/gi,
+						),
+				].map((match) => [
+					file,
+					match.index + match[0].length - match[1].length,
+				]),
+			),
+			TYPE_HIERARCHY_PLACES,
+		),
 	};
 	await service.dispose();
 	return plan;
@@ -710,6 +745,9 @@ async function measureSession(job, plan, isWhole) {
 	result.workspaceSymbol = service.apexWorkspaceSymbols
 		? await measureWorkspaceSymbols(engine, service, plan)
 		: null;
+	result.typeHierarchy = service.apexItemsAt
+		? await measureTypeHierarchy({ engine, service, corpus, texts }, plan)
+		: null;
 	assertRunning(service, build);
 	await service.dispose();
 	return result;
@@ -821,6 +859,99 @@ async function measureWorkspaceSymbols(engine, service, plan) {
 			result.warm.push((await ask(query))[0]);
 		}
 	}
+	result.engineBytesAfter = engineBytes();
+	return result;
+}
+
+/** The one type an `itemsAt` answer names, as the server prepares it. */
+const soleType = (at) => {
+	const [found, ...rest] = at?.items ?? [];
+	return found &&
+		rest.length === 0 &&
+		found.class === "confirmed" &&
+		HIERARCHY_KINDS.has(found.item.kind)
+		? found.item
+		: undefined;
+};
+
+/**
+ * Type hierarchy and implementations through the service, asking the
+ * engine as the server's handlers do, without reading files or converting
+ * offsets: `prepare` is `apexItemsAt` and, for one type, its supertypes and
+ * subtypes, which its `detail` reads; `supertypes` and `subtypes` are asked
+ * by the keys prepared; `implementation` is `apexItemsAt` and, for one
+ * type, `apexImplementationsAt`. Each the first time, then warm. The
+ * engine's own memory is read before and after, which must leave it as it
+ * was.
+ */
+async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
+	const engineBytes = () =>
+		sum(
+			Object.values(engine.workspace?.memory?.() ?? {}).filter(
+				(value) => typeof value === "number",
+			),
+		);
+	const kinds = ["prepare", "supertypes", "subtypes", "implementation"];
+	const result = {
+		firstAsked: Object.fromEntries(kinds.map((kind) => [kind, []])),
+		warm: Object.fromEntries(kinds.map((kind) => [kind, []])),
+		prepared: 0,
+		edges: 0,
+		implementations: 0,
+		digests: [],
+		engineBytesBefore: engineBytes(),
+	};
+	const places = (plan.hierarchyPlaces ?? []).map(([relative, offset]) => [
+		path.join(corpus, relative),
+		texts(relative),
+		offset,
+	]);
+	const prepare = (file, text, offset) => {
+		const prepared = soleType(service.apexItemsAt(file, text, offset));
+		if (prepared) {
+			service.apexSupertypes(prepared.key);
+			service.apexSubtypes(prepared.key);
+		}
+		return prepared;
+	};
+	const implement = (file, text, offset) =>
+		soleType(service.apexItemsAt(file, text, offset))
+			? service.apexImplementationsAt(file, text, offset)
+			: undefined;
+	const keys = places.flatMap((place) => {
+		const prepared = prepare(...place);
+		return prepared ? [prepared.key] : [];
+	});
+	for (const section of ["firstAsked", "warm"]) {
+		const rounds = section === "warm" ? TYPE_HIERARCHY_ROUNDS : 1;
+		const samples = result[section];
+		for (let round = 0; round < rounds; round++) {
+			for (const place of places) {
+				const [preparing] = await timed(() => prepare(...place));
+				samples.prepare.push(preparing);
+				const [implementing, found] = await timed(() => implement(...place));
+				samples.implementation.push(implementing);
+				if (section === "firstAsked") {
+					result.implementations += found?.items.length ?? 0;
+					result.digests.push(digest(found ?? null));
+				}
+			}
+			for (const key of keys) {
+				const [above, supertypes] = await timed(() =>
+					service.apexSupertypes(key),
+				);
+				samples.supertypes.push(above);
+				const [below, subtypes] = await timed(() => service.apexSubtypes(key));
+				samples.subtypes.push(below);
+				if (section === "firstAsked") {
+					result.edges +=
+						(supertypes?.items.length ?? 0) + (subtypes?.items.length ?? 0);
+					result.digests.push(digest([supertypes, subtypes]));
+				}
+			}
+		}
+	}
+	result.prepared = keys.length;
 	result.engineBytesAfter = engineBytes();
 	return result;
 }
@@ -1131,11 +1262,13 @@ const keepFirstDigests = (sessions) => {
 			answersInLargest,
 			documentSymbol,
 			workspaceSymbol,
+			typeHierarchy,
 		} of results.slice(1)) {
 			delete answers.digests;
 			delete answersInLargest.digests;
 			delete documentSymbol?.digests;
 			delete workspaceSymbol?.digests;
+			delete typeHierarchy?.digests;
 		}
 	}
 };
@@ -1434,6 +1567,12 @@ function judge(report, baselineLabel) {
 				report.engines?.[label]?.build,
 				add,
 			);
+			judgeTypeHierarchy(
+				corpus,
+				sessions(label),
+				report.engines?.[label]?.build,
+				add,
+			);
 
 			const soaks = judgeSoaks(results.soak?.[label] ?? []);
 			if (soaks.length === 0) {
@@ -1664,6 +1803,67 @@ function judgeWorkspaceSymbols(corpus, sessions, build, add) {
 	);
 }
 
+/**
+ * The `typeHierarchy` kinds against their absolute budgets, binding on
+ * NPSP and shown elsewhere. An engine whose service has no type hierarchy
+ * recorded `null`, and is not judged.
+ */
+function judgeTypeHierarchy(corpus, sessions, build, add) {
+	if (
+		sessions.length > 0 &&
+		sessions.every(({ typeHierarchy }) => typeHierarchy === null)
+	) {
+		return;
+	}
+	const runs = sessions
+		.map(({ typeHierarchy }) => typeHierarchy)
+		.filter(Boolean);
+	const isBinding = corpus === TYPE_HIERARCHY_BUDGETS.corpus;
+	for (const [kind, limits] of Object.entries(
+		TYPE_HIERARCHY_BUDGETS.milliseconds,
+	)) {
+		const limit = limits[build];
+		for (const [measure, section] of [
+			["warm", "warm"],
+			["asked the first time", "firstAsked"],
+		]) {
+			const samples = runs.flatMap((run) => run[section][kind]);
+			const isSectionBinding = isBinding && section === "warm";
+			const title = `Type hierarchy p95: ${kind}`;
+			if (samples.length === 0 || (isSectionBinding && limit === undefined)) {
+				add(title, measure, { isBinding: isSectionBinding, isMissing: true });
+				continue;
+			}
+			const value = p95(samples);
+			add(title, measure, {
+				isBinding: isSectionBinding,
+				value,
+				limit,
+				samples: samples.length,
+				isPassing: limit === undefined || value <= limit,
+			});
+		}
+	}
+	const growth = runs.map(
+		({ engineBytesBefore, engineBytesAfter }) =>
+			engineBytesAfter - engineBytesBefore,
+	);
+	add(
+		"Engine memory",
+		"memory() after type hierarchy and implementation requests, bytes added",
+		{
+			isBinding,
+			...(growth.length === 0
+				? { isMissing: true }
+				: {
+						value: Math.max(...growth),
+						limit: 0,
+						isPassing: Math.max(...growth) <= 0,
+					}),
+		},
+	);
+}
+
 /** What each engine measured, a row per measure. */
 function printTables(report) {
 	for (const [corpus, results] of Object.entries(report.corpora)) {
@@ -1727,6 +1927,15 @@ function printTables(report) {
 						(run) => run.workspaceSymbol?.[section] ?? [],
 					),
 				);
+			}
+			for (const kind of Object.keys(TYPE_HIERARCHY_BUDGETS.milliseconds)) {
+				for (const section of ["firstAsked", "warm"]) {
+					print(`type hierarchy ${kind} ${section}`, (label) =>
+						results.sessions[label].flatMap(
+							(run) => run.typeHierarchy?.[section][kind] ?? [],
+						),
+					);
+				}
 			}
 			for (const measure of ["peakMiB", "rssMiB", "heapMiB", "engineMiB"]) {
 				print(measure, (label) =>
@@ -1806,6 +2015,22 @@ function printAnswers({ sessions }, labels) {
 					(answer, index) => answer !== other?.[index],
 				).length;
 				return `${sum(symbols.counts)}, ${Math.max(0, ...symbols.counts)}; ${different} differ`;
+			})
+			.join(" | ")} |`,
+	);
+	const hierarchyOf = (label) => sessions[label][0].typeHierarchy;
+	console.log(
+		`| type hierarchy: prepared, edges, implementations; differ | ${labels
+			.map((label) => {
+				const hierarchy = hierarchyOf(label);
+				if (!hierarchy) {
+					return "—";
+				}
+				const other = labels.map(hierarchyOf).find(Boolean)?.digests;
+				const different = hierarchy.digests.filter(
+					(answer, index) => answer !== other?.[index],
+				).length;
+				return `${hierarchy.prepared}, ${hierarchy.edges}, ${hierarchy.implementations}; ${different} differ`;
 			})
 			.join(" | ")} |`,
 	);

@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { isApexFile, type TemplateCompletionItem } from "@tatzeroko/core";
 import {
+	type CancellationToken,
 	type CompletionItem,
 	CompletionItemKind,
 	type DocumentSymbol,
@@ -11,6 +12,7 @@ import {
 	ResponseError,
 	type SignatureHelp,
 	type SymbolInformation,
+	type TypeHierarchyItem,
 	type WorkspaceSymbol,
 } from "vscode-languageserver/node";
 import {
@@ -33,6 +35,11 @@ import {
 	shouldReturnReference,
 } from "./routing";
 import { createTextSnapshot } from "./snapshot";
+import {
+	implementationsOfType,
+	prepareTypeHierarchy,
+	relatedTypes,
+} from "./type-hierarchy";
 import { WORKSPACE_SYMBOL_LIMIT } from "./workspace/symbol-keys";
 import {
 	resolveWorkspaceSymbol,
@@ -58,6 +65,8 @@ export const decorateLanguageHandlers = (context: ServerContext): void => {
 	decorateReferences(context);
 	decorateDocumentSymbols(context);
 	decorateWorkspaceSymbols(context);
+	decorateTypeHierarchy(context);
+	decorateImplementation(context);
 };
 
 const decorateDefinition = ({
@@ -507,4 +516,104 @@ const decorateWorkspaceSymbols = ({ connection, state }: ServerContext) => {
 			return resolved ?? cancelled();
 		},
 	);
+};
+
+/**
+ * Registers the type hierarchy of Apex types: the one type the name at a
+ * place stands for, then its direct supertypes and subtypes, from the
+ * engine. Salesforce's pinned Apex server offers none (the
+ * `salesforce-coverage` suite), so there is no setting. VS Code asks only
+ * the first type hierarchy provider for a document, so the capability
+ * names Apex files only (`lifecycle.ts`), and other languages keep theirs.
+ *
+ * Each request reads the token before the engine is asked and again after
+ * the files it converts in are read.
+ */
+const decorateTypeHierarchy = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
+	connection.languages.typeHierarchy.onPrepare(
+		({ textDocument, position }, token) => {
+			const { service } = state;
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
+			const request = resolveDocumentPosition(
+				documents,
+				textDocument.uri,
+				position,
+			);
+			if (!service || !request || !isApexFile(request.file)) {
+				return null;
+			}
+			return prepareTypeHierarchy(
+				service,
+				state.options,
+				request,
+				() => token.isCancellationRequested,
+			);
+		},
+	);
+	const answerRelated =
+		(direction: "supertypes" | "subtypes") =>
+		(
+			{ item }: { item: TypeHierarchyItem },
+			token: CancellationToken,
+		): ReturnType<typeof relatedTypes> | ResponseError<void> | null => {
+			const { service } = state;
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
+			if (!service) {
+				return null;
+			}
+			return relatedTypes(
+				service,
+				state.options,
+				item,
+				direction,
+				() => token.isCancellationRequested,
+			);
+		};
+	connection.languages.typeHierarchy.onSupertypes(answerRelated("supertypes"));
+	connection.languages.typeHierarchy.onSubtypes(answerRelated("subtypes"));
+};
+
+/**
+ * Registers go to implementation in Apex: the classes that extend or
+ * implement a type, at any depth. Members are not answered yet.
+ * Salesforce's pinned Apex server advertises no implementation provider
+ * and fails the request (the `salesforce-coverage` suite), so there is no
+ * routing and no setting. VS Code merges every provider's locations,
+ * sorted by place, each place once. The capability names Apex files only,
+ * so scripts keep TypeScript's answers alone.
+ */
+const decorateImplementation = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
+	connection.onImplementation(({ textDocument, position }, token) => {
+		const { service } = state;
+		if (token.isCancellationRequested) {
+			return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+		}
+		const request = resolveDocumentPosition(
+			documents,
+			textDocument.uri,
+			position,
+		);
+		if (!service || !request || !isApexFile(request.file)) {
+			return null;
+		}
+		return implementationsOfType(
+			service,
+			state.options,
+			request,
+			state.canLinkImplementations === true,
+			() => token.isCancellationRequested,
+		);
+	});
 };

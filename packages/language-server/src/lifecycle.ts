@@ -43,10 +43,11 @@ const NATIVE_WATCHED_FILE_PATTERNS = [
 	"**/lwc/**/*.{js,ts}",
 ];
 
+/** The Apex files on disk, which the Apex-only features name. */
+const APEX_SELECTOR = [{ scheme: "file", pattern: "**/*.{cls,trigger}" }];
+
 /** The files the server gives document symbols for. */
-const DOCUMENT_SYMBOL_SELECTOR = [
-	{ scheme: "file", pattern: "**/*.{cls,trigger}" },
-];
+const DOCUMENT_SYMBOL_SELECTOR = APEX_SELECTOR;
 
 /** Names Tatzeroko's outline where an editor shows several for a document. */
 const DOCUMENT_SYMBOL_LABEL = "Tatzeroko";
@@ -151,6 +152,8 @@ const decorateInitialize = ({
 			params.capabilities.workspace?.symbol?.resolveSupport?.properties?.includes(
 				"location.range",
 			) === true;
+		state.canLinkImplementations =
+			params.capabilities.textDocument?.implementation?.linkSupport === true;
 		// The `workspaceRoot` option fixes the one folder indexed.
 		state.canFollowWorkspaceFolders =
 			params.capabilities.workspace?.workspaceFolders === true &&
@@ -207,6 +210,10 @@ const decorateInitialize = ({
 				referencesProvider: true,
 				// Apex types and members of every project; ranges on resolve.
 				workspaceSymbolProvider: { resolveProvider: true },
+				// Apex only: VS Code asks the first type hierarchy provider of a
+				// document alone, so a wider selector would hide others'.
+				typeHierarchyProvider: { documentSelector: APEX_SELECTOR },
+				implementationProvider: { documentSelector: APEX_SELECTOR },
 				// A static capability takes no selector, so a client that
 				// registers it dynamically gets it for Apex files only, later.
 				...(state.canRegisterDocumentSymbols
