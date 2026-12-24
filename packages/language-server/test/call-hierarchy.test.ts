@@ -604,7 +604,7 @@ describe("call hierarchy routing", () => {
 			]);
 		});
 
-		it("leaves out callers with only unsettled calls, and logs every call left out with its reason", async () => {
+		it("fails rather than list nobody when it left calls out, and logs every call left out with its reason", async () => {
 			const logged: string[] = [];
 			const source = searching(async () =>
 				reportOf(
@@ -621,12 +621,27 @@ describe("call hierarchy routing", () => {
 					{ complete: false, stale: ["/a/Gone.cls"] },
 				),
 			);
-			expect(
-				await ask(source, {}, undefined, (message) => logged.push(message)),
-			).toEqual([]);
+			const answer = await ask(source, {}, undefined, (message) =>
+				logged.push(message),
+			);
+			expect(answer).toBeInstanceOf(ResponseError);
+			expect(answer).toMatchObject({
+				code: LSPErrorCodes.RequestFailed,
+				message:
+					"Callers may be missing: the search is incomplete; 1 ambiguous call; 1 call to the unfinished callee; 1 call in types with syntax errors; 1 file changed on disk.",
+			});
 			expect(logged).toEqual([
 				"[tatzeroko] incoming calls of Owner.go: callers may be missing (the search is incomplete; 1 ambiguous call; 1 call to the unfinished callee; 1 call in types with syntax errors; 1 file changed on disk)",
 			]);
+		});
+
+		it("lists nobody when a complete search finds no caller", async () => {
+			const logged: string[] = [];
+			const source = searching(async () => reportOf([]));
+			expect(
+				await ask(source, {}, undefined, (message) => logged.push(message)),
+			).toEqual([]);
+			expect(logged).toEqual([]);
 		});
 
 		it("never asks the engine with a malformed key", async () => {

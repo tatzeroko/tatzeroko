@@ -563,7 +563,11 @@ field for incompleteness, so only what is known before the search can be
 said: the prepared item's `detail` says `callers may be missing` when the
 files leave the method's override family open (`relations`). What the
 search itself finds open, stale files, unreadable types and unsettled
-calls, goes to the log as `callers may be missing (…)`.
+calls, goes to the log as `callers may be missing (…)`. An empty list
+would read "No callers", and VS Code's language client turns both
+`ContentModified` and `RequestCancelled` into one too, so a search that
+lists nobody but left calls out answers `RequestFailed` with what may be
+missing as its message.
 
 The token aborts the search's `AbortSignal`, so a cancelled request stops at
 the next file without waiting for the reads in flight, and answers

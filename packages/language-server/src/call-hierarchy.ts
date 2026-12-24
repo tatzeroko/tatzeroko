@@ -144,7 +144,10 @@ export const prepareCallHierarchy = async (
  * that their callers are left out. `RequestCancelled` once `signal` is
  * aborted, `ContentModified` when the key names no declaration any more,
  * null for `data` this server did not write. No cap: a list cut short
- * would look whole.
+ * would look whole. An empty list would read "No callers", and both
+ * `ContentModified` and `RequestCancelled` reach VS Code's view as one, so
+ * a search that lists nobody but left calls out answers `RequestFailed`,
+ * saying what may be missing.
  */
 export const incomingCalls = async (
 	source: CallHierarchySource,
@@ -204,20 +207,35 @@ export const incomingCalls = async (
 		if (stale.length > 0) {
 			source.filesChanged(stale);
 		}
-		const answer = callerRows(source, options, report, documents, log);
+		const { rows, notes } = callerRows(source, options, report, documents);
+		if (notes.length > 0) {
+			log(
+				`[tatzeroko] incoming calls of ${qualifiedName(report.callee)}: callers may be missing (${notes.join("; ")})`,
+			);
+		}
 		// Kept for a cancellation strategy that can act during conversion.
-		return signal.aborted ? cancelled() : answer;
+		if (signal.aborted) {
+			return cancelled();
+		}
+		return rows.length === 0 && notes.length > 0
+			? new ResponseError(
+					LSPErrorCodes.RequestFailed,
+					`Callers may be missing: ${notes.join("; ")}.`,
+				)
+			: rows;
 	}
 };
 
-/** One row per caller the asker is shown, in the order found. */
+/**
+ * One row per caller the asker is shown, in the order found, and what the
+ * rows leave out, as notes.
+ */
 const callerRows = (
 	source: CallHierarchySource,
 	options: RoutingOptions,
 	report: IncomingCallsReport,
 	documents: ReadonlyMap<string, TextDocument>,
-	log: (message: string) => void,
-): CallHierarchyIncomingCall[] => {
+): { rows: CallHierarchyIncomingCall[]; notes: string[] } => {
 	const { callee } = report;
 	const declaration: Span = {
 		file: callee.file,
@@ -279,12 +297,7 @@ const callerRows = (
 			? `${countOf(report.stale.length, "file")} changed on disk`
 			: "",
 	].filter(Boolean);
-	if (notes.length > 0) {
-		log(
-			`[tatzeroko] incoming calls of ${qualifiedName(callee)}: callers may be missing (${notes.join("; ")})`,
-		);
-	}
-	return rows;
+	return { rows, notes };
 };
 
 /** The calls a caller's row lists: confirmed ones, or else possible ones. */

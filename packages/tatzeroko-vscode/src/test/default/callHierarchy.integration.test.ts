@@ -29,7 +29,7 @@ suite("Apex call hierarchy, Salesforce's Apex extension absent", () => {
 		this.timeout(60_000);
 		const calls = await probeCallHierarchy("area() {");
 		assert.deepStrictEqual(calls.prepared, [
-			"Method area (NavigationProbe.Square) NavigationProbe.cls:14",
+			"Method area (NavigationProbe.Square · ()) NavigationProbe.cls:14",
 		]);
 		assert.deepStrictEqual(calls.incoming, [
 			"Method measure (possible: via NavigationProbe.Shape.area · NavigationProbe) NavigationProbe.cls:21 <- 22",
