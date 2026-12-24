@@ -1,15 +1,19 @@
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import {
 	type HostWorkspace,
 	parseProject,
 	WorkspaceModel,
 } from "../../../core/src";
+import { toDocumentSymbols } from "../../../language-server/src/document-symbols";
 import {
 	type Certainty,
+	type DocumentSymbolsQuery,
 	describeQuery,
 	type ExpectedItem,
+	type ExpectedSymbol,
 	type Feature,
 	type Fixture,
 	fixtureDirectories,
@@ -230,6 +234,68 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	},
 };
 
+/** The protocol's `SymbolKind` values (LSP 3.17), by the fixtures' names. */
+const FIXTURE_KINDS: Readonly<Record<number, ExpectedSymbol["kind"]>> = {
+	5: "class",
+	6: "method",
+	7: "property",
+	8: "field",
+	9: "constructor",
+	10: "enum",
+	11: "interface",
+	22: "enumMember",
+	24: "event",
+};
+
+/** A document symbol as observed: an unexpected kind shows by its number. */
+type ObservedSymbol = Omit<ExpectedSymbol, "kind" | "children"> & {
+	readonly kind: string;
+	readonly children?: ReadonlyArray<ObservedSymbol>;
+};
+
+/**
+ * Document symbols as the language server answers them: the engine's
+ * outline through the server's LSP mapping, with each symbol named by the
+ * marker at its selection range. Every symbol is confirmed, as an outline
+ * claims only syntax.
+ */
+function observeDocumentSymbols(
+	query: DocumentSymbolsQuery,
+	loaded: Loaded,
+): ObservedSymbol[] {
+	const file = `${loaded.fixture.root}/${query.file}`;
+	const text = loaded.fixture.sources.get(file);
+	const outline =
+		text === undefined
+			? undefined
+			: loaded.workspace.apexDocumentSymbols(file, text);
+	if (text === undefined || !outline) {
+		throw new Error(`no outline of ${query.file} on the ${BUILD} build`);
+	}
+	const document = TextDocument.create("file:///fixture", "apex", 1, text);
+	const read = (
+		symbols: ReturnType<typeof toDocumentSymbols>,
+	): ObservedSymbol[] =>
+		symbols.map(({ name, kind, detail, selectionRange, children }) => ({
+			at: nameOf(loaded, file, document.offsetAt(selectionRange.start)),
+			class: "confirmed",
+			name,
+			kind: FIXTURE_KINDS[kind] ?? `SymbolKind ${kind}`,
+			...(detail === undefined ? {} : { detail }),
+			...(children ? { children: read(children) } : {}),
+		}));
+	return read(
+		toDocumentSymbols(outline.items, (offset) => document.positionAt(offset)),
+	);
+}
+
+function checkDocumentSymbols(query: DocumentSymbolsQuery, loaded: Loaded) {
+	expect(
+		observeDocumentSymbols(query, loaded),
+		`${loaded.fixture.name}: ${describeQuery(query)}`,
+	).toEqual(query.expect.symbols);
+}
+
 /** One line per item, sorted, so that a wrong class or place shows in a diff. */
 function itemLines(items: ReadonlyArray<ExpectedItem>): string[] {
 	return items
@@ -306,11 +372,11 @@ function checkerFor(
 	| { checker: Checker; query: PlaceQuery }
 	| { missing: string }
 	| { cannot: string } {
-	if (
-		query.feature === "documentSymbols" ||
-		query.feature === "workspaceSymbols"
-	) {
+	if (query.feature === "workspaceSymbols") {
 		return { missing: `no ${query.feature} yet` };
+	}
+	if (query.feature === "documentSymbols") {
+		throw new Error("document symbols are checked by checkDocumentSymbols");
 	}
 	const checker = CHECKERS[query.feature];
 	if (!checker) {
@@ -372,6 +438,11 @@ function registrationOf(query: Query, loaded: Loaded): Registration {
 
 function register(query: Query, loaded: Loaded) {
 	const title = describeQuery(query);
+	if (query.feature === "documentSymbols") {
+		it(`${title} (as the language server maps it)`, () =>
+			checkDocumentSymbols(query, loaded));
+		return;
+	}
 	const registration = registrationOf(query, loaded);
 	switch (registration.kind) {
 		case "pending":
@@ -481,6 +552,32 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 		await expect(check(checker, agreeing, loaded)).rejects.toThrow(
 			/remove divergence and observed/,
 		);
+	});
+
+	it("fails document symbols on a wrong detail, kind or place", () => {
+		const loaded = load(join(FIXTURES, "document-symbols"));
+		const query = loaded.fixture.queries.find(
+			(candidate): candidate is DocumentSymbolsQuery =>
+				candidate.feature === "documentSymbols" &&
+				candidate.file.endsWith(".trigger"),
+		);
+		if (!query) {
+			throw new Error("document-symbols lost its trigger");
+		}
+		checkDocumentSymbols(query, loaded);
+		const [trigger] = query.expect.symbols;
+		for (const changed of [
+			{ ...trigger, detail: "Contact" },
+			{ ...trigger, kind: "class" as const },
+			{ ...trigger, at: "site.on" },
+		]) {
+			expect(() =>
+				checkDocumentSymbols(
+					{ ...query, expect: { symbols: [changed] } },
+					loaded,
+				),
+			).toThrow();
+		}
 	});
 
 	it("refuses a divergence on a query no checker runs", () => {
