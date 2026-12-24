@@ -6,6 +6,7 @@
  */
 
 export type {
+	ApexCallsFrom,
 	ApexCompletion,
 	ApexCompletionItem,
 	ApexDeclaration,

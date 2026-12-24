@@ -5,10 +5,12 @@ import * as vscode from "vscode";
 import {
 	apexSymbolLines,
 	completionLabels,
+	MEASURE_CALLS,
 	memberLabels,
 	OVERLOADS,
 	openNestedProbe,
 	probeImplementations,
+	probeOutgoingCalls,
 	probeOverloads,
 	probeSoql,
 	probeTypeHierarchy,
@@ -211,6 +213,14 @@ suite("with the official Salesforce extensions", () => {
 			await probeImplementations("Shape {"),
 			SHAPE_IMPLEMENTATIONS,
 		);
+	});
+
+	// Salesforce's Apex server advertises no call hierarchy, and fails the
+	// request (the salesforce-coverage suite): the outgoing calls are
+	// Tatzeroko's, each once.
+	test("answers Apex outgoing calls beside Salesforce's server, once", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(await probeOutgoingCalls("measure("), MEASURE_CALLS);
 	});
 
 	// Tatzeroko's hierarchy and implementation providers name Apex files
