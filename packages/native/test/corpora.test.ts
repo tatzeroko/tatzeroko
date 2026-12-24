@@ -197,6 +197,63 @@ it("gives every corpus declaration's item alike on both builds, its name inside 
 	}
 });
 
+/** Every how many corpus methods and constructors outgoing calls are asked of. */
+const CALLER_STEP = 5;
+
+it("answers outgoing calls alike on both builds, each site inside its caller", () => {
+	const native = loadBackend("native").createRuntime(4);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		const files = new Map(
+			[...apexFiles(corpora)].map((path) => [
+				path.replaceAll("\\", "/"),
+				readFileSync(path, "utf8"),
+			]),
+		);
+		nativeWorkspace.indexFiles([...files]);
+		wasmWorkspace.indexFiles([...files]);
+
+		const callers = nativeWorkspace
+			.workspaceSymbols("", EVERY_SYMBOL)
+			.items.filter(
+				(symbol) =>
+					symbol.kind === "method" ||
+					symbol.kind === "constructor" ||
+					symbol.kind === "trigger",
+			)
+			.filter((_, index) => index % CALLER_STEP === 0);
+		let sites = 0;
+		for (const symbol of callers) {
+			const text = files.get(symbol.file) ?? "";
+			const label = `${symbol.file}@${symbol.nameOffset}`;
+			const answer = nativeWorkspace.callsFrom(symbol.key, text);
+			expect(wasmWorkspace.callsFrom(symbol.key, text), label).toEqual(answer);
+			const caller = nativeWorkspace.itemOf(symbol.key);
+			if (!answer || !caller) {
+				throw new Error(`${label}: no calls for an indexed declaration`);
+			}
+			const inside = (site: number) =>
+				caller.start <= site && site < caller.end;
+			for (const callee of answer.items) {
+				expect(callee.sites.every(inside), label).toBe(true);
+				expect(callee.via !== undefined, label).toBe(
+					callee.class === "possible",
+				);
+				sites += callee.sites.length;
+			}
+			for (const call of [...answer.ambiguous, ...answer.unresolved]) {
+				expect(inside(call.site), label).toBe(true);
+			}
+		}
+		expect(sites).toBeGreaterThan(callers.length);
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
 it("answers every corpus type's hierarchy alike on both builds, each subtype with the type among its supertypes", () => {
 	const native = loadBackend("native").createRuntime(4);
 	const wasm = loadBackend("wasm").createRuntime();

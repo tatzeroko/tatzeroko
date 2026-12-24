@@ -149,6 +149,19 @@ How they work together:
   declaration's own name stands for itself. `itemOf` finds a key's
   declaration again where it is now, as `workspaceSymbol` does
   (`semantic_db/items.rs`).
+- **Outgoing calls are read from the caller's range.** `callsFrom` reads
+  the tokens of a declaration's range, a type's without its members and
+  inner types, and resolves each call as definitions do. A call's static
+  target is `confirmed`, also when abstract; the declarations below the
+  receiver's static type that the call may dispatch to are `possible`,
+  `via` that target, and a `super.` call dispatches nowhere. Calls of
+  several overloads are `ambiguous`, a sole unfinished candidate is
+  `incomplete`, and calls that resolve to nothing stay listed as
+  `unresolved`, with the platform types they are on as `outside`.
+  `complete` is false for a syntax error in the range, or where a call may
+  dispatch to a type or method the files do not decide yet. Implicit calls
+  (DML-fired triggers, accessors, constructor chaining) are never listed
+  (`semantic_db/calls.rs`).
 - **Type hierarchy reads one level per request.** `supertypes` resolves
   each supertype a type writes from its own file: one candidate is an item,
   several are listed as ambiguous with every candidate, none is outside as

@@ -2,8 +2,8 @@
 // on cost and answer today, per corpus and engine build. Each result is
 // labelled as the existing primitive it measures, or as "no capability
 // today"; nothing here is a baseline of a feature. Of the features' own
-// engine questions, `workspaceSymbols` and the type hierarchy questions are
-// measured, where the checkout has them.
+// engine questions, `workspaceSymbols`, the type hierarchy questions and
+// outgoing calls are measured, where the checkout has them.
 //
 //   node scripts/navigation-measure.mjs measure <checkout> <out.json> [corpora folder]
 //       [--corpus <name>...] [--root <folder> --label <label> [--private]]
@@ -56,7 +56,10 @@
 //     (`itemsAt` at a type's name), `itemOf`, `supertypes`, `subtypes` and
 //     `implementationsAt` a type's name, each asked 1,000 times over
 //     types spread over the corpus, with exact `memory()` before and after;
-//   - outgoing calls: no capability today.
+//   - outgoing calls, where the engine has them: `callsFrom` on methods and
+//     constructors spread over the corpus, asked 1,000 times in turn, and
+//     once on each method and constructor of the largest Apex file, with
+//     the classes of what they call and exact `memory()` before and after.
 // Times are milliseconds through the host (binding and decoding included),
 // each section after a garbage collection. Each question is asked twice:
 // `first` is the first ask in this process, after indexing and other
@@ -109,6 +112,11 @@ const WORKSPACE_SYMBOL_LIMIT = 256;
  * the corpus: enough that `memory()` before and after shows any growth.
  */
 const HIERARCHY_QUESTIONS = 1000;
+/**
+ * Asks of `callsFrom`, over as many methods and constructors spread over the
+ * corpus: enough that `memory()` before and after shows any growth.
+ */
+const OUTGOING_CALL_QUESTIONS = 1000;
 /** Fewer samples than this give no p95. */
 const MIN_SAMPLES_FOR_P95 = 20;
 /** Typed into the largest Apex file, one character at a time. */
@@ -449,6 +457,7 @@ async function measureCorpus(checkout, root, isPrivate) {
 		texts,
 	);
 	const implementations = await measureRelations(apex, declarations);
+	const outgoingCalls = await measureOutgoingCalls(apex, declarations, texts);
 	workspaceSymbols.memory = {
 		afterIndex: memoryAfterIndex,
 		afterQuestions: await memorySample(apex),
@@ -487,10 +496,7 @@ async function measureCorpus(checkout, root, isPrivate) {
 			uncancellableMs: incomingCalls.firstMs,
 			uncancellableHeavyMs: incomingCalls.heavy.firstMs,
 		},
-		outgoingCalls: {
-			capability:
-				"no capability today: no question lists the calls inside a member's body",
-		},
+		outgoingCalls,
 		typeHierarchyQuestions,
 	};
 }
@@ -1041,6 +1047,115 @@ async function measureHierarchyQuestions(apex, { types }, texts) {
 }
 
 /**
+ * The engine's `callsFrom` through the binding, where the checkout has it,
+ * on methods and constructors prepared with `itemsAt` at their names: those
+ * spread over the corpus asked `OUTGOING_CALL_QUESTIONS` times in turn, and
+ * every one of the largest Apex file asked once, each after one warm-up
+ * ask, with `memory()` before and after. It counts call sites by class and
+ * the possible callees per call that may dispatch.
+ */
+async function measureOutgoingCalls(apex, { members }, texts) {
+	if (!apex.callsFrom) {
+		return {
+			capability:
+				"no capability today: no question lists the calls inside a member's body",
+		};
+	}
+	const callers = members.filter(({ member }) =>
+		["method", "constructor"].includes(member.kind),
+	);
+	const largestFile = callers
+		.map(({ file }) => file)
+		.reduce(
+			(largest, file) =>
+				largest === undefined ||
+				texts.get(file).length > texts.get(largest).length
+					? file
+					: largest,
+			undefined,
+		);
+	const prepare = ({ file, member }) => {
+		const found = apex
+			.itemsAt(file, texts.get(file), member.offset)
+			.items.filter(({ item }) => item.file === file);
+		return found.length === 1 ? { file, key: found[0].item.key } : undefined;
+	};
+	const sample = spread(callers, OUTGOING_CALL_QUESTIONS)
+		.map(prepare)
+		.filter(Boolean);
+	const largest = callers
+		.filter(({ file }) => file === largestFile)
+		.map(prepare)
+		.filter(Boolean);
+	if (sample.length === 0) {
+		return { callers: 0 };
+	}
+	const ask = ({ file, key }) => apex.callsFrom(key, texts.get(file));
+
+	const sites = { confirmed: 0, possible: 0, incomplete: 0 };
+	let ambiguous = 0;
+	let unresolved = 0;
+	let notComplete = 0;
+	let outside = 0;
+	const possiblePerDispatch = [];
+	for (const caller of [...sample, ...largest]) {
+		const answer = ask(caller);
+		if (!answer) {
+			throw new Error("callsFrom answered nothing for an indexed method");
+		}
+		const possibleBySite = new Map();
+		for (const callee of answer.items) {
+			sites[callee.class] += callee.sites.length;
+			if (callee.class === "possible") {
+				for (const site of callee.sites) {
+					possibleBySite.set(site, (possibleBySite.get(site) ?? 0) + 1);
+				}
+			}
+		}
+		possiblePerDispatch.push(...possibleBySite.values());
+		ambiguous += answer.ambiguous.length;
+		unresolved += answer.unresolved.length;
+		outside += answer.outside.length;
+		notComplete += answer.complete ? 0 : 1;
+	}
+	settle();
+	const memoryBefore = await memorySample(apex);
+
+	const sampleMs = [];
+	for (let index = 0; index < OUTGOING_CALL_QUESTIONS; index++) {
+		const caller = sample[index % sample.length];
+		const started = performance.now();
+		ask(caller);
+		sampleMs.push(performance.now() - started);
+	}
+	const largestMs = largest.map((caller) => {
+		const started = performance.now();
+		ask(caller);
+		return performance.now() - started;
+	});
+	const memoryAfter = await memorySample(apex);
+	return {
+		label: "outgoing calls through the binding",
+		callers: sample.length,
+		largestFileCallers: largest.length,
+		largestFileKiB: round(Buffer.byteLength(texts.get(largestFile)) / 1024, 1),
+		sampleMs: stats(sampleMs),
+		largestFileMs: stats(largestMs),
+		sites: { ...sites, ambiguous, unresolved },
+		outsideNames: outside,
+		possiblePerDispatch: stats(possiblePerDispatch),
+		notCompleteShare: share(notComplete, sample.length + largest.length),
+		memory: {
+			before: memoryBefore.engineBytes,
+			after: memoryAfter.engineBytes,
+			engineBytesUnchanged:
+				JSON.stringify(memoryBefore.engineBytes) ===
+				JSON.stringify(memoryAfter.engineBytes),
+		},
+	};
+}
+
+/**
  * Asks a question twice, adding the first ask's time to `first` and the
  * second's to `warm`. Returns the second answer.
  */
@@ -1574,6 +1689,51 @@ function summarize(outputs) {
 			},
 		),
 		table(
+			"Outgoing calls (through the binding)",
+			[
+				"callers",
+				"p50 ms",
+				"p95",
+				"max",
+				"largest file callers",
+				"p50 ms",
+				"p95",
+				"max",
+				"confirmed",
+				"possible",
+				"ambiguous",
+				"incomplete",
+				"unresolved",
+				"possible per dispatch max",
+				"not complete",
+				"engine bytes unchanged",
+			],
+			(row) => {
+				const calls = row.outgoingCalls;
+				if (!calls?.sampleMs) {
+					return ["no capability"];
+				}
+				return [
+					calls.callers,
+					calls.sampleMs.p50,
+					calls.sampleMs.p95,
+					calls.sampleMs.max,
+					calls.largestFileCallers,
+					calls.largestFileMs.p50,
+					calls.largestFileMs.p95,
+					calls.largestFileMs.max,
+					calls.sites.confirmed,
+					calls.sites.possible,
+					calls.sites.ambiguous,
+					calls.sites.incomplete,
+					calls.sites.unresolved,
+					calls.possiblePerDispatch.max ?? 0,
+					calls.notCompleteShare,
+					calls.memory.engineBytesUnchanged,
+				];
+			},
+		),
+		table(
 			"Implementations groundwork (existing primitive: relations)",
 			[
 				"candidates",
@@ -1656,8 +1816,8 @@ function summarize(outputs) {
 			[
 				"### Synthetic scaling",
 				"",
-				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | supertypes p95 ms | subtypes p95 ms | implementation p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
-				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | supertypes p95 ms | subtypes p95 ms | implementation p95 ms | outgoing calls p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
+				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 				...synthetic
 					.map((row) =>
 						[
@@ -1674,6 +1834,7 @@ function summarize(outputs) {
 							row.typeHierarchyQuestions?.byKind?.supertypes?.ms.p95 ?? "",
 							row.typeHierarchyQuestions?.byKind?.subtypes?.ms.p95 ?? "",
 							row.typeHierarchyQuestions?.byKind?.implementation?.ms.p95 ?? "",
+							row.outgoingCalls?.sampleMs?.p95 ?? "",
 							row.typeHierarchy.typesNamedWarmMs.p95,
 							row.implementations.warmMs.p95,
 							row.incomingCalls.firstMs.p95,
