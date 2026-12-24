@@ -86,7 +86,9 @@ const FILES: Record<string, string> = {
 };
 const PROBE = "/w/app/classes/Probe.cls";
 
-const workspace = createWorkspace();
+// `/w` declares no dependency on `/x`, so another namespace's rules apply
+// only across the project boundary, which crossProjectApex opens.
+const workspace = createWorkspace({ crossProjectApex: true });
 workspace.setModel(
 	new WorkspaceModel([
 		parseProject(

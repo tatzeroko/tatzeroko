@@ -177,33 +177,41 @@ describe("WorkspaceService", () => {
 			'{"packageDirectories":[{"path":"src","package":"other","versionNumber":"1.0.0.NEXT"}]}',
 		);
 		write("other/src/classes/Guess.cls", "public class Guess { Util u; }");
-		const again = createWorkspaceService({
-			apex: loadApex(),
-			roots: [root],
-			onTypings: () => {},
-		});
-		await again.initialize();
+		const start = async (crossProjectApex: boolean) => {
+			const started = createWorkspaceService({
+				apex: loadApex(),
+				roots: [root],
+				onTypings: () => {},
+				crossProjectApex,
+			});
+			await started.initialize();
+			return started;
+		};
+		const again = await start(false);
+		const open = await start(true);
 		const util = at("base/src/classes/Util.cls");
-		const defined = (file: string) => {
+		const defined = (service: WorkspaceService, file: string) => {
 			const text = fs.readFileSync(at(file), "utf8");
-			return again
+			return service
 				.definitions(at(file), text, text.indexOf("Util u") + 1)
 				.map((span) => span.file);
 		};
-		const use = defined("user/src/classes/Use.cls");
-		const guess = defined("other/src/classes/Guess.cls");
 		const declared = (file: string) => again.declaresDependency(at(file), util);
 		const results = {
-			use,
-			guess,
+			use: defined(again, "user/src/classes/Use.cls"),
+			guess: defined(again, "other/src/classes/Guess.cls"),
+			openGuess: defined(open, "other/src/classes/Guess.cls"),
 			useDeclared: declared("user/src/classes/Use.cls"),
 			guessDeclared: declared("other/src/classes/Guess.cls"),
 		};
 		again.dispose();
+		open.dispose();
 		expect(results).toEqual({
 			use: [util],
-			// Found, but only as an undeclared candidate: routing keeps it back.
-			guess: [util],
+			// Another project, not declared: the engine does not resolve it
+			// unless crossProjectApex is on (#292).
+			guess: [],
+			openGuess: [util],
 			useDeclared: true,
 			guessDeclared: false,
 		});

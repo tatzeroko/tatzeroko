@@ -31,6 +31,12 @@ export type WorkspaceServiceOptions = {
 	 * one, and where it could not start, Apex has no answers.
 	 */
 	readonly apex?: ApexBackend;
+	/**
+	 * Lets Apex resolve types of projects a file's own neither is nor
+	 * declares, as `tatzeroko.experimental.crossProjectApex` does. Fixed for
+	 * the service's lifetime.
+	 */
+	readonly crossProjectApex?: boolean;
 };
 
 /**

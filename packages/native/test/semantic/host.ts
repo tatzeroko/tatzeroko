@@ -22,6 +22,15 @@ export const createEngine = () =>
 		childRelationshipNames: () => [],
 	});
 
-/** An empty workspace over the build under test, freed with the process. */
-export const createWorkspace = (): HostWorkspace =>
-	new HostWorkspace((schema) => runtime.createSemanticWorkspace(schema));
+/**
+ * An empty workspace over the build under test, freed with the process.
+ * `crossProjectApex` lets Apex resolve types of projects a file's own neither
+ * is nor declares.
+ */
+export const createWorkspace = (
+	options: { readonly crossProjectApex?: boolean } = {},
+): HostWorkspace =>
+	new HostWorkspace(
+		(schema) => runtime.createSemanticWorkspace(schema),
+		options,
+	);

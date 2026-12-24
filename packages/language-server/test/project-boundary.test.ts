@@ -7,6 +7,8 @@ import {
 	CancellationToken,
 	type CompletionItem,
 	type Connection,
+	type Location,
+	type ReferenceParams,
 	type SignatureHelp,
 	type TextDocumentPositionParams,
 	type TextDocuments,
@@ -22,7 +24,7 @@ import {
 import { loadApex } from "./apex";
 
 type Handler = (
-	params: TextDocumentPositionParams,
+	params: TextDocumentPositionParams | ReferenceParams,
 	token: CancellationToken,
 ) => unknown;
 
@@ -99,9 +101,12 @@ const FILES: Record<string, string> = {
 	"mono/app/classes/App.cls": CALLER("App", "Lib.go"),
 };
 
-describe("completion, signature help and hover across projects", () => {
+describe("Apex answers across projects", () => {
 	let root: string;
+	// The engine's boundary is fixed when a service starts, as the server
+	// reads `crossProjectApex` only at initialize.
 	let service: WorkspaceService;
+	let openService: WorkspaceService;
 
 	beforeAll(async () => {
 		const base = fs.mkdtempSync(path.join(os.tmpdir(), "tz-boundary-"));
@@ -115,16 +120,29 @@ describe("completion, signature help and hover across projects", () => {
 			roots: [root],
 			onTypings: () => {},
 		});
-		await service.initialize();
+		openService = createWorkspaceService({
+			apex: loadApex(),
+			roots: [root],
+			onTypings: () => {},
+			crossProjectApex: true,
+		});
+		await Promise.all([service.initialize(), openService.initialize()]);
 	});
 
-	afterAll(() => {
-		service.dispose();
+	afterAll(async () => {
+		await Promise.all([service.dispose(), openService.dispose()]);
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
 	/** The handlers as the server registers them, over `service`. */
-	const handlersFor = (options: ServerOptions): Map<string, Handler> => {
+	/**
+	 * The handlers as the server registers them, over the service started
+	 * with the same `crossProjectApex` unless `over` names another.
+	 */
+	const handlersFor = (
+		options: ServerOptions,
+		over?: WorkspaceService,
+	): Map<string, Handler> => {
 		const handlers = new Map<string, Handler>();
 		const connection = new Proxy(
 			{},
@@ -149,7 +167,8 @@ describe("completion, signature help and hover across projects", () => {
 			connection,
 			documents,
 			state: {
-				service,
+				service:
+					over ?? (options.crossProjectApex === true ? openService : service),
 				options,
 				connected: createConnectedSchemas(),
 				canWatchFiles: false,
@@ -162,14 +181,20 @@ describe("completion, signature help and hover across projects", () => {
 
 	/** What `request` answers right after `needle` in `file`. */
 	const ask = async (
-		request: "onCompletion" | "onSignatureHelp" | "onHover",
+		request:
+			| "onCompletion"
+			| "onSignatureHelp"
+			| "onHover"
+			| "onDefinition"
+			| "onReferences",
 		file: string,
 		needle: string,
 		options: ServerOptions = {},
+		over?: WorkspaceService,
 	) => {
 		const text = FILES[file];
 		const document = TextDocument.create("file:///x", "apex", 1, text);
-		const handler = handlersFor(options).get(request);
+		const handler = handlersFor(options, over).get(request);
 		if (!handler) {
 			throw new Error(`no ${request} handler registered`);
 		}
@@ -177,25 +202,52 @@ describe("completion, signature help and hover across projects", () => {
 			{
 				textDocument: { uri: pathToFileURL(path.join(root, file)).href },
 				position: document.positionAt(text.indexOf(needle) + needle.length),
+				context: { includeDeclaration: false },
 			},
 			CancellationToken.None,
 		);
 	};
-	const labels = async (file: string, needle: string, options = {}) =>
+	const labels = async (
+		file: string,
+		needle: string,
+		options = {},
+		over?: WorkspaceService,
+	) =>
 		(
-			((await ask("onCompletion", file, needle, options)) ??
+			((await ask("onCompletion", file, needle, options, over)) ??
 				[]) as CompletionItem[]
 		)
 			.map(({ label }) => label)
 			.sort();
-	const signatures = async (file: string, needle: string, options = {}) =>
+	const signatures = async (
+		file: string,
+		needle: string,
+		options = {},
+		over?: WorkspaceService,
+	) =>
 		(
-			((await ask("onSignatureHelp", file, needle, options)) as
+			((await ask("onSignatureHelp", file, needle, options, over)) as
 				| SignatureHelp
 				| undefined) ?? { signatures: [] }
 		).signatures.map(({ label }) => label);
 
+	/** Where `request` leads, as `file:line` relative to the workspace. */
+	const places = async (
+		request: "onDefinition" | "onReferences",
+		file: string,
+		needle: string,
+		options = {},
+		over?: WorkspaceService,
+	) =>
+		(((await ask(request, file, needle, options, over)) ?? []) as Location[])
+			.map(
+				({ uri, range }) =>
+					`${path.relative(root, fileURLToPath(uri))}:${range.start.line}`,
+			)
+			.sort();
+
 	const GAMMA = "gamma/src/classes/GammaCaller.cls";
+	const NAMES = "gamma/src/classes/GammaNames.cls";
 
 	it("gives nothing from a project the asker does not depend on (#289)", async () => {
 		expect(await labels(GAMMA, "Util.")).toEqual([]);
@@ -254,13 +306,54 @@ describe("completion, signature help and hover across projects", () => {
 		}
 	});
 
-	// #292: only the declarations of the items are checked, not the types
-	// the receiver went through, so a chain through `alpha`'s `Chain` still
-	// lists `gamma`'s own `Thing`.
-	it.fails("gives nothing after a chain through an undeclared type (#292)", async () => {
+	// #292: `alpha`'s `Chain.inst` is typed `Thing`, which `gamma` declares
+	// too. No step of the chain may rest on `alpha`, so nothing after it
+	// resolves to `gamma`'s own `Thing`.
+	it("gives nothing after a chain through an undeclared type (#292)", async () => {
+		expect(await labels(NAMES, "Chain.inst.")).toEqual([]);
+		expect(await signatures(NAMES, "Chain.inst.here(")).toEqual([]);
+	});
+
+	it("follows no definition or reference through an undeclared type (#292)", async () => {
+		expect(await places("onDefinition", NAMES, "Chain.in")).toEqual([]);
+		expect(await places("onDefinition", NAMES, "Chain.inst.he")).toEqual([]);
+		expect(await places("onReferences", NAMES, "Chain.inst.he")).toEqual([]);
+		// Asked at `gamma`'s own `Thing.here`, the chain's call is no use of it.
 		expect(
-			await labels("gamma/src/classes/GammaNames.cls", "Chain.inst."),
+			await places("onReferences", "gamma/src/classes/Thing.cls", "void he"),
 		).toEqual([]);
+	});
+
+	it("follows a chain through other projects when crossProjectApex is on", async () => {
+		const options = { crossProjectApex: true };
+		expect(await places("onDefinition", NAMES, "Chain.in", options)).toEqual([
+			"alpha/src/classes/Chain.cls:1",
+		]);
+		// `alpha` declares no `Thing`, so its field reads the only one there
+		// is, as the option asks.
+		expect(await labels(NAMES, "Chain.inst.", options)).toEqual(["here"]);
+		expect(
+			await places("onDefinition", NAMES, "Chain.inst.he", options),
+		).toEqual(["gamma/src/classes/Thing.cls:1"]);
+	});
+
+	// The engine keeps to the boundary itself; the handlers check each answer
+	// again. Over an engine started with crossProjectApex, routing with it
+	// off must still drop what crosses.
+	it("drops answers across the boundary in the handlers too", async () => {
+		const over = openService;
+		expect(await labels(GAMMA, "Util.", {}, over)).toEqual([]);
+		expect(await signatures(GAMMA, "Util.go(", {}, over)).toEqual([]);
+		expect(await places("onDefinition", GAMMA, "Util.g", {}, over)).toEqual([]);
+		expect(await places("onReferences", GAMMA, "Util.g", {}, over)).toEqual([]);
+		// The engine does answer them, so the handlers are what drops them.
+		expect(await labels(GAMMA, "Util.", { crossProjectApex: true })).toEqual([
+			"Nested",
+			"go",
+		]);
+		expect(
+			await places("onDefinition", GAMMA, "Util.g", { crossProjectApex: true }),
+		).toEqual(["alpha/src/classes/Util.cls:1"]);
 	});
 
 	it("answers a namespaced type along a declared dependency", async () => {
@@ -279,19 +372,19 @@ describe("completion, signature help and hover across projects", () => {
 		]);
 	});
 
-	it("leaves out a name or call whose overloads cross the boundary, rather than part of them", async () => {
-		// `Local.act(Integer)` overloads `Base.act` of the undeclared `alpha`:
-		// a part of the overloads would be counted and selected wrongly.
+	it("knows nothing a type inherits from a supertype across the boundary", async () => {
+		// `Local extends Base` of the undeclared `alpha`: `Base` does not
+		// resolve, as a supertype missing from the workspace would not, so
+		// `Base.act` and its overloads are unknown and only `Local`'s own
+		// members are answered (#292).
 		const local = "gamma/src/classes/Local.cls";
-		expect(await labels(local, "this.")).toEqual(["own", "run"]);
+		expect(await labels(local, "this.")).toEqual(["act", "own", "run"]);
 		// Where a statement starts, members of the enclosing types too.
 		const names = await labels(local, "this.act(1);\n\t\t");
-		expect(names).toContain("own");
-		expect(names).not.toContain("act");
-		expect(
-			await labels(local, "this.act(1);\n\t\t", { crossProjectApex: true }),
-		).toContain("act");
-		expect(await signatures(local, "this.act(")).toEqual([]);
+		expect(names).toEqual(expect.arrayContaining(["act", "own"]));
+		expect(await signatures(local, "this.act(")).toEqual([
+			"void act(Integer i)",
+		]);
 		expect(await signatures(local, "this.own(")).toEqual(["void own()"]);
 		expect(await labels(local, "this.", { crossProjectApex: true })).toEqual([
 			"act",

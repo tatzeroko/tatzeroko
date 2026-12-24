@@ -21,6 +21,7 @@ fn layout() -> WorkspaceLayout {
                 ..PackageUnit::default()
             }],
         }],
+        cross_project_apex: false,
     }
 }
 

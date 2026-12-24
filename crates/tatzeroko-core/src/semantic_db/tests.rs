@@ -13,6 +13,7 @@ fn layout() -> WorkspaceLayout {
             ),
             project("/provider", "", vec![unit("/provider/core", "Core", &[])]),
         ],
+        cross_project_apex: false,
     }
 }
 
@@ -367,6 +368,7 @@ fn nested_types_are_no_more_visible_than_the_types_around_them() {
                     vec![unit("/foreign/src", "Foreign", &[])],
                 ),
             ],
+            cross_project_apex: true,
         },
         [(
             "/managed/src/Bags.cls",
@@ -417,7 +419,7 @@ fn a_namespaced_dependency_shows_only_what_it_exposes() {
 
 #[test]
 fn dependencies_of_dependencies_count_only_when_the_project_says_so() {
-    let chained = |transitive_dependencies| WorkspaceLayout {
+    let chained = |transitive_dependencies, cross_project_apex| WorkspaceLayout {
         projects: vec![
             project(
                 "/consumer",
@@ -436,15 +438,19 @@ fn dependencies_of_dependencies_count_only_when_the_project_says_so() {
                 ],
             ),
         ],
+        cross_project_apex,
     };
     let file = "/provider/core/Shared.cls";
-    let mut index = WorkspaceIndex::from_files(chained(true), [(file, "class Shared {}")]);
+    let mut index = WorkspaceIndex::from_files(chained(true, false), [(file, "class Shared {}")]);
     assert_eq!(
         files_named(&index, "Shared", CLIENT),
         [(file.into(), Visibility::Declared)]
     );
 
-    index.set_layout(chained(false));
+    // Not reached, it is another project's: seen only when the host allows.
+    index.set_layout(chained(false, false));
+    assert_eq!(files_named(&index, "Shared", CLIENT), []);
+    index.set_layout(chained(false, true));
     assert_eq!(
         files_named(&index, "Shared", CLIENT),
         [(file.into(), Visibility::Undeclared)]
@@ -460,15 +466,20 @@ fn units_end_at_path_components_and_inside_their_project() {
                 "",
                 vec![unit("/w/src", "In", &[]), unit("/w-escape", "Out", &[])],
             )],
+            cross_project_apex: false,
         },
         [
             ("/w-escape/Hidden.cls", "class Hidden {}"),
             ("/w/src/Visible.cls", "class Visible {}"),
         ],
     );
-    let visibility = |name| files_named(&index, name, "/w/src/Client.cls")[0].1;
-    assert_eq!(visibility("Hidden"), Visibility::Undeclared);
-    assert_eq!(visibility("Visible"), Visibility::Own);
+    // `/w-escape` is outside the project, so `Hidden` belongs to none.
+    let client = "/w/src/Client.cls";
+    assert_eq!(files_named(&index, "Hidden", client), []);
+    assert_eq!(
+        files_named(&index, "Visible", client),
+        [("/w/src/Visible.cls".into(), Visibility::Own)]
+    );
 }
 
 #[test]
@@ -743,8 +754,9 @@ fn completion_offers_members_and_query_fields() {
 #[test]
 fn completion_items_name_the_files_only_of_types_neither_owned_nor_declared() {
     // `App` declares `Core`; `Lib` is a sibling package of the same project
-    // that `App` does not declare; `/stranger` is another project.
-    let layout = WorkspaceLayout {
+    // that `App` does not declare; `/stranger` is another project, which
+    // only `cross_project_apex` lets `Client` see.
+    let layout = |cross_project_apex| WorkspaceLayout {
         projects: vec![
             project(
                 "/consumer",
@@ -757,6 +769,7 @@ fn completion_items_name_the_files_only_of_types_neither_owned_nor_declared() {
             project("/provider", "", vec![unit("/provider/core", "Core", &[])]),
             project("/stranger", "", vec![unit("/stranger/src", "Odd", &[])]),
         ],
+        cross_project_apex,
     };
     let declared = "/provider/core/Declared.cls";
     let sibling = "/consumer/lib/Sibling.cls";
@@ -779,21 +792,21 @@ fn completion_items_name_the_files_only_of_types_neither_owned_nor_declared() {
             virtual_class("Declared", "extends Sibling", "far"),
         ),
     ];
-    let complete = |source: &str| {
+    let complete_with = |cross_project_apex, source: &str| {
         let (source, offset) = take(source, '^');
         let mut all: Vec<(&str, &str)> = files.iter().map(|(f, t)| (*f, t.as_str())).collect();
         all.push((CLIENT, &source));
-        let index = WorkspaceIndex::from_files(layout.clone(), all);
-        let found = index.completion_at(&Accounts, CLIENT, &source, offset);
+        let index = WorkspaceIndex::from_files(layout(cross_project_apex), all);
+        let found = index.completion_at(&Accounts, CLIENT, &source, offset)?;
         let mut items: Vec<(String, Vec<String>)> = found
-            .expect("a completion")
             .items
             .into_iter()
             .map(|item| (item.label, item.files))
             .collect();
         items.sort();
-        items
+        Some(items)
     };
+    let complete = |source: &str| complete_with(true, source).expect("a completion");
     let files_of = |items: &[(String, Vec<String>)], label: &str| {
         let item = items.iter().find(|(known, _)| known == label);
         item.expect("an item").1.clone()
@@ -826,6 +839,31 @@ fn completion_items_name_the_files_only_of_types_neither_owned_nor_declared() {
     // SObject fields and variables never carry files.
     let items = complete("public class Client { void run(Contact c) { c.^ } }");
     assert!(items.iter().all(|(_, files)| files.is_empty()));
+
+    // Without the option, each supertype resolves from its own file:
+    // `/provider` cannot see `Sibling`, so `Declared`'s lineage ends there and
+    // its inherited members are unknown. A sibling package stays visible.
+    let labels = |items: Vec<(String, Vec<String>)>| -> Vec<String> {
+        items.into_iter().map(|(label, _)| label).collect()
+    };
+    let members = complete_with(
+        false,
+        "public class Client extends Declared { public void own() {} void run() { this.^ } }",
+    );
+    assert_eq!(
+        labels(members.expect("a completion")),
+        ["act", "far", "own", "run"]
+    );
+    let members = complete_with(
+        false,
+        "public class Client extends Sibling { void run() { this.^ } }",
+    );
+    assert_eq!(
+        labels(members.expect("a completion")),
+        ["act", "near", "run"]
+    );
+    let unseen = complete_with(false, "public class Client { void run() { Stranger.^ } }");
+    assert_eq!(unseen, None);
 }
 
 #[test]
@@ -1187,4 +1225,155 @@ fn a_type_declared_twice_in_one_file_is_held_once() {
     index.remove_file(CLIENT);
     index.check_holders();
     assert!(index.names.ids.is_empty() && index.type_ids.is_empty());
+}
+
+/// `alpha` declares `Holder`, whose field type `Gadget` it does not declare,
+/// and `Base`; `gamma` declares its own `Gadget` and no dependency; `user`
+/// depends on `alpha`; `mono` has two packages, and `app` does not declare
+/// `lib`. Issue #292.
+fn boundary_layout(cross_project_apex: bool) -> WorkspaceLayout {
+    WorkspaceLayout {
+        projects: vec![
+            project("/alpha", "", vec![unit("/alpha/src", "Alpha", &[])]),
+            project("/gamma", "", vec![unit("/gamma/src", "Gamma", &[])]),
+            project("/user", "", vec![unit("/user/src", "User", &["Alpha"])]),
+            project(
+                "/mono",
+                "",
+                vec![unit("/mono/lib", "Lib", &[]), unit("/mono/app", "App", &[])],
+            ),
+        ],
+        cross_project_apex,
+    }
+}
+
+const BOUNDARY_GAMMA: &str = "/gamma/src/Client.cls";
+const BOUNDARY_USER: &str = "/user/src/Client.cls";
+const BOUNDARY_APP: &str = "/mono/app/Client.cls";
+const BOUNDARY_CLIENT: &str = "public class Client extends Base { \
+     void run() { Holder.inst.spin(1); inherited(); } }";
+const BOUNDARY_APP_CLIENT: &str = "public class Client { void run() { Lib.inst.inst = null; } }";
+const BOUNDARY_GADGET: &str = "public class Gadget { public void spin(Integer n) {} }";
+
+fn boundary_files() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "/alpha/src/Holder.cls",
+            "public class Holder { public static Gadget inst; }",
+        ),
+        (
+            "/alpha/src/Base.cls",
+            "public virtual class Base { public void inherited() {} }",
+        ),
+        ("/gamma/src/Gadget.cls", BOUNDARY_GADGET),
+        (BOUNDARY_GAMMA, BOUNDARY_CLIENT),
+        (BOUNDARY_USER, BOUNDARY_CLIENT),
+        (
+            "/mono/lib/Lib.cls",
+            "public class Lib { public static Lib inst; }",
+        ),
+        (BOUNDARY_APP, BOUNDARY_APP_CLIENT),
+    ]
+}
+
+/// The files declaring what the last `name` in `source` stands for.
+fn declaring_files(index: &WorkspaceIndex, file: &str, source: &str, name: &str) -> Vec<String> {
+    let offset = u32::try_from(source.rfind(name).unwrap()).unwrap();
+    declared_at(index, file, source, offset)
+        .into_iter()
+        .map(|declared| declared.file)
+        .collect()
+}
+
+#[test]
+fn types_of_undeclared_projects_do_not_resolve_by_default() {
+    let index = WorkspaceIndex::from_files(boundary_layout(false), boundary_files());
+    let at = |file, source, name| declaring_files(&index, file, source, name);
+    let none = Vec::<String>::new();
+
+    // A chain through a type the asker cannot see, a supertype of another
+    // project, and a field type its own project cannot see all stop.
+    assert_eq!(at(BOUNDARY_GAMMA, BOUNDARY_CLIENT, "Holder"), none);
+    assert_eq!(at(BOUNDARY_GAMMA, BOUNDARY_CLIENT, "spin"), none);
+    assert_eq!(at(BOUNDARY_GAMMA, BOUNDARY_CLIENT, "inherited"), none);
+    assert_eq!(
+        at(BOUNDARY_USER, BOUNDARY_CLIENT, "inst"),
+        ["/alpha/src/Holder.cls"]
+    );
+    assert_eq!(
+        at(BOUNDARY_USER, BOUNDARY_CLIENT, "inherited"),
+        ["/alpha/src/Base.cls"]
+    );
+    assert_eq!(at(BOUNDARY_USER, BOUNDARY_CLIENT, "spin"), none);
+
+    // A sibling package of the same project stays visible, undeclared.
+    assert_eq!(
+        at(BOUNDARY_APP, BOUNDARY_APP_CLIENT, "inst"),
+        ["/mono/lib/Lib.cls"]
+    );
+    assert_eq!(
+        files_named(&index, "Lib", BOUNDARY_APP),
+        [("/mono/lib/Lib.cls".into(), Visibility::Undeclared)]
+    );
+}
+
+#[test]
+fn types_of_undeclared_projects_resolve_when_the_host_allows_it() {
+    let index = WorkspaceIndex::from_files(boundary_layout(true), boundary_files());
+    let at = |file, source, name| declaring_files(&index, file, source, name);
+
+    assert_eq!(
+        at(BOUNDARY_GAMMA, BOUNDARY_CLIENT, "inst"),
+        ["/alpha/src/Holder.cls"]
+    );
+    assert_eq!(
+        at(BOUNDARY_GAMMA, BOUNDARY_CLIENT, "inherited"),
+        ["/alpha/src/Base.cls"]
+    );
+    // `alpha`'s `Gadget` is read as the only one in the workspace, as the
+    // option asks.
+    assert_eq!(
+        at(BOUNDARY_USER, BOUNDARY_CLIENT, "spin"),
+        ["/gamma/src/Gadget.cls"]
+    );
+}
+
+#[test]
+fn types_of_several_undeclared_projects_stay_ambiguous() {
+    // Two projects declaring it, neither of them the asker's own nor
+    // declared, leave the name ambiguous rather than pick one.
+    let mut files = boundary_files();
+    files.push(("/mono/lib/Gadget.cls", BOUNDARY_GADGET));
+    let index = WorkspaceIndex::from_files(boundary_layout(true), files);
+
+    assert_eq!(
+        files_named(&index, "Gadget", "/alpha/src/Holder.cls"),
+        [
+            ("/gamma/src/Gadget.cls".into(), Visibility::Undeclared),
+            ("/mono/lib/Gadget.cls".into(), Visibility::Undeclared),
+        ]
+    );
+    assert_eq!(
+        declaring_files(&index, BOUNDARY_USER, BOUNDARY_CLIENT, "spin"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn files_that_are_not_apex_name_classes_of_undeclared_projects() {
+    // A page's controller or a Flow's action is not kept to the project, as
+    // the host's routing does not keep metadata to it.
+    let index = WorkspaceIndex::from_files(boundary_layout(false), boundary_files());
+    let holder = [("/alpha/src/Holder.cls".into(), Visibility::Undeclared)];
+
+    assert_eq!(
+        files_named(&index, "Holder", "/gamma/src/pages/P.page"),
+        holder
+    );
+    assert_eq!(
+        files_named(&index, "Holder", "/gamma/src/flows/F.flow-meta.xml"),
+        holder
+    );
+    assert_eq!(files_named(&index, "Holder", "/gamma/src/Other.CLS"), []);
+    assert_eq!(files_named(&index, "Holder", "/gamma/src/On.trigger"), []);
 }

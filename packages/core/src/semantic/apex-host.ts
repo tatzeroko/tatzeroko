@@ -2,8 +2,14 @@ import type { ApexLayout, ApexSchema, ApexSchemaObject } from "../apex/engine";
 import type { SObjectIndex, SObjectView } from "../metadata/sobject-index";
 import type { WorkspaceModel } from "../workspace/model";
 
-/** The model's packages, as the Apex engine reads them. */
-export const apexLayout = (model: WorkspaceModel): ApexLayout => ({
+/**
+ * The model's packages, as the Apex engine reads them, and whether a file may
+ * see types of projects it neither is in nor declares.
+ */
+export const apexLayout = (
+	model: WorkspaceModel,
+	crossProjectApex: boolean,
+): ApexLayout => ({
 	projects: model.projects.map(({ root, namespace, units }) => ({
 		root,
 		namespace,
@@ -22,6 +28,7 @@ export const apexLayout = (model: WorkspaceModel): ApexLayout => ({
 			versionIds: [...unit.versionIds.keys()],
 		})),
 	})),
+	crossProjectApex,
 });
 
 /**

@@ -50,8 +50,11 @@ function present<T>(value: T | undefined, what: string): T {
 	return value;
 }
 
-function workspaceOf(...projects: ReturnType<typeof parseProject>[]) {
-	const ws = createWorkspace();
+function workspaceOf(
+	crossProjectApex: boolean,
+	...projects: ReturnType<typeof parseProject>[]
+) {
+	const ws = createWorkspace({ crossProjectApex });
 	ws.setModel(new WorkspaceModel(projects));
 	for (const [file, text] of Object.entries(FILES)) {
 		ws.update(file, text);
@@ -59,17 +62,19 @@ function workspaceOf(...projects: ReturnType<typeof parseProject>[]) {
 	return ws;
 }
 
-const ws = workspaceOf(
+const PROJECTS = [
 	project("base", []),
 	project("mid", ["base"]),
 	project("top", ["mid"], true),
 	project("list", ["mid"]),
 	project("full", ["mid", "base"]),
-);
+];
+const ws = workspaceOf(false, ...PROJECTS);
+const open = workspaceOf(true, ...PROJECTS);
 
 /** How a file sees the type its first `needle` names. */
-const visibilityAt = (file: string, needle: string) =>
-	ws.apex?.resolveDeclarationTypes(needle, file)[0]?.visibility;
+const visibilityAt = (file: string, needle: string, workspace = ws) =>
+	workspace.apex?.resolveDeclarationTypes(needle, file)[0]?.visibility;
 
 describe("calculateTransitiveDependencies", () => {
 	// Definitions and references keep Apex answers to `own` and `declared`
@@ -80,7 +85,12 @@ describe("calculateTransitiveDependencies", () => {
 	});
 
 	it("assumes nothing indirect without the setting", () => {
-		expect(visibilityAt("/w/list/src/UseList.cls", "Util")).toBe("undeclared");
+		// Not reached, `base` is another project: seen only with
+		// crossProjectApex (#292).
+		expect(visibilityAt("/w/list/src/UseList.cls", "Util")).toBeUndefined();
+		expect(visibilityAt("/w/list/src/UseList.cls", "Util", open)).toBe(
+			"undeclared",
+		);
 	});
 
 	it("reaches indirect packages for generated declarations", () => {

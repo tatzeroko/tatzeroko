@@ -34,6 +34,11 @@ import type {
 
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
+/** Settings fixed for a workspace's lifetime. */
+export type HostWorkspaceOptions = {
+	readonly crossProjectApex?: boolean;
+};
+
 /**
  * A workspace's projects, components and metadata, and questions across its
  * languages.
@@ -52,6 +57,7 @@ export class HostWorkspace implements WorkspaceIndexes {
 	private currentModel = new WorkspaceModel([]);
 	private readonly apexFiles = new Set<string>();
 	private engine: ApexEngine | undefined;
+	private readonly crossProjectApex: boolean;
 	readonly lwc = new LwcIndex(this.currentModel);
 	readonly sobjects = new SObjectIndex(this.currentModel, (texts) =>
 		this.apex?.describeObjects(texts),
@@ -59,8 +65,16 @@ export class HostWorkspace implements WorkspaceIndexes {
 	readonly links = new LinkIndex();
 	readonly named = new NamedIndex(this.currentModel);
 
-	/** `createEngine` starts an empty engine that asks `schema` for objects. */
-	constructor(createEngine?: (schema: ApexSchema) => ApexEngine) {
+	/**
+	 * `createEngine` starts an empty engine that asks `schema` for objects.
+	 * With `crossProjectApex`, Apex resolves types of projects a file's own
+	 * neither is nor declares; without it, they do not resolve at all.
+	 */
+	constructor(
+		createEngine?: (schema: ApexSchema) => ApexEngine,
+		options: HostWorkspaceOptions = {},
+	) {
+		this.crossProjectApex = options.crossProjectApex === true;
 		this.engine = createEngine?.(createApexSchema(this.sobjects));
 	}
 
@@ -85,7 +99,7 @@ export class HostWorkspace implements WorkspaceIndexes {
 		this.named.setModel(model);
 		this.lwc.setModel(model);
 		this.sobjects.setModel(model);
-		this.apex?.setLayout(apexLayout(model));
+		this.apex?.setLayout(apexLayout(model, this.crossProjectApex));
 	}
 
 	/**

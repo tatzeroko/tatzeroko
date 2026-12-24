@@ -28,21 +28,12 @@
 		{
 			"feature": "definition",
 			"at": "gamma.site",
-			"note": "gamma declares no Util and no dependency on alpha or beta, so nothing may leak into it. An empty answer satisfies this query, so the positive query at alpha.site beside it shows that the runner and the markers work.",
+			"note": "gamma declares no Util and no dependency on alpha or beta, so nothing may leak into it: the engine does not resolve another project's types unless crossProjectApex is on (#292). An empty answer satisfies this query, so the positive query at alpha.site beside it shows that the runner and the markers work.",
 			"expect": {
 				"items": [
 					{
 						"at": "gamma.site",
 						"class": "unresolved"
-					}
-				]
-			},
-			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions, references, completion items and signature help across projects without a declared dependency (canSeeApexDeclaration in routing.ts, which shouldReturnNavigationResult and shouldReturnReference use) unless crossProjectApex is on, so a name such as Util. does not leak in the editor (issue #289). Only the declarations of an answer are checked, so an expression that goes through an undeclared type, such as Chain.inst., still does (issue #292). Any other consumer that skips routing, such as a future CLI, would leak.",
-			"observed": {
-				"items": [
-					{
-						"at": "alpha.Util.go",
-						"class": "confirmed"
 					}
 				]
 			}
@@ -56,26 +47,15 @@
 						"at": "alpha.site",
 						"class": "confirmed",
 						"relation": "direct"
+					},
+					{
+						"at": "gamma.site",
+						"class": "unresolved"
 					}
 				],
 				"complete": true
 			},
-			"divergence": "Core answers alpha's Util as an undeclared candidate: resolve ranks own, then declared, then undeclared declarations and keeps the best rank. The language server drops definitions, references, completion items and signature help across projects without a declared dependency (canSeeApexDeclaration in routing.ts, which shouldReturnNavigationResult and shouldReturnReference use) unless crossProjectApex is on, so a name such as Util. does not leak in the editor (issue #289). Only the declarations of an answer are checked, so an expression that goes through an undeclared type, such as Chain.inst., still does (issue #292). Any other consumer that skips routing, such as a future CLI, would leak.",
-			"observed": {
-				"items": [
-					{
-						"at": "alpha.site",
-						"class": "confirmed",
-						"relation": "direct"
-					},
-					{
-						"at": "gamma.site",
-						"class": "confirmed",
-						"relation": "direct"
-					}
-				],
-				"complete": true
-			}
+			"note": "gamma's Util.go resolves to nothing there, so it is no use of alpha's Util.go but stays listed as unresolved."
 		},
 		{
 			"feature": "workspaceSymbols",

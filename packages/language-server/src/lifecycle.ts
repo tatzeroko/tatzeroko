@@ -173,6 +173,7 @@ const decorateInitialize = ({
 			onState: (indexState) =>
 				void connection.sendNotification("tatzeroko/state", indexState),
 			apex,
+			crossProjectApex: options.crossProjectApex === true,
 		});
 
 		if (options.nativeTypeScript) {
