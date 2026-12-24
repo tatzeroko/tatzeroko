@@ -183,6 +183,36 @@ impl Tree {
         }
         (start, end)
     }
+    /// Whether the parser reported an error between two byte offsets, both
+    /// included, or at the end of the text when `end` is where its last
+    /// token ends, as for a declaration left unclosed: there the parser may
+    /// have read the text otherwise than it was meant.
+    #[must_use]
+    pub fn has_error_between(&self, start: u32, end: u32) -> bool {
+        let last_end = self.last_token_end();
+        self.errors
+            .iter()
+            .any(|&(offset, _)| holds_error(start, end, last_end, offset))
+    }
+    /// Whether the parser reported an error outside every one of some byte
+    /// ranges, each read as [`Self::has_error_between`] reads one: there no
+    /// declaration holds what recovery made of the text.
+    #[must_use]
+    pub fn has_error_outside(&self, ranges: &[(u32, u32)]) -> bool {
+        let last_end = self.last_token_end();
+        self.errors.iter().any(|&(offset, _)| {
+            !ranges
+                .iter()
+                .any(|&(start, end)| holds_error(start, end, last_end, offset))
+        })
+    }
+    /// Where the last token that is not trivia ends; 0 when there is none.
+    fn last_token_end(&self) -> u32 {
+        (0..self.token_count())
+            .rev()
+            .find(|&token| !self.tok_kind[token].is_trivia())
+            .map_or(0, |token| self.tok_range(token as u32).1)
+    }
     /// Index of the token containing byte `offset` (the last token for `offset == len`).
     #[must_use]
     pub fn token_at(&self, offset: u32) -> Option<u32> {
@@ -317,4 +347,10 @@ pub fn build_tree(text: &str, lexed: &crate::syntax::lexer::Lexed) -> Tree {
 #[allow(dead_code)]
 fn _kinds_used() -> SyntaxKind {
     SOURCE_FILE
+}
+
+/// Whether an error at `offset` lies in a byte range, both ends included, or
+/// past its end when the range reaches `last_end`, the end of the last token.
+fn holds_error(start: u32, end: u32, last_end: u32, offset: u32) -> bool {
+    (start..=end).contains(&offset) || (end >= last_end && offset >= end)
 }

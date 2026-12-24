@@ -28,6 +28,7 @@ import { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { isApexFile, isComponentMetaFile, isLwcFile } from "../workspace/scan";
 import { apexLayout, createApexSchema } from "./apex-host";
+import { type IncomingCallsReport, incomingCallsOf } from "./calls";
 import { apexHoverAt, templateHoverAt } from "./hovers";
 import { componentUses, referencesAt } from "./references";
 import { importAt, symbolsAt } from "./resolution";
@@ -40,6 +41,7 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
+export type { IncomingCaller, IncomingCallsReport } from "./calls";
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /** Settings fixed for a workspace's lifetime. */
@@ -292,6 +294,24 @@ export class HostWorkspace implements WorkspaceIndexes {
 		readText: ReadText,
 	): Promise<ReferenceReport> {
 		return referencesAt(this, normalizePath(path), text, offset, readText);
+	}
+
+	/**
+	 * The calls of the Apex method or constructor a key names, grouped by
+	 * caller, in every file that mentions its name, read with `readText`.
+	 * Undefined without an Apex engine or when no declaration has the key.
+	 * The search lets the event loop turn between files and stops, answering
+	 * `cancelled`, once `signal` is aborted, without waiting for reads in
+	 * flight.
+	 */
+	incomingCalls(
+		key: ApexSymbolKey,
+		readText: ReadText,
+		signal?: AbortSignal,
+	): Promise<IncomingCallsReport | undefined> {
+		return this.apex
+			? incomingCallsOf(this.apex, key, readText, signal)
+			: Promise.resolve(undefined);
 	}
 
 	/** Imports and template tags of the component whose main script this is. */

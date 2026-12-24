@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::outline::document_symbols;
 use super::schema::{Schema, SchemaObject};
-use super::{QuestionText, SymbolKey, WorkspaceIndex};
+use super::{QuestionText, Related, SymbolKey, WorkspaceIndex};
 
 /// A question, by the name of the method that answers it. The text it is
 /// about, if any, is passed beside it.
@@ -87,6 +87,15 @@ enum Question {
     /// text beside, which must be the one last indexed for the key's file.
     CallsFrom {
         key: SymbolKey,
+    },
+    /// The calls in `file`, whose text is beside, of the method or
+    /// constructor `callee` names; `family` and `platformTypes` are what
+    /// `relations` answered for it.
+    IncomingCallsIn {
+        file: String,
+        callee: SymbolKey,
+        family: Vec<Related>,
+        platform_types: Vec<String>,
     },
     /// The types the type a key names directly extends or implements.
     Supertypes {
@@ -176,6 +185,12 @@ pub fn answer(
         Question::ItemsAt { file, offset } => json(&index.items_at(schema, &file, text, offset)),
         Question::ItemOf { key } => json(&index.item_of(&key)),
         Question::CallsFrom { key } => json(&index.calls_from(schema, &key, text)),
+        Question::IncomingCallsIn {
+            file,
+            callee,
+            family,
+            platform_types,
+        } => json(&index.incoming_calls_in(schema, &file, text, &callee, &family, &platform_types)),
         Question::Supertypes { key } => json(&index.supertypes(&key)),
         Question::Subtypes { key } => json(&index.subtypes(&key)),
         Question::ImplementationsAt { file, offset } => {
