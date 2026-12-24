@@ -60,8 +60,14 @@ type Observed = {
  * which keeps it as specification.
  */
 type Checker = {
-	/** Says how the answer is obtained when it only approximates the feature. */
-	readonly approximation?: string;
+	/**
+	 * Says how the answer to a query is obtained when it only approximates
+	 * the feature.
+	 */
+	readonly approximation?: (
+		query: PlaceQuery,
+		loaded: Loaded,
+	) => string | undefined;
 	/**
 	 * Every item signature (`class`, or `class relation` in references) its
 	 * mapping can produce. A query expecting any other could never pass.
@@ -207,16 +213,22 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 	},
 
 	/*
-	 * The engine's `relations` lists, for a method, the declarations that
-	 * override it (`override`), which are its implementations other than
-	 * itself, and whether the family may extend outside the workspace. It
-	 * has no certainty classes and never lists the method itself.
+	 * A type's implementations are the engine's `implementationsAt`, whose
+	 * items are all confirmed. A method's are approximated: the engine's
+	 * `relations` lists the declarations that override it (`override`),
+	 * which are its implementations other than itself, and whether the
+	 * family may extend outside the workspace. It has no certainty classes
+	 * and never lists the method itself.
 	 */
 	implementations: {
-		approximation: "approximated by relations",
+		approximation: (query, loaded) =>
+			isTypeAt(loaded, query.at) ? undefined : "approximated by relations",
 		expresses: new Set(["confirmed"]),
 		observesOutside: false,
 		declines: (query, loaded) => {
+			if (isTypeAt(loaded, query.at)) {
+				return undefined;
+			}
 			const { file, text, offset } = placeOf(loaded, query.at);
 			const isMethod = apexOf(loaded)
 				.namesAt(file, text, offset)
@@ -236,7 +248,21 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			return undefined;
 		},
 		observe: async (query, loaded) => {
-			const { file, offset } = placeOf(loaded, query.at);
+			const { file, text, offset } = placeOf(loaded, query.at);
+			if (isTypeAt(loaded, query.at)) {
+				const answer = apexOf(loaded).implementationsAt(file, text, offset);
+				if (!answer) {
+					throw new Error(`no implementations at ${query.at}`);
+				}
+				return {
+					items: answer.items.map(({ item, class: certainty }) => ({
+						at: nameOf(loaded, item.file, item.nameOffset),
+						class: certainty,
+					})),
+					complete: answer.complete,
+					outside: answer.outside ?? [],
+				};
+			}
 			const relations = apexOf(loaded).relations([{ file, offset }]);
 			return {
 				items: relations.related
@@ -249,7 +275,67 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			};
 		},
 	},
+
+	/*
+	 * Prepared with the engine's `itemsAt` at the asked marker, then its
+	 * `supertypes` or `subtypes` of the prepared key: each item as its class
+	 * says, a supertype that may mean several types as each candidate,
+	 * `ambiguous`, and its names outside the workspace.
+	 */
+	typeHierarchy: {
+		expresses: new Set(["confirmed", "ambiguous"]),
+		observesOutside: true,
+		observe: async (query, loaded) => {
+			const apex = apexOf(loaded);
+			const { file, text, offset } = placeOf(loaded, query.at);
+			const prepared = preparedAt(loaded, query.at);
+			const [found] = apex.itemsAt(file, text, offset).items;
+			if (!prepared.startsWith("prepared ") || !found) {
+				throw new Error(`no type hierarchy at ${query.at}: ${prepared}`);
+			}
+			const at = ({ file, nameOffset }: { file: string; nameOffset: number }) =>
+				nameOf(loaded, file, nameOffset);
+			if (query.direction === "subtypes") {
+				const answer = apex.subtypes(found.item.key);
+				if (!answer) {
+					throw new Error(`no subtypes of ${query.at}`);
+				}
+				return {
+					items: answer.items.map(({ item, class: certainty }) => ({
+						at: at(item),
+						class: certainty,
+					})),
+					complete: answer.complete,
+				};
+			}
+			const answer = apex.supertypes(found.item.key);
+			if (!answer) {
+				throw new Error(`no supertypes of ${query.at}`);
+			}
+			return {
+				items: [
+					...answer.items.map(({ item, class: certainty }) => ({
+						at: at(item),
+						class: certainty,
+					})),
+					...answer.ambiguous.flatMap(({ candidates }) =>
+						candidates.map((item) => ({
+							at: at(item),
+							class: "ambiguous" as const,
+						})),
+					),
+				],
+				complete: answer.complete,
+				outside: answer.outside,
+			};
+		},
+	},
 };
+
+/** Whether the asked marker names one type that the files decide. */
+function isTypeAt(loaded: Loaded, markerName: string): boolean {
+	return preparedAt(loaded, markerName) === `prepared ${markerName}`;
+}
 
 /** The protocol's `SymbolKind` values (LSP 3.17), by the fixtures' names. */
 const FIXTURE_KINDS: Readonly<Record<number, ExpectedSymbol["kind"]>> = {
@@ -585,7 +671,8 @@ function register(query: Query, loaded: Loaded) {
 			return;
 		case "checked": {
 			const { checker } = registration;
-			const label = checker.approximation ? ` (${checker.approximation})` : "";
+			const approximation = checker.approximation?.(registration.query, loaded);
+			const label = approximation ? ` (${approximation})` : "";
 			const divergent = registration.query.divergence
 				? ": known divergence, today's answer as observed"
 				: "";
@@ -743,6 +830,51 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 				loaded,
 			),
 		).toThrow();
+	});
+
+	it("fails a type hierarchy or a type's implementations on a missing or wrong item", async () => {
+		const loaded = load(join(FIXTURES, "interface-implementers"));
+		const subtypes = loaded.fixture.queries.find(
+			(candidate): candidate is PlaceQuery =>
+				candidate.feature === "typeHierarchy" &&
+				candidate.direction === "subtypes",
+		);
+		const implementations = queryAt(loaded, "implementations", "Shape");
+		const checker = CHECKERS.typeHierarchy;
+		if (!subtypes || !checker) {
+			throw new Error("interface-implementers lost its subtypes of Shape");
+		}
+		await check(checker, subtypes, loaded);
+		await check(implementations.checker, implementations.query, loaded);
+		for (const [query, check_] of [
+			[subtypes, checker],
+			[implementations.query, implementations.checker],
+		] as const) {
+			const [first] = query.expect.items;
+			for (const items of [
+				query.expect.items.slice(1),
+				[...query.expect.items, { at: "Shape", class: "confirmed" as const }],
+				[
+					{ ...first, class: "ambiguous" as const },
+					...query.expect.items.slice(1),
+				],
+			]) {
+				await expect(
+					check(
+						check_,
+						{ ...query, expect: { ...query.expect, items } },
+						loaded,
+					),
+				).rejects.toThrow();
+			}
+			await expect(
+				check(
+					check_,
+					{ ...query, expect: { ...query.expect, complete: false } },
+					loaded,
+				),
+			).rejects.toThrow();
+		}
 	});
 
 	it("fails type hierarchy items at a marker that declares no type", () => {

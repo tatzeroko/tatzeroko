@@ -83,6 +83,20 @@ enum Question {
     ItemOf {
         key: SymbolKey,
     },
+    /// The types the type a key names directly extends or implements.
+    Supertypes {
+        key: SymbolKey,
+    },
+    /// The types that directly extend or implement the type a key names.
+    Subtypes {
+        key: SymbolKey,
+    },
+    /// The implementations of the type the name at `offset` in the text
+    /// beside stands for.
+    ImplementationsAt {
+        file: String,
+        offset: u32,
+    },
     /// Whether the text beside is the one last indexed for `file`.
     HoldsText {
         file: String,
@@ -156,6 +170,11 @@ pub fn answer(
         Question::WorkspaceSymbol { key } => json(&index.workspace_symbol(&key)),
         Question::ItemsAt { file, offset } => json(&index.items_at(schema, &file, text, offset)),
         Question::ItemOf { key } => json(&index.item_of(&key)),
+        Question::Supertypes { key } => json(&index.supertypes(&key)),
+        Question::Subtypes { key } => json(&index.subtypes(&key)),
+        Question::ImplementationsAt { file, offset } => {
+            json(&index.implementations_at(schema, &file, text, offset))
+        }
         Question::HoldsText { file } => json(&index.holds_text(&file, text.text())),
         Question::Memory => json(&index.memory()),
     }

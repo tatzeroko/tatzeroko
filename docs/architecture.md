@@ -149,6 +149,18 @@ How they work together:
   declaration's own name stands for itself. `itemOf` finds a key's
   declaration again where it is now, as `workspaceSymbol` does
   (`semantic_db/items.rs`).
+- **Type hierarchy reads one level per request.** `supertypes` resolves
+  each supertype a type writes from its own file: one candidate is an item,
+  several are listed as ambiguous with every candidate, none is outside as
+  written. `subtypes` lists the types whose own supertype resolves to the
+  type, so a subtype is always of a project that can see it. Neither walks,
+  so a cycle in broken code costs nothing. `implementationsAt` lists the
+  classes below a type at any depth, abstract ones included: exactly the
+  classes `subtypes` reaches level by level, each edge judged from the file
+  that writes it, as references judge a use by its own project. Downward answers are complete unless a
+  type not listed may still name the type: a supertype it writes is
+  ambiguous among candidates that include it, or its list of supertypes was
+  cut off where the type could follow (`semantic_db/hierarchy.rs`).
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`). The engine's questions about objects to the
   host's callback, and the JSON it answers with, are also handled there

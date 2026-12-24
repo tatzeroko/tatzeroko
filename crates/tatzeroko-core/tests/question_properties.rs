@@ -2,7 +2,8 @@
 //! answer and does not panic: a panic would fail the editor's request, and
 //! in a host that cannot contain it, the engine. A question about an open
 //! document answers as the same question with the document's text does, and
-//! an item names its declaration inside the declaration's range.
+//! an item names its declaration inside the declaration's range, and a
+//! type's subtypes have it among their supertypes.
 
 use proptest::prelude::*;
 use tatzeroko_core::documents::Documents;
@@ -88,8 +89,15 @@ fn quoted(value: &str) -> String {
 }
 
 /// The questions about a place in `FILE`.
-fn place_questions(offset: usize) -> [String; 4] {
-    ["namesAt", "completionAt", "signatureHelpAt", "itemsAt"].map(|kind| {
+fn place_questions(offset: usize) -> [String; 5] {
+    [
+        "namesAt",
+        "completionAt",
+        "signatureHelpAt",
+        "itemsAt",
+        "implementationsAt",
+    ]
+    .map(|kind| {
         format!(
             r#"{{"kind":"{kind}","file":{},"offset":{offset}}}"#,
             quoted(FILE)
@@ -113,6 +121,12 @@ fn other_questions(length: usize) -> Vec<String> {
             r#"{{"kind":"workspaceSymbol","key":{{"file":{file},"path":["c"],"member":{{"kind":"method","name":"m","ordinal":0,"parameters":[]}}}}}}"#
         ),
         format!(r#"{{"kind":"itemOf","key":{{"file":{file},"path":["c"]}}}}"#),
+        format!(r#"{{"kind":"supertypes","key":{{"file":{file},"path":["c"]}}}}"#),
+        format!(r#"{{"kind":"subtypes","key":{{"file":{file},"path":["c"]}}}}"#),
+        format!(
+            r#"{{"kind":"subtypes","key":{{"file":{},"path":["gate"]}}}}"#,
+            quoted(GATE)
+        ),
         format!(
             r#"{{"kind":"itemOf","key":{{"file":{},"path":["gate"],"member":{{"kind":"method","name":"open","ordinal":0,"parameters":["integer"]}}}}}}"#,
             quoted(GATE)
@@ -181,6 +195,14 @@ proptest! {
             for found in index.items_at(&NoSchema, FILE, text.as_str(), offset_u32).items {
                 prop_assert!(found.item.start <= found.item.name_offset, "{:?}", found.item);
                 prop_assert!(found.item.name_offset < found.item.end, "{:?}", found.item);
+                // Each subtype has the type among its supertypes.
+                for child in index.subtypes(&found.item.key).map_or_default(|below| below.items) {
+                    let above = index.supertypes(&child.item.key);
+                    prop_assert!(
+                        above.is_some_and(|above| above.items.iter().any(|parent| parent.item.key == found.item.key)),
+                        "{:?} below {:?}", child.item.key, found.item.key
+                    );
+                }
                 prop_assert_eq!(index.item_of(&found.item.key), Some(found.item));
             }
             let _ = documents.enclosing(FILE, offset_u32);

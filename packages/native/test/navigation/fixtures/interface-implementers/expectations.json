@@ -41,8 +41,7 @@
 					}
 				],
 				"complete": true
-			},
-			"unchecked": "Implementations of a type need descendants, which no question exposes yet; relations answers for methods only."
+			}
 		},
 		{
 			"feature": "implementations",
