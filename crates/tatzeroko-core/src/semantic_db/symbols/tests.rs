@@ -527,3 +527,27 @@ fn crosses_as_json() {
         "false"
     );
 }
+
+#[test]
+fn compares_parameter_types_without_ascii_case() {
+    let path = "/w/Same.cls";
+    let before = "public class Same { void m(Integer b) {} void m(String s) {} }";
+    let mut index = WorkspaceIndex::from_files(WorkspaceLayout::default(), [(path, before)]);
+    let key = index.workspace_symbols("m", 256).items[1].key.clone();
+
+    let lower = "public class Same { void m(Integer b) {} void m(string s) {} }";
+    index.update_file(path, lower);
+    let found = index
+        .workspace_symbol(&key)
+        .expect("a case-only change keeps the member");
+    assert_eq!(&lower[found.name_offset as usize..][..11], "m(string s)");
+
+    index.update_file(
+        path,
+        "public class Same { void m(string a) {} void m(Integer b) {} void m(String s) {} }",
+    );
+    assert!(
+        index.workspace_symbol(&key).is_none(),
+        "two members of the same signature, ASCII case aside, are ambiguous"
+    );
+}

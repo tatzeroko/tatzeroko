@@ -6,9 +6,10 @@
 //! is listed, each symbol with the project, namespace and package directory
 //! its file belongs to: a query is asked from no file, so no project
 //! boundary applies, and [`super::WorkspaceLayout::cross_project_apex`],
-//! which decides what names resolve to, changes nothing here. A path is indexed once and belongs to its innermost
-//! project and package directory, so nested projects and overlapping package
-//! directories list each declaration once. Org schemas never reach the index,
+//! which decides what names resolve to, changes nothing here. A path is
+//! indexed once and belongs to its innermost project and package directory,
+//! so nested projects and overlapping package directories list each
+//! declaration once. Org schemas never reach the index,
 //! so they are never listed. Offsets are UTF-16 code units.
 
 use std::collections::BinaryHeap;
@@ -192,7 +193,8 @@ impl WorkspaceIndex {
     /// declaration has the key any more. When the key's ordinal now names a
     /// member of other parameter types, as after an overload was inserted
     /// before it, the one member of its kind and name with the key's
-    /// parameter types is meant; with none or several, `None`.
+    /// parameter types is meant; with none or several, `None`. Parameter
+    /// types compare without ASCII case, as Apex compares type names.
     #[must_use]
     pub fn workspace_symbol(&self, key: &SymbolKey) -> Option<WorkspaceSymbol> {
         let type_key = TypeKey::new(super::normalize_path(&key.file), key.path.clone());
@@ -206,7 +208,9 @@ impl WorkspaceIndex {
                 member.key.kind == wanted.kind && member.key.name == wanted.name
             })
         };
-        let has_parameters = |member: &MemberItem| parameters(member) == wanted.parameters;
+        let has_parameters = |member: &MemberItem| {
+            same_parameters(parameters(member).as_deref(), wanted.parameters.as_deref())
+        };
         let at_ordinal = same_name()
             .find(|(_, member)| member.key.ordinal == wanted.ordinal)
             .filter(|(_, member)| has_parameters(member));
@@ -306,6 +310,22 @@ impl WorkspaceIndex {
 }
 
 /// The parameter types as written of a method or constructor.
+/// Whether two lists of written parameter types name the same types, ASCII
+/// case aside.
+fn same_parameters(left: Option<&[String]>, right: Option<&[String]>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| left.eq_ignore_ascii_case(right))
+        }
+        _ => false,
+    }
+}
+
 fn parameters(member: &MemberItem) -> Option<Vec<String>> {
     matches!(
         member.key.kind,
@@ -341,7 +361,8 @@ fn member_symbol_kind(kind: MemberKind) -> SymbolKind {
 
 /// A query, folded once for every name it is matched against.
 struct Matcher {
-    /// ASCII letters in lower case, white space dropped.
+    /// The query's characters with ASCII letters in lower case and white
+    /// space dropped; other letters keep their case.
     query: Vec<char>,
 }
 
