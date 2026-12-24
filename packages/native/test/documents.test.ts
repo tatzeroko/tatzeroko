@@ -19,6 +19,7 @@ import {
 	type OffsetChange,
 	type SemanticWorkspace,
 } from "../src";
+import { checkOutline, watchStoreAnswers } from "./outline";
 
 /**
  * Open documents in both builds, changed as an editor changes them: after
@@ -227,6 +228,39 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				documents.close(name);
 			}
 		} finally {
+			documents.dispose();
+			runtime.dispose();
+		}
+	});
+
+	it("outlines an edited document from what the store keeps as from its text", () => {
+		const runtime = backend.createRuntime(1);
+		const documents = backend.createDocuments();
+		const kept = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const given = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const storeAnswers = watchStoreAnswers(kind, artifacts);
+		try {
+			let seed = 0x5eed_0201;
+			let outlines = 0;
+			for (const name of conformanceInputs()) {
+				const text = readFileSync(join(CONFORMANCE, name), "utf8");
+				edit(documents, name, text, seed++, (_, current) => {
+					// The store answers questions with this text from its facts.
+					kept.updateFileFromDocument(name, documents, {
+						file: name,
+						text: current,
+					});
+					const outline = kept.documentSymbols(name, current);
+					expect(outline, name).toEqual(given.documentSymbols(name, current));
+					checkOutline(current, outline, name);
+					outlines++;
+				});
+			}
+			expect(outlines).toBeGreaterThan(1000);
+			// Each outline of `kept` came from the store, none of `given`'s.
+			expect(storeAnswers).toHaveBeenCalledTimes(outlines);
+		} finally {
+			storeAnswers.mockRestore();
 			documents.dispose();
 			runtime.dispose();
 		}

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ARTIFACTS, addonName, type BackendKind, loadBackend } from "../src";
+import { checkOutline } from "./outline";
 
 /**
  * Both builds against each other, and against the tokens recorded from the
@@ -135,6 +136,41 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 			}
 		}
 		expect(texts).toBeGreaterThan(1000);
+	});
+
+	it("outlines random and damaged text as the other build does, names in place", () => {
+		const noObjects = {
+			object: () => undefined,
+			childRelationship: () => undefined,
+			objectNames: () => [],
+			childRelationshipNames: () => [],
+		};
+		const runtime = backend.createRuntime(1);
+		const otherRuntime = other.createRuntime(1);
+		const workspace = runtime.createSemanticWorkspace(noObjects);
+		const otherWorkspace = otherRuntime.createSemanticWorkspace(noObjects);
+		try {
+			const texts = [...randomTexts()];
+			for (const name of inputs()) {
+				texts.push(...damaged(readFileSync(join(CONFORMANCE, name), "utf8")));
+			}
+			let symbols = 0;
+			let incomplete = 0;
+			for (const text of texts) {
+				const label = JSON.stringify(text);
+				const outline = workspace.documentSymbols("C.cls", text);
+				expect(outline, label).toEqual(
+					otherWorkspace.documentSymbols("C.cls", text),
+				);
+				symbols += checkOutline(text, outline, label);
+				incomplete += outline.complete ? 0 : 1;
+			}
+			expect(symbols).toBeGreaterThan(10_000);
+			expect(incomplete).toBeGreaterThan(1000);
+		} finally {
+			runtime.dispose();
+			otherRuntime.dispose();
+		}
 	});
 
 	it("gives the same facts on every call", () => {

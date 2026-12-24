@@ -13,7 +13,8 @@
 // rust-dual-engine-c15a5e9` compares with it.
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts,
-// definitions, hovers, completion and signature help at sampled positions,
+// each Apex file's outline (document symbols), definitions, hovers,
+// completion and signature help at sampled positions,
 // references from a sample of names, LWC, link and named indexes, template
 // answers, generated typings and their source maps, the answers on truncated
 // copies of files (half-typed source), and the answers after incremental
@@ -61,7 +62,9 @@ const ENGINE_THREADS = 4;
 
 /**
  * Core of a checkout and how to make a workspace over its Apex engine:
- * `apexFacts` gives the facts of a text without what only one engine keeps.
+ * `apexFacts` gives the facts of a text without what only one engine keeps,
+ * and without declaration ranges, which engines before them lack; the
+ * `document symbols` sections record those.
  */
 function openCore(checkout) {
 	const require = createRequire(import.meta.url);
@@ -95,7 +98,15 @@ function openCore(checkout) {
 			new core.HostWorkspace((schema) =>
 				runtime.createSemanticWorkspace(schema),
 			),
-		apexFacts: (text) => backend.extractFacts(text).types,
+		apexFacts: (text) =>
+			backend
+				.extractFacts(text)
+				.types.map(({ start: _start, members, ...type }) => ({
+					...type,
+					members: members.map(
+						({ start: _memberStart, end: _end, ...member }) => member,
+					),
+				})),
 	};
 }
 
@@ -358,6 +369,11 @@ function recordApex({ apexFacts }, workspace, scan, texts, write) {
 
 /** Answers at positions spread over an Apex file's indexed text. */
 function recordApexAnswers(workspace, file, text, write) {
+	// An engine from before the question has no outline to record.
+	const outline = workspace.apex?.documentSymbols?.(file, text);
+	if (outline) {
+		write("document symbols", outline);
+	}
 	const code = blankLiterals(text);
 	const names = apexNames(code);
 	const ask = (offsets, question) =>

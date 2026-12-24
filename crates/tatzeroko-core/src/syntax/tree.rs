@@ -163,6 +163,26 @@ impl Tree {
             Some(r)
         })
     }
+    /// The tokens of `n` without the trivia at either end, as a range of token
+    /// indexes: the first non-trivia token and the one after the last. Empty,
+    /// at the node's first token, when it holds only trivia.
+    ///
+    /// Where a declaration starts and ends: from its first annotation,
+    /// modifier or keyword to its last token, comments and whitespace before
+    /// and after left out.
+    #[must_use]
+    pub fn trimmed_token_range(&self, n: NodeId) -> (u32, u32) {
+        let first = self.node_first_tok[n as usize];
+        let mut end = self.node_tok_end[n as usize];
+        while end > first && self.tok_kind[end as usize - 1].is_trivia() {
+            end -= 1;
+        }
+        let mut start = first;
+        while start < end && self.tok_kind[start as usize].is_trivia() {
+            start += 1;
+        }
+        (start, end)
+    }
     /// Index of the token containing byte `offset` (the last token for `offset == len`).
     #[must_use]
     pub fn token_at(&self, offset: u32) -> Option<u32> {

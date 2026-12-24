@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadBackend } from "../src";
+import { ARTIFACTS, type BackendKind, loadBackend } from "../src";
+import { checkOutline, watchStoreAnswers } from "./outline";
 
 /**
  * Both builds against each other on every Apex file of whole projects: the
@@ -67,5 +68,114 @@ it("describes every Apex file on both builds as its facts say", () => {
 	} finally {
 		nativeRuntime.dispose();
 		wasmRuntime.dispose();
+	}
+});
+
+const NO_OBJECTS = {
+	object: () => undefined,
+	childRelationship: () => undefined,
+	objectNames: () => [],
+	childRelationshipNames: () => [],
+};
+
+it("outlines every Apex file alike on both builds, names inside ranges inside parents", () => {
+	const native = loadBackend("native").createRuntime(1);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		let files = 0;
+		let symbols = 0;
+		for (const path of apexFiles(corpora)) {
+			const text = readFileSync(path, "utf8");
+			const outline = nativeWorkspace.documentSymbols(path, text);
+			expect(wasmWorkspace.documentSymbols(path, text), path).toEqual(outline);
+			symbols += checkOutline(text, outline, path);
+			files++;
+		}
+		expect(files).toBeGreaterThan(0);
+		expect(symbols).toBeGreaterThan(files);
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
+/** Every how many corpus files one is edited, and edits per file. */
+const EDITED_FILE_STEP = 15;
+const EDITS_PER_FILE = 40;
+/** What an edit inserts: words, brackets, comment and string openers, an astral character. */
+const INSERTS = [
+	"x",
+	" ",
+	"\n",
+	"}",
+	"{",
+	"(",
+	")",
+	";",
+	"void m() {",
+	"/*",
+	"*/",
+	"'",
+	"😀",
+	",",
+];
+
+it.each<BackendKind>([
+	"native",
+	"wasm",
+])("outlines an edited corpus file from the %s store as from its text", (kind) => {
+	const backend = loadBackend(kind);
+	const runtime = backend.createRuntime(1);
+	const documents = backend.createDocuments();
+	let seed = 0x9e37_79b9;
+	const next = () => {
+		seed ^= seed << 13;
+		seed ^= seed >>> 17;
+		seed ^= seed << 5;
+		return seed >>> 0;
+	};
+	try {
+		const kept = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const given = runtime.createSemanticWorkspace(NO_OBJECTS);
+		const storeAnswers = watchStoreAnswers(kind, ARTIFACTS);
+		let edits = 0;
+		const paths = [...apexFiles(corpora)].filter(
+			(_, index) => index % EDITED_FILE_STEP === 0,
+		);
+		for (const path of paths) {
+			let text = readFileSync(path, "utf8");
+			documents.open(path, 1, text);
+			for (let version = 2; version < EDITS_PER_FILE + 2; version++) {
+				let at = next() % (text.length + 1);
+				// Never between the halves of a surrogate pair.
+				if (/[\udc00-\udfff]/.test(text[at] ?? "")) {
+					at--;
+				}
+				const insert = INSERTS[next() % INSERTS.length];
+				const removed =
+					next() % 3 === 0 && /[^\ud800-\udfff]/.test(text[at] ?? "") ? 1 : 0;
+				documents.change(path, version, [
+					{ range: [at, at + removed], text: insert },
+				]);
+				text = text.slice(0, at) + insert + text.slice(at + removed);
+				kept.updateFileFromDocument(path, documents, { file: path, text });
+				const outline = kept.documentSymbols(path, text);
+				expect(outline, `${path} at edit ${version}`).toEqual(
+					given.documentSymbols(path, text),
+				);
+				checkOutline(text, outline, `${path} at edit ${version}`);
+				edits++;
+			}
+			documents.close(path);
+		}
+		expect(edits).toBeGreaterThan(0);
+		// Each outline of `kept` came from the store, none of `given`'s.
+		expect(storeAnswers).toHaveBeenCalledTimes(edits);
+		storeAnswers.mockRestore();
+	} finally {
+		documents.dispose();
+		runtime.dispose();
 	}
 });
