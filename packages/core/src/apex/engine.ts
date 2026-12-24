@@ -630,9 +630,9 @@ export type ApexEngine = {
 	readonly subtypes: (key: ApexSymbolKey) => ApexSubtypes | undefined;
 	/**
 	 * The classes that extend or implement the type the name at an offset
-	 * stands for, at any depth, abstract ones included, each of a project
-	 * that can see the type. Undefined unless the name stands for exactly
-	 * one type.
+	 * stands for, at any depth, abstract ones included: the classes
+	 * `subtypes` reaches level by level, each edge judged from the file that
+	 * writes it. Undefined unless the name stands for exactly one type.
 	 */
 	readonly implementationsAt: (
 		file: string,

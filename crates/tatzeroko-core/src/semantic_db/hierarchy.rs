@@ -86,9 +86,13 @@ impl WorkspaceIndex {
         let file = declarations.file(owner);
         let mut found = Supertypes::default();
         let mut listed = HashSet::new();
+        let mut names_itself = false;
         for super_type in &item.super_types {
             match declarations.resolve(&super_type.written, file).as_slice() {
                 [] => found.outside.push(super_type.written.trim().to_owned()),
+                // `class S extends S`, which Apex refuses: no item, and the
+                // files do not say what S extends.
+                &[(id, _)] if id == owner => names_itself = true,
                 &[(id, _)] => {
                     if listed.insert(id) {
                         found.items.extend(self.confirmed(id));
@@ -105,6 +109,7 @@ impl WorkspaceIndex {
         }
         found.complete = found.ambiguous.is_empty()
             && found.outside.is_empty()
+            && !names_itself
             && !item.incomplete_superclass
             && !item.incomplete_interfaces;
         Some(found)
@@ -126,12 +131,15 @@ impl WorkspaceIndex {
 
     /// The implementations of the type the name at an offset stands for: the
     /// classes that extend or implement it at any depth, abstract ones
-    /// included, interfaces left out. A class whose project neither is the
-    /// type's nor declares a dependency on it is left out too, unless the
-    /// layout allows `cross_project_apex`, as the host shows a use only to a
-    /// project that can see the declaration. `None` unless the name stands
-    /// for exactly one type; the implementations of members are not answered
-    /// yet.
+    /// included, interfaces left out. Each edge is judged from the file that
+    /// declares it, as `subtypes` judges it: a class is listed when the
+    /// supertype it writes resolves, from its own file and within its
+    /// project's boundary, to the type or to a type below it. So every class
+    /// listed is reached along declared dependencies (or
+    /// `cross_project_apex`), as references judge a use by its own project,
+    /// and the classes listed are exactly the classes `subtypes` reaches
+    /// level by level. `None` unless the name stands for exactly one type;
+    /// the implementations of members are not answered yet.
     #[must_use]
     pub fn implementations_at<'t>(
         &self,
@@ -157,10 +165,10 @@ impl WorkspaceIndex {
             let known: HashSet<TypeId> = descendants.iter().copied().collect();
             let mut targets = vec![owner];
             targets.extend(&descendants);
-            let implementations = descendants.iter().copied().filter(|&id| {
-                declarations.item(id).kind == TypeKind::Class
-                    && declarations.sees_across_projects(declarations.file(id), owner)
-            });
+            let implementations = descendants
+                .iter()
+                .copied()
+                .filter(|&id| declarations.item(id).kind == TypeKind::Class);
             Some(Implementations {
                 items: self.confirmed_in_key_order(declarations, implementations),
                 complete: declarations.is_below_complete(&targets, &known),

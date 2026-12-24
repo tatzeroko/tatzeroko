@@ -590,7 +590,8 @@ impl<'a> Declarations<'a> {
                                 candidates.iter().map(|&(parent, _)| parent).collect(),
                             ),
                         };
-                    for parent in parents {
+                    // `class S extends S`, which Apex refuses: no edge.
+                    for parent in parents.into_iter().filter(|&parent| parent != id) {
                         let listed = edges.entry(parent).or_default();
                         // One type writes the same supertype twice at most
                         // in a row: its supertypes are read together.
@@ -622,7 +623,8 @@ impl<'a> Declarations<'a> {
     /// it.
     pub fn is_below_complete(&self, targets: &[TypeId], known: &HashSet<TypeId>) -> bool {
         let below = self.below();
-        let is_open = |id: &TypeId| !known.contains(id) && !targets.contains(id);
+        let target_set: HashSet<TypeId> = targets.iter().copied().collect();
+        let is_open = |id: &TypeId| !known.contains(id) && !target_set.contains(id);
         let maybe_named = targets
             .iter()
             .flat_map(|target| below.maybe_children.get(target).into_iter().flatten())
@@ -650,20 +652,6 @@ impl<'a> Declarations<'a> {
         let from = self.index.owner_of(from_file);
         self.visibility(from, id)
             .is_some_and(|visibility| !self.is_beyond_boundary(from_file, from, id, visibility))
-    }
-
-    /// Whether code in an Apex file is shown a declaration across projects,
-    /// as the host's `canSeeApexDeclaration` judges it: one of its own
-    /// project, one it reaches as its own or along a declared dependency, or
-    /// any where the layout allows `cross_project_apex`.
-    pub fn sees_across_projects(&self, from_file: &str, id: TypeId) -> bool {
-        let from = self.index.owner_of(from_file);
-        from.project == self.record(id).owner.project
-            || self.index.layout.cross_project_apex
-            || matches!(
-                self.visibility(from, id),
-                Some(Visibility::Own | Visibility::Declared)
-            )
     }
 
     /// Every workspace type that extends or implements a type, at any depth.

@@ -155,7 +155,7 @@ which `itemOf` finds again by its key.
 
 Each checker lists the item signatures its mapping can produce: a class, or
 in references a class and a relation. It also says whether its answer names
-`outside` names; none does yet. A query that expects anything else could
+`outside` names; only `typeHierarchy` does, from `supertypes`. A query that expects anything else could
 never pass. Such a query, or one a checker declines for another reason,
 must say so with `"unchecked": "<reason>"`; it then stays specification.
 Without `unchecked` it fails, naming what the checker cannot express, so

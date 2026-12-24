@@ -351,6 +351,22 @@ fn across_projects(
 
 const API: &str = "public interface Api {}";
 
+/// The classes `subtypes` reaches from a type, level by level, sorted.
+fn walked_classes(index: &WorkspaceIndex, file: &str, path: &[&str]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![key(file, path)];
+    while let Some(next) = pending.pop() {
+        for child in index.subtypes(&next).expect("a type").items {
+            if child.item.kind == crate::semantic_db::SymbolKind::Class {
+                found.push(child.item.name.clone());
+            }
+            pending.push(child.item.key);
+        }
+    }
+    found.sort();
+    found
+}
+
 #[test]
 fn subtypes_and_implementations_stay_within_the_projects_that_see_the_type() {
     // Without a dependency, B's Api does not resolve: no subtype, and Api is
@@ -366,21 +382,28 @@ fn subtypes_and_implementations_stay_within_the_projects_that_see_the_type() {
         ["Api"]
     );
 
-    // B declares A; C declares only B, so C's Leaf is an Api that C's
-    // project is not shown.
+    // B declares A, C declares B: each edge is judged from the file that
+    // writes it, so C's Leaf, reached through B's Impl, is an
+    // implementation, as a use is judged by its own project.
     let declared = across_projects(&["A"], &["B"], false);
     assert_eq!(
         names(&subtypes(&declared, "/a/src/Api.cls", &["api"]).items),
         ["Impl"]
     );
     assert_eq!(
-        names(&implementations(&declared, "/a/src/Api.cls", API, "Api").items),
-        ["Impl"]
+        names(&subtypes(&declared, "/b/src/Impl.cls", &["impl"]).items),
+        ["Leaf"]
     );
-    let both = across_projects(&["A"], &["A", "B"], false);
     assert_eq!(
-        names(&implementations(&both, "/a/src/Api.cls", API, "Api").items),
+        names(&implementations(&declared, "/a/src/Api.cls", API, "Api").items),
         ["Impl", "Leaf"]
+    );
+
+    // C declares nothing: its Leaf's Impl is outside, so neither lists it.
+    let leaf_apart = across_projects(&["A"], &[], false);
+    assert_eq!(
+        names(&implementations(&leaf_apart, "/a/src/Api.cls", API, "Api").items),
+        ["Impl"]
     );
 
     // With crossProjectApex every project is shown.
@@ -389,6 +412,64 @@ fn subtypes_and_implementations_stay_within_the_projects_that_see_the_type() {
         names(&implementations(&open, "/a/src/Api.cls", API, "Api").items),
         ["Impl", "Leaf"]
     );
+}
+
+#[test]
+fn implementations_are_the_classes_subtypes_reach() {
+    for (b, c, cross) in [
+        (&[][..], &[][..], false),
+        (&["A"][..], &[][..], false),
+        (&["A"][..], &["B"][..], false),
+        (&["A"][..], &["A", "B"][..], false),
+        (&[][..], &["B"][..], false),
+        (&[][..], &[][..], true),
+    ] {
+        let index = across_projects(b, c, cross);
+        let mut listed = names(&implementations(&index, "/a/src/Api.cls", API, "Api").items);
+        listed.sort();
+        assert_eq!(
+            listed,
+            walked_classes(&index, "/a/src/Api.cls", &["api"]),
+            "{b:?} {c:?} {cross}"
+        );
+    }
+    let index = chain();
+    for (file, path, text, name) in [
+        ("/w/Base.cls", "base", CHAIN[0].1, "Base"),
+        ("/w/Shape.cls", "shape", CHAIN[3].1, "Shape"),
+    ] {
+        let mut listed = names(&implementations(&index, file, text, name).items);
+        listed.sort();
+        assert_eq!(listed, walked_classes(&index, file, &[path]), "{name}");
+    }
+}
+
+#[test]
+fn a_type_that_extends_itself_is_not_its_own_sub_or_supertype() {
+    let text = "public virtual class Loop extends Loop {}";
+    let index = WorkspaceIndex::from_files(WorkspaceLayout::default(), [("/w/Loop.cls", text)]);
+    let up = supertypes(&index, "/w/Loop.cls", &["loop"]);
+    assert_eq!(up.items, []);
+    assert!(!up.complete);
+    let down = subtypes(&index, "/w/Loop.cls", &["loop"]);
+    assert_eq!(down.items, []);
+    assert!(down.complete);
+    assert_eq!(
+        implementations(&index, "/w/Loop.cls", text, "Loop").items,
+        []
+    );
+}
+
+#[test]
+fn an_empty_extends_clause_leaves_the_supertypes_open() {
+    let index = WorkspaceIndex::from_files(
+        WorkspaceLayout::default(),
+        [("/w/X.cls", "public class X extends {}")],
+    );
+    let up = supertypes(&index, "/w/X.cls", &["x"]);
+    assert_eq!(up.items, []);
+    assert_eq!(up.outside, Vec::<String>::new());
+    assert!(!up.complete);
 }
 
 #[test]
