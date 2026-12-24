@@ -137,8 +137,8 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
   workspace folder's project, so in nested projects there is no type hover in Apex; go to definition works there.
 - From a nested project, Salesforce's Apex server may also offer a same-named class of the first folder's project.
   Tatzeroko cannot remove another extension's answers.
-- While a parameter list is left open or a `}` is missing, the members after it are missing from the outline until the
-  text is finished: the parser reads them into the unfinished one.
+- While a `}` is missing, the members after it are missing from the outline until the text is finished: the parser
+  reads them into the unfinished one.
 - When two declared dependencies both define a class of the same name, go to definition lists both, and members
   reached through that class are not resolved.
 - Other editors than VS Code are not supported yet.
