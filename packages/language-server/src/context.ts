@@ -70,6 +70,8 @@ type ServerState = {
 	 * are answered without ranges and resolved one at a time.
 	 */
 	canResolveWorkspaceSymbols?: boolean;
+	/** The client takes `LocationLink`s for implementations. */
+	canLinkImplementations?: boolean;
 	/** The roots are the client's workspace folders, which it reports changing. */
 	canFollowWorkspaceFolders: boolean;
 };

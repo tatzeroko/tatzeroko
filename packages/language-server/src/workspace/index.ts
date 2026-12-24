@@ -1,4 +1,8 @@
-import { HostWorkspace, normalizePath } from "@tatzeroko/core";
+import {
+	type ApexSymbolKey,
+	HostWorkspace,
+	normalizePath,
+} from "@tatzeroko/core";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
 import { changeWorkspaceFolders } from "./folders";
 import { answerApex, readText, rescan } from "./indexing";
@@ -130,6 +134,24 @@ export const createWorkspaceService = (
 		apexHoldsText: (file, text) =>
 			answerApex(context, () => state.workspace.apexHoldsText(file, text)) ??
 			false,
+		apexItemsAt: (file, text, offset) =>
+			answerApex(context, () =>
+				state.workspace.apexItemsAt(file, text, offset),
+			),
+		apexSupertypes: (key) => {
+			const readable = readableKey(key);
+			return answerApex(context, () =>
+				state.workspace.apexSupertypes(readable),
+			);
+		},
+		apexSubtypes: (key) => {
+			const readable = readableKey(key);
+			return answerApex(context, () => state.workspace.apexSubtypes(readable));
+		},
+		apexImplementationsAt: (file, text, offset) =>
+			answerApex(context, () =>
+				state.workspace.apexImplementationsAt(file, text, offset),
+			),
 		apexHover: (file, text, offset) =>
 			answerApex(context, () => state.workspace.apexHover(file, text, offset)),
 		templateHover: (file, text, offset) =>
@@ -162,6 +184,19 @@ export const createWorkspaceService = (
 		readText: (file) => readText(context, file),
 		status: () => createStatus(context),
 	};
+};
+
+/**
+ * `key` when the engine can read it (`readSymbolKey`). Any other throws a
+ * `TypeError` before the engine is asked: the engine fails on a question it
+ * cannot read, and `answerApex` would stop it as broken.
+ */
+const readableKey = (key: ApexSymbolKey): ApexSymbolKey => {
+	const readable = readSymbolKey(key);
+	if (!readable) {
+		throw new TypeError("not an Apex item key the engine can read");
+	}
+	return readable;
 };
 
 /**

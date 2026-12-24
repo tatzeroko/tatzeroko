@@ -221,3 +221,95 @@ export const SIDES_SYMBOLS = [
 	"Method NavigationProbe.Base.sides NavigationProbe.cls",
 	"Method NavigationProbe.Square.sides NavigationProbe.cls",
 ];
+
+/** `Kind name (detail) file:line` of a hierarchy item, its name's line. */
+const hierarchyLine = ({
+	kind,
+	name,
+	detail,
+	uri,
+	selectionRange,
+}: vscode.TypeHierarchyItem) =>
+	`${vscode.SymbolKind[kind]} ${name}${detail ? ` (${detail})` : ""} ${path.basename(uri.fsPath)}:${selectionRange.start.line + 1}`;
+
+/**
+ * The type hierarchy at the first `at` in NavigationProbe, once indexed:
+ * the prepared items, then the first one's supertypes and subtypes, as
+ * VS Code's commands give them from the one provider it asks.
+ */
+export const probeTypeHierarchy = async (at: string) => {
+	const document = await vscode.workspace.openTextDocument(navigationProbe());
+	await vscode.window.showTextDocument(document);
+	const offset = document.getText().indexOf(at);
+	assert.ok(offset >= 0, `${at} is not in ${document.fileName}`);
+	const position = document.positionAt(offset + 1);
+	const prepared = await poll(
+		async () =>
+			(await vscode.commands.executeCommand<vscode.TypeHierarchyItem[]>(
+				"vscode.prepareTypeHierarchy",
+				document.uri,
+				position,
+			)) ?? [],
+		(items) => items.length > 0,
+		60_000,
+	);
+	const [first] = prepared;
+	const related = async (command: string) =>
+		first
+			? (
+					(await vscode.commands.executeCommand<vscode.TypeHierarchyItem[]>(
+						command,
+						first,
+					)) ?? []
+				).map(hierarchyLine)
+			: [];
+	return {
+		prepared: prepared.map(hierarchyLine),
+		supertypes: await related("vscode.provideSupertypes"),
+		subtypes: await related("vscode.provideSubtypes"),
+	};
+};
+
+/** NavigationProbe's hierarchy at `Square extends`, as `probeTypeHierarchy` gives it. */
+export const SQUARE_HIERARCHY = {
+	prepared: ["Class Square (NavigationProbe) NavigationProbe.cls:13"],
+	supertypes: [
+		"Class Base (NavigationProbe) NavigationProbe.cls:8",
+		"Interface Shape (NavigationProbe) NavigationProbe.cls:5",
+	],
+	subtypes: [],
+};
+
+/**
+ * Every provider's implementations at the first `at` in NavigationProbe,
+ * once some are, merged as VS Code merges them: `file:line` of each
+ * target's name.
+ */
+export const probeImplementations = async (at: string): Promise<string[]> => {
+	const document = await vscode.workspace.openTextDocument(navigationProbe());
+	await vscode.window.showTextDocument(document);
+	const offset = document.getText().indexOf(at);
+	assert.ok(offset >= 0, `${at} is not in ${document.fileName}`);
+	const answers = await poll(
+		async () =>
+			(await vscode.commands.executeCommand<
+				Array<vscode.Location | vscode.LocationLink>
+			>(
+				"vscode.executeImplementationProvider",
+				document.uri,
+				document.positionAt(offset + 1),
+			)) ?? [],
+		(list) => list.length > 0,
+		60_000,
+	);
+	return answers.map((answer) => {
+		const [uri, range] =
+			"targetUri" in answer
+				? [answer.targetUri, answer.targetSelectionRange ?? answer.targetRange]
+				: [answer.uri, answer.range];
+		return `${path.basename(uri.fsPath)}:${range.start.line + 1}`;
+	});
+};
+
+/** The classes implementing NavigationProbe's `Shape`, as `probeImplementations` gives them. */
+export const SHAPE_IMPLEMENTATIONS = ["NavigationProbe.cls:13"];

@@ -9,9 +9,13 @@ import {
 	OVERLOADS,
 	openProbe,
 	outlineLines,
+	probeImplementations,
 	probeOverloads,
+	probeTypeHierarchy,
 	readyStatus,
+	SHAPE_IMPLEMENTATIONS,
 	SIDES_SYMBOLS,
+	SQUARE_HIERARCHY,
 	workspaceSymbols,
 } from "../apex-features";
 import { poll } from "../support";
@@ -56,5 +60,17 @@ suite("Apex signature help, Salesforce's Apex extension disabled", () => {
 			60000,
 		);
 		assert.deepStrictEqual(apexSymbolLines(symbols), SIDES_SYMBOLS);
+	});
+
+	test("gives Tatzeroko's type hierarchy and implementations", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(
+			await probeTypeHierarchy("Square extends"),
+			SQUARE_HIERARCHY,
+		);
+		assert.deepStrictEqual(
+			await probeImplementations("Shape {"),
+			SHAPE_IMPLEMENTATIONS,
+		);
 	});
 });
