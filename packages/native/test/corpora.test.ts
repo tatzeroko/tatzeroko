@@ -101,6 +101,52 @@ it("outlines every Apex file alike on both builds, names inside ranges inside pa
 	}
 });
 
+/** More than any corpus declares, so that one answer lists every symbol. */
+const EVERY_SYMBOL = 10_000_000;
+
+it("lists every corpus symbol alike on both builds, each name at its offset in the indexed text", () => {
+	const native = loadBackend("native").createRuntime(4);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		const files = new Map(
+			[...apexFiles(corpora)].map((path) => [
+				path.replaceAll("\\", "/"),
+				readFileSync(path, "utf8"),
+			]),
+		);
+		nativeWorkspace.indexFiles([...files]);
+		wasmWorkspace.indexFiles([...files]);
+
+		const all = nativeWorkspace.workspaceSymbols("", EVERY_SYMBOL);
+		expect(all.complete).toBe(true);
+		expect(wasmWorkspace.workspaceSymbols("", EVERY_SYMBOL)).toEqual(all);
+		for (const symbol of all.items) {
+			const text = files.get(symbol.file);
+			expect(text, symbol.file).toBeDefined();
+			expect(
+				text?.substr(symbol.nameOffset, symbol.name.length),
+				`${symbol.file}@${symbol.nameOffset}`,
+			).toBe(symbol.name);
+		}
+		expect(all.items.length).toBeGreaterThan(files.size);
+
+		for (const query of ["a", "get", "Acc", "gS", "test", "zzqx"]) {
+			expect(wasmWorkspace.workspaceSymbols(query, 256), query).toEqual(
+				nativeWorkspace.workspaceSymbols(query, 256),
+			);
+		}
+		for (const [file, text] of files) {
+			expect(nativeWorkspace.holdsText(file, text), file).toBe(true);
+			expect(wasmWorkspace.holdsText(file, text), file).toBe(true);
+		}
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
 /** Every how many corpus files one is edited, and edits per file. */
 const EDITED_FILE_STEP = 15;
 const EDITS_PER_FILE = 40;

@@ -34,6 +34,7 @@ mod resolver;
 mod schema;
 mod source;
 pub(crate) use source::Lexed;
+mod symbols;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -49,6 +50,7 @@ pub use questions::{
     ApexName, Declared, DeclaredMember, NamesAt, Occurrence, QuestionText, Relation, Relations,
 };
 pub use schema::{NoSchema, Schema, SchemaField, SchemaObject};
+pub use symbols::{MemberSymbolKey, SymbolKey, WorkspaceSymbol, WorkspaceSymbols};
 pub use wire::{HostError, answer, answer_with_host};
 
 /// Workspace-local interned name identity.

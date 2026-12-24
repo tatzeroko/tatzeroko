@@ -106,6 +106,11 @@ fn other_questions(length: usize) -> Vec<String> {
             quoted("/w")
         ),
         r#"{"kind":"memory"}"#.to_owned(),
+        format!(r#"{{"kind":"holdsText","file":{file}}}"#),
+        format!(r#"{{"kind":"workspaceSymbol","key":{{"file":{file},"path":["c"]}}}}"#),
+        format!(
+            r#"{{"kind":"workspaceSymbol","key":{{"file":{file},"path":["c"],"member":{{"kind":"method","name":"m","ordinal":0,"parameters":[]}}}}}}"#
+        ),
         format!(
             r#"{{"kind":"relations","members":[{{"file":{file},"offset":0}},{{"file":{file},"offset":{length}}},{{"file":{},"offset":20}}]}}"#,
             quoted(GATE)
@@ -116,6 +121,8 @@ fn other_questions(length: usize) -> Vec<String> {
             format!(r#"{{"kind":"occurrences","file":{file},"name":{name},"isType":false}}"#),
             format!(r#"{{"kind":"occurrences","file":{file},"name":{name},"isType":true}}"#),
             format!(r#"{{"kind":"filesMentioning","name":{name}}}"#),
+            format!(r#"{{"kind":"workspaceSymbols","query":{name},"limit":256}}"#),
+            format!(r#"{{"kind":"workspaceSymbols","query":{name},"limit":1}}"#),
             format!(r#"{{"kind":"typesNamed","reference":{name},"fromFile":{file}}}"#),
             format!(r#"{{"kind":"methodsNamed","owner":{name},"name":"open","fromFile":{file}}}"#),
             format!(r#"{{"kind":"resolveDeclarationTypes","reference":{name},"fromFile":{file}}}"#),

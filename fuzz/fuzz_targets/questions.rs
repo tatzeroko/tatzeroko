@@ -1,5 +1,6 @@
 //! Every question about a place in arbitrary text, and its outline, has an
 //! answer, never a panic, and an open document answers it as its text does.
+//! The text as a workspace symbol query lists symbols that their keys find.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -35,4 +36,8 @@ fuzz_target!(|input: (&str, u16)| {
     }
     let question = format!(r#"{{"kind":"labelUses","file":"{FILE}"}}"#);
     answer(&index, &NoSchema, &question, text.into()).expect("known");
+    // The text as a query: every symbol it lists is found again by its key.
+    for symbol in index.workspace_symbols(text, 64).items {
+        assert_eq!(index.workspace_symbol(&symbol.key).as_ref(), Some(&symbol));
+    }
 });

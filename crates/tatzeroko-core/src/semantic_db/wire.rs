@@ -6,10 +6,9 @@ use std::cell::RefCell;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::QuestionText;
-use super::WorkspaceIndex;
 use super::outline::document_symbols;
 use super::schema::{Schema, SchemaObject};
+use super::{QuestionText, SymbolKey, WorkspaceIndex};
 
 /// A question, by the name of the method that answers it. The text it is
 /// about, if any, is passed beside it.
@@ -65,6 +64,20 @@ enum Question {
     /// Asked with `file`, which names the open document whose kept text the
     /// host may pass; the answer reads only the text.
     DocumentSymbols {},
+    /// Every project's declarations whose name matches `query`, at most
+    /// `limit`: a `u32`, so that both builds take the same limits.
+    WorkspaceSymbols {
+        query: String,
+        limit: u32,
+    },
+    /// A symbol by the key a `workspaceSymbols` answer gave it.
+    WorkspaceSymbol {
+        key: SymbolKey,
+    },
+    /// Whether the text beside is the one last indexed for `file`.
+    HoldsText {
+        file: String,
+    },
     Memory,
 }
 
@@ -128,6 +141,11 @@ pub fn answer(
             reference,
         } => json(&index.resolve_declaration_types(&from_file, &reference)),
         Question::DocumentSymbols {} => json(&document_symbols(text)),
+        Question::WorkspaceSymbols { query, limit } => {
+            json(&index.workspace_symbols(&query, usize::try_from(limit).unwrap_or(usize::MAX)))
+        }
+        Question::WorkspaceSymbol { key } => json(&index.workspace_symbol(&key)),
+        Question::HoldsText { file } => json(&index.holds_text(&file, text.text())),
         Question::Memory => json(&index.memory()),
     }
 }

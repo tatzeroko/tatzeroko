@@ -126,6 +126,20 @@ How they work together:
   types and a trigger's object as written, and `complete: false` when the
   text has syntax errors, as the parser may then have read a declaration into
   another (`semantic_db/outline.rs`).
+- **Workspace symbols read the index alone.** `workspaceSymbols` matches a
+  query against the simple name of every type and member of every project,
+  case ignored: exact names first, then prefixes, then names whose matched
+  runs each start a word, then any other in order. Equal ranks follow the
+  project root, then the type key, so the order never depends on the order
+  of edits. Each symbol carries its project, namespace and package
+  directory, and a key (file, type path, member kind, name, ordinal and
+  written parameter types) that `workspaceSymbol` looks up again at its
+  current offset. A file belongs to its innermost project and package
+  directory and is indexed once, so nested and overlapping roots list each
+  declaration once. Org schemas never reach the index. The answer stops at
+  the caller's limit and says when it cut the list. `holdsText` tells a host
+  whether a text is the one indexed for a file before it converts that
+  file's offsets (`semantic_db/symbols.rs`).
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`). The engine's questions about objects to the
   host's callback, and the JSON it answers with, are also handled there

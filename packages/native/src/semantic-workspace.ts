@@ -118,6 +118,9 @@ type Question =
 	| { kind: "completionAt"; file: string; offset: number }
 	| { kind: "signatureHelpAt"; file: string; offset: number }
 	| { kind: "documentSymbols"; file: string }
+	| { kind: "workspaceSymbols"; query: string; limit: number }
+	| { kind: "workspaceSymbol"; key: object }
+	| { kind: "holdsText"; file: string }
 	| { kind: "memory" };
 
 /** Either build's `describeObjects` answer, with `null` read as undefined. */
@@ -262,6 +265,15 @@ export const wrapSemanticWorkspace = (
 			) ?? undefined,
 		documentSymbols: (file, text) =>
 			ask({ kind: "documentSymbols", file }, text),
+		workspaceSymbols: (query, limit) =>
+			ask({ kind: "workspaceSymbols", query, limit }),
+		// A key no declaration has any more is answered with `null`.
+		workspaceSymbol: (key) =>
+			ask<ReturnType<ApexEngine["workspaceSymbol"]> | null>({
+				kind: "workspaceSymbol",
+				key,
+			}) ?? undefined,
+		holdsText: (file, text) => ask({ kind: "holdsText", file }, text),
 
 		memory: () => ask({ kind: "memory" }),
 		dispose() {
