@@ -398,14 +398,12 @@ fn a_cut_supertype_list_leaves_what_it_inherits_open() {
 }
 
 #[test]
-fn a_cut_supertype_list_hides_no_protected_member() {
-    // The supertype still to be typed may be `Other`, whose protected
-    // members a subclass may use.
-    let offered = |list: &str| {
+fn only_a_cut_superclass_hides_no_protected_member() {
+    let offered = |head: &str| {
         let source = format!(
             "public interface Runner {{}} \
              public virtual class Other {{ protected Integer kept; }} \
-             public class Cut implements {list} {{ void run(Other other) {{ other.^ }} }}"
+             public class Cut {head} {{ void run(Other other) {{ other.^ }} }}"
         );
         let (source, offset) = take(&source, '^');
         index(&[(CLIENT, &source)])
@@ -416,8 +414,25 @@ fn a_cut_supertype_list_hides_no_protected_member() {
             .map(|item| item.label)
             .collect::<Vec<_>>()
     };
-    assert_eq!(offered("Runner"), Vec::<String>::new());
-    assert_eq!(offered("Runner,"), ["kept"]);
+    // The superclass still to be typed may be `Other`, whose protected
+    // members a subclass may use.
+    assert_eq!(offered("extends"), ["kept"]);
+    // An interface still to be typed never makes `Cut` a subclass.
+    assert_eq!(offered("implements Runner"), Vec::<String>::new());
+    assert_eq!(offered("implements Runner,"), Vec::<String>::new());
+}
+
+#[test]
+fn a_cut_interface_list_leaves_only_interface_questions_open() {
+    let source = "public interface Runner {} public interface Other {} \
+         public virtual class Shape {} public class Cut implements Runner, {}";
+    let index = index(&[(CLIENT, source)]);
+    let declarations = declarations::Declarations::new(&index);
+    let id = |name: &str| declarations.resolve_one(name, CLIENT).expect("one type");
+    let cut = id("Cut");
+    assert_eq!(declarations.is_subtype(cut, id("Runner")), Some(true));
+    assert_eq!(declarations.is_subtype(cut, id("Other")), None);
+    assert_eq!(declarations.is_subtype(cut, id("Shape")), Some(false));
 }
 
 #[test]

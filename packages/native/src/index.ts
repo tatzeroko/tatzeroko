@@ -70,11 +70,16 @@ export type NativeType = {
 	readonly annotations: ReadonlyArray<NativeAnnotation>;
 	readonly superTypes: ReadonlyArray<string>;
 	/**
-	 * The supertype list was cut off, so another may follow `superTypes`:
-	 * it ends in a comma or its keyword, or holds a type that could not be
-	 * read.
+	 * A class's `extends` clause was cut off: it ends in its keyword or holds
+	 * a type that could not be read, so a superclass may still follow.
 	 */
-	readonly incompleteSupertypes?: true;
+	readonly incompleteSuperclass?: true;
+	/**
+	 * A list of interfaces was cut off: an `implements` clause, or an
+	 * interface's `extends` clause, that ends in a comma or its keyword, or
+	 * holds a type that could not be read. Another may follow `superTypes`.
+	 */
+	readonly incompleteInterfaces?: true;
 	readonly members: ReadonlyArray<NativeMember>;
 	/** Offset of the name. */
 	readonly offset: number;

@@ -175,6 +175,12 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			const items: ExpectedItem[] = report.references.map((reference) => {
 				let certainty: Certainty = "ambiguous";
 				if (reference.incomplete) {
+					// The report's contract: an incomplete use is never certain.
+					if (reference.certain) {
+						throw new Error(
+							`${nameOf(loaded, reference.file, reference.offset)}: an incomplete use is reported certain`,
+						);
+					}
 					certainty = "incomplete";
 				} else if (reference.certain) {
 					certainty =
