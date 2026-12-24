@@ -1,5 +1,4 @@
 import { HostWorkspace, normalizePath } from "@tatzeroko/core";
-import { WORKSPACE_SYMBOL_LIMIT } from "../workspace-symbols";
 import { documentChanged, documentClosed, filesChanged } from "./documents";
 import { changeWorkspaceFolders } from "./folders";
 import { answerApex, readText, rescan } from "./indexing";
@@ -14,6 +13,12 @@ import {
 } from "./queries";
 import { enqueue, schedulePublish } from "./schedule";
 import { createStatus } from "./status";
+import {
+	isWorkspaceSymbolLimit,
+	readSymbolKey,
+	toWellFormed,
+	WORKSPACE_SYMBOL_LIMIT,
+} from "./symbol-keys";
 import type {
 	WorkspaceContext,
 	WorkspaceService,
@@ -100,24 +105,28 @@ export const createWorkspaceService = (
 			answerApex(context, () =>
 				state.workspace.apexDocumentSymbols(file, text),
 			),
+		// The checks run outside `answerApex`: the engine fails on a question
+		// it cannot read, and `answerApex` would stop it as broken.
 		apexWorkspaceSymbols: (query, limit) => {
-			// Outside `answerApex`: a bad limit is the caller's error, and the
-			// engine, which takes a u32, would fail on it and be stopped.
-			if (
-				!Number.isInteger(limit) ||
-				limit < 0 ||
-				limit > WORKSPACE_SYMBOL_LIMIT
-			) {
+			if (!isWorkspaceSymbolLimit(limit)) {
 				throw new RangeError(
 					`a workspace symbol limit is an integer from 0 to ${WORKSPACE_SYMBOL_LIMIT}, not ${limit}`,
 				);
 			}
+			const readable = toWellFormed(query);
 			return answerApex(context, () =>
-				state.workspace.apexWorkspaceSymbols(query, limit),
+				state.workspace.apexWorkspaceSymbols(readable, limit),
 			);
 		},
-		apexWorkspaceSymbol: (key) =>
-			answerApex(context, () => state.workspace.apexWorkspaceSymbol(key)),
+		apexWorkspaceSymbol: (key) => {
+			const readable = readSymbolKey(key);
+			if (!readable) {
+				throw new TypeError("not a workspace symbol key the engine can read");
+			}
+			return answerApex(context, () =>
+				state.workspace.apexWorkspaceSymbol(readable),
+			);
+		},
 		apexHoldsText: (file, text) =>
 			answerApex(context, () => state.workspace.apexHoldsText(file, text)) ??
 			false,

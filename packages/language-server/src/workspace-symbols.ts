@@ -10,12 +10,7 @@ import type {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { SYMBOL_KINDS } from "./document-symbols";
-
-/**
- * The most workspace symbols one request answers. Editors ask again with
- * each keystroke of the query, so the best 256 are enough to choose from.
- */
-export const WORKSPACE_SYMBOL_LIMIT = 256;
+import { readSymbolKey, WORKSPACE_SYMBOL_LIMIT } from "./workspace/symbol-keys";
 
 /** Files read at once while a request converts its symbols' ranges. */
 const READ_AHEAD = 8;
@@ -91,6 +86,7 @@ export const toLocatedSymbols = async (
 	const texts = await readTexts(
 		[...new Set(first.items.map(({ file }) => file))],
 		source.readText,
+		isCancelled,
 	);
 	if (isCancelled()) {
 		return undefined;
@@ -142,16 +138,22 @@ export const toLocatedSymbols = async (
  * engine holds for its file. A key no declaration has any more, a file
  * that cannot be read and a file whose text the engine does not hold give
  * the symbol back as it came, without a range; the last is indexed again.
+ * VS Code then opens the file at its first line. Undefined when
+ * `isCancelled` says so after the read.
  */
 export const resolveWorkspaceSymbol = async (
 	source: WorkspaceSymbolSource,
 	symbol: WorkspaceSymbol,
-): Promise<WorkspaceSymbol> => {
-	const key = readSymbolKey(symbol.data);
+	isCancelled: () => boolean,
+): Promise<WorkspaceSymbol | undefined> => {
+	const key = readSymbolData(symbol.data);
 	if (!key) {
 		return symbol;
 	}
 	const text = await source.readText(key.file);
+	if (isCancelled()) {
+		return undefined;
+	}
 	if (text === undefined) {
 		return symbol;
 	}
@@ -177,15 +179,19 @@ const nameRange = (document: TextDocument, symbol: ApexWorkspaceSymbol) => ({
 	end: document.positionAt(symbol.nameOffset + symbol.name.length),
 });
 
-/** Reads each file once, `READ_AHEAD` at a time; unreadable ones are absent. */
+/**
+ * Reads each file once, `READ_AHEAD` at a time; unreadable ones are
+ * absent. Stops starting reads once `isCancelled` says so.
+ */
 const readTexts = async (
 	files: ReadonlyArray<string>,
 	read: (file: string) => Promise<string | undefined>,
+	isCancelled: () => boolean,
 ): Promise<Map<string, string>> => {
 	const texts = new Map<string, string>();
 	let next = 0;
 	const reader = async () => {
-		while (next < files.length) {
+		while (next < files.length && !isCancelled()) {
 			const file = files[next++];
 			const text = await read(file);
 			if (text !== undefined) {
@@ -199,56 +205,15 @@ const readTexts = async (
 	return texts;
 };
 
-const MEMBER_KINDS: ReadonlySet<string> = new Set<
-	NonNullable<ApexSymbolKey["member"]>["kind"]
->(["method", "constructor", "field", "property", "enumValue"]);
-
-const isStringArray = (value: unknown): value is string[] =>
-	Array.isArray(value) && value.every((item) => typeof item === "string");
-
 /**
- * The key a workspace symbol's `data` carries, as this server wrote it.
- * The client echoes `data`, but it is checked as any input from outside:
- * a malformed key must not reach the engine, which would fail on it.
+ * The key a workspace symbol's `data` carries, as this server wrote it,
+ * or undefined. The client echoes `data`, so it is checked as any input
+ * from outside (`readSymbolKey`).
  */
-export const readSymbolKey = (data: unknown): ApexSymbolKey | undefined => {
+export const readSymbolData = (data: unknown): ApexSymbolKey | undefined => {
 	if (typeof data !== "object" || data === null) {
 		return undefined;
 	}
 	const { v, key } = data as { v?: unknown; key?: unknown };
-	if (v !== DATA_VERSION || typeof key !== "object" || key === null) {
-		return undefined;
-	}
-	const { file, path, member } = key as Record<string, unknown>;
-	if (typeof file !== "string" || !isStringArray(path) || path.length === 0) {
-		return undefined;
-	}
-	if (member === undefined) {
-		return { file, path };
-	}
-	if (typeof member !== "object" || member === null) {
-		return undefined;
-	}
-	const { kind, name, ordinal, parameters } = member as Record<string, unknown>;
-	const isMember =
-		typeof kind === "string" &&
-		MEMBER_KINDS.has(kind) &&
-		typeof name === "string" &&
-		Number.isInteger(ordinal) &&
-		(ordinal as number) >= 0 &&
-		(ordinal as number) <= 0xffff_ffff &&
-		(parameters === undefined || isStringArray(parameters));
-	if (!isMember) {
-		return undefined;
-	}
-	return {
-		file,
-		path,
-		member: {
-			kind: kind as NonNullable<ApexSymbolKey["member"]>["kind"],
-			name,
-			ordinal: ordinal as number,
-			...(parameters === undefined ? {} : { parameters }),
-		},
-	};
+	return v === DATA_VERSION ? readSymbolKey(key) : undefined;
 };

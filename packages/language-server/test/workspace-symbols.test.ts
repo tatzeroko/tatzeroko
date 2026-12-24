@@ -13,11 +13,11 @@ import {
 	SymbolKind,
 	type WorkspaceSymbol,
 } from "vscode-languageserver/node";
+import { WORKSPACE_SYMBOL_LIMIT } from "../src/workspace/symbol-keys";
 import {
-	readSymbolKey,
+	readSymbolData,
 	resolveWorkspaceSymbol,
 	toLocatedSymbols,
-	WORKSPACE_SYMBOL_LIMIT,
 	type WorkspaceSymbolSource,
 } from "../src/workspace-symbols";
 import { type ProtocolSession, startProtocolSession } from "./protocol";
@@ -306,6 +306,46 @@ describe("workspace symbols over the protocol", () => {
 		expect(((await ask("Util")) as WorkspaceSymbol[]).length).toBe(2);
 	});
 
+	// The engine fails on a question it cannot read, and the service would
+	// stop it as broken: later questions would go unanswered until a rescan.
+	it("refuses a key the engine cannot read, and keeps answering", async () => {
+		await start();
+		const service = session.context.state.service;
+		const member = {
+			kind: "method",
+			name: "go",
+			ordinal: 0,
+			parameters: [],
+		} as const;
+		for (const key of [
+			{
+				file: alpha(),
+				path: ["util"],
+				member: { ...member, ordinal: 2 ** 32 },
+			},
+			{ file: alpha(), path: ["util"], member: { ...member, name: 5 } },
+			{ file: alpha(), path: ["util"], member: { ...member, name: "\ud800" } },
+			{ file: `${alpha()}\udc00`, path: ["util"] },
+		]) {
+			expect(
+				() => service?.apexWorkspaceSymbol(key as never),
+				JSON.stringify(key),
+			).toThrow(TypeError);
+		}
+		expect(
+			service?.apexWorkspaceSymbol({ file: alpha(), path: ["util"], member })
+				?.name,
+		).toBe("go");
+		expect(((await ask("Util")) as WorkspaceSymbol[]).length).toBe(2);
+	});
+
+	it("reads a lone surrogate in the query as U+FFFD, and keeps answering", async () => {
+		await start();
+		expect(await ask("Ut\ud800")).toEqual([]);
+		expect(await ask("\udc00")).toEqual([]);
+		expect(((await ask("Util")) as WorkspaceSymbol[]).length).toBe(2);
+	});
+
 	it("answers at most the limit", async () => {
 		const classes = path.join(base, "alpha/force-app/classes");
 		for (let index = 0; index < WORKSPACE_SYMBOL_LIMIT + 20; index++) {
@@ -326,16 +366,20 @@ const fakeSource = (
 	held: ReadonlySet<string>,
 ) => {
 	const refreshed: string[] = [];
+	const reads: string[] = [];
 	const answer: ApexWorkspaceSymbols = { items, complete: true };
 	const source: WorkspaceSymbolSource = {
 		apexWorkspaceSymbols: () => answer,
 		apexWorkspaceSymbol: (key) =>
 			items.find((item) => JSON.stringify(item.key) === JSON.stringify(key)),
 		apexHoldsText: (file, text) => held.has(file) && texts.get(file) === text,
-		readText: async (file) => texts.get(file),
+		readText: async (file) => {
+			reads.push(file);
+			return texts.get(file);
+		},
 		filesChanged: (paths) => refreshed.push(...paths),
 	};
-	return { source, answer, refreshed };
+	return { source, answer, refreshed, reads };
 };
 
 const symbol = (file: string, name: string): ApexWorkspaceSymbol => ({
@@ -364,6 +408,56 @@ describe("workspace symbols, located", () => {
 		expect(refreshed).toEqual(["/w/B.cls"]);
 	});
 
+	// An edit indexed while the files are read moves names: the ranges must
+	// be those of the answer asked after the reads, in one turn with the
+	// check that the engine holds each text.
+	it("takes the ranges from the answer asked after the reads", async () => {
+		const { source } = fakeSource([], texts, new Set(["/w/A.cls"]));
+		const before = { ...symbol("/w/A.cls", "A"), nameOffset: 0 };
+		let edited = false;
+		const asked: WorkspaceSymbolSource = {
+			...source,
+			apexWorkspaceSymbols: () => ({
+				items: [edited ? symbol("/w/A.cls", "A") : before],
+				complete: true,
+			}),
+			readText: async (file) => {
+				edited = true;
+				return source.readText(file);
+			},
+		};
+		const first = asked.apexWorkspaceSymbols("A", WORKSPACE_SYMBOL_LIMIT);
+		const located = await toLocatedSymbols(asked, "A", first, () => false);
+		expect(located?.map(({ location }) => location.range)).toEqual([
+			{
+				start: { line: 0, character: 13 },
+				end: { line: 0, character: 14 },
+			},
+		]);
+	});
+
+	it("starts no more reads once cancelled", async () => {
+		const many = new Map(
+			Array.from({ length: 40 }, (_, index) => [
+				`/w/C${index}.cls`,
+				"public class C {}",
+			]),
+		);
+		const { source, answer, reads } = fakeSource(
+			[...many.keys()].map((file) => symbol(file, "C")),
+			many,
+			new Set(many.keys()),
+		);
+		const located = await toLocatedSymbols(
+			source,
+			"",
+			answer,
+			() => reads.length >= 3,
+		);
+		expect(located).toBeUndefined();
+		expect(reads).toHaveLength(3);
+	});
+
 	it("answers nothing once cancelled during the reads", async () => {
 		const { source, answer } = fakeSource(
 			[symbol("/w/A.cls", "A")],
@@ -387,15 +481,46 @@ describe("workspace symbols, located", () => {
 			location: { uri: "file:///w/B.cls" },
 			data: { v: 1, key: { file: "/w/B.cls", path: ["b"] } },
 		};
-		expect(await resolveWorkspaceSymbol(source, unresolved)).toEqual(
-			unresolved,
-		);
+		expect(
+			await resolveWorkspaceSymbol(source, unresolved, () => false),
+		).toEqual(unresolved);
 		expect(refreshed).toEqual(["/w/B.cls"]);
+	});
+
+	it("resolves nothing once cancelled during the read", async () => {
+		const { source } = fakeSource(
+			[symbol("/w/A.cls", "A")],
+			texts,
+			new Set(["/w/A.cls"]),
+		);
+		const unresolved: WorkspaceSymbol = {
+			name: "A",
+			kind: SymbolKind.Class,
+			location: { uri: "file:///w/A.cls" },
+			data: { v: 1, key: { file: "/w/A.cls", path: ["a"] } },
+		};
+		expect(
+			(await resolveWorkspaceSymbol(source, unresolved, () => false))?.location,
+		).toHaveProperty("range");
+		expect(
+			await resolveWorkspaceSymbol(source, unresolved, () => true),
+		).toBeUndefined();
 	});
 });
 
 describe("workspace symbol data", () => {
 	it("reads the keys the server writes", () => {
+		// The largest ordinal and a surrogate pair are readable.
+		expect(
+			readSymbolData({
+				v: 1,
+				key: {
+					file: "/w/😀.cls",
+					path: ["c"],
+					member: { kind: "field", name: "f", ordinal: 2 ** 32 - 1 },
+				},
+			})?.member?.ordinal,
+		).toBe(2 ** 32 - 1);
 		const key = {
 			file: "/w/C.cls",
 			path: ["c"],
@@ -406,9 +531,9 @@ describe("workspace symbol data", () => {
 				parameters: ["Integer"],
 			},
 		};
-		expect(readSymbolKey({ v: 1, key })).toEqual(key);
+		expect(readSymbolData({ v: 1, key })).toEqual(key);
 		expect(
-			readSymbolKey({ v: 1, key: { file: "/w/C.cls", path: ["c"] } }),
+			readSymbolData({ v: 1, key: { file: "/w/C.cls", path: ["c"] } }),
 		).toEqual({ file: "/w/C.cls", path: ["c"] });
 	});
 
@@ -454,8 +579,40 @@ describe("workspace symbol data", () => {
 					member: { ...member, parameters: [1] },
 				},
 			},
+			// The engine reads an ordinal as a u32, and fails on one past it.
+			{
+				v: 1,
+				key: {
+					file: "/w/C.cls",
+					path: ["c"],
+					member: { ...member, ordinal: 2 ** 32 },
+				},
+			},
+			{
+				v: 1,
+				key: { file: "/w/C.cls", path: ["c"], member: { ...member, name: 5 } },
+			},
+			// The engine's JSON reader refuses a lone surrogate's escape.
+			{ v: 1, key: { file: "/w/C\ud800.cls", path: ["c"] } },
+			{ v: 1, key: { file: "/w/C.cls", path: ["\udc00"] } },
+			{
+				v: 1,
+				key: {
+					file: "/w/C.cls",
+					path: ["c"],
+					member: { ...member, name: "m\ud800" },
+				},
+			},
+			{
+				v: 1,
+				key: {
+					file: "/w/C.cls",
+					path: ["c"],
+					member: { ...member, parameters: ["\udc00"] },
+				},
+			},
 		]) {
-			expect(readSymbolKey(data), JSON.stringify(data)).toBeUndefined();
+			expect(readSymbolData(data), JSON.stringify(data)).toBeUndefined();
 		}
 	});
 });

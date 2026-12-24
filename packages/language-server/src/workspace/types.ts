@@ -192,13 +192,18 @@ export type WorkspaceService = {
 	 * `query`, at most `limit`, best first. Offsets are in the text the engine
 	 * indexed for each file, which `apexHoldsText` checks. `limit` must be an
 	 * integer from 0 to 256 (`WORKSPACE_SYMBOL_LIMIT`); any other throws a
-	 * `RangeError` before the engine is asked, which would fail on it.
+	 * `RangeError` before the engine is asked, which would fail on it. Lone
+	 * surrogates in `query` are read as U+FFFD, for the same reason.
 	 */
 	readonly apexWorkspaceSymbols: (
 		query: string,
 		limit: number,
 	) => ApexWorkspaceSymbols | undefined;
-	/** The workspace symbol a key names now, at its current offset. */
+	/**
+	 * The workspace symbol a key names now, at its current offset. A key the
+	 * engine cannot read (`readSymbolKey`) throws a `TypeError` before it is
+	 * asked.
+	 */
 	readonly apexWorkspaceSymbol: (
 		key: ApexSymbolKey,
 	) => ApexWorkspaceSymbol | undefined;

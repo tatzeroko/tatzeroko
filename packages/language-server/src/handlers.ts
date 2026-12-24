@@ -33,11 +33,11 @@ import {
 	shouldReturnReference,
 } from "./routing";
 import { createTextSnapshot } from "./snapshot";
+import { WORKSPACE_SYMBOL_LIMIT } from "./workspace/symbol-keys";
 import {
 	resolveWorkspaceSymbol,
 	toLocatedSymbols,
 	toUnresolvedSymbols,
-	WORKSPACE_SYMBOL_LIMIT,
 } from "./workspace-symbols";
 
 /**
@@ -452,8 +452,8 @@ const decorateDocumentSymbols = ({
  * A client that resolves `location.range` gets symbols without ranges, so
  * no file is read while the query is typed, and `workspaceSymbol/resolve`
  * gives the range of the one chosen. Any other client gets each range now,
- * from texts the engine is checked to hold. The token is read before the
- * engine call and before the answer.
+ * from texts the engine is checked to hold. Both requests read the token
+ * before they start and after their reads.
  */
 const decorateWorkspaceSymbols = ({ connection, state }: ServerContext) => {
 	connection.onWorkspaceSymbol(
@@ -488,8 +488,23 @@ const decorateWorkspaceSymbols = ({ connection, state }: ServerContext) => {
 			return located ?? cancelled();
 		},
 	);
-	connection.onWorkspaceSymbolResolve(async (symbol) => {
-		const { service } = state;
-		return service ? resolveWorkspaceSymbol(service, symbol) : symbol;
-	});
+	connection.onWorkspaceSymbolResolve(
+		async (symbol, token): Promise<WorkspaceSymbol | ResponseError<void>> => {
+			const cancelled = () =>
+				new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			const { service } = state;
+			if (token.isCancellationRequested) {
+				return cancelled();
+			}
+			if (!service) {
+				return symbol;
+			}
+			const resolved = await resolveWorkspaceSymbol(
+				service,
+				symbol,
+				() => token.isCancellationRequested,
+			);
+			return resolved ?? cancelled();
+		},
+	);
 };
