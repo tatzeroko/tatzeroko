@@ -80,6 +80,11 @@ export type NativeType = {
 	 * holds a type that could not be read. Another may follow `superTypes`.
 	 */
 	readonly incompleteInterfaces?: true;
+	/**
+	 * The parser reported a syntax error inside the declaration, so recovery
+	 * may have placed its members otherwise than the text means.
+	 */
+	readonly hasSyntaxErrors?: true;
 	readonly members: ReadonlyArray<NativeMember>;
 	/** Offset of the name. */
 	readonly offset: number;
@@ -94,6 +99,12 @@ export type NativeType = {
 export type NativeFacts = {
 	readonly types: ReadonlyArray<NativeType>;
 	readonly identifiers: ReadonlyArray<string>;
+	/**
+	 * The parser reported a syntax error outside every type, so code there,
+	 * such as a member after a stray closing brace, belongs to no
+	 * declaration.
+	 */
+	readonly hasSyntaxErrorsOutsideTypes?: true;
 };
 
 /**

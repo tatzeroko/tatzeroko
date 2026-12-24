@@ -212,6 +212,28 @@ proptest! {
             for site in sites {
                 prop_assert!(declared.start <= site && site < declared.end, "{site} in {declared:?}");
             }
+            // Its incoming calls in the file, from its text and from the
+            // store, each inside its caller.
+            let relations = index.relations([(declared.file.as_str(), declared.name_offset)]);
+            let kept = documents
+                .question_text(FILE, generation, length_u32)
+                .expect("the document is at this generation");
+            let incoming = |text| {
+                index.incoming_calls_in(
+                    &NoSchema,
+                    FILE,
+                    text,
+                    &symbol.key,
+                    &relations.related,
+                    &relations.platform_types,
+                )
+            };
+            let from_text = incoming(text.as_str().into());
+            prop_assert_eq!(&from_text, &incoming(kept));
+            for site in from_text.expect("the indexed text").sites {
+                let caller = &site.caller;
+                prop_assert!(caller.start <= site.offset && site.offset < caller.end, "{site:?}");
+            }
         }
         // One past the end too: a host may ask where the text no longer reaches.
         for offset in 0..=length + 1 {

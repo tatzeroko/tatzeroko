@@ -1,6 +1,7 @@
 import type {
 	ApexDescribed,
 	ApexEngine,
+	ApexRelations,
 	ApexSchema,
 	ApexSymbolKey,
 } from "@tatzeroko/core";
@@ -129,6 +130,13 @@ type Question =
 	| { kind: "itemsAt"; file: string; offset: number }
 	| { kind: "itemOf"; key: object }
 	| { kind: "callsFrom"; key: object }
+	| {
+			kind: "incomingCallsIn";
+			file: string;
+			callee: object;
+			family: ApexRelations["related"];
+			platformTypes: ApexRelations["platformTypes"];
+	  }
 	| { kind: "supertypes"; key: object }
 	| { kind: "subtypes"; key: object }
 	| { kind: "implementationsAt"; file: string; offset: number }
@@ -297,6 +305,18 @@ export const wrapSemanticWorkspace = (
 		callsFrom: (key, text) =>
 			ask<ReturnType<ApexEngine["callsFrom"]> | null>(
 				{ kind: "callsFrom", key },
+				text,
+			) ?? undefined,
+		// A stale text or a key no declaration has is answered with `null`.
+		incomingCallsIn: (file, text, callee, { related, platformTypes }) =>
+			ask<ReturnType<ApexEngine["incomingCallsIn"]> | null>(
+				{
+					kind: "incomingCallsIn",
+					file,
+					callee,
+					family: related,
+					platformTypes,
+				},
 				text,
 			) ?? undefined,
 		// `null` where the key names no type, or the name no single type.

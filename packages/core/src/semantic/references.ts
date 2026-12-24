@@ -41,19 +41,26 @@ type Settled =
 	| { readonly text: string | undefined }
 	| { readonly error: unknown };
 
+/** What a read that lost to a cancellation stands for. */
+const ABORTED = Symbol("aborted");
+
 /**
  * Each candidate with its text, in candidate order. Up to
  * {@link READ_AHEAD} later candidates are read while one is searched, so
- * the reads wait on the disk together rather than one after another. `file`
- * is given `text`, unread. A failed read throws when its candidate's turn
+ * the reads wait on the disk together rather than one after another: with
+ * the one awaited, up to {@link READ_AHEAD} + 1 are in flight. `file` is
+ * given `text`, unread. A failed read throws when its candidate's turn
  * comes, as reading it then would have. Every read started has settled by
- * the time this ends, early or not, so none outlives the search.
+ * the time this ends, early or not, so none outlives the search, unless
+ * `signal` is aborted: then this ends at once, without waiting for the read
+ * awaited, and the reads in flight finish unobserved, their texts dropped.
  */
-async function* textsInOrder(
+export async function* textsInOrder(
 	candidates: Iterable<string>,
 	file: string,
 	text: string,
 	readText: ReadText,
+	signal?: AbortSignal,
 ): AsyncGenerator<readonly [string, string | undefined]> {
 	const files = [...candidates];
 	// Reads started and not yet taken, in candidate order. A read leaves as
@@ -69,20 +76,44 @@ async function* textsInOrder(
 					(read) => ({ text: read }),
 					(error: unknown) => ({ error }),
 				);
+	// Listed first, so that it wins a race against a read already settled.
+	let stop: (() => void) | undefined;
+	const aborted =
+		signal &&
+		new Promise<typeof ABORTED>((resolve) => {
+			stop = () => resolve(ABORTED);
+			if (signal.aborted) {
+				stop();
+			} else {
+				signal.addEventListener("abort", stop, { once: true });
+			}
+		});
 	try {
 		for (let index = 0; index < files.length; index++) {
 			while (started < files.length && started <= index + READ_AHEAD) {
 				pending.push(startRead(files[started++]));
 			}
 			const [reading] = pending.splice(0, 1);
-			const settled = await reading;
+			const settled = aborted
+				? await Promise.race([aborted, reading])
+				: await reading;
+			if (settled === ABORTED) {
+				return;
+			}
 			if ("error" in settled) {
 				throw settled.error;
 			}
 			yield [files[index], settled.text];
 		}
 	} finally {
-		await Promise.all(pending);
+		if (signal && stop) {
+			signal.removeEventListener("abort", stop);
+		}
+		// Reads settle to a value, never a rejection, so those left behind
+		// on a cancellation cannot fail unobserved.
+		if (!signal?.aborted) {
+			await Promise.all(pending);
+		}
 	}
 }
 
