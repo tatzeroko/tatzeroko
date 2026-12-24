@@ -147,6 +147,56 @@ it("lists every corpus symbol alike on both builds, each name at its offset in t
 	}
 });
 
+it("gives every corpus declaration's item alike on both builds, its name inside its range", () => {
+	const native = loadBackend("native").createRuntime(4);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		const files = new Map(
+			[...apexFiles(corpora)].map((path) => [
+				path.replaceAll("\\", "/"),
+				readFileSync(path, "utf8"),
+			]),
+		);
+		nativeWorkspace.indexFiles([...files]);
+		wasmWorkspace.indexFiles([...files]);
+
+		const all = nativeWorkspace.workspaceSymbols("", EVERY_SYMBOL);
+		for (const symbol of all.items) {
+			const item = nativeWorkspace.itemOf(symbol.key);
+			expect(item, JSON.stringify(symbol.key)).toBeDefined();
+			expect(wasmWorkspace.itemOf(symbol.key)).toEqual(item);
+			if (!item) {
+				continue;
+			}
+			const text = files.get(item.file) ?? "";
+			const label = `${item.file}@${item.nameOffset}`;
+			expect(item.key, label).toEqual(symbol.key);
+			expect(item.nameOffset, label).toBe(symbol.nameOffset);
+			expect(item.start, label).toBeLessThanOrEqual(item.nameOffset);
+			expect(item.nameOffset, label).toBeLessThan(item.end);
+			expect(item.end, label).toBeLessThanOrEqual(text.length);
+			// At its name, a declaration stands for itself.
+			const at = nativeWorkspace.itemsAt(item.file, text, item.nameOffset);
+			expect(at, label).toEqual(
+				wasmWorkspace.itemsAt(item.file, text, item.nameOffset),
+			);
+			expect(
+				at.items.some(
+					({ item: found }) =>
+						JSON.stringify(found.key) === JSON.stringify(item.key),
+				),
+				label,
+			).toBe(true);
+		}
+		expect(all.items.length).toBeGreaterThan(files.size);
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
 /** Every how many corpus files one is edited, and edits per file. */
 const EDITED_FILE_STEP = 15;
 const EDITS_PER_FILE = 40;

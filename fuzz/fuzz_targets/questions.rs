@@ -1,6 +1,7 @@
 //! Every question about a place in arbitrary text, and its outline, has an
 //! answer, never a panic, and an open document answers it as its text does.
-//! The text as a workspace symbol query lists symbols that their keys find.
+//! The text as a workspace symbol query lists symbols that their keys find,
+//! and every item at the place is found again by its key.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -23,7 +24,7 @@ fuzz_target!(|input: (&str, u16)| {
     let generation = documents.generation(FILE).expect("open");
 
     let offset = usize::from(at) % (length + 2);
-    let questions = ["namesAt", "completionAt", "signatureHelpAt"]
+    let questions = ["namesAt", "completionAt", "signatureHelpAt", "itemsAt"]
         .map(|kind| format!(r#"{{"kind":"{kind}","file":"{FILE}","offset":{offset}}}"#));
     let outline = format!(r#"{{"kind":"documentSymbols","file":"{FILE}"}}"#);
     for question in questions.iter().chain([&outline]) {
@@ -39,5 +40,11 @@ fuzz_target!(|input: (&str, u16)| {
     // The text as a query: every symbol it lists is found again by its key.
     for symbol in index.workspace_symbols(text, 64).items {
         assert_eq!(index.workspace_symbol(&symbol.key).as_ref(), Some(&symbol));
+    }
+    let offset_u32 = u32::try_from(offset).expect("at most the length plus one");
+    for found in index.items_at(&NoSchema, FILE, text, offset_u32).items {
+        assert!(found.item.start <= found.item.name_offset);
+        assert!(found.item.name_offset < found.item.end);
+        assert_eq!(index.item_of(&found.item.key).as_ref(), Some(&found.item));
     }
 });

@@ -74,6 +74,15 @@ enum Question {
     WorkspaceSymbol {
         key: SymbolKey,
     },
+    /// The declarations the name at `offset` in the text beside stands for.
+    ItemsAt {
+        file: String,
+        offset: u32,
+    },
+    /// A declaration by the key an item gave it.
+    ItemOf {
+        key: SymbolKey,
+    },
     /// Whether the text beside is the one last indexed for `file`.
     HoldsText {
         file: String,
@@ -145,6 +154,8 @@ pub fn answer(
             json(&index.workspace_symbols(&query, usize::try_from(limit).unwrap_or(usize::MAX)))
         }
         Question::WorkspaceSymbol { key } => json(&index.workspace_symbol(&key)),
+        Question::ItemsAt { file, offset } => json(&index.items_at(schema, &file, text, offset)),
+        Question::ItemOf { key } => json(&index.item_of(&key)),
         Question::HoldsText { file } => json(&index.holds_text(&file, text.text())),
         Question::Memory => json(&index.memory()),
     }

@@ -13,7 +13,8 @@
 // rust-dual-engine-c15a5e9` compares with it.
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts,
-// each Apex file's outline (document symbols), workspace symbols for a
+// each Apex file's outline (document symbols), the engine's items at
+// sampled names, workspace symbols for a
 // fixed list of queries per corpus, definitions, hovers,
 // completion and signature help at sampled positions,
 // references from a sample of names, LWC, link and named indexes, template
@@ -161,6 +162,8 @@ const SOURCE_MAP_POSITIONS_PER_FILE = 200;
 
 const COMPLETIONS_PER_APEX_FILE = 10;
 const SIGNATURES_PER_APEX_FILE = 10;
+/** Names per Apex file at which the engine's items are asked for. */
+const ITEMS_PER_APEX_FILE = 10;
 /** Names whose prefixes and word starts are asked as workspace symbol queries. */
 const WORKSPACE_SYMBOL_NAMES = 20;
 /** As many workspace symbols as the server asks for. */
@@ -454,6 +457,17 @@ function recordApexAnswers(workspace, file, text, write) {
 			([offset, help]) => [offset, describeSignatures(help)],
 		),
 	);
+	// An engine from before the question has no items to record.
+	const apex = workspace.apex;
+	if (apex?.itemsAt) {
+		write(
+			"apex items",
+			spread(names, ITEMS_PER_APEX_FILE).map(({ start }) => [
+				start,
+				apex.itemsAt(file, text, start),
+			]),
+		);
+	}
 }
 
 /** A completion in one shape, whichever engine gave it. */

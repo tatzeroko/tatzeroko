@@ -20,12 +20,13 @@ use serde::{Deserialize, Serialize};
 use crate::documents::Documents;
 use crate::semantic::{
     DeclarationPositions, ExposedMember, FileItems, LoweredDeclarations, MemberItem, MemberKey,
-    MemberKind, TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef, lower_file,
-    lower_text_facts,
+    MemberKind, MemberPlace, Span, TextFingerprint, TypeItem, TypeKey, TypeKind, TypeRef,
+    lower_file, lower_text_facts,
 };
 
 mod assist;
 mod declarations;
+mod items;
 mod labels;
 mod outline;
 mod platform;
@@ -43,6 +44,7 @@ pub use assist::{
     Completion, CompletionContext, CompletionItem, CompletionKind, Signature, SignatureHelp,
 };
 use declarations::{Declarations, MemberRef, Owner, UnitId, has, has_annotation, reaching_units};
+pub use items::{Certainty, ClassifiedItem, Item, ItemsAt};
 pub use labels::{LabelUse, LabelUses, label_uses};
 pub use outline::{DocumentSymbol, DocumentSymbols, SymbolKind, document_symbols};
 use questions::declared_member;
@@ -386,8 +388,7 @@ impl WorkspaceIndex {
             modifiers: member.modifiers.clone(),
             offset: positions
                 .and_then(|positions| positions.members.get(&member.key))
-                .copied()
-                .unwrap_or_default(),
+                .map_or_default(|place| place.offset),
             exposed: positions
                 .and_then(|positions| positions.exposed_members.get(&member.key))
                 .cloned(),
@@ -651,9 +652,9 @@ impl WorkspaceIndex {
     pub fn memory(&self) -> WorkspaceMemory {
         let names = &self.names;
         let positions = |positions: &DeclarationPositions| {
-            (positions.types.capacity() + positions.type_ends.capacity())
-                * size_of::<(TypeKey, u32)>()
-                + positions.members.capacity() * size_of::<(MemberKey, u32)>()
+            positions.types.capacity() * size_of::<(TypeKey, u32)>()
+                + positions.type_spans.capacity() * size_of::<(TypeKey, Span)>()
+                + positions.members.capacity() * size_of::<(MemberKey, MemberPlace)>()
                 + 2 * positions
                     .types
                     .keys()

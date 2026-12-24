@@ -12,8 +12,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use super::{
-    IndexedType, MemberItem, MemberKind, PackageUnit, TypeId, TypeItem, TypeKind, Visibility,
-    WorkspaceIndex, WorkspaceLayout, dependency_matches, is_inside,
+    IndexedType, MemberItem, MemberKind, MemberPlace, PackageUnit, Span, TypeId, TypeItem,
+    TypeKind, Visibility, WorkspaceIndex, WorkspaceLayout, dependency_matches, is_inside,
 };
 
 /// A package directory: its project's index in the layout, then its own.
@@ -301,12 +301,22 @@ impl<'a> Declarations<'a> {
 
     /// End of a type's declaration.
     pub fn type_end(&self, id: TypeId) -> u32 {
+        self.type_span(id).end
+    }
+
+    /// Where a type's declaration starts and ends.
+    pub fn type_span(&self, id: TypeId) -> Span {
         let item = self.item(id);
-        self.index.files[self.file(id)].positions.type_ends[&item.key]
+        self.index.files[self.file(id)].positions.type_spans[&item.key]
     }
 
     /// Offset of a member's name.
     pub fn member_offset(&self, member: MemberRef) -> u32 {
+        self.member_place(member).offset
+    }
+
+    /// Where a member's name and declaration are.
+    pub fn member_place(&self, member: MemberRef) -> MemberPlace {
         self.index.files[self.file(member.owner)].positions.members[&self.member(member).key]
     }
 

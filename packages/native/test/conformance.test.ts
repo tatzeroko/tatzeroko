@@ -255,6 +255,67 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("names items as the other build does, each inside its range, found again by its key", () => {
+		const noObjects = {
+			object: () => undefined,
+			childRelationship: () => undefined,
+			objectNames: () => [],
+			childRelationshipNames: () => [],
+		};
+		const runtime = backend.createRuntime(1);
+		const otherRuntime = other.createRuntime(1);
+		const workspace = runtime.createSemanticWorkspace(noObjects);
+		const otherWorkspace = otherRuntime.createSemanticWorkspace(noObjects);
+		try {
+			const files = new Map<string, string>();
+			/** Every how many offsets a damaged copy is asked at. */
+			const damagedStep = 7;
+			const steps = new Map<string, number>();
+			for (const name of inputs()) {
+				const text = readFileSync(join(CONFORMANCE, name), "utf8");
+				files.set(`/w/${name}`, text);
+				steps.set(`/w/${name}`, 1);
+				for (const [index, copy] of [...damaged(text)].entries()) {
+					files.set(`/w/damaged/${index}/${name}`, copy);
+					steps.set(`/w/damaged/${index}/${name}`, damagedStep);
+				}
+			}
+			for (const each of [workspace, otherWorkspace]) {
+				each.indexFiles([...files]);
+			}
+
+			let items = 0;
+			for (const [file, text] of files) {
+				const step = steps.get(file) ?? 1;
+				for (let offset = 0; offset <= text.length + 1; offset += step) {
+					const answer = workspace.itemsAt(file, text, offset);
+					expect(answer, `${file}@${offset}`).toEqual(
+						otherWorkspace.itemsAt(file, text, offset),
+					);
+					for (const { item } of answer.items) {
+						const own = files.get(item.file) ?? "";
+						expect(own.substr(item.nameOffset, item.name.length)).toBe(
+							item.name,
+						);
+						expect(item.start).toBeLessThanOrEqual(item.nameOffset);
+						expect(item.nameOffset).toBeLessThan(item.end);
+						expect(item.end).toBeLessThanOrEqual(own.length);
+						expect(workspace.itemOf(item.key)).toEqual(item);
+						expect(otherWorkspace.itemOf(item.key)).toEqual(item);
+						items++;
+					}
+				}
+			}
+			expect(items).toBeGreaterThan(1000);
+			expect(
+				workspace.itemOf({ file: "/w/none.cls", path: ["none"] }),
+			).toBeUndefined();
+		} finally {
+			runtime.dispose();
+			otherRuntime.dispose();
+		}
+	});
+
 	it("gives the same facts on every call", () => {
 		const text = readFileSync(join(CONFORMANCE, "declarations.cls"), "utf8");
 		const first = backend.extractFacts(text);

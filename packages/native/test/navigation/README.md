@@ -142,6 +142,11 @@ compared in order. Each entry is `confirmed`; `project` and
 an enum value `enumMember`. Where an expected item leaves out
 `packageDirectory` or `container`, today's answer leaves it out too.
 
+A type hierarchy query also checks, beside its specification, where a
+hierarchy would be prepared: the engine's `itemsAt` at the query's marker,
+and at each expected item's, gives one `confirmed` type declared there,
+which `itemOf` finds again by its key.
+
 Each checker lists the item signatures its mapping can produce: a class, or
 in references a class and a relation. It also says whether its answer names
 `outside` names; none does yet. A query that expects anything else could

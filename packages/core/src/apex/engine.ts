@@ -308,6 +308,62 @@ export type ApexWorkspaceSymbols = {
 	readonly complete: boolean;
 };
 
+/**
+ * A type or member as hierarchy questions name it: its key, to ask about it
+ * again, and where it is in the text last indexed for `file`.
+ */
+export type ApexItem = {
+	readonly key: ApexSymbolKey;
+	readonly kind: ApexDocumentSymbol["kind"];
+	readonly name: string;
+	/**
+	 * The names as written of the types around it, the outermost first,
+	 * joined by `.`; absent for a top-level type.
+	 */
+	readonly container?: string;
+	/** The namespace of the file's project; empty for none. */
+	readonly namespace: string;
+	readonly file: string;
+	readonly nameOffset: number;
+	/**
+	 * From the first annotation, modifier or keyword, the doc comment left
+	 * out, to the end of the last token.
+	 */
+	readonly start: number;
+	readonly end: number;
+	/**
+	 * Parameter types as written, for methods and constructors; with
+	 * `incomplete`, only those read from an unfinished list.
+	 */
+	readonly parameters?: ReadonlyArray<string>;
+	/** Annotation names as written, without arguments. */
+	readonly annotations?: ReadonlyArray<string>;
+	/** Lower case, in source order. */
+	readonly modifiers?: ReadonlyArray<string>;
+	/**
+	 * A member whose parameter list is unfinished, or a type a list of whose
+	 * supertypes was cut off.
+	 */
+	readonly incomplete?: true;
+	/** Declared `abstract`, or a method of an interface. */
+	readonly isAbstract?: true;
+};
+
+/** How far the files decide that an item is the one meant. */
+export type ApexItemClass = "confirmed" | "ambiguous" | "incomplete";
+
+/** The declarations the name at a place stands for. */
+export type ApexItemsAt = {
+	/**
+	 * One when the files decide it, several when the name is ambiguous,
+	 * none when it stands for no declaration.
+	 */
+	readonly items: ReadonlyArray<{
+		readonly item: ApexItem;
+		readonly class: ApexItemClass;
+	}>;
+};
+
 /** The package layout that decides what a file sees. */
 export type ApexLayout = {
 	readonly projects: ReadonlyArray<{
@@ -507,4 +563,16 @@ export type ApexEngine = {
 	 * the same length and hash, vanishingly unlikely, passes.
 	 */
 	readonly holdsText: (file: string, text: string) => boolean;
+	/**
+	 * The declarations the name at an offset stands for; a declaration's own
+	 * name stands for itself. Names in an inline query, variables and SObject
+	 * fields stand for none.
+	 */
+	readonly itemsAt: (file: string, text: string, offset: number) => ApexItemsAt;
+	/**
+	 * The declaration a key names now, where it is now; undefined when no
+	 * declaration has the key any more. A member's key is found as
+	 * `workspaceSymbol` finds it.
+	 */
+	readonly itemOf: (key: ApexSymbolKey) => ApexItem | undefined;
 };

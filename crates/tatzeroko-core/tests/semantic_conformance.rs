@@ -125,8 +125,12 @@ fn assert_members_match_recording(
             path.display()
         );
         assert_eq!(
-            lowered.positions.members.get(&member.key),
-            Some(&fields[4].parse().unwrap()),
+            lowered
+                .positions
+                .members
+                .get(&member.key)
+                .map(|place| place.offset),
+            Some(fields[4].parse().unwrap()),
             "{}",
             path.display()
         );
