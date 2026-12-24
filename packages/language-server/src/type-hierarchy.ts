@@ -235,15 +235,19 @@ const openNotes = (
 	supertypes: ApexSupertypes | undefined,
 	subtypes: ApexSubtypes | undefined,
 ): string[] => {
+	const ambiguous = supertypes?.ambiguous ?? [];
+	const outside = supertypes?.outside ?? [];
 	const notes = [
-		...(supertypes?.ambiguous ?? []).map(
-			({ written }) => `${written} (ambiguous)`,
-		),
-		...(supertypes?.outside ?? []).map(
-			(written) => `${written} (not resolved)`,
-		),
+		...ambiguous.map(({ written }) => `${written} (ambiguous)`),
+		...outside.map((written) => `${written} (not resolved)`),
 	];
-	if (item.incomplete || supertypes?.complete === false) {
+	// An ambiguous or unresolved supertype also makes the list incomplete,
+	// and its own note says so; a list cut off for another reason has none.
+	const cutOff =
+		supertypes?.complete === false &&
+		ambiguous.length === 0 &&
+		outside.length === 0;
+	if (item.incomplete || cutOff) {
 		notes.push("supertype list unfinished");
 	}
 	if (subtypes && !subtypes.complete) {
