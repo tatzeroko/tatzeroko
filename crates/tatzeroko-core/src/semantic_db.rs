@@ -65,7 +65,9 @@ pub enum Visibility {
     Own,
     /// Reachable through a declared dependency.
     Declared,
-    /// Present in the workspace but not declared as a dependency.
+    /// Present in the workspace but not declared as a dependency: a sibling
+    /// package directory of the same project, or, with
+    /// [`WorkspaceLayout::cross_project_apex`], another project.
     Undeclared,
 }
 
@@ -128,6 +130,11 @@ pub struct ProjectSpec {
 pub struct WorkspaceLayout {
     /// Projects in the host workspace.
     pub projects: Vec<ProjectSpec>,
+    /// Whether Apex may resolve to types of projects the asking file's project
+    /// neither owns nor declares, as `tatzeroko.experimental.crossProjectApex`
+    /// allows. Off, such types do not resolve at all, so no answer and no
+    /// step of an expression rests on them.
+    pub cross_project_apex: bool,
 }
 
 /// A type as declared, for generated declarations.

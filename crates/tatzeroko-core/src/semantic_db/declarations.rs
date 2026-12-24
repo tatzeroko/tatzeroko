@@ -400,10 +400,25 @@ impl<'a> Declarations<'a> {
 
     /// How code owned by `from` sees a type, or `None` when it cannot.
     ///
+    /// The boundary is the project, as the host's: an undeclared type of
+    /// another project, or of no project, is not seen unless the layout allows
+    /// [`WorkspaceLayout::cross_project_apex`]. Every step of an expression,
+    /// supertype and member type resolves through here, so none of them can
+    /// rest on a type the asker's project cannot compile against. Sibling
+    /// package directories of one project stay `Undeclared` and seen.
+    pub fn visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
+        let visibility = self.package_visibility(from, id)?;
+        let crosses_projects =
+            visibility == Visibility::Undeclared && self.record(id).owner.project != from.project;
+        (!crosses_projects || self.index.layout.cross_project_apex).then_some(visibility)
+    }
+
+    /// How code owned by `from` sees a type by package directory alone.
+    ///
     /// An inner type is never more visible than the types that enclose it, and
     /// managed code exposes only what is `global`, or `@NamespaceAccessible`
     /// within its namespace.
-    pub fn visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
+    fn package_visibility(&self, from: Owner, id: TypeId) -> Option<Visibility> {
         let owner = self.record(id).owner;
         let Some(from_unit) = from.unit else {
             // Code outside package directories belongs to its project as a

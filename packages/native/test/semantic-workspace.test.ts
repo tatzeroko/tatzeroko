@@ -76,6 +76,33 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	};
 
+	it("carries crossProjectApex in the layout", () => {
+		const other = "/x/src/classes/Other.cls";
+		const project = (root: string) => ({
+			root,
+			namespace: "",
+			units: [
+				{
+					root: `${root}/src`,
+					dependencies: [],
+					transitiveDependencies: false,
+					packageIds: [],
+					versionIds: [],
+				},
+			],
+		});
+		withWorkspace((workspace) => {
+			workspace.indexFiles([[other, "public class Other {}"]]);
+			const layout = { projects: [project("/w"), project("/x")] };
+			workspace.setLayout(layout);
+			expect(workspace.typesNamed("Other", FILE)).toEqual([]);
+			workspace.setLayout({ ...layout, crossProjectApex: true });
+			expect(workspace.typesNamed("Other", FILE)).toMatchObject([
+				{ name: "Other", file: other },
+			]);
+		});
+	});
+
 	it("carries every question and its answer", () => {
 		withWorkspace((workspace) => {
 			const offset = TEXT.indexOf("find(Integer");

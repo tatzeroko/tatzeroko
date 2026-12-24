@@ -6,8 +6,8 @@ import {
 } from "../../../core/src";
 import { createEngine, createWorkspace } from "./host";
 
-function workspaceOver(model: WorkspaceModel) {
-	const workspace = createWorkspace();
+function workspaceOver(model: WorkspaceModel, crossProjectApex = false) {
+	const workspace = createWorkspace({ crossProjectApex });
 	workspace.setModel(model);
 	return workspace;
 }
@@ -26,7 +26,7 @@ const methods = (
 const project = (root: string, manifest: object) =>
 	parseProject(`${root}/sfdx-project.json`, JSON.stringify(manifest));
 
-function monorepo() {
+function monorepo(crossProjectApex = false) {
 	const model = new WorkspaceModel([
 		project("/w", {
 			packageDirectories: [
@@ -46,7 +46,7 @@ function monorepo() {
 		}),
 		project("/w-sibling", { packageDirectories: [{ path: "src" }] }),
 	]);
-	const workspace = workspaceOver(model);
+	const workspace = workspaceOver(model, crossProjectApex);
 	const add = (file: string, text: string) => workspace.update(file, text);
 	add("/w/force-app/Util.cls", "public class Util { void a() {} }");
 	add("/w/managed/src/Util.cls", "public class Util { void b() {} }");
@@ -68,8 +68,10 @@ describe("type resolution", () => {
 	});
 
 	it("crosses namespaces only when qualified and global", () => {
-		const workspace = monorepo();
+		// `/w/managed` is a project of its own that `/w` does not declare.
 		const from = "/w/force-app/X.cls";
+		expect(resolveType(monorepo(), "mgd.Api", from)).toEqual([]);
+		const workspace = monorepo(true);
 		expect(resolveType(workspace, "mgd.Api", from)).toMatchObject([
 			{ file: "/w/managed/src/Api.cls", visibility: "undeclared" },
 		]);
@@ -113,7 +115,8 @@ describe("type resolution", () => {
 				packageDirectories: [{ path: "src", package: "Foreign" }],
 			}),
 		]);
-		const workspace = workspaceOver(model);
+		// No project declares another, so only crossProjectApex lets them meet.
+		const workspace = workspaceOver(model, true);
 		workspace.update(
 			"/managed/src/Bags.cls",
 			`public class Bag {
@@ -139,7 +142,7 @@ global class WideBag {
 		// shared with every namespace.
 		expect(at("mgd.WideBag.SecretIn", "/foreign/src/Use.cls")).toEqual([]);
 		// A global inner type of a global outer type still crosses namespaces.
-		const fixture = monorepo();
+		const fixture = monorepo(true);
 		expect(
 			resolveType(fixture, "mgd.Api.In", "/w/force-app/X.cls").map(
 				({ file }) => file,

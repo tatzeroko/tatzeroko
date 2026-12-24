@@ -111,6 +111,8 @@ const FILES: Record<string, string> = {
 describe("references across projects", () => {
 	let root: string;
 	let service: WorkspaceService;
+	// Started with crossProjectApex, which the engine reads only at start.
+	let openService: WorkspaceService;
 
 	beforeAll(async () => {
 		const base = fs.mkdtempSync(path.join(os.tmpdir(), "tz-refs-"));
@@ -124,11 +126,17 @@ describe("references across projects", () => {
 			roots: [root],
 			onTypings: () => {},
 		});
-		await service.initialize();
+		openService = createWorkspaceService({
+			apex: loadApex(),
+			roots: [root],
+			onTypings: () => {},
+			crossProjectApex: true,
+		});
+		await Promise.all([service.initialize(), openService.initialize()]);
 	});
 
-	afterAll(() => {
-		service.dispose();
+	afterAll(async () => {
+		await Promise.all([service.dispose(), openService.dispose()]);
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
@@ -169,7 +177,9 @@ describe("references across projects", () => {
 			connection,
 			documents: over.documents ?? documents,
 			state: {
-				service: over.service ?? service,
+				service:
+					over.service ??
+					(options.crossProjectApex === true ? openService : service),
 				options,
 				connected: createConnectedSchemas(),
 				canWatchFiles: false,

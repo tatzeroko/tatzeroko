@@ -218,6 +218,12 @@ export type ApexLayout = {
 			readonly versionIds: ReadonlyArray<string>;
 		}>;
 	}>;
+	/**
+	 * Whether a file may see types of projects its own neither is nor
+	 * declares, as `tatzeroko.experimental.crossProjectApex` allows. Absent
+	 * means it may not: such types do not resolve at all.
+	 */
+	readonly crossProjectApex?: boolean;
 };
 
 /** What one Apex text declares at its top, for describe classes. */

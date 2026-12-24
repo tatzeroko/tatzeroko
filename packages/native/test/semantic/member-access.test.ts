@@ -87,7 +87,9 @@ private class LibTest {
 }`,
 };
 
-const workspace = createWorkspace();
+// `/w/app` declares no dependency on the namespaced projects, so their rules
+// apply only across the project boundary, which crossProjectApex opens.
+const workspace = createWorkspace({ crossProjectApex: true });
 workspace.setModel(
 	new WorkspaceModel([
 		parseProject(

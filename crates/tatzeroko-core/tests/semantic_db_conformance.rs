@@ -56,6 +56,8 @@ fn recorded_monorepo() -> (WorkspaceLayout, Vec<(&'static str, &'static str)>) {
                 }],
             },
         ],
+        // The recorded cases rank candidates across projects too.
+        cross_project_apex: true,
     };
     let files = vec![
         ("/w/force-app/Util.cls", "public class Util { void a() {} }"),
@@ -110,6 +112,7 @@ fn one_package(files: &[(&str, &str)]) -> WorkspaceIndex {
                     ..PackageUnit::default()
                 }],
             }],
+            cross_project_apex: false,
         },
         files.iter().copied(),
     )
@@ -132,6 +135,12 @@ fn matches_recorded_typescript_namespace_and_project_lookup_cases() {
         found(&index, "/w/force-app/X.cls", "mgd.Api")[0].0,
         "/w/managed/src/Api.cls"
     );
+    // Without the option, the nested `mgd` project is another project with no
+    // dependency on it, as the language server judges it (#292).
+    let (mut closed, files) = recorded_monorepo();
+    closed.cross_project_apex = false;
+    let closed = WorkspaceIndex::from_files(closed, files);
+    assert_eq!(found(&closed, "/w/force-app/X.cls", "mgd.Api"), []);
     assert_eq!(
         found(&index, "/w/force-app/X.cls", "Api"),
         [] as [(std::string::String, tatzeroko_core::semantic_db::Visibility); 0]
