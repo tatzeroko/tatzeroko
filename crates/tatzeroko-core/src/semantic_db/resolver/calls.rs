@@ -97,6 +97,18 @@ impl<'a> Resolver<'a> {
         )
     }
 
+    /// The type a `new T(` constructs, and the constructors its arguments
+    /// may mean, as [`Self::select_overloads`] chooses them; `name` is the
+    /// type's last token. `None` when the type is not one workspace type.
+    pub fn constructors_called(&self, name: isize) -> Option<(TypeId, Vec<MemberRef>)> {
+        let owner = self
+            .declarations
+            .resolve_one(&self.type_chain(name)?, self.file)?;
+        let candidates = self.call_targets(name, true)?;
+        let arguments = self.arguments(name)?;
+        Some((owner, self.select_overloads(candidates, &arguments)))
+    }
+
     /// Overloads a call can mean: one is dropped only when an argument
     /// certainly does not fit it. When exactly one of the rest matches every
     /// argument exactly, that one alone is meant; otherwise all remain, since

@@ -217,6 +217,31 @@ impl<'t> QuestionText<'t> {
         read(&facts, &document.tree)
     }
 
+    /// Whether the parser reported a syntax error between two UTF-16
+    /// offsets, both included, or at the end of the text when `end` is
+    /// where its last token ends, as for a declaration left unclosed: there
+    /// the parser may have read the text otherwise than it was meant. An
+    /// open document's kept tree is read; any other text is parsed.
+    pub(super) fn has_syntax_error_between(self, start: u32, end: u32) -> bool {
+        let parsed;
+        let document = if let Some(kept) = self.kept {
+            kept.document
+        } else {
+            parsed = Document::open(self.text.to_owned());
+            &parsed
+        };
+        let tree = &document.tree;
+        let (start, end) = (document.utf16.to_byte(start), document.utf16.to_byte(end));
+        let last_end = (0..tree.token_count())
+            .rev()
+            .find(|&token| !tree.tok_kind[token].is_trivia())
+            .map_or(0, |token| tree.tok_range(token as u32).1);
+        let reaches_text_end = end >= last_end;
+        tree.errors.iter().any(|&(offset, _)| {
+            (start..=end).contains(&offset) || (reaches_text_end && offset >= end)
+        })
+    }
+
     /// The text parsed, and the byte offset of a UTF-16 offset in it; `None`
     /// past its end.
     pub(super) fn with_document<R>(

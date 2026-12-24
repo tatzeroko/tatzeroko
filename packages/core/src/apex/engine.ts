@@ -364,6 +364,45 @@ export type ApexItemsAt = {
 	}>;
 };
 
+/** How far the files decide that a call reaches a declaration. */
+export type ApexCallClass = "confirmed" | "possible" | "incomplete";
+
+/** What the code of one declaration calls. */
+export type ApexCallsFrom = {
+	/**
+	 * Callees in the order their first call is written, one per target,
+	 * class and `via`: the static target of a call is `confirmed`, also when
+	 * abstract; a declaration the call may dispatch to is `possible`, `via`
+	 * that target; a sole candidate whose parameter list is unfinished is
+	 * `incomplete`.
+	 */
+	readonly items: ReadonlyArray<{
+		readonly item: ApexItem;
+		readonly class: ApexCallClass;
+		readonly via?: ApexItem;
+		/** Offsets of the called names in the caller's file, in order. */
+		readonly sites: ReadonlyArray<number>;
+	}>;
+	/** Calls whose candidates the files do not choose between. */
+	readonly ambiguous: ReadonlyArray<{
+		readonly site: number;
+		readonly candidates: ReadonlyArray<ApexItem>;
+	}>;
+	/** Calls that resolved to nothing, with the name as written. */
+	readonly unresolved: ReadonlyArray<{
+		readonly site: number;
+		readonly written: string;
+	}>;
+	/** Platform types, as written, whose members unresolved calls call. */
+	readonly outside: ReadonlyArray<string>;
+	/**
+	 * False when calls may be missing: a syntax error in the declaration, or
+	 * a call that may dispatch to a type or method the files do not decide
+	 * yet. Unresolved calls are listed and leave it true.
+	 */
+	readonly complete: boolean;
+};
+
 /** The package layout that decides what a file sees. */
 export type ApexLayout = {
 	readonly projects: ReadonlyArray<{
@@ -575,4 +614,14 @@ export type ApexEngine = {
 	 * `workspaceSymbol` finds it.
 	 */
 	readonly itemOf: (key: ApexSymbolKey) => ApexItem | undefined;
+	/**
+	 * What the code of the declaration a key names calls, read from `text`,
+	 * the caller's file; undefined when no declaration has the key or `text`
+	 * is not the text indexed for that file. Implicit calls (triggers fired
+	 * by DML, property accessors, constructor chaining) are never listed.
+	 */
+	readonly callsFrom: (
+		key: ApexSymbolKey,
+		text: string,
+	) => ApexCallsFrom | undefined;
 };

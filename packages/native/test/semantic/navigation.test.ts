@@ -7,7 +7,10 @@ import {
 	parseProject,
 	WorkspaceModel,
 } from "../../../core/src";
-import type { ApexDocumentSymbol } from "../../../core/src/apex/engine";
+import type {
+	ApexDocumentSymbol,
+	ApexItem,
+} from "../../../core/src/apex/engine";
 // The language server's own mapping, not a copy: the fixtures state what an
 // editor receives (LSP kinds, details, ranges), and a copy here could agree
 // with the fixtures while the server drifts from both.
@@ -122,6 +125,22 @@ function apexOf(loaded: Loaded) {
 		throw new Error(`the ${BUILD} build loaded no Apex engine`);
 	}
 	return apex;
+}
+
+/**
+ * The caller a call hierarchy is prepared from: the engine's `itemsAt` at a
+ * marker, which must give one confirmed declaration.
+ */
+function callerAt(loaded: Loaded, markerName: string): ApexItem {
+	const { file, text, offset } = placeOf(loaded, markerName);
+	const { items } = apexOf(loaded).itemsAt(file, text, offset);
+	const [only] = items;
+	if (items.length !== 1 || only.class !== "confirmed") {
+		throw new Error(
+			`${markerName}: itemsAt gave ${items.length} items, not one confirmed`,
+		);
+	}
+	return only.item;
 }
 
 const CHECKERS: Partial<Record<Feature, Checker>> = {
@@ -247,6 +266,57 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 					})),
 				complete: relations.isComplete,
 			};
+		},
+	},
+
+	/*
+	 * Outgoing calls are the engine's `callsFrom`, asked of the caller the
+	 * query's marker declares. Each callee is an item per call site, with its
+	 * class and `via`; each candidate of an ambiguous call is `ambiguous` from
+	 * its site; an unresolved call is `unresolved` at its site.
+	 */
+	outgoingCalls: {
+		expresses: new Set([
+			"confirmed",
+			"possible",
+			"ambiguous",
+			"incomplete",
+			"unresolved",
+		]),
+		observesOutside: true,
+		observe: async (query, loaded) => {
+			const caller = callerAt(loaded, query.at);
+			const text = loaded.fixture.sources.get(caller.file) ?? "";
+			const answer = apexOf(loaded).callsFrom(caller.key, text);
+			if (!answer) {
+				throw new Error(`${query.at}: no outgoing calls for the indexed text`);
+			}
+			const at = (item: ApexItem) => nameOf(loaded, item.file, item.nameOffset);
+			const from = (site: number) => nameOf(loaded, caller.file, site);
+			const items: ExpectedItem[] = [];
+			for (const callee of answer.items) {
+				for (const site of callee.sites) {
+					items.push({
+						at: at(callee.item),
+						from: from(site),
+						class: callee.class,
+						...(callee.via ? { via: at(callee.via) } : {}),
+					});
+				}
+			}
+			for (const call of answer.ambiguous) {
+				for (const candidate of call.candidates) {
+					items.push({
+						at: at(candidate),
+						from: from(call.site),
+						class: "ambiguous",
+					});
+				}
+			}
+			for (const call of answer.unresolved) {
+				items.push({ at: from(call.site), class: "unresolved" });
+			}
+			return { items, complete: answer.complete, outside: answer.outside };
 		},
 	},
 };
@@ -760,14 +830,45 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 		}
 	});
 
+	it("fails outgoing calls on a wrong class, a missing via or a wrong site", async () => {
+		const loaded = load(join(FIXTURES, "call-certainty"));
+		const { query, checker } = queryAt(loaded, "outgoingCalls", "Caller.run");
+		await check(checker, query, loaded);
+		const edit = (
+			change: (item: ExpectedItem) => ExpectedItem,
+		): PlaceQuery => ({
+			...query,
+			expect: {
+				...query.expect,
+				items: query.expect.items.map((item) =>
+					item.at === "French.greet" ? change(item) : item,
+				),
+			},
+		});
+		for (const changed of [
+			edit((item) => ({ ...item, class: "confirmed", via: undefined })),
+			edit(({ via: _, ...item }) => item),
+			edit((item) => ({ ...item, from: "site.concrete" })),
+		]) {
+			await expect(check(checker, changed, loaded)).rejects.toThrow();
+		}
+		await expect(
+			check(
+				checker,
+				{ ...query, expect: { ...query.expect, outside: ["Missing"] } },
+				loaded,
+			),
+		).rejects.toThrow();
+	});
+
 	it("refuses a divergence on a query no checker runs", () => {
 		const loaded = load(join(FIXTURES, "call-certainty"));
 		const query = loaded.fixture.queries.find(
 			(candidate): candidate is PlaceQuery =>
-				candidate.feature === "outgoingCalls",
+				candidate.feature === "incomingCalls",
 		);
 		if (!query) {
-			throw new Error("call-certainty lost its outgoing calls");
+			throw new Error("call-certainty lost its incoming calls");
 		}
 		const divergent: PlaceQuery = {
 			...query,

@@ -128,6 +128,7 @@ type Question =
 	| { kind: "holdsText"; file: string }
 	| { kind: "itemsAt"; file: string; offset: number }
 	| { kind: "itemOf"; key: object }
+	| { kind: "callsFrom"; key: object }
 	| { kind: "memory" };
 
 /** Either build's `describeObjects` answer, with `null` read as undefined. */
@@ -289,6 +290,12 @@ export const wrapSemanticWorkspace = (
 				kind: "itemOf",
 				key,
 			}) ?? undefined,
+		// A stale text or a key no declaration has is answered with `null`.
+		callsFrom: (key, text) =>
+			ask<ReturnType<ApexEngine["callsFrom"]> | null>(
+				{ kind: "callsFrom", key },
+				text,
+			) ?? undefined,
 
 		memory: () => ask({ kind: "memory" }),
 		dispose() {

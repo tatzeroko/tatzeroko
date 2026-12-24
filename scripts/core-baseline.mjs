@@ -14,7 +14,7 @@
 //
 // `record` writes one JSON-lines file per corpus: the scan, Apex facts,
 // each Apex file's outline (document symbols), the engine's items at
-// sampled names, workspace symbols for a
+// sampled names, outgoing calls of sampled methods, workspace symbols for a
 // fixed list of queries per corpus, definitions, hovers,
 // completion and signature help at sampled positions,
 // references from a sample of names, LWC, link and named indexes, template
@@ -164,6 +164,8 @@ const COMPLETIONS_PER_APEX_FILE = 10;
 const SIGNATURES_PER_APEX_FILE = 10;
 /** Names per Apex file at which the engine's items are asked for. */
 const ITEMS_PER_APEX_FILE = 10;
+/** Methods, constructors and triggers per Apex file whose outgoing calls are asked for. */
+const CALLERS_PER_APEX_FILE = 5;
 /** Names whose prefixes and word starts are asked as workspace symbol queries. */
 const WORKSPACE_SYMBOL_NAMES = 20;
 /** As many workspace symbols as the server asks for. */
@@ -468,6 +470,49 @@ function recordApexAnswers(workspace, file, text, write) {
 			]),
 		);
 	}
+	// An engine from before the question has no outgoing calls to record.
+	if (outline && apex?.callsFrom) {
+		const callers = [];
+		const visit = (symbols) => {
+			for (const symbol of symbols) {
+				if (["method", "constructor", "trigger"].includes(symbol.kind)) {
+					callers.push(symbol.nameOffset);
+				}
+				visit(symbol.children ?? []);
+			}
+		};
+		visit(outline.items);
+		write(
+			"apex outgoing calls",
+			spread(callers, CALLERS_PER_APEX_FILE).map((offset) => {
+				const [found] = apex
+					.itemsAt(file, text, offset)
+					.items.filter(({ item }) => item.file === file);
+				const calls = found && apex.callsFrom(found.item.key, text);
+				return [offset, calls ? describeCalls(calls) : null];
+			}),
+		);
+	}
+}
+
+/** Outgoing calls with each declaration named by its file and offset. */
+function describeCalls(calls) {
+	const place = (item) => `${item.file}@${item.nameOffset}`;
+	return {
+		items: calls.items.map(({ item, class: certainty, via, sites }) =>
+			[certainty, place(item), via ? `via ${place(via)}` : "", sites.join(",")]
+				.filter(Boolean)
+				.join(" "),
+		),
+		ambiguous: calls.ambiguous.map(
+			({ site, candidates }) => `${site}: ${candidates.map(place).join(" ")}`,
+		),
+		unresolved: calls.unresolved.map(
+			({ site, written }) => `${site} ${written}`,
+		),
+		outside: calls.outside,
+		complete: calls.complete,
+	};
 }
 
 /** A completion in one shape, whichever engine gave it. */

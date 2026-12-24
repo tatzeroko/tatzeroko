@@ -316,6 +316,65 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		}
 	});
 
+	it("answers outgoing calls as the other build does, each site inside its caller", () => {
+		const noObjects = {
+			object: () => undefined,
+			childRelationship: () => undefined,
+			objectNames: () => [],
+			childRelationshipNames: () => [],
+		};
+		const runtime = backend.createRuntime(1);
+		const otherRuntime = other.createRuntime(1);
+		const workspace = runtime.createSemanticWorkspace(noObjects);
+		const otherWorkspace = otherRuntime.createSemanticWorkspace(noObjects);
+		try {
+			const files = new Map<string, string>();
+			for (const name of inputs()) {
+				const text = readFileSync(join(CONFORMANCE, name), "utf8");
+				files.set(`/w/${name}`, text);
+				for (const [index, copy] of [...damaged(text)].entries()) {
+					files.set(`/w/damaged/${index}/${name}`, copy);
+				}
+			}
+			for (const each of [workspace, otherWorkspace]) {
+				each.indexFiles([...files]);
+			}
+
+			let sites = 0;
+			for (const symbol of workspace.workspaceSymbols("", 1_000_000).items) {
+				const text = files.get(symbol.file) ?? "";
+				const label = `${symbol.file}@${symbol.nameOffset}`;
+				const answer = workspace.callsFrom(symbol.key, text);
+				expect(answer, label).toEqual(
+					otherWorkspace.callsFrom(symbol.key, text),
+				);
+				const caller = workspace.itemOf(symbol.key);
+				if (!answer || !caller) {
+					throw new Error(`${label}: no calls for an indexed declaration`);
+				}
+				const inside = (site: number) =>
+					caller.start <= site && site < caller.end;
+				for (const callee of answer.items) {
+					expect(callee.via !== undefined, label).toBe(
+						callee.class === "possible",
+					);
+					expect(callee.sites.every(inside), label).toBe(true);
+					sites += callee.sites.length;
+				}
+				for (const call of [...answer.ambiguous, ...answer.unresolved]) {
+					expect(inside(call.site), label).toBe(true);
+					sites++;
+				}
+				// A text other than the one indexed is not read.
+				expect(workspace.callsFrom(symbol.key, `${text} `)).toBeUndefined();
+			}
+			expect(sites).toBeGreaterThan(100);
+		} finally {
+			runtime.dispose();
+			otherRuntime.dispose();
+		}
+	});
+
 	it("gives the same facts on every call", () => {
 		const text = readFileSync(join(CONFORMANCE, "declarations.cls"), "utf8");
 		const first = backend.extractFacts(text);

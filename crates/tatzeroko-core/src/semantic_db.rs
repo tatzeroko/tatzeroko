@@ -25,6 +25,7 @@ use crate::semantic::{
 };
 
 mod assist;
+mod calls;
 mod declarations;
 mod items;
 mod labels;
@@ -43,6 +44,7 @@ mod wire;
 pub use assist::{
     Completion, CompletionContext, CompletionItem, CompletionKind, Signature, SignatureHelp,
 };
+pub use calls::{AmbiguousCall, CallClass, Callee, CallsFrom, UnresolvedCall};
 use declarations::{Declarations, MemberRef, Owner, UnitId, has, has_annotation, reaching_units};
 pub use items::{Certainty, ClassifiedItem, Item, ItemsAt};
 pub use labels::{LabelUse, LabelUses, label_uses};

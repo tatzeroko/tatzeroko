@@ -1,8 +1,9 @@
 //! Every question, asked at every offset of generated and broken Apex, has an
 //! answer and does not panic: a panic would fail the editor's request, and
 //! in a host that cannot contain it, the engine. A question about an open
-//! document answers as the same question with the document's text does, and
-//! an item names its declaration inside the declaration's range.
+//! document answers as the same question with the document's text does, an
+//! item names its declaration inside the declaration's range, and the calls
+//! a declaration makes lie inside it.
 
 use proptest::prelude::*;
 use tatzeroko_core::documents::Documents;
@@ -165,6 +166,39 @@ proptest! {
         let from_text = answer(&index, &NoSchema, &outline, text.as_str().into());
         prop_assert!(from_text.is_ok());
         prop_assert_eq!(from_text.ok(), answer(&index, &NoSchema, &outline, kept).ok());
+        // Each declaration's outgoing calls, from its text and from the
+        // store, each call inside the declaration.
+        for symbol in index.workspace_symbols("", 1024).items {
+            let Some(declared) = index.item_of(&symbol.key) else {
+                continue;
+            };
+            let question = format!(
+                r#"{{"kind":"callsFrom","key":{}}}"#,
+                serde_json::to_string(&symbol.key).expect("a key")
+            );
+            let kept = documents
+                .question_text(FILE, generation, length_u32)
+                .expect("the document is at this generation");
+            let text_for = if symbol.file == FILE { text.as_str() } else { GATE_TEXT };
+            let from_text = answer(&index, &NoSchema, &question, text_for.into());
+            prop_assert!(from_text.is_ok(), "{question}");
+            if symbol.file == FILE {
+                let from_document = answer(&index, &NoSchema, &question, kept);
+                prop_assert_eq!(from_text.ok(), from_document.ok(), "{}", question);
+            }
+            let calls = index
+                .calls_from(&NoSchema, &symbol.key, text_for)
+                .expect("the indexed text");
+            let sites = calls
+                .items
+                .iter()
+                .flat_map(|callee| callee.sites.iter().copied())
+                .chain(calls.ambiguous.iter().map(|call| call.site))
+                .chain(calls.unresolved.iter().map(|call| call.site));
+            for site in sites {
+                prop_assert!(declared.start <= site && site < declared.end, "{site} in {declared:?}");
+            }
+        }
         // One past the end too: a host may ask where the text no longer reaches.
         for offset in 0..=length + 1 {
             for question in place_questions(offset) {
