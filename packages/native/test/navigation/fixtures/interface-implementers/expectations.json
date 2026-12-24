@@ -136,9 +136,14 @@
 		{
 			"feature": "outgoingCalls",
 			"at": "Areas.total",
-			"note": "Circle is not virtual, so circle.area() is a static target.",
+			"note": "shape.area() resolves statically to Shape.area, which is confirmed; its implementations are possible via it. Circle is not virtual, so circle.area() is a static target.",
 			"expect": {
 				"items": [
+					{
+						"at": "Shape.area",
+						"from": "site.area",
+						"class": "confirmed"
+					},
 					{
 						"at": "Circle.area",
 						"from": "site.area",
