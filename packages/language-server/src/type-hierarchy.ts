@@ -5,19 +5,25 @@ import type {
 	ApexItemsAt,
 	ApexSubtypes,
 	ApexSupertypes,
-	ApexSymbolKey,
 } from "@tatzeroko/core";
 import {
 	type Location,
 	type LocationLink,
 	LSPErrorCodes,
-	type Range,
 	ResponseError,
 	type TypeHierarchyItem,
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { DocumentPosition } from "./context";
 import { SYMBOL_KINDS } from "./document-symbols";
+import {
+	cancelled,
+	DATA_VERSION,
+	DETAIL_SEPARATOR,
+	nameRange,
+	rangeIn,
+	readItemData,
+} from "./hierarchy-items";
 import { askInIndexedTexts, type IndexedTextSource } from "./indexed-texts";
 import {
 	canSeeApexDeclaration,
@@ -25,16 +31,6 @@ import {
 	type RoutingOptions,
 } from "./routing";
 import type { WorkspaceService } from "./workspace";
-import { readSymbolKey } from "./workspace/symbol-keys";
-
-/**
- * Version of the `data` a type hierarchy or call hierarchy item carries to
- * the next request.
- */
-export const DATA_VERSION = 1;
-
-/** Separates the parts of an item's `detail`, as VS Code shows it dimmed. */
-export const DETAIL_SEPARATOR = " · ";
 
 /** The kinds of item a type hierarchy starts at: types, triggers left out. */
 const HIERARCHY_KINDS: ReadonlySet<ApexItem["kind"]> = new Set([
@@ -56,9 +52,6 @@ export type TypeHierarchySource = IndexedTextSource &
 		WorkspaceService,
 		"apexItemsAt" | "apexSupertypes" | "apexSubtypes" | "apexImplementationsAt"
 	>;
-
-export const cancelled = () =>
-	new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
 
 /**
  * The type the name at a request's place stands for, as the one item of a
@@ -348,29 +341,4 @@ const toHierarchyItem = (
 		selectionRange: nameRange(document, item),
 		data: { v: DATA_VERSION, key: item.key },
 	};
-};
-
-export const rangeIn = (
-	document: TextDocument,
-	start: number,
-	end: number,
-): Range => ({
-	start: document.positionAt(start),
-	end: document.positionAt(end),
-});
-
-export const nameRange = (document: TextDocument, item: ApexItem): Range =>
-	rangeIn(document, item.nameOffset, item.nameOffset + item.name.length);
-
-/**
- * The key a type hierarchy item's `data` carries, as this server wrote it,
- * or undefined. The client echoes `data`, so it is checked as any input
- * from outside (`readSymbolKey`).
- */
-export const readItemData = (data: unknown): ApexSymbolKey | undefined => {
-	if (typeof data !== "object" || data === null) {
-		return undefined;
-	}
-	const { v, key } = data as { v?: unknown; key?: unknown };
-	return v === DATA_VERSION ? readSymbolKey(key) : undefined;
 };

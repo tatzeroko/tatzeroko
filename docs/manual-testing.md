@@ -76,7 +76,7 @@ and the same options.
 | 36 | same file | **Show Type Hierarchy** on `Shape` in `measure(Shape shape)`, subtypes | `Square`; expanding it lists nothing below |
 | 37 | same file | **Go to Implementations** (Ctrl+F12, Cmd+F12 on macOS) on `Shape` in `interface Shape` | `Square`, its name selected |
 | 39 | same file | **Go to Implementations** on `area` in `interface Shape`, then on `sides` in `class Base`; then on `start` | `area`: `Square`'s `area`, its name selected; `sides`: `Base`'s own `sides` and `Square`'s override; `start` (static): nothing |
-| 41 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. Incoming calls are not answered yet and give an error in the view |
+| 41 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. Incoming calls are added to this check with the change that answers them |
 
 ## 4. Beside Salesforce's extensions (optional)
 

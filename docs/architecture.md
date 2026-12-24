@@ -494,7 +494,7 @@ asking file may not be shown (`canSeeApexDeclaration`) give none.
 by the key the item carries in `data: { v: 1, key }`, checked by
 `readSymbolKey` before the engine sees it; `data` the server did not write
 answers null, and a key that names no declaration any more, or whose file
-changed on disk and is indexed again, answers `ContentModified`. Incoming
+changed on disk, answers `ContentModified`; the file is then indexed again. Incoming
 calls are not answered yet, so no `callHierarchy/incomingCalls` handler is
 registered.
 
@@ -515,12 +515,16 @@ be one entry in VS Code's tree. Ambiguous calls, calls to one unfinished
 method and unresolved calls are left out: the protocol cannot show their
 certainty, and the prepared item's `detail` counts them,
 `2 unresolved calls not listed`, with `calls may be missing` when the files
-do not decide a dispatch yet, and `parameter list unfinished`. Its detail
-also holds the container and the parameter types as written.
+do not decide a dispatch yet; calls to unfinished methods are counted by call,
+not by callee. Its detail also holds the container and the parameter types
+as written.
 
-Each callee is judged from the caller's file, as a supertype is: it must be
-one the caller's file may be shown (`canSeeApexDeclaration`). A callee in
-another project follows the same rule as references.
+A static target is judged from the caller's file, as a supertype is: it must
+be one the caller's file may be shown (`canSeeApexDeclaration`). A possible
+callee is a dispatch edge, as a subtype is, so it is judged from its own
+file against the target it goes through: a package that depends on the
+caller's package may override a method the caller calls, though the caller's
+package does not see it.
 
 Salesforce's pinned Apex server advertises no call hierarchy and fails the
 request (the `salesforce-coverage` suite), so there is no routing around it

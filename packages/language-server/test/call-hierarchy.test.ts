@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
 	type ApexCallsFrom,
 	type ApexItem,
+	type ApexItemsAt,
 	normalizePath,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -131,20 +132,6 @@ describe("call hierarchy over the protocol", () => {
 			);
 			return `${to.name}${to.detail ? ` (${to.detail})` : ""} <- ${written.join(",")}`;
 		});
-	/** Asks until the server's queued refresh of a file has been indexed. */
-	const eventually = async <T>(
-		read: () => Promise<T>,
-		isDone: (value: T) => boolean,
-	): Promise<T> => {
-		const end = Date.now() + INDEX_MS;
-		let value = await read();
-		while (!isDone(value) && Date.now() < end) {
-			await new Promise((wait) => setTimeout(wait, 50));
-			value = await read();
-		}
-		return value;
-	};
-
 	beforeEach(() => {
 		base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz-ch-")));
 		for (const [project, namespace] of [
@@ -319,8 +306,9 @@ describe("call hierarchy routing", () => {
 	const projectOf = (file: string) => file.split("/")[1];
 	const fakeSource = (
 		calls: (key: ApexItem["key"], text: string) => ApexCallsFrom | undefined,
+		at: ApexItemsAt = { items: [{ item: owner, class: "confirmed" }] },
 	): CallHierarchySource => ({
-		apexItemsAt: () => ({ items: [{ item: owner, class: "confirmed" }] }),
+		apexItemsAt: () => at,
 		apexCallsFrom: calls,
 		apexHoldsText: () => true,
 		readText: async (file) => `public class ${path.basename(file, ".cls")} {}`,
@@ -395,6 +383,118 @@ describe("call hierarchy routing", () => {
 			).toBe(null);
 		}
 		expect(asked).toBe(0);
+	});
+
+	// Package `/b` depends on `/a`, so its override of what `/a` calls is
+	// one the caller's package may be shown, though `/a` does not see `/b`.
+	it("keeps a possible callee in a package that depends on the caller's, and drops one in a stranger's", async () => {
+		const target = item("/a/Base.cls", "run");
+		const overrides = (callee: ApexItem) => ({
+			item: callee,
+			class: "possible" as const,
+			via: target,
+			sites: [0],
+		});
+		const found: ApexCallsFrom = {
+			...answer([target]),
+			items: [
+				...answer([target]).items,
+				overrides(inB),
+				overrides(inC),
+				overrides(inA),
+			],
+		};
+		const source = fakeSource(() => found);
+		expect(
+			nameOf(await outgoingCalls(source, {}, prepared(owner), () => false)),
+		).toEqual(["run", "inB", "inA"]);
+		// Nothing of a target the caller may not be shown, nor through it.
+		const fromC = item("/c/Caller.cls", "go");
+		expect(
+			nameOf(await outgoingCalls(source, {}, prepared(fromC), () => false)),
+		).toEqual([]);
+	});
+
+	it("counts the calls to unfinished methods, never lists them as rows, and notes what may be missing", async () => {
+		const unfinished = {
+			item: inB,
+			class: "incomplete" as const,
+			sites: [1, 2, 3],
+		};
+		const found: ApexCallsFrom = {
+			items: [...answer([inA]).items, unfinished],
+			ambiguous: [
+				{ site: 4, candidates: [inA, inB] },
+				{ site: 5, candidates: [inA, inB] },
+			],
+			unresolved: [{ site: 6, written: "gone" }],
+			outside: [],
+			complete: false,
+		};
+		const source = fakeSource(() => found);
+		const [root] = (await prepareCallHierarchy(
+			source,
+			{},
+			{ file: owner.file, text: "", offset: 0 },
+			() => false,
+		)) as CallHierarchyItem[];
+		expect(root.detail).toBe(
+			"Owner · calls may be missing · 1 unresolved call not listed · 2 ambiguous calls not listed · 3 calls to unfinished methods not listed",
+		);
+		const calls = await outgoingCalls(source, {}, prepared(owner), () => false);
+		expect(nameOf(calls)).toEqual(["inA"]);
+		const complete = fakeSource(() => answer([inA]));
+		const [plain] = (await prepareCallHierarchy(
+			complete,
+			{},
+			{ file: owner.file, text: "", offset: 0 },
+			() => false,
+		)) as CallHierarchyItem[];
+		expect(plain.detail).toBe("Owner");
+	});
+
+	it("prepares nothing at an ambiguous name, an unfinished one, or where the files hold several", async () => {
+		const asked = { file: owner.file, text: "", offset: 0 };
+		for (const at of [
+			{ items: [{ item: owner, class: "ambiguous" as const }] },
+			{ items: [{ item: owner, class: "incomplete" as const }] },
+			{
+				items: [
+					{ item: owner, class: "confirmed" as const },
+					{ item: inA, class: "confirmed" as const },
+				],
+			},
+			{ items: [] },
+			{
+				items: [
+					{ item: item("/a/T.cls", "T", "class"), class: "confirmed" as const },
+				],
+			},
+		] satisfies ApexItemsAt[]) {
+			const source = fakeSource(() => answer([]), at);
+			expect(await prepareCallHierarchy(source, {}, asked, () => false)).toBe(
+				null,
+			);
+		}
+	});
+
+	it("indexes a caller file again when the engine does not hold its text", async () => {
+		const changed: string[][] = [];
+		const source: CallHierarchySource = {
+			...fakeSource(() => answer([inA])),
+			apexHoldsText: () => false,
+			filesChanged: (files) => changed.push([...files]),
+		};
+		const result = await outgoingCalls(
+			source,
+			{},
+			prepared(owner),
+			() => false,
+		);
+		expect((result as ResponseError<void>).code).toBe(
+			LSPErrorCodes.ContentModified,
+		);
+		expect(changed).toEqual([[owner.file]]);
 	});
 
 	it("answers ContentModified for a key no declaration has, and for text the engine does not hold", async () => {

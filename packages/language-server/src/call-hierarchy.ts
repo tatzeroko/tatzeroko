@@ -14,12 +14,6 @@ import {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { DocumentPosition } from "./context";
 import { SYMBOL_KINDS } from "./document-symbols";
-import { askInIndexedTexts, type IndexedTextSource } from "./indexed-texts";
-import {
-	canSeeApexDeclaration,
-	type ProjectLookup,
-	type RoutingOptions,
-} from "./routing";
 import {
 	cancelled,
 	DATA_VERSION,
@@ -27,7 +21,13 @@ import {
 	nameRange,
 	rangeIn,
 	readItemData,
-} from "./type-hierarchy";
+} from "./hierarchy-items";
+import { askInIndexedTexts, type IndexedTextSource } from "./indexed-texts";
+import {
+	canSeeApexDeclaration,
+	type ProjectLookup,
+	type RoutingOptions,
+} from "./routing";
 import type { WorkspaceService } from "./workspace";
 
 /** The kinds of item a call hierarchy starts at: what has code that calls. */
@@ -52,9 +52,9 @@ export type CallHierarchySource = IndexedTextSource &
  * (`canSeeApexDeclaration`) give none.
  *
  * Its `detail` says, beside its container and parameter types, what the
- * outgoing calls cannot show: an unfinished parameter list, calls that may
- * be missing, and calls left out because the files do not decide them.
- * Incoming calls are not answered yet.
+ * outgoing calls cannot show: calls that may be missing, and calls left
+ * out because the files do not decide them. Incoming calls are not
+ * answered yet.
  */
 export const prepareCallHierarchy = async (
 	source: CallHierarchySource,
@@ -96,7 +96,7 @@ export const prepareCallHierarchy = async (
 		toCallItem(prepared, document, [
 			containerOf(prepared),
 			parametersOf(prepared),
-			...openNotes(prepared, read.answer),
+			...openNotes(read.answer),
 		]),
 	];
 };
@@ -111,10 +111,13 @@ export const prepareCallHierarchy = async (
  * in its `detail`. Calls that are ambiguous, to an unfinished method or
  * unresolved are left out, and the prepared item says that they exist.
  *
- * Each callee is judged from the caller's file (`canSeeApexDeclaration`).
- * `ContentModified` when the item's key names no declaration any more, or
- * its file changed on disk and is indexed again; null for `data` this
- * server did not write.
+ * A static target is judged from the caller's file
+ * (`canSeeApexDeclaration`). A possible callee is a dispatch edge, as a
+ * subtype is, so it is judged from its own file against the target it goes
+ * through: a package that depends on the caller's package may override a
+ * method the caller calls. `ContentModified` when the item's key names no
+ * declaration any more, or its file changed on disk, in which case the
+ * file is indexed again; null for `data` this server did not write.
  */
 export const outgoingCalls = async (
 	source: CallHierarchySource,
@@ -137,12 +140,15 @@ export const outgoingCalls = async (
 			"the declaration or its file changed",
 		);
 	}
-	return rowsOf(read.answer).flatMap((row) => {
+	const routing: Routing = {
+		isTargetShown: (target) =>
+			canSeeApexDeclaration(options, source, key.file, target.file),
+		isDispatchShown: (callee, via) =>
+			canSeeApexDeclaration(options, source, callee.file, via.file),
+	};
+	return rowsOf(read.answer, routing).flatMap((row) => {
 		const document = read.documents.get(row.item.file);
-		if (
-			!document ||
-			!canSeeApexDeclaration(options, source, key.file, row.item.file)
-		) {
+		if (!document) {
 			return [];
 		}
 		return [
@@ -166,10 +172,21 @@ const askCalls = async (
 	isCancelled: () => boolean,
 ) => {
 	const callerText = await source.readText(key.file);
-	if (callerText === undefined || isCancelled()) {
-		return isCancelled()
-			? undefined
-			: { answer: undefined, documents: new Map<string, TextDocument>() };
+	if (isCancelled()) {
+		return undefined;
+	}
+	const none = {
+		answer: undefined,
+		documents: new Map<string, TextDocument>(),
+	};
+	if (callerText === undefined) {
+		return none;
+	}
+	// A file changed on disk is indexed again, as for any other file the
+	// answer converts in; the engine answers nothing for its stale text.
+	if (!source.apexHoldsText(key.file, callerText)) {
+		source.filesChanged([key.file]);
+		return none;
 	}
 	return askInIndexedTexts<ApexCallsFrom>(
 		source,
@@ -199,15 +216,14 @@ const countOf = (count: number, noun: string): string =>
 
 /**
  * What the files leave open about a prepared declaration's calls, as text
- * for its `detail`: an unfinished parameter list, calls that may be
- * missing, and the calls the rows leave out, counted.
+ * for its `detail`: calls that may be missing, and the calls the rows leave
+ * out, counted by call and not by callee.
  */
-const openNotes = (item: ApexItem, calls: ApexCallsFrom): string[] => {
-	const unfinished = calls.items.filter(
-		({ class: certainty }) => certainty === "incomplete",
-	).length;
+const openNotes = (calls: ApexCallsFrom): string[] => {
+	const unfinished = calls.items
+		.filter(({ class: certainty }) => certainty === "incomplete")
+		.reduce((total, { sites }) => total + sites.length, 0);
 	const notes = [
-		item.incomplete ? "parameter list unfinished" : "",
 		calls.complete ? "" : "calls may be missing",
 		calls.unresolved.length > 0
 			? `${countOf(calls.unresolved.length, "unresolved call")} not listed`
@@ -229,12 +245,21 @@ type Row = {
 	readonly sites: number[];
 };
 
+/** Which callees the asking file may be shown. */
+type Routing = {
+	/** A call's static target, judged from the caller's file. */
+	readonly isTargetShown: (target: ApexItem) => boolean;
+	/** A declaration a call may dispatch to, through its static target. */
+	readonly isDispatchShown: (callee: ApexItem, via: ApexItem) => boolean;
+};
+
 /**
  * Rows for the confirmed and possible callees, one for each declaration, in
  * the order its first call is written. Calls to unfinished methods are not
- * rows.
+ * rows, nor are callees `routing` does not show, whose calls are left out
+ * of the rest of their row.
  */
-const rowsOf = (calls: ApexCallsFrom): Row[] => {
+const rowsOf = (calls: ApexCallsFrom, routing: Routing): Row[] => {
 	type Gathered = {
 		item: ApexItem;
 		confirmed: number[];
@@ -243,6 +268,15 @@ const rowsOf = (calls: ApexCallsFrom): Row[] => {
 	const gathered = new Map<string, Gathered>();
 	for (const { item, class: certainty, via, sites } of calls.items) {
 		if (certainty === "incomplete") {
+			continue;
+		}
+		const isShown =
+			certainty === "confirmed"
+				? routing.isTargetShown(item)
+				: via !== undefined &&
+					routing.isTargetShown(via) &&
+					routing.isDispatchShown(item, via);
+		if (!isShown) {
 			continue;
 		}
 		const id = JSON.stringify(item.key);
@@ -319,9 +353,9 @@ const toCallItem = (
 };
 
 /**
- * The called name written at a site: the identifier there, which for
- * `new Outer.Inner(` is its first part, or the callee's name where the
- * text holds none.
+ * The called name written at a site: the identifier there, or the callee's
+ * name where the text holds none. A site is where the callee's name is
+ * written, so for `new Outer.Inner(` it is `Inner`.
  */
 const siteRange = (
 	caller: TextDocument,
