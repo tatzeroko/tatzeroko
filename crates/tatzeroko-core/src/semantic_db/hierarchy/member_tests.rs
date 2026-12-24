@@ -360,7 +360,7 @@ fn a_class_below_inheriting_from_outside_leaves_the_answer_open() {
     let found = at(&files, "/w/Runs.cls", "run");
     assert_eq!(lines(&found), ["D.run confirmed"]);
     assert!(found.complete);
-    assert!(found.outside.is_empty());
+    assert_eq!(found.outside, Vec::<String>::new());
 }
 
 #[test]
@@ -403,7 +403,7 @@ fn a_class_below_with_an_ambiguous_superclass_leaves_the_answer_open() {
     assert_eq!(lines(&found), Vec::<String>::new());
     assert!(!found.complete);
     // Util is in the workspace, twice: not outside.
-    assert!(found.outside.is_empty());
+    assert_eq!(found.outside, Vec::<String>::new());
 }
 
 #[test]
