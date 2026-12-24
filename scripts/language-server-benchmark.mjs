@@ -122,14 +122,18 @@ const TYPE_HIERARCHY_BUDGETS = {
 		supertypes: { native: 2, wasm: 3 },
 		subtypes: { native: 5, wasm: 10 },
 		implementation: { native: 5, wasm: 10 },
+		memberImplementation: { native: 3, wasm: 4 },
 	},
 };
 /** Type names sampled where declared, extended or implemented. */
 const TYPE_HIERARCHY_PLACES = 100;
+/** Method and property names sampled for member implementations. */
+const MEMBER_IMPLEMENTATION_PLACES = 100;
 /** Each place is asked this often, warm, after its first asking. */
 const TYPE_HIERARCHY_ROUNDS = 5;
 /** The kinds an item prepares at, as the server's type hierarchy does. */
 const HIERARCHY_KINDS = new Set(["class", "interface", "enum"]);
+const MEMBER_KINDS = new Set(["method", "property"]);
 
 /** The accepted requirements of 2026-12-21, docs/benchmarking.md. */
 const LIMITS = {
@@ -555,6 +559,20 @@ async function makePlan(job) {
 			),
 			TYPE_HIERARCHY_PLACES,
 		),
+		memberPlaces: spread(
+			files.flatMap((file) =>
+				[
+					...texts
+						.get(file)
+						.matchAll(
+							/\b(\w+)(?=\s*\([^()]*\)\s*\{)|\b(\w+)(?=\s*\{\s*(?:get|set)\b)/gi,
+						),
+				]
+					.filter(([name]) => !/^(if|for|while|catch|switch)$/i.test(name))
+					.map((match) => [file, match.index]),
+			),
+			MEMBER_IMPLEMENTATION_PLACES,
+		),
 	};
 	await service.dispose();
 	return plan;
@@ -874,13 +892,25 @@ const soleType = (at) => {
 		: undefined;
 };
 
+/** The one method or property a place's name stands for, as `soleType`. */
+const soleMember = (at) => {
+	const [found, ...rest] = at?.items ?? [];
+	return found &&
+		rest.length === 0 &&
+		found.class === "confirmed" &&
+		MEMBER_KINDS.has(found.item.kind)
+		? found.item
+		: undefined;
+};
+
 /**
  * Type hierarchy and implementations through the service, asking the
  * engine as the server's handlers do, without reading files or converting
  * offsets: `prepare` is `apexItemsAt` and, for one type, its supertypes and
  * subtypes, which its `detail` reads; `supertypes` and `subtypes` are asked
  * by the keys prepared; `implementation` is `apexItemsAt` and, for one
- * type, `apexImplementationsAt`. Each the first time, then warm. The
+ * type, `apexImplementationsAt`; `memberImplementation` is the same at the
+ * names of methods and properties. Each the first time, then warm. The
  * engine's own memory is read before and after, which must leave it as it
  * was.
  */
@@ -891,13 +921,14 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 				(value) => typeof value === "number",
 			),
 		);
-	const kinds = ["prepare", "supertypes", "subtypes", "implementation"];
+	const kinds = Object.keys(TYPE_HIERARCHY_BUDGETS.milliseconds);
 	const result = {
 		firstAsked: Object.fromEntries(kinds.map((kind) => [kind, []])),
 		warm: Object.fromEntries(kinds.map((kind) => [kind, []])),
 		prepared: 0,
 		edges: 0,
 		implementations: 0,
+		memberImplementations: 0,
 		digests: [],
 		engineBytesBefore: engineBytes(),
 	};
@@ -906,6 +937,15 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 		texts(relative),
 		offset,
 	]);
+	const memberPlaces = (plan.memberPlaces ?? []).map(([relative, offset]) => [
+		path.join(corpus, relative),
+		texts(relative),
+		offset,
+	]);
+	const implementMember = (file, text, offset) =>
+		soleMember(service.apexItemsAt(file, text, offset))
+			? service.apexImplementationsAt(file, text, offset)
+			: undefined;
 	const prepare = (file, text, offset) => {
 		const prepared = soleType(service.apexItemsAt(file, text, offset));
 		if (prepared) {
@@ -935,6 +975,16 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 				samples.implementation.push(implementing);
 				if (section === "firstAsked") {
 					result.implementations += found?.items.length ?? 0;
+					result.digests.push(digest(found ?? null));
+				}
+			}
+			for (const place of memberPlaces) {
+				const [implementing, found] = await timed(() =>
+					implementMember(...place),
+				);
+				samples.memberImplementation.push(implementing);
+				if (section === "firstAsked") {
+					result.memberImplementations += found?.items.length ?? 0;
 					result.digests.push(digest(found ?? null));
 				}
 			}
@@ -2022,7 +2072,7 @@ function printAnswers({ sessions }, labels) {
 	);
 	const hierarchyOf = (label) => sessions[label][0].typeHierarchy;
 	console.log(
-		`| type hierarchy: prepared, edges, implementations; differ | ${labels
+		`| type hierarchy: prepared, edges, implementations, member implementations; differ | ${labels
 			.map((label) => {
 				const hierarchy = hierarchyOf(label);
 				if (!hierarchy) {
@@ -2032,7 +2082,7 @@ function printAnswers({ sessions }, labels) {
 				const different = hierarchy.digests.filter(
 					(answer, index) => answer !== other?.[index],
 				).length;
-				return `${hierarchy.prepared}, ${hierarchy.edges}, ${hierarchy.implementations}; ${different} differ`;
+				return `${hierarchy.prepared}, ${hierarchy.edges}, ${hierarchy.implementations}, ${hierarchy.memberImplementations}; ${different} differ`;
 			})
 			.join(" | ")} |`,
 	);

@@ -13,7 +13,7 @@ import {
 	type TypeHierarchyItem,
 } from "vscode-languageserver/node";
 import {
-	implementationsOfType,
+	implementationsAtName,
 	prepareTypeHierarchy,
 	readItemData,
 	relatedTypes,
@@ -35,6 +35,10 @@ const SQUARE_TEST =
 const DUP = "public virtual class Dup {}\n";
 const USES_DUP = "public class UsesDup extends Dup {\n\tDup other;\n}\n";
 const TRIGGER = "trigger AccountTrigger on Account (before insert) {}\n";
+const ANIMAL =
+	"public virtual class Animal {\n\tpublic virtual String sound() {\n\t\treturn '';\n\t}\n\tpublic static String kind() {\n\t\treturn 'animal';\n\t}\n}\n";
+const DOG =
+	"public class Dog extends Animal {\n\tpublic override String sound() {\n\t\treturn 'woof';\n\t}\n}\n";
 const UTIL = "global virtual class Util {}\n";
 
 /** The position of the start of `needle` in `text`, in UTF-16 code units. */
@@ -396,12 +400,56 @@ describe("type hierarchy and implementations over the protocol", () => {
 		]);
 	});
 
-	it("answers no implementations at a member or an ambiguous name", async () => {
+	it("answers no implementations at an ambiguous name or a field", async () => {
 		await start();
-		expect(await implementations(alpha("Shape.cls"), SHAPE, "area")).toBe(null);
 		expect(
 			await implementations(alpha("UsesDup.cls"), USES_DUP, "Dup other"),
 		).toBe(null);
+		expect(await implementations(alpha("UsesDup.cls"), USES_DUP, "other")).toBe(
+			null,
+		);
+	});
+
+	it("lists the methods implementing an interface method", async () => {
+		await start();
+		const found = (await implementations(
+			alpha("Shape.cls"),
+			SHAPE,
+			"area",
+		)) as LocationLink[];
+		expect(found).toEqual([
+			{
+				targetUri: answeredUri(alpha("Square.cls")),
+				targetRange: {
+					start: positionOf(SQUARE, "public Integer area"),
+					end: { line: 3, character: 2 },
+				},
+				targetSelectionRange: rangeOf(SQUARE, "area"),
+			},
+		]);
+	});
+
+	it("lists the overrides of a virtual method, and the method itself, as locations for a client without links", async () => {
+		fs.writeFileSync(alpha("Animal.cls"), ANIMAL);
+		fs.writeFileSync(alpha("Dog.cls"), DOG);
+		await start({});
+		expect(await implementations(alpha("Animal.cls"), ANIMAL, "sound")).toEqual(
+			[
+				{
+					uri: answeredUri(alpha("Animal.cls")),
+					range: rangeOf(ANIMAL, "sound"),
+				},
+				{ uri: answeredUri(alpha("Dog.cls")), range: rangeOf(DOG, "sound") },
+			],
+		);
+	});
+
+	it("answers an empty list at a static method", async () => {
+		fs.writeFileSync(alpha("Animal.cls"), ANIMAL);
+		await start();
+		expect(await implementations(alpha("Animal.cls"), ANIMAL, "kind")).toEqual(
+			[],
+		);
 	});
 
 	it("leaves out an implementation in a file changed on disk, and indexes the file again", async () => {
@@ -427,6 +475,25 @@ describe("type hierarchy and implementations over the protocol", () => {
 			(links) => links.length === 2,
 		);
 		expect(later[0].targetSelectionRange).toEqual(rangeOf(changed, "Square"));
+	});
+
+	it("leaves out a method implementation in a file changed on disk, and indexes the file again", async () => {
+		await start();
+		const changed = `\n\n${SQUARE}`;
+		fs.writeFileSync(alpha("Square.cls"), changed);
+		expect(await implementations(alpha("Shape.cls"), SHAPE, "area")).toEqual(
+			[],
+		);
+		const later = await eventually(
+			async () =>
+				(await implementations(
+					alpha("Shape.cls"),
+					SHAPE,
+					"area",
+				)) as LocationLink[],
+			(links) => links.length === 1,
+		);
+		expect(later[0].targetSelectionRange).toEqual(rangeOf(changed, "area"));
 	});
 });
 
@@ -542,7 +609,7 @@ describe("type hierarchy routing", () => {
 	it("lists the engine's implementations to a file that may be shown the type, and none to another", async () => {
 		const source = fakeSource([owner, inB, inC]);
 		const request = { file: "/b/Asker.cls", text: "", offset: 0 };
-		const answer = (await implementationsOfType(
+		const answer = (await implementationsAtName(
 			source,
 			{},
 			request,
@@ -554,7 +621,7 @@ describe("type hierarchy routing", () => {
 			pathToFileURL(inC.file).href,
 		]);
 		expect(
-			await implementationsOfType(
+			await implementationsAtName(
 				source,
 				{},
 				{ ...request, file: "/c/Asker.cls" },
@@ -562,6 +629,64 @@ describe("type hierarchy routing", () => {
 				() => false,
 			),
 		).toBe(null);
+	});
+
+	describe("member implementations", () => {
+		const member = (file: string, name: string, kind: ApexItem["kind"]) => ({
+			...item(file, name),
+			kind,
+		});
+		const method = member("/a/Owner.cls", "run", "method");
+		const override = member("/b/InB.cls", "run", "method");
+		const unfinished = member("/c/InC.cls", "run", "method");
+		const request = { file: "/b/Asker.cls", text: "", offset: 0 };
+		const sourceOf = (
+			answered: ReadonlyArray<{
+				item: ApexItem;
+				class: "confirmed" | "possible";
+			}>,
+			at: ApexItem = method,
+		) =>
+			fakeSource([method], {
+				apexItemsAt: () => ({ items: [{ item: at, class: "confirmed" }] }),
+				apexImplementationsAt: () => ({ items: answered, complete: true }),
+			});
+		const urisOf = async (source: TypeHierarchySource, asker = request) =>
+			(
+				(await implementationsAtName(source, {}, asker, false, () => false)) as
+					| Location[]
+					| null
+			)?.map(({ uri }) => uri);
+
+		it("leaves out a possible item", async () => {
+			const source = sourceOf([
+				{ item: override, class: "confirmed" },
+				{ item: unfinished, class: "possible" },
+			]);
+			expect(await urisOf(source)).toEqual([pathToFileURL(override.file).href]);
+		});
+
+		it("answers an empty list when the engine lists none", async () => {
+			expect(await urisOf(sourceOf([]))).toEqual([]);
+		});
+
+		it("gives nothing at a constructor or a field", async () => {
+			for (const kind of ["constructor", "field"] as const) {
+				const source = sourceOf(
+					[{ item: override, class: "confirmed" }],
+					member("/a/Owner.cls", "Owner", kind),
+				);
+				expect(await urisOf(source)).toBeUndefined();
+			}
+		});
+
+		it("lists to an asker that may be shown the member's type, and none to another", async () => {
+			const source = sourceOf([{ item: override, class: "confirmed" }]);
+			expect(await urisOf(source)).toEqual([pathToFileURL(override.file).href]);
+			expect(await urisOf(source, { ...request, file: "/c/Asker.cls" })).toBe(
+				undefined,
+			);
+		});
 	});
 
 	it("prepares nothing the asking file may not be shown", async () => {

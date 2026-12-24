@@ -36,7 +36,7 @@ import {
 } from "./routing";
 import { createTextSnapshot } from "./snapshot";
 import {
-	implementationsOfType,
+	implementationsAtName,
 	prepareTypeHierarchy,
 	relatedTypes,
 } from "./type-hierarchy";
@@ -583,7 +583,8 @@ const decorateTypeHierarchy = ({
 
 /**
  * Registers go to implementation in Apex: the classes that extend or
- * implement a type, at any depth. Members are not answered yet.
+ * implement a type, at any depth, and the methods and properties that
+ * implement or override a method or property.
  * Salesforce's pinned Apex server advertises no implementation provider
  * and fails the request (the `salesforce-coverage` suite), so there is no
  * routing and no setting. VS Code merges every provider's locations,
@@ -608,7 +609,7 @@ const decorateImplementation = ({
 		if (!service || !request || !isApexFile(request.file)) {
 			return null;
 		}
-		return implementationsOfType(
+		return implementationsAtName(
 			service,
 			state.options,
 			request,

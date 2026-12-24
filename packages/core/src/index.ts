@@ -8,6 +8,7 @@
 export type {
 	ApexCompletion,
 	ApexCompletionItem,
+	ApexConfirmedItem,
 	ApexDeclaration,
 	ApexDescribed,
 	ApexDocumentSymbol,
