@@ -511,7 +511,7 @@ fn apex_names(resolver: &Resolver, references: Vec<Reference>) -> Vec<ApexName> 
 /// The place in an inline query at an offset. The text is parsed only when a
 /// query may hold the offset: a `select` word starts at or before it, as
 /// [`soql_place`] requires.
-fn query_place(text: QuestionText, offset: u32) -> Option<SoqlPlace> {
+pub(super) fn query_place(text: QuestionText, offset: u32) -> Option<SoqlPlace> {
     if text.kept.is_none() && !has_select_before(text.text, byte_bound(text.text, offset)) {
         return None;
     }

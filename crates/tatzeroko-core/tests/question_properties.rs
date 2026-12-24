@@ -1,7 +1,8 @@
 //! Every question, asked at every offset of generated and broken Apex, has an
 //! answer and does not panic: a panic would fail the editor's request, and
 //! in a host that cannot contain it, the engine. A question about an open
-//! document answers as the same question with the document's text does.
+//! document answers as the same question with the document's text does, and
+//! an item names its declaration inside the declaration's range.
 
 use proptest::prelude::*;
 use tatzeroko_core::documents::Documents;
@@ -87,8 +88,8 @@ fn quoted(value: &str) -> String {
 }
 
 /// The questions about a place in `FILE`.
-fn place_questions(offset: usize) -> [String; 3] {
-    ["namesAt", "completionAt", "signatureHelpAt"].map(|kind| {
+fn place_questions(offset: usize) -> [String; 4] {
+    ["namesAt", "completionAt", "signatureHelpAt", "itemsAt"].map(|kind| {
         format!(
             r#"{{"kind":"{kind}","file":{},"offset":{offset}}}"#,
             quoted(FILE)
@@ -110,6 +111,11 @@ fn other_questions(length: usize) -> Vec<String> {
         format!(r#"{{"kind":"workspaceSymbol","key":{{"file":{file},"path":["c"]}}}}"#),
         format!(
             r#"{{"kind":"workspaceSymbol","key":{{"file":{file},"path":["c"],"member":{{"kind":"method","name":"m","ordinal":0,"parameters":[]}}}}}}"#
+        ),
+        format!(r#"{{"kind":"itemOf","key":{{"file":{file},"path":["c"]}}}}"#),
+        format!(
+            r#"{{"kind":"itemOf","key":{{"file":{},"path":["gate"],"member":{{"kind":"method","name":"open","ordinal":0,"parameters":["integer"]}}}}}}"#,
+            quoted(GATE)
         ),
         format!(
             r#"{{"kind":"relations","members":[{{"file":{file},"offset":0}},{{"file":{file},"offset":{length}}},{{"file":{},"offset":20}}]}}"#,
@@ -170,7 +176,14 @@ proptest! {
                 prop_assert!(from_text.is_ok(), "{question}");
                 prop_assert_eq!(from_text.ok(), from_document.ok(), "{}", question);
             }
-            let _ = documents.enclosing(FILE, u32::try_from(offset).expect("short"));
+            let offset_u32 = u32::try_from(offset).expect("short");
+            // Every item names itself inside its range, and its key finds it.
+            for found in index.items_at(&NoSchema, FILE, text.as_str(), offset_u32).items {
+                prop_assert!(found.item.start <= found.item.name_offset, "{:?}", found.item);
+                prop_assert!(found.item.name_offset < found.item.end, "{:?}", found.item);
+                prop_assert_eq!(index.item_of(&found.item.key), Some(found.item));
+            }
+            let _ = documents.enclosing(FILE, offset_u32);
         }
     }
 }

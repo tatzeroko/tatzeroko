@@ -147,12 +147,47 @@ pub struct FileItems {
 pub struct DeclarationPositions {
     /// UTF-16 name offsets by type identity.
     pub types: HashMap<TypeKey, u32>,
-    /// UTF-16 ends of the declarations' last tokens by type identity.
-    pub type_ends: HashMap<TypeKey, u32>,
-    /// UTF-16 name offsets by member identity.
-    pub members: HashMap<MemberKey, u32>,
+    /// UTF-16 ranges of the declarations by type identity.
+    pub type_spans: HashMap<TypeKey, Span>,
+    /// UTF-16 name offsets and ranges by member identity.
+    pub members: HashMap<MemberKey, MemberPlace>,
     /// Source metadata needed to reproduce generated Apex declarations.
     pub exposed_members: HashMap<MemberKey, ExposedMember>,
+}
+
+/// Where a declaration is, in UTF-16 code units: from its first annotation,
+/// modifier or keyword, its doc comment left out, to the end of its last
+/// token, as [`crate::facts::Type::start`] and [`crate::facts::Type::end`]
+/// say.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Span {
+    /// Where the declaration starts.
+    pub start: u32,
+    /// End of its last token.
+    pub end: u32,
+}
+
+/// Where a member is: its name's UTF-16 offset and its declaration's range,
+/// as [`crate::facts::Member`] gives them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MemberPlace {
+    /// Offset of the name.
+    pub offset: u32,
+    /// The declaration's range.
+    pub span: Span,
+}
+
+impl MemberPlace {
+    /// Where the facts say a member is.
+    fn of(member: &facts::Member) -> Self {
+        Self {
+            offset: member.offset,
+            span: Span {
+                start: member.start,
+                end: member.end,
+            },
+        }
+    }
 }
 
 /// Source metadata for an `@AuraEnabled` member.
@@ -258,7 +293,7 @@ pub fn lower_declarations_with_text(
                 lowered
                     .positions
                     .members
-                    .insert(member_key.clone(), member.offset);
+                    .insert(member_key.clone(), MemberPlace::of(member));
                 if let Some((text, utf16)) = text
                     && member
                         .annotations
@@ -303,10 +338,13 @@ pub fn lower_declarations_with_text(
             .positions
             .types
             .insert(key.clone(), fact_type.offset);
-        lowered
-            .positions
-            .type_ends
-            .insert(key.clone(), fact_type.end);
+        lowered.positions.type_spans.insert(
+            key.clone(),
+            Span {
+                start: fact_type.start,
+                end: fact_type.end,
+            },
+        );
         lowered.items.types.push(TypeItem {
             key,
             name: fact_type.name.clone(),

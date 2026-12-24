@@ -199,10 +199,17 @@ impl WorkspaceIndex {
     /// their ordinal.
     #[must_use]
     pub fn workspace_symbol(&self, key: &SymbolKey) -> Option<WorkspaceSymbol> {
+        let (owner, member) = self.declaration_of(key)?;
+        self.symbol(owner, member)
+    }
+
+    /// The type a key names, and the index of the member it names in that
+    /// type for a member's key: see [`Self::workspace_symbol`].
+    pub(super) fn declaration_of(&self, key: &SymbolKey) -> Option<(TypeId, Option<usize>)> {
         let type_key = TypeKey::new(super::normalize_path(&key.file), key.path.clone());
         let owner = *self.type_ids.get(&type_key)?;
         let Some(wanted) = &key.member else {
-            return self.symbol(owner, None);
+            return Some((owner, None));
         };
         let members = &self.record(owner)?.item.members;
         let same_name = || {
@@ -217,14 +224,14 @@ impl WorkspaceIndex {
             .find(|(_, member)| member.key.ordinal == wanted.ordinal)
             .filter(|(_, member)| has_parameters(member));
         if let Some((index, _)) = at_ordinal {
-            return self.symbol(owner, Some(index));
+            return Some((owner, Some(index)));
         }
         let mut fitting = same_name().filter(|(_, member)| has_parameters(member));
         let (index, _) = fitting.next()?;
         if fitting.next().is_some() {
             return None;
         }
-        self.symbol(owner, Some(index))
+        Some((owner, Some(index)))
     }
 
     /// For each project of the layout, the position of its root among the
@@ -242,7 +249,7 @@ impl WorkspaceIndex {
 
     /// The symbol of a type, or of one of its members. `None` only if the
     /// index lacks the declaration's offset, which lowering always records.
-    fn symbol(&self, owner: TypeId, member: Option<usize>) -> Option<WorkspaceSymbol> {
+    pub(super) fn symbol(&self, owner: TypeId, member: Option<usize>) -> Option<WorkspaceSymbol> {
         let record = self.record(owner)?;
         let item = &record.item;
         let positions = &self.files.get(&record.file)?.positions;
@@ -279,7 +286,7 @@ impl WorkspaceIndex {
                     },
                     member_symbol_kind(member.key.kind),
                     &member.name,
-                    *positions.members.get(&member.key)?,
+                    positions.members.get(&member.key)?.offset,
                 )
             }
         };

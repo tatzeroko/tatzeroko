@@ -380,6 +380,42 @@ function checkWorkspaceSymbols(query: WorkspaceSymbolsQuery, loaded: Loaded) {
 	).toEqual(query.expect.items);
 }
 
+/** The kinds of item a type hierarchy is prepared from and lists. */
+const TYPE_KINDS: ReadonlySet<string> = new Set(["class", "interface", "enum"]);
+
+/**
+ * The item a type hierarchy is prepared from, as the engine's `itemsAt`
+ * answers at a marker: one confirmed type declared there, or a description
+ * of what it answered instead.
+ */
+function preparedAt(loaded: Loaded, markerName: string): string {
+	const { file, text, offset } = placeOf(loaded, markerName);
+	const { items } = apexOf(loaded).itemsAt(file, text, offset);
+	const described = items.map(
+		({ item, class: certainty }) =>
+			`${certainty} ${item.kind} ${nameOf(loaded, item.file, item.nameOffset)}`,
+	);
+	const [only] = items;
+	return items.length === 1 &&
+		only.class === "confirmed" &&
+		TYPE_KINDS.has(only.item.kind) &&
+		apexOf(loaded).itemOf(only.item.key)?.nameOffset === only.item.nameOffset
+		? `prepared ${nameOf(loaded, only.item.file, only.item.nameOffset)}`
+		: described.join(", ") || "nothing";
+}
+
+/**
+ * A type hierarchy query's place, and every type it expects, each prepare
+ * one confirmed item: the type declared at that marker.
+ */
+function checkTypeHierarchyItems(query: PlaceQuery, loaded: Loaded) {
+	const markers = [query.at, ...query.expect.items.map((item) => item.at)];
+	expect(
+		markers.map((marker) => preparedAt(loaded, marker)),
+		`${loaded.fixture.name}: ${describeQuery(query)}`,
+	).toEqual(markers.map((marker) => `prepared ${marker}`));
+}
+
 /** One line per item, sorted, so that a wrong class or place shows in a diff. */
 function itemLines(items: ReadonlyArray<ExpectedItem>): string[] {
 	return items
@@ -530,6 +566,10 @@ function register(query: Query, loaded: Loaded) {
 	if (query.feature === "workspaceSymbols") {
 		it(title, () => checkWorkspaceSymbols(query, loaded));
 		return;
+	}
+	if (query.feature === "typeHierarchy") {
+		it(`${title}: items at its place and its expected types`, () =>
+			checkTypeHierarchyItems(query, loaded));
 	}
 	const registration = registrationOf(query, loaded);
 	switch (registration.kind) {
@@ -703,6 +743,21 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 				loaded,
 			),
 		).toThrow();
+	});
+
+	it("fails type hierarchy items at a marker that declares no type", () => {
+		const loaded = load(join(FIXTURES, "override-chain"));
+		const query = loaded.fixture.queries.find(
+			(candidate): candidate is PlaceQuery =>
+				candidate.feature === "typeHierarchy" && candidate.at === "Puppy",
+		);
+		if (!query) {
+			throw new Error("override-chain lost its supertypes of Puppy");
+		}
+		checkTypeHierarchyItems(query, loaded);
+		for (const at of ["Animal.sound", "site.animalSound"]) {
+			expect(() => checkTypeHierarchyItems({ ...query, at }, loaded)).toThrow();
+		}
 	});
 
 	it("refuses a divergence on a query no checker runs", () => {

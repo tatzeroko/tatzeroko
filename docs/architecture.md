@@ -120,7 +120,7 @@ How they work together:
   declaration's range: from its first annotation, modifier or keyword to its
   last token, the doc comment outside. Several declarators of one field
   declaration do not overlap. The facts compute these ranges for every file,
-  for later navigation features too; the index does not keep them yet. An
+  and the index keeps them beside the name offsets (see items, below). An
   open document's outline is read from the facts the store keeps, with no
   parse; any other text is parsed. The answer claims syntax only: parameter
   types and a trigger's object as written, and `complete: false` when the
@@ -140,6 +140,15 @@ How they work together:
   the caller's limit and says when it cut the list. `holdsText` tells a host
   whether a text is the one indexed for a file before it converts that
   file's offsets (`semantic_db/symbols.rs`).
+- **Items name declarations for hierarchy questions.** An item is a type or
+  member with a workspace symbol's key, its name's offset and its range,
+  read from the index alone: a range moved by an edit is a change of
+  positions, never of declarations. `itemsAt` gives the declarations the
+  name at a place stands for, each `confirmed`, `ambiguous` or, for a sole
+  candidate whose parameter list is unfinished, `incomplete`; a
+  declaration's own name stands for itself. `itemOf` finds a key's
+  declaration again where it is now, as `workspaceSymbol` does
+  (`semantic_db/items.rs`).
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`). The engine's questions about objects to the
   host's callback, and the JSON it answers with, are also handled there

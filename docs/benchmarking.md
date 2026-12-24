@@ -108,7 +108,8 @@ node scripts/navigation-measure.mjs summary <out.json>...
 ```
 
 It measures the engine questions that document symbols, workspace symbols, implementation, type hierarchy and call
-hierarchy would build on, none of which exists yet: facts extraction (on whole, truncated and half-typed files),
+hierarchy would build on, and of these features' own questions those the checkout has (workspace symbols; type
+hierarchy prepare and `itemOf`, with exact `memory()` before and after 1,000 asks of each): facts extraction (on whole, truncated and half-typed files),
 typing through the document store and `updateFileFromDocument` as the server indexes an open document, `updateFile`,
 declaration counts, `typesNamed` on every supertype, `relations` and the references search on sampled methods and on
 the methods with the most uses among the most mentioned names, and memory after indexing. Each result names the

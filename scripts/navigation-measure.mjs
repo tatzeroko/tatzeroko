@@ -2,8 +2,8 @@
 // on cost and answer today, per corpus and engine build. Each result is
 // labelled as the existing primitive it measures, or as "no capability
 // today"; nothing here is a baseline of a feature. Of the features' own
-// engine questions, only `workspaceSymbols` is measured, where the checkout
-// has it.
+// engine questions, `workspaceSymbols` and the type hierarchy questions are
+// measured, where the checkout has them.
 //
 //   node scripts/navigation-measure.mjs measure <checkout> <out.json> [corpora folder]
 //       [--corpus <name>...] [--root <folder> --label <label> [--private]]
@@ -52,7 +52,10 @@
 //     checked only after the whole search). File texts are served from
 //     memory, and the server's routing and conversion to locations are not
 //     included: the times are a lower bound of a request;
-//   - outgoing calls and the type hierarchy questions: no capability today.
+//   - type hierarchy questions, where the engine has them: prepare
+//     (`itemsAt` at a type's name) and `itemOf`, each asked 1,000 times over
+//     types spread over the corpus, with exact `memory()` before and after;
+//   - outgoing calls: no capability today.
 // Times are milliseconds through the host (binding and decoding included),
 // each section after a garbage collection. Each question is asked twice:
 // `first` is the first ask in this process, after indexing and other
@@ -100,6 +103,11 @@ const WORKSPACE_SYMBOL_QUERIES = 40;
 const WORKSPACE_SYMBOL_SAMPLES = 40;
 /** As many workspace symbols as the server asks for. */
 const WORKSPACE_SYMBOL_LIMIT = 256;
+/**
+ * Asks per kind of type hierarchy question, over as many types spread over
+ * the corpus: enough that `memory()` before and after shows any growth.
+ */
+const HIERARCHY_QUESTIONS = 1000;
 /** Fewer samples than this give no p95. */
 const MIN_SAMPLES_FOR_P95 = 20;
 /** Typed into the largest Apex file, one character at a time. */
@@ -434,6 +442,11 @@ async function measureCorpus(checkout, root, isPrivate) {
 		texts,
 	);
 	const typeHierarchy = measureSupertypes(apex, declarations);
+	const typeHierarchyQuestions = await measureHierarchyQuestions(
+		apex,
+		declarations,
+		texts,
+	);
 	const implementations = await measureRelations(apex, declarations);
 	workspaceSymbols.memory = {
 		afterIndex: memoryAfterIndex,
@@ -477,10 +490,7 @@ async function measureCorpus(checkout, root, isPrivate) {
 			capability:
 				"no capability today: no question lists the calls inside a member's body",
 		},
-		typeHierarchyQuestions: {
-			capability:
-				"no capability today: no prepare, supertypes or subtypes question",
-		},
+		typeHierarchyQuestions,
 	};
 }
 
@@ -496,6 +506,8 @@ async function memorySample(apex) {
 		engineMiB: mib(
 			Object.values(engine).reduce((sum, bytes) => sum + bytes, 0),
 		),
+		// Exact, for growths smaller than the MiB figures show.
+		engineBytes: engine,
 		engine: Object.fromEntries(
 			Object.entries(engine).map(([kind, bytes]) => [kind, mib(bytes)]),
 		),
@@ -943,6 +955,75 @@ async function measureWorkspaceSymbols(apex, { types, members }, memoryBefore) {
 			engineBytesUnchanged:
 				JSON.stringify(memoryBefore.engine) ===
 				JSON.stringify(memoryAfter.engine),
+		},
+	};
+}
+
+/**
+ * The engine's type hierarchy questions through the binding, where the
+ * checkout has them: prepare (`itemsAt` at a type's name) and `itemOf` its
+ * key. Each kind is asked `HIERARCHY_QUESTIONS` times over types spread over
+ * the corpus, after one warm-up ask of each, with `memory()` before and
+ * after. Triggers are left out, as a hierarchy is never prepared on one.
+ */
+async function measureHierarchyQuestions(apex, { types }, texts) {
+	if (!apex.itemsAt) {
+		return {
+			capability:
+				"no capability today: no prepare, supertypes or subtypes question",
+		};
+	}
+	const sample = spread(
+		types.filter(({ type }) => type.kind !== "trigger"),
+		HIERARCHY_QUESTIONS,
+	);
+	if (sample.length === 0) {
+		return { types: 0 };
+	}
+	const prepare = ({ file, type }) =>
+		apex.itemsAt(file, texts.get(file), type.offset);
+	const prepared = sample.map(prepare);
+	const keys = prepared.flatMap(({ items }) =>
+		items.length === 1 ? [items[0].item.key] : [],
+	);
+	const kinds = {
+		prepare: { questions: sample, ask: prepare },
+		itemOf: { questions: keys, ask: (key) => apex.itemOf(key) },
+	};
+	for (const { questions, ask } of Object.values(kinds)) {
+		for (const question of questions) {
+			ask(question);
+		}
+	}
+	settle();
+	const memoryBefore = await memorySample(apex);
+
+	const byKind = {};
+	for (const [kind, { questions, ask }] of Object.entries(kinds)) {
+		if (questions.length === 0) {
+			continue;
+		}
+		const times = [];
+		for (let index = 0; index < HIERARCHY_QUESTIONS; index++) {
+			const question = questions[index % questions.length];
+			const started = performance.now();
+			ask(question);
+			times.push(performance.now() - started);
+		}
+		byKind[kind] = { questions: questions.length, ms: stats(times) };
+	}
+	const memoryAfter = await memorySample(apex);
+	return {
+		label: "type hierarchy questions through the binding",
+		types: sample.length,
+		preparedOne: share(keys.length, sample.length),
+		byKind,
+		memory: {
+			before: memoryBefore.engineBytes,
+			after: memoryAfter.engineBytes,
+			engineBytesUnchanged:
+				JSON.stringify(memoryBefore.engineBytes) ===
+				JSON.stringify(memoryAfter.engineBytes),
 		},
 	};
 }
@@ -1431,6 +1512,38 @@ function summarize(outputs) {
 			},
 		),
 		table(
+			"Type hierarchy questions (through the binding)",
+			[
+				"types",
+				"prepared one",
+				"prepare p50 ms",
+				"p95",
+				"max",
+				"itemOf p50 ms",
+				"p95",
+				"max",
+				"engine bytes unchanged",
+			],
+			(row) => {
+				const questions = row.typeHierarchyQuestions;
+				if (!questions?.byKind) {
+					return ["no capability"];
+				}
+				const ms = (kind) => questions.byKind[kind]?.ms ?? {};
+				return [
+					questions.types,
+					questions.preparedOne,
+					ms("prepare").p50,
+					ms("prepare").p95,
+					ms("prepare").max,
+					ms("itemOf").p50,
+					ms("itemOf").p95,
+					ms("itemOf").max,
+					questions.memory.engineBytesUnchanged,
+				];
+			},
+		),
+		table(
 			"Implementations groundwork (existing primitive: relations)",
 			[
 				"candidates",
@@ -1513,8 +1626,8 @@ function summarize(outputs) {
 			[
 				"### Synthetic scaling",
 				"",
-				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
-				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+				"| Size | Build | Apex files | Apex KiB | index ms | engine MiB | RSS MiB | facts p95 ms | workspace symbols p95 ms | prepare p95 ms | typesNamed p95 ms | relations p95 ms | references p95 ms | heavy references max ms | heavy results max |",
+				"|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 				...synthetic
 					.map((row) =>
 						[
@@ -1527,6 +1640,7 @@ function summarize(outputs) {
 							row.workspaceSymbols.memory.afterIndex.rssMiB,
 							row.documentSymbols.extractMs.p95,
 							row.workspaceSymbols.queries?.ms.p95 ?? "",
+							row.typeHierarchyQuestions?.byKind?.prepare?.ms.p95 ?? "",
 							row.typeHierarchy.typesNamedWarmMs.p95,
 							row.implementations.warmMs.p95,
 							row.incomingCalls.firstMs.p95,
