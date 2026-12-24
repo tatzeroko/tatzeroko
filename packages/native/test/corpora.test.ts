@@ -409,7 +409,7 @@ const CALLEE_STEP = 10;
 const FILES_PER_PAGE = 5;
 const SITES_PER_WINDOW = 3;
 
-it("answers incoming calls alike on both builds, confirmed calls as outgoing calls list them", () => {
+it("answers incoming calls alike on both builds, confirmed and possible calls as outgoing calls list them", () => {
 	const native = loadBackend("native").createRuntime(4);
 	const wasm = loadBackend("wasm").createRuntime();
 	try {
@@ -433,7 +433,9 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 			)
 			.filter((_, index) => index % CALLEE_STEP === 0);
 		let confirmed = 0;
-		// c in incoming(m) implies m in outgoing(c).
+		let possible = 0;
+		// c in incoming(m) implies m in outgoing(c), confirmed or possible
+		// through the same declaration.
 		for (const symbol of callees) {
 			const callee = nativeWorkspace.itemOf(symbol.key);
 			if (!callee) {
@@ -477,20 +479,31 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 					).toEqual(answer);
 				}
 				for (const site of answer?.sites ?? []) {
-					if (site.class !== "confirmed") {
+					// A possible call through a platform member has no item to
+					// list outgoing.
+					const via = typeof site.via === "object" ? site.via : undefined;
+					if (
+						site.class !== "confirmed" &&
+						!(site.class === "possible" && via)
+					) {
 						continue;
 					}
 					const outgoing = nativeWorkspace.callsFrom(site.caller.key, text);
 					expect(
 						outgoing?.items.some(
 							(item) =>
-								item.class === "confirmed" &&
+								item.class === site.class &&
 								same(item.item.key, symbol.key) &&
+								same(item.via?.key ?? null, via?.key ?? null) &&
 								item.sites.includes(site.offset),
 						),
-						`${label}@${site.offset}`,
+						`${label}@${site.offset} (${site.class})`,
 					).toBe(true);
-					confirmed++;
+					if (site.class === "confirmed") {
+						confirmed++;
+					} else {
+						possible++;
+					}
 				}
 			}
 		}
@@ -502,7 +515,7 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 			const text = files.get(symbol.file) ?? "";
 			for (const item of nativeWorkspace.callsFrom(symbol.key, text)?.items ??
 				[]) {
-				if (item.class !== "confirmed") {
+				if (item.class !== "confirmed" && item.class !== "possible") {
 					continue;
 				}
 				const relations = nativeWorkspace.relations([
@@ -519,17 +532,26 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 					expect(
 						sites.some(
 							(site) =>
-								site.class === "confirmed" &&
+								site.class === item.class &&
 								site.offset === offset &&
-								same(site.caller.key, symbol.key),
+								same(site.caller.key, symbol.key) &&
+								same(
+									typeof site.via === "object" ? site.via.key : null,
+									item.via?.key ?? null,
+								),
 						),
-						`${item.item.name} from ${symbol.file}@${offset}`,
+						`${item.item.name} from ${symbol.file}@${offset} (${item.class})`,
 					).toBe(true);
-					confirmed++;
+					if (item.class === "confirmed") {
+						confirmed++;
+					} else {
+						possible++;
+					}
 				}
 			}
 		}
 		expect(confirmed).toBeGreaterThan(callees.length);
+		expect(possible).toBeGreaterThan(0);
 	} finally {
 		native.dispose();
 		wasm.dispose();
