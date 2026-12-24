@@ -144,7 +144,11 @@ The first engine makes a plan per corpus that every engine follows, so all are a
   40 spaces, each followed by a definition. Structural: 15 methods added and removed at the end, each followed by a
   definition. Typed completion: four statements of the file typed again character by character, each followed by
   completion. Then warm questions: each asked once, then timed, about 39 other files (six answered and two
-  unanswered places per kind and file, 48 answered references) and 60 places per kind in the largest file.
+  unanswered places per kind and file, 48 answered references) and 60 places per kind in the largest file. Last, after
+  the memory readings, the `documentSymbol` kind: the outline of each of those files, asked once and then timed, from
+  its text; the open largest file's outline 60 times, from the Rust store; the engine's `memory()` before and after
+  those; then `Integer typedByBenchmark = 1;` typed into the largest file a character at a time, each followed by its
+  outline.
 - **Start:** a fresh process up to the first edit, for more samples of cold initialization and the first edit.
 - **Soak:** on a copy of the corpus, 20 files in turn: open, type a statement and add a method with names never seen
   before, ask, close, then change, delete and restore the file on disk. A cycle visits all 20 and ends where it began;
@@ -170,6 +174,14 @@ separately, on each of NPSP, NebulaLogger, fflib-apex-common and apex-recipes:
 - **Peak RSS:** maximum 25% regression.
 - **No reproducible unbounded memory growth.**
 
+Document symbols, frozen 2026-12-23 (Batch 005A's proposed budgets, accepted by the owner), are absolute, since the
+TypeScript engine has no outline, per build, through the workspace service:
+
+- **Document symbols p95:** 2 ms native, 3 ms WebAssembly, for files up to 150 KiB; 9 / 13 ms on NebulaLogger's 666 KiB
+  `Logger_Tests.cls`. Files between have no budget and are shown only.
+- **Edit-to-outline p95:** below 100 ms.
+- **Engine memory:** `memory()` is the same after the outline requests as before.
+
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
 
 - **Cold initialization:** loading the engine (WebAssembly compiles its module) plus indexing, median of all
@@ -180,6 +192,9 @@ How the script reads what the requirements leave open, the stricter reading deci
   and unanswered places together, the first time each is asked, and every kind pooled.
 - **Edit-to-query p95:** per edit kind (first, sustained, structural, typed completion), from the edit until the
   answer. Shown too: all kinds pooled.
+- **Document symbols p95:** warm, over the question files up to 150 KiB, and over the largest file, whose size picks
+  its budget; the largest is NebulaLogger's `Logger_Tests.cls` and under 150 KiB in the other corpora. Shown too: the
+  first asking, and the files over 150 KiB. Edit-to-outline is from each typed character until the outline.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is
