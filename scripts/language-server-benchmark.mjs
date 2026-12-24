@@ -129,6 +129,11 @@ const TYPE_HIERARCHY_BUDGETS = {
 const TYPE_HIERARCHY_PLACES = 100;
 /** Method and property names sampled for member implementations. */
 const MEMBER_IMPLEMENTATION_PLACES = 100;
+/**
+ * Of these, the places that answer more than one item, where the corpus has
+ * them: the override families of virtual, abstract and interface methods.
+ */
+const MEMBER_IMPLEMENTATION_FAMILIES = 50;
 /** Each place is asked this often, warm, after its first asking. */
 const TYPE_HIERARCHY_ROUNDS = 5;
 /** The kinds an item prepares at, as the server's type hierarchy does. */
@@ -559,20 +564,7 @@ async function makePlan(job) {
 			),
 			TYPE_HIERARCHY_PLACES,
 		),
-		memberPlaces: spread(
-			files.flatMap((file) =>
-				[
-					...texts
-						.get(file)
-						.matchAll(
-							/\b(\w+)(?=\s*\([^()]*\)\s*\{)|\b(\w+)(?=\s*\{\s*(?:get|set)\b)/gi,
-						),
-				]
-					.filter(([name]) => !/^(if|for|while|catch|switch)$/i.test(name))
-					.map((match) => [file, match.index]),
-			),
-			MEMBER_IMPLEMENTATION_PLACES,
-		),
+		memberPlaces: memberImplementationPlaces(service, corpus, files, texts),
 	};
 	await service.dispose();
 	return plan;
@@ -904,6 +896,48 @@ const soleMember = (at) => {
 };
 
 /**
+ * The places where member implementations are asked: names of methods and
+ * properties declared with a body or, for abstract and interface methods,
+ * without. Half the sample is taken from the places that answer more than
+ * one item, so that override families are timed; the rest is spread over
+ * every candidate, which includes constructors and places that resolve to
+ * no member.
+ */
+const memberImplementationPlaces = (service, corpus, files, texts) => {
+	const candidates = files.flatMap((file) =>
+		[
+			...texts
+				.get(file)
+				.matchAll(
+					/\b(\w+)(?=\s*\([^()]*\)\s*\{)|\b(?!return\b|new\b)[\w.<>[\]]+\s+(\w+)(?=\s*\([^()]*\)\s*;)|\b(\w+)(?=\s*\{\s*(?:get|set)\b)/gi,
+				),
+		]
+			.filter(([name]) => !/^(if|for|while|catch|switch)$/i.test(name))
+			.map((match) => [
+				file,
+				match.index +
+					match[0].length -
+					(match[1] ?? match[2] ?? match[3]).length,
+			]),
+	);
+	const families = candidates.filter(([file, offset]) => {
+		const full = path.join(corpus, file);
+		const text = texts.get(file);
+		return (
+			soleMember(service.apexItemsAt(full, text, offset)) &&
+			(service.apexImplementationsAt(full, text, offset)?.items.length ?? 0) > 1
+		);
+	});
+	return [
+		...spread(families, MEMBER_IMPLEMENTATION_FAMILIES),
+		...spread(
+			candidates,
+			MEMBER_IMPLEMENTATION_PLACES - MEMBER_IMPLEMENTATION_FAMILIES,
+		),
+	];
+};
+
+/**
  * Type hierarchy and implementations through the service, asking the
  * engine as the server's handlers do, without reading files or converting
  * offsets: `prepare` is `apexItemsAt` and, for one type, its supertypes and
@@ -929,6 +963,7 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 		edges: 0,
 		implementations: 0,
 		memberImplementations: 0,
+		memberFamilies: 0,
 		digests: [],
 		engineBytesBefore: engineBytes(),
 	};
@@ -985,6 +1020,7 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 				samples.memberImplementation.push(implementing);
 				if (section === "firstAsked") {
 					result.memberImplementations += found?.items.length ?? 0;
+					result.memberFamilies += (found?.items.length ?? 0) > 1 ? 1 : 0;
 					result.digests.push(digest(found ?? null));
 				}
 			}
@@ -2072,7 +2108,7 @@ function printAnswers({ sessions }, labels) {
 	);
 	const hierarchyOf = (label) => sessions[label][0].typeHierarchy;
 	console.log(
-		`| type hierarchy: prepared, edges, implementations, member implementations; differ | ${labels
+		`| type hierarchy: prepared, edges, implementations, member implementations (places with more than one); differ | ${labels
 			.map((label) => {
 				const hierarchy = hierarchyOf(label);
 				if (!hierarchy) {
@@ -2082,7 +2118,7 @@ function printAnswers({ sessions }, labels) {
 				const different = hierarchy.digests.filter(
 					(answer, index) => answer !== other?.[index],
 				).length;
-				return `${hierarchy.prepared}, ${hierarchy.edges}, ${hierarchy.implementations}, ${hierarchy.memberImplementations}; ${different} differ`;
+				return `${hierarchy.prepared}, ${hierarchy.edges}, ${hierarchy.implementations}, ${hierarchy.memberImplementations} (${hierarchy.memberFamilies}); ${different} differ`;
 			})
 			.join(" | ")} |`,
 	);

@@ -454,7 +454,8 @@ handler does not show the engine's `complete` and `outside` either: the
 protocol cannot say that more implementations may exist, so none is
 guessed. A static or private member gets an empty list from the engine. A
 constructor's or a field's name, and an ambiguous one, get null. A
-member's `file` is its type's, so the asker is checked against the type that declares it.
+member's `file` is its type's, so the asker is checked against the type
+that declares it.
 
 Each edge is judged by the file that writes it, as references judge a use
 by its own project, and the asking file must be able to see the type it

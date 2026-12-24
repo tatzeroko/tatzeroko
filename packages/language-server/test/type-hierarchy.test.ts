@@ -39,6 +39,10 @@ const ANIMAL =
 	"public virtual class Animal {\n\tpublic virtual String sound() {\n\t\treturn '';\n\t}\n\tpublic static String kind() {\n\t\treturn 'animal';\n\t}\n}\n";
 const DOG =
 	"public class Dog extends Animal {\n\tpublic override String sound() {\n\t\treturn 'woof';\n\t}\n}\n";
+const BIRD =
+	"public virtual class Bird {\n\tpublic virtual Integer legs { get; }\n}\n";
+const PARROT =
+	"public class Parrot extends Bird {\n\tpublic override Integer legs { get; }\n}\n";
 const UTIL = "global virtual class Util {}\n";
 
 /** The position of the start of `needle` in `text`, in UTF-16 code units. */
@@ -442,6 +446,16 @@ describe("type hierarchy and implementations over the protocol", () => {
 				{ uri: answeredUri(alpha("Dog.cls")), range: rangeOf(DOG, "sound") },
 			],
 		);
+	});
+
+	it("lists a virtual property and a subclass's override", async () => {
+		fs.writeFileSync(alpha("Bird.cls"), BIRD);
+		fs.writeFileSync(alpha("Parrot.cls"), PARROT);
+		await start({});
+		expect(await implementations(alpha("Bird.cls"), BIRD, "legs")).toEqual([
+			{ uri: answeredUri(alpha("Bird.cls")), range: rangeOf(BIRD, "legs") },
+			{ uri: answeredUri(alpha("Parrot.cls")), range: rangeOf(PARROT, "legs") },
+		]);
 	});
 
 	it("answers an empty list at a static method", async () => {
