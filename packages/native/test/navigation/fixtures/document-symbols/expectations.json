@@ -14,7 +14,7 @@
 		{
 			"feature": "documentSymbols",
 			"file": "force-app/classes/Outer.cls",
-			"note": "Each field declarator is its own symbol; details are annotations as written.",
+			"note": "Each field declarator is its own symbol; a detail is a method's or constructor's parameter types as written, then annotations as written.",
 			"expect": {
 				"symbols": [
 					{
@@ -46,14 +46,15 @@
 								"at": "Outer.ctor",
 								"class": "confirmed",
 								"name": "Outer",
-								"kind": "constructor"
+								"kind": "constructor",
+								"detail": "()"
 							},
 							{
 								"at": "Outer.check",
 								"class": "confirmed",
 								"name": "check",
 								"kind": "method",
-								"detail": "@IsTest"
+								"detail": "(Integer, List<String>) @IsTest"
 							},
 							{
 								"at": "Outer.Inner",
@@ -65,7 +66,8 @@
 										"at": "Outer.Inner.ping",
 										"class": "confirmed",
 										"name": "ping",
-										"kind": "method"
+										"kind": "method",
+										"detail": "()"
 									}
 								]
 							},
@@ -79,7 +81,8 @@
 										"at": "Outer.Port.open",
 										"class": "confirmed",
 										"name": "open",
-										"kind": "method"
+										"kind": "method",
+										"detail": "()"
 									}
 								]
 							},

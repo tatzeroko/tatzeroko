@@ -35,6 +35,10 @@ hover shows a label's text and a field's type.
 **Completion and hover in templates.** Tags of the project's components, their `@api` attributes, and a hover that shows
 the component's attributes or the `@api` declaration an attribute sets.
 
+**Apex outline.** The Outline view, breadcrumbs and sticky scroll of an Apex class or trigger show its types, members
+and enum values, with parameter types and annotations as written, for example `check (Integer, String) @IsTest`. A
+trigger shows as an event on its object. The outline comes from the file's syntax only.
+
 **Several Salesforce projects in one workspace.** Every `sfdx-project.json` in the workspace is a project, with its own
 namespace and package directories, and answers stay within it. A package that lists another package under
 `dependencies` in its `sfdx-project.json` is followed into that package's project.
@@ -85,6 +89,14 @@ that has not reached the Marketplace.
   where Salesforce's Apex extension does not, or wherever it is not installed and enabled. What it does not answer comes
   from a test suite that measures its pinned version; Tatzeroko never sees another extension's answers. If that
   extension is enabled but its server cannot start (no Java, say), choose `always`. Both take effect without a reload.
+- `tatzeroko.apex.documentSymbols`: `auto` (default), `always` or `off`. `auto` gives the outline unless Salesforce's
+  Apex extension is installed and enabled and its `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols` is
+  `enabled`. Salesforce applies a change of that setting only when its Apex server restarts, while Tatzeroko follows it
+  at once, so until then there may be no outline or two. Choose **Restart Only** in Salesforce's prompt. If the prompt
+  was dismissed, run **SFDX: Restart Apex Language Server**, or **Developer: Reload Window**. `always` keeps
+  Tatzeroko's outline whatever Salesforce's state; `off` leaves Salesforce's alone. `auto` also yields when
+  Salesforce's extension is installed and enabled but not running, for example without Java or in a folder without
+  `sfdx-project.json`. There is no outline then; choose `always`.
 - `tatzeroko.experimental.crossProjectApex` (off by default): let Apex use classes of other projects that the package
   does not declare as a dependency, in go to definition, references, completion and signature help, and in every type
   an expression goes through, such as a field's type or a supertype. Off, such a class is unknown to Apex. Visualforce,
@@ -127,6 +139,8 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
   workspace folder's project, so in nested projects there is no type hover in Apex; go to definition works there.
 - From a nested project, Salesforce's Apex server may also offer a same-named class of the first folder's project.
   Tatzeroko cannot remove another extension's answers.
+- While a `}` is missing, the members after it are missing from the outline until the text is finished: the parser
+  reads them into the unfinished one.
 - When two declared dependencies both define a class of the same name, go to definition lists both, and members
   reached through that class are not resolved.
 - Other editors than VS Code are not supported yet.

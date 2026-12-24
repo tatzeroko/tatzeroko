@@ -67,6 +67,10 @@ type ServerStatus = IndexState & {
 		readonly completion: string;
 		readonly signatureHelp: string;
 		readonly salesforceApex: string;
+		readonly documentSymbols?: string;
+		readonly salesforceDocumentSymbols?: string;
+		readonly documentSymbolsRegistration?: string;
+		readonly documentSymbolRequests?: number;
 	};
 };
 
@@ -218,6 +222,7 @@ const formatStatusReport = (
 		`  Modules declared for scripts: ${status.modules ?? 0}`,
 		`  Options: ${enabledOptions.join(", ") || "defaults"}`,
 		`  Apex: completion ${status.apex?.completion ?? "?"}, signature help ${status.apex?.signatureHelp ?? "?"}; Salesforce's Apex extension ${status.apex?.salesforceApex ?? "?"}`,
+		`  Apex document symbols: ${status.apex?.documentSymbols ?? "?"}; Salesforce's outline setting ${status.apex?.salesforceDocumentSymbols ?? "?"}; ${status.apex?.documentSymbolsRegistration ?? "?"}, ${status.apex?.documentSymbolRequests ?? "?"} requests`,
 		`  Projects: ${status.projects}`,
 	);
 

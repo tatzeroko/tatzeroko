@@ -117,3 +117,76 @@ export const memberLabels = (
 		(labels) => labels.includes(expected),
 		120000,
 	);
+
+/** The fixture class whose outline the document symbol checks read. */
+export const navigationProbe = () =>
+	path.join(root(), "force-app/main/default/classes/NavigationProbe.cls");
+
+/** NavigationProbe's outline as Tatzeroko gives it, a line per symbol. */
+export const NAVIGATION_OUTLINE = [
+	"Class NavigationProbe",
+	"  Interface Shape",
+	"    Method area ()",
+	"  Class Base",
+	"    Method sides ()",
+	"  Class Square",
+	"    Method area ()",
+	"    Method sides ()",
+	"  Method measure (Shape)",
+	"  Method helper (Integer)",
+	"  Method start ()",
+];
+
+/**
+ * Every provider's document symbols for a document, merged as VS Code
+ * merges them: the outline the editor shows.
+ */
+export const documentSymbols = async (
+	document: vscode.TextDocument,
+): Promise<vscode.DocumentSymbol[]> =>
+	(await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+		"vscode.executeDocumentSymbolProvider",
+		document.uri,
+	)) ?? [];
+
+/** `Kind name detail` per symbol, indented by depth. */
+export const outlineLines = (
+	symbols: ReadonlyArray<vscode.DocumentSymbol>,
+	depth = 0,
+): string[] =>
+	symbols.flatMap((symbol) => [
+		`${"  ".repeat(depth)}${vscode.SymbolKind[symbol.kind]} ${symbol.name}${symbol.detail ? ` ${symbol.detail}` : ""}`,
+		...outlineLines(symbol.children ?? [], depth + 1),
+	]);
+
+/** The symbols whose range does not hold their selection range or children. */
+export const misplacedSymbols = (
+	symbols: ReadonlyArray<vscode.DocumentSymbol>,
+): string[] =>
+	symbols.flatMap((symbol) => [
+		...(symbol.range.contains(symbol.selectionRange) &&
+		(symbol.children ?? []).every((child) => symbol.range.contains(child.range))
+			? []
+			: [symbol.name]),
+		...misplacedSymbols(symbol.children ?? []),
+	]);
+
+/** The document symbol line of `tatzeroko.showStatus`, read. */
+export const documentSymbolStatus = async () => {
+	const text =
+		(await vscode.commands.executeCommand<string>("tatzeroko.showStatus")) ??
+		"";
+	const match =
+		/Apex document symbols: (\S+); Salesforce's outline setting (\S+); (?:registered (\S+)|([^,]+)), (\d+) requests/.exec(
+			text,
+		);
+	assert.ok(match, `no document symbol line in the status:\n${text}`);
+	const [, mode, salesforce, registered, registration, requests] = match;
+	return {
+		mode,
+		salesforce,
+		registeredAt: registered ? Date.parse(registered) : undefined,
+		registration: registration ?? "registered",
+		requests: Number(requests),
+	};
+};

@@ -95,6 +95,10 @@ export const createWorkspaceService = (
 			answerApex(context, () =>
 				state.workspace.signatureHelp(file, text, offset),
 			),
+		apexDocumentSymbols: (file, text) =>
+			answerApex(context, () =>
+				state.workspace.apexDocumentSymbols(file, text),
+			),
 		apexHover: (file, text, offset) =>
 			answerApex(context, () => state.workspace.apexHover(file, text, offset)),
 		templateHover: (file, text, offset) =>

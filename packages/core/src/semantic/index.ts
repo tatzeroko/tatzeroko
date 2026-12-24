@@ -1,5 +1,6 @@
 import type {
 	ApexCompletion,
+	ApexDocumentSymbols,
 	ApexEngine,
 	ApexSchema,
 	SignatureHelp,
@@ -350,6 +351,22 @@ export class HostWorkspace implements WorkspaceIndexes {
 		const file = normalizePath(path);
 		return isApexFile(file)
 			? this.apex?.signatureHelpAt(file, text, offset)
+			: undefined;
+	}
+
+	/**
+	 * The declarations of an Apex file, nested, as its syntax gives them: no
+	 * name is resolved. The store's parse answers when it holds `text` for
+	 * the file; any other text is parsed for the question. Undefined for
+	 * other files and without an engine.
+	 */
+	apexDocumentSymbols(
+		path: string,
+		text: string,
+	): ApexDocumentSymbols | undefined {
+		const file = normalizePath(path);
+		return isApexFile(file)
+			? this.apex?.documentSymbols(file, text)
 			: undefined;
 	}
 }

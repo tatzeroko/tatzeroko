@@ -147,7 +147,7 @@
 		{
 			"feature": "documentSymbols",
 			"file": "force-app/classes/Only.cls",
-			"note": "An outline claims only that the text declares a name; the unfinished method is listed.",
+			"note": "An outline claims only that the text declares a name; the unfinished method is listed, and its detail shows the one parameter type parsed and ends in … rather than complete the list.",
 			"expect": {
 				"symbols": [
 					{
@@ -160,7 +160,8 @@
 								"at": "Only.solo",
 								"class": "confirmed",
 								"name": "solo",
-								"kind": "method"
+								"kind": "method",
+								"detail": "(Integer…"
 							}
 						]
 					}

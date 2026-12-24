@@ -5,7 +5,7 @@ public class /*@Outer*/Outer {
 	public /*@Outer.ctor*/Outer() {
 	}
 	@IsTest
-	static void /*@Outer.check*/check() {
+	static void /*@Outer.check*/check(Integer count, List<String> names) {
 		/*@use.Inner*/Inner inner = new Inner();
 	}
 	public class /*@Outer.Inner*/Inner {

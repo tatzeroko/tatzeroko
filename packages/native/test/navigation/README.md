@@ -3,9 +3,11 @@
 Small Apex workspaces whose expected navigation answers are written down,
 with how far the files decide each one. `test/semantic/navigation.test.ts`
 checks them against today's engine where a capability exists: definitions,
-references, and method implementations through an approximation. The others
-stay pending as specification for Batch 005: document symbols, workspace
-symbols, type implementations, type hierarchy and call hierarchy.
+references, method implementations through an approximation, and document
+symbols as the language server maps them to LSP (its `document-symbols.ts`:
+kinds, names, details and the marker at each name). The others stay pending
+as specification for Batch 005: workspace symbols, type implementations,
+type hierarchy and call hierarchy.
 `format.ts` reads the format and knows nothing about the engine, so other
 tools can reuse it. `test/navigation-format.test.ts` tests the format once;
 the runner runs on each build.
@@ -183,8 +185,10 @@ not confirmed yet:
   interface method the call resolves to statically.
 - Workspace symbols of the same name are ordered by project root.
 - Document symbols list a trigger as `event` with its SObject as written as
-  the detail. Annotations such as `@IsTest` are the detail, and each field
-  declarator is its own symbol.
+  the detail. A method's or constructor's detail is its parameter types as
+  written, such as `(Integer, String)`, then its annotations such as
+  `@IsTest` (the owner's decision for 005B); a type's detail is its
+  annotations. Each field declarator is its own symbol.
 - Type hierarchy subtypes are direct subtypes only.
 - An unresolved call does not make outgoing calls incomplete, because it is
   listed.

@@ -1,12 +1,17 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
+	documentSymbols,
 	memberLabels,
+	NAVIGATION_OUTLINE,
+	navigationProbe,
 	OVERLOADS,
 	openProbe,
+	outlineLines,
 	probeOverloads,
 	readyStatus,
 } from "../apex-features";
+import { poll } from "../support";
 
 // Salesforce's Apex extension installed, then disabled at launch
 // (`--disable-extension`): VS Code's documented API does not list a disabled
@@ -28,5 +33,16 @@ suite("Apex signature help, Salesforce's Apex extension disabled", () => {
 		assert.ok(
 			(await memberLabels(probe, "CoverageProbe.", "twice")).includes("run"),
 		);
+	});
+
+	test("gives Tatzeroko's outline, the extension being absent to VS Code", async () => {
+		const document = await vscode.workspace.openTextDocument(navigationProbe());
+		await vscode.window.showTextDocument(document);
+		const symbols = await poll(
+			() => documentSymbols(document),
+			(answer) => answer.length > 0,
+			60000,
+		);
+		assert.deepStrictEqual(outlineLines(symbols), NAVIGATION_OUTLINE);
 	});
 });

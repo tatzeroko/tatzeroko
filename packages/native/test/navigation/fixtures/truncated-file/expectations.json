@@ -42,13 +42,15 @@
 								"at": "Draft.count",
 								"class": "confirmed",
 								"name": "count",
-								"kind": "method"
+								"kind": "method",
+								"detail": "()"
 							},
 							{
 								"at": "Draft.edit",
 								"class": "confirmed",
 								"name": "edit",
-								"kind": "method"
+								"kind": "method",
+								"detail": "()"
 							}
 						]
 					}

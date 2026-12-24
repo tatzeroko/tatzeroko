@@ -77,6 +77,25 @@ const COMMON_NAMES = 12;
 const BURST_PLACES = 1500;
 const SOAK_FILES = 20;
 
+/** How often the open largest file's outline is asked, warm. */
+const OUTLINES_IN_LARGEST = 60;
+/** Typed a character at a time into the open file, each followed by its outline. */
+const OUTLINE_TYPED = "Integer typedByBenchmark = 1;";
+
+/**
+ * The document symbol budgets frozen on 2026-12-23 (docs/benchmarking.md):
+ * absolute, p95 per build, as the TypeScript reference has no outline to
+ * compare with. A file over `smallBytes` other than `largeFile` has none.
+ */
+const OUTLINE_BUDGETS = {
+	smallBytes: 150 * 1024,
+	small: { native: 2, wasm: 3 },
+	/** NebulaLogger's 666 KiB file. */
+	largeFile: "nebula-logger/core/tests/logger-engine/classes/Logger_Tests.cls",
+	large: { native: 9, wasm: 13 },
+	editMilliseconds: 100,
+};
+
 /** The accepted requirements of 2026-12-21, docs/benchmarking.md. */
 const LIMITS = {
 	coldRatio: 1.2,
@@ -458,6 +477,9 @@ async function makePlan(job) {
 			: [],
 		edited,
 		editedLength: text.length,
+		editedBytes: Buffer.byteLength(text),
+		// Files whose outline is asked, with their size, which picks the budget.
+		outlined: others.map((file) => [file, Buffer.byteLength(texts.get(file))]),
 		at,
 		afterEdit,
 		statements,
@@ -636,7 +658,84 @@ async function measureSession(job, plan, isWhole) {
 	assertRunning(service, build);
 	result.peakMiB = peakMiB();
 	Object.assign(result, await memoryNow(engine));
+	// After the memory readings, which the existing budgets compare.
+	result.documentSymbol = service.apexDocumentSymbols
+		? await measureOutline({ engine, service, corpus, texts }, plan, document)
+		: null;
+	assertRunning(service, build);
 	await service.dispose();
+	return result;
+}
+
+/** How many symbols an outline holds, nested ones included. */
+const countSymbols = (symbols = []) =>
+	symbols.reduce(
+		(total, { children }) => total + 1 + countSymbols(children),
+		0,
+	);
+
+/**
+ * Document symbols through the service: each question file's outline from
+ * its text, the first time and warm; the open largest file's, from the
+ * store, many times; then the open file's after each character typed. The
+ * engine's own memory is read before and after the warm requests, which
+ * must leave it as it was.
+ */
+async function measureOutline(
+	{ engine, service, corpus, texts },
+	plan,
+	document,
+) {
+	const file = path.join(corpus, plan.edited);
+	const engineBytes = () =>
+		sum(
+			Object.values(engine.workspace?.memory?.() ?? {}).filter(
+				(value) => typeof value === "number",
+			),
+		);
+	const result = {
+		firstAsked: [],
+		warm: [],
+		largest: [],
+		afterEdit: [],
+		symbols: [],
+		digests: [],
+		engineBytesBefore: engineBytes(),
+	};
+	for (const section of ["firstAsked", "warm"]) {
+		for (const [relative] of plan.outlined ?? []) {
+			const [elapsed, answer] = await timed(() =>
+				service.apexDocumentSymbols(
+					path.join(corpus, relative),
+					texts(relative),
+				),
+			);
+			result[section].push(elapsed);
+			if (section === "firstAsked") {
+				result.symbols.push(countSymbols(answer?.items));
+				result.digests.push(digest(answer ?? null));
+			}
+		}
+	}
+	for (let count = 0; count < OUTLINES_IN_LARGEST; count++) {
+		const [elapsed, answer] = await timed(() =>
+			service.apexDocumentSymbols(file, document.text),
+		);
+		result.largest.push(elapsed);
+		result.largestSymbols = countSymbols(answer?.items);
+	}
+	result.engineBytesAfter = engineBytes();
+
+	for (let index = 0; index < OUTLINE_TYPED.length; index++) {
+		const offset = plan.at + index;
+		const [elapsed] = await timed(() => {
+			document.edit(offset, offset, OUTLINE_TYPED[index]);
+			return service.apexDocumentSymbols(file, document.text);
+		});
+		result.afterEdit.push(elapsed);
+	}
+	document.edit(plan.at, plan.at + OUTLINE_TYPED.length, "");
+	await service.idle();
 	return result;
 }
 
@@ -941,9 +1040,12 @@ function runAll({
 /** Digests of every answer are only worth keeping once per engine. */
 const keepFirstDigests = (sessions) => {
 	for (const results of Object.values(sessions)) {
-		for (const { answers, answersInLargest } of results.slice(1)) {
+		for (const { answers, answersInLargest, documentSymbol } of results.slice(
+			1,
+		)) {
 			delete answers.digests;
 			delete answersInLargest.digests;
+			delete documentSymbol?.digests;
 		}
 	}
 };
@@ -1230,6 +1332,13 @@ function judge(report, baselineLabel) {
 				false,
 			);
 
+			judgeOutline(
+				results,
+				sessions(label),
+				report.engines?.[label]?.build,
+				add,
+			);
+
 			const soaks = judgeSoaks(results.soak?.[label] ?? []);
 			if (soaks.length === 0) {
 				add("Memory growth", "soak", { isBinding: true, isMissing: true });
@@ -1251,6 +1360,104 @@ function judge(report, baselineLabel) {
 		}
 	}
 	return rows;
+}
+
+/**
+ * The `documentSymbol` kind against its absolute budgets. An engine whose
+ * service has no outline recorded `null`, and is not judged; one that
+ * recorded nothing is not measured, which does not pass.
+ */
+function judgeOutline(results, sessions, build, add) {
+	if (
+		sessions.length > 0 &&
+		sessions.every(({ documentSymbol }) => documentSymbol === null)
+	) {
+		return;
+	}
+	const runs = sessions
+		.map(({ documentSymbol }) => documentSymbol)
+		.filter(Boolean);
+	const { plan } = results;
+	const budget = (bytes, file) => {
+		if (bytes <= OUTLINE_BUDGETS.smallBytes) {
+			return OUTLINE_BUDGETS.small[build];
+		}
+		return file === OUTLINE_BUDGETS.largeFile
+			? OUTLINE_BUDGETS.large[build]
+			: undefined;
+	};
+	const absolute = (requirement, measure, samples, limit, isBinding = true) => {
+		if (samples.length === 0 || (isBinding && limit === undefined)) {
+			add(requirement, measure, { isBinding, isMissing: true });
+			return;
+		}
+		const value = p95(samples);
+		add(requirement, measure, {
+			isBinding,
+			value,
+			limit,
+			samples: samples.length,
+			isPassing: limit === undefined || value <= limit,
+		});
+	};
+	const sizes = (plan?.outlined ?? []).map(([, bytes]) => bytes);
+	const filesWhere = (section, accept) =>
+		runs.flatMap((run) =>
+			run[section].filter((_, index) => accept(sizes[index])),
+		);
+	const isSmall = (bytes) => bytes <= OUTLINE_BUDGETS.smallBytes;
+
+	absolute(
+		"Document symbols p95",
+		"question files up to 150 KiB, warm",
+		filesWhere("warm", isSmall),
+		OUTLINE_BUDGETS.small[build],
+	);
+	const largest = budget(
+		plan?.editedBytes ?? Number.POSITIVE_INFINITY,
+		plan?.edited,
+	);
+	absolute(
+		"Document symbols p95",
+		`largest file, ${Math.round((plan?.editedBytes ?? 0) / 1024)} KiB, warm`,
+		runs.flatMap(({ largest: samples }) => samples),
+		largest,
+		largest !== undefined,
+	);
+	absolute(
+		"Edit-to-outline p95",
+		"typed in the largest file",
+		runs.flatMap(({ afterEdit }) => afterEdit),
+		OUTLINE_BUDGETS.editMilliseconds,
+	);
+	const growth = runs.map(
+		({ engineBytesBefore, engineBytesAfter }) =>
+			engineBytesAfter - engineBytesBefore,
+	);
+	add("Engine memory", "memory() after outline requests, bytes added", {
+		isBinding: true,
+		...(growth.length === 0
+			? { isMissing: true }
+			: {
+					value: Math.max(...growth),
+					limit: 0,
+					isPassing: Math.max(...growth) <= 0,
+				}),
+	});
+	absolute(
+		"Document symbols p95",
+		"question files up to 150 KiB, asked the first time",
+		filesWhere("firstAsked", isSmall),
+		OUTLINE_BUDGETS.small[build],
+		false,
+	);
+	absolute(
+		"Document symbols p95",
+		"question files over 150 KiB, warm (no budget)",
+		filesWhere("warm", (bytes) => !isSmall(bytes)),
+		undefined,
+		false,
+	);
 }
 
 const show = (value) =>
@@ -1333,6 +1540,18 @@ function printTables(report) {
 					);
 				}
 			}
+			for (const [title, section] of [
+				["outline first asked", "firstAsked"],
+				["outline warm", "warm"],
+				["outline in largest", "largest"],
+				["outline after edit", "afterEdit"],
+			]) {
+				print(title, (label) =>
+					results.sessions[label].flatMap(
+						(run) => run.documentSymbol?.[section] ?? [],
+					),
+				);
+			}
 			for (const measure of ["peakMiB", "rssMiB", "heapMiB", "engineMiB"]) {
 				print(measure, (label) =>
 					results.sessions[label].map((run) => run[measure]),
@@ -1381,6 +1600,22 @@ function printAnswers({ sessions }, labels) {
 	}
 	console.log(
 		`| edits answered | ${labels.map((label) => Object.values(sessions[label][0].editsAnswered).join(", ")).join(" | ")} |`,
+	);
+	const outlineOf = (label) => sessions[label][0].documentSymbol;
+	console.log(
+		`| outlines: symbols, largest file's; differ | ${labels
+			.map((label) => {
+				const outline = outlineOf(label);
+				if (!outline) {
+					return "—";
+				}
+				const other = labels.map(outlineOf).find(Boolean)?.digests;
+				const different = outline.digests.filter(
+					(answer, index) => answer !== other?.[index],
+				).length;
+				return `${sum(outline.symbols)}, ${outline.largestSymbols}; ${different} differ`;
+			})
+			.join(" | ")} |`,
 	);
 }
 

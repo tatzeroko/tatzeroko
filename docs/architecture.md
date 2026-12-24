@@ -9,7 +9,7 @@ This describes the source branch. For the released extension, see the
 | package | published | role |
 |---|---|---|
 | `packages/core` (`@tatzeroko/core`) | no, private, 0.0.0 | What a Salesforce workspace holds apart from Apex: project discovery from `sfdx-project.json`, metadata, LWC, typings, and `HostWorkspace`, which joins them with the Apex engine it is given. No editor or LSP code. Bundled into the language server by esbuild. |
-| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
+| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, signature help, document symbols, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
 | `packages/native` (`@tatzeroko/native`) | no, private, 0.0.0 | One API over the Rust crates' Node-API addon and WebAssembly module ([decision 8](decisions/0008-rust-workspace.md)). Bundled into the language server like core. The builds themselves are files: the extension names their folder, and the npm package carries the WebAssembly one. |
 | `crates/tatzeroko-core`, `-node`, `-wasm` | no, private | The Apex engine, and its Node-API and WebAssembly bindings, which only convert values. |
@@ -255,6 +255,65 @@ server actually started is not visible through a documented API, so it is not
 assumed: `always` answers everywhere. The extension sends the settings at
 start and in `tatzeroko/settings` when they, or the enabled extensions,
 change. Rerun `salesforce-coverage` whenever the Salesforce pin moves.
+
+### Apex document symbols
+
+The outline of an Apex file comes from the Rust engine's `documentSymbols`
+question: types, members, one symbol per field declarator, and enum values,
+from the file's syntax only, never a resolved name. `range` runs from the
+first annotation, modifier or keyword to the last token, without the doc
+comment; `selectionRange` is the name. A trigger is an `Event` whose detail is
+its object as written. A method's or constructor's detail is its parameter
+types as written, `(Integer, String)`, then its annotations, `@IsTest`; an
+unfinished parameter list shows the types parsed and ends in `…`, and is
+never completed. The handler reads the open document's text, so the store's
+kept parse answers, and converts offsets with that document's `positionAt`
+without an `await` between. An unfinished parameter list stops where the
+next member starts, so `void m(Integer a, String` before an enum shows
+`(Integer…` and the enum stays in the outline. Where recovery still reads
+the next member into unfinished text, such as a missing `}`, that member is
+missing from the outline until the text is finished.
+
+The server registers document symbols dynamically, for `**/*.{cls,trigger}`
+with the label `Tatzeroko`, once the first scan has started the engine, and
+only while routing leaves the outline to it: it unregisters when the setting
+or Salesforce's state hands the outline over, and registers again when it
+comes back. LSP has no refresh request for document symbols, and VS Code
+keeps a document's outline until the document or its set of providers
+changes, so a provider that merely started answering `null` would leave its
+last outline in place until the next edit. A registration or its removal
+makes VS Code ask again, which the `default` suite checks for a file opened
+before the registration. A client without dynamic registration gets the
+capability at initialization and `null` outside Apex and where routing
+declines.
+
+Salesforce's Apex server computes an outline always, but its client passes
+it on only when `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols`
+is `enabled`; the default is `disabled` (the `salesforce-coverage-symbols`
+suite). `tatzeroko.apex.documentSymbols` is `auto`, `always` or `off`. `auto`
+answers unless VS Code lists Salesforce's Apex extension and that setting is
+exactly `enabled` (`shouldAnswerApexDocumentSymbols` in `routing.ts`). Any
+other value, or no such setting, leaves the outline to Tatzeroko, so a
+setting Tatzeroko misreads, or one Salesforce renames, gives two outlines
+rather than none. VS Code merges every provider's outline and shows each by
+its label.
+
+Salesforce applies a change of its setting only when its Apex language
+server restarts: a change offers a restart that can be dismissed. Tatzeroko
+follows the setting at once. Turning Salesforce's outline on leaves no
+outline until its server restarts; turning it off shows two until then. To
+recover, choose **Restart Only** in Salesforce's prompt ("Clean Apex DB and
+Restart? Or Restart Only?"). If the prompt was dismissed, run **SFDX:
+Restart Apex Language Server**, or **Developer: Reload Window**. Or set
+`tatzeroko.apex.documentSymbols` to `always` (Tatzeroko's outline whatever
+Salesforce's state) or `off` (Salesforce's alone).
+
+`auto` yields wherever VS Code lists Salesforce's Apex extension as
+installed and enabled, whether or not it is running. With Salesforce's
+setting `enabled`, its server may never start: Java is missing, or the folder
+has no `sfdx-project.json`, so the extension does not activate. Then `auto`
+yields to an outline that never comes, and there is none. Set `always`, as
+for completion.
 
 ## TypeScript 7
 
