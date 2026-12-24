@@ -9,6 +9,7 @@ export type {
 	ApexCallsFrom,
 	ApexCompletion,
 	ApexCompletionItem,
+	ApexConfirmedItem,
 	ApexDeclaration,
 	ApexDescribed,
 	ApexDocumentSymbol,
