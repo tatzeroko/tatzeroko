@@ -1,6 +1,7 @@
 import { normalizePath } from "@tatzeroko/core";
 import {
 	DidChangeWatchedFilesNotification,
+	DocumentSymbolRequest,
 	FileChangeType,
 	type FileEvent,
 	type InitializeParams,
@@ -16,7 +17,7 @@ import {
 import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
-import type { FeatureMode } from "./routing";
+import { type FeatureMode, shouldAnswerApexDocumentSymbols } from "./routing";
 import { createWorkspaceService } from "./workspace";
 
 /** Files whose changes on disk the workspace service follows. */
@@ -41,6 +42,14 @@ const NATIVE_WATCHED_FILE_PATTERNS = [
 	// Also the Salesforce extensions' declarations in `.sfdx/typings/lwc`.
 	"**/lwc/**/*.{js,ts}",
 ];
+
+/** The files the server gives document symbols for. */
+const DOCUMENT_SYMBOL_SELECTOR = [
+	{ scheme: "file", pattern: "**/*.{cls,trigger}" },
+];
+
+/** Names Tatzeroko's outline where an editor shows several for a document. */
+const DOCUMENT_SYMBOL_LABEL = "Tatzeroko";
 
 /** The protocol's change types, as the overlay names them. */
 const FILE_CHANGE_KINDS: Readonly<Record<number, FileChange["kind"]>> = {
@@ -101,7 +110,8 @@ const readConnectedOptions = (
  * Takes the Apex feature settings the client sends when they, or Salesforce's
  * extensions, change, so that the next request answers by them.
  */
-const decorateSettings = ({ connection, state }: ServerContext) => {
+const decorateSettings = (context: ServerContext) => {
+	const { connection, state } = context;
 	connection.onNotification("tatzeroko/settings", (value: unknown) => {
 		if (typeof value !== "object" || value === null) {
 			return;
@@ -110,6 +120,7 @@ const decorateSettings = ({ connection, state }: ServerContext) => {
 			...state.options,
 			...readFeatureSettings(value as Record<string, unknown>),
 		};
+		syncDocumentSymbols(context);
 	});
 };
 
@@ -131,6 +142,11 @@ const decorateInitialize = ({
 		state.canWatchFiles =
 			params.capabilities.workspace?.didChangeWatchedFiles
 				?.dynamicRegistration === true;
+		const documentSymbol = params.capabilities.textDocument?.documentSymbol;
+		state.canRegisterDocumentSymbols =
+			documentSymbol?.dynamicRegistration === true;
+		state.canNestDocumentSymbols =
+			documentSymbol?.hierarchicalDocumentSymbolSupport === true;
 		// The `workspaceRoot` option fixes the one folder indexed.
 		state.canFollowWorkspaceFolders =
 			params.capabilities.workspace?.workspaceFolders === true &&
@@ -184,6 +200,11 @@ const decorateInitialize = ({
 				},
 				signatureHelpProvider: { triggerCharacters: ["(", ","] },
 				referencesProvider: true,
+				// A static capability takes no selector, so a client that
+				// registers it dynamically gets it for Apex files only, later.
+				...(state.canRegisterDocumentSymbols
+					? {}
+					: { documentSymbolProvider: { label: DOCUMENT_SYMBOL_LABEL } }),
 				...(state.canFollowWorkspaceFolders
 					? {
 							workspace: {
@@ -199,7 +220,8 @@ const decorateInitialize = ({
 	});
 };
 
-const decorateInitialized = ({ connection, state }: ServerContext) => {
+const decorateInitialized = (context: ServerContext) => {
+	const { connection, state } = context;
 	connection.onInitialized(() => {
 		if (state.canWatchFiles) {
 			// A client may refuse; files then change only as edits in the editor.
@@ -236,7 +258,61 @@ const decorateInitialized = ({ connection, state }: ServerContext) => {
 			});
 		}
 
-		void state.service?.initialize();
+		void state.service?.initialize().then(() => {
+			state.isFirstScanDone = true;
+			syncDocumentSymbols(context);
+		});
+	});
+};
+
+/**
+ * Keeps the client's registration of document symbols, for Apex files, in
+ * step with routing: registered while Tatzeroko answers them, unregistered
+ * while it leaves them to Salesforce's extension or is off.
+ *
+ * LSP has no refresh request for document symbols, and VS Code keeps an
+ * outline until the document or the set of providers changes: a provider
+ * that starts answering null would leave its last outline in place until
+ * the next edit. A registration or its removal changes that set, so VS
+ * Code asks again, also for documents opened meanwhile (the `default`
+ * suite checks it does). Nothing is registered before the first scan has
+ * replaced the engine-less workspace of the start, so the first request has
+ * an engine to ask; nor after a shutdown. Changes run one at a time, each
+ * deciding from the options of its own turn.
+ */
+const syncDocumentSymbols = ({ connection, state }: ServerContext): void => {
+	if (!state.canRegisterDocumentSymbols || !state.isFirstScanDone) {
+		return;
+	}
+	const previous = state.documentSymbolSync ?? Promise.resolve();
+	state.documentSymbolSync = previous.then(async () => {
+		const shouldRegister =
+			state.service !== undefined &&
+			shouldAnswerApexDocumentSymbols(state.options);
+		const registration = state.documentSymbolRegistration;
+		if (shouldRegister === (registration !== undefined)) {
+			return;
+		}
+		if (registration) {
+			state.documentSymbolRegistration = undefined;
+			state.documentSymbolsRegisteredAt = undefined;
+			registration.dispose();
+			return;
+		}
+		try {
+			state.documentSymbolRegistration = await connection.client.register(
+				DocumentSymbolRequest.type,
+				{
+					documentSelector: DOCUMENT_SYMBOL_SELECTOR,
+					label: DOCUMENT_SYMBOL_LABEL,
+				},
+			);
+			state.documentSymbolsRegisteredAt = Date.now();
+		} catch (error) {
+			connection.console.error(
+				`[tatzeroko] Apex document symbols are not answered: the client refused to register them (${error instanceof Error ? error.message : String(error)})`,
+			);
+		}
 	});
 };
 
@@ -331,6 +407,7 @@ const readServerOptions = (value: unknown): ServerOptions => {
 
 const FEATURE_MODES: ReadonlyArray<FeatureMode> = ["auto", "always", "off"];
 const SALESFORCE_STATES = ["present", "absent"] as const;
+const SALESFORCE_CAPABILITY_STATES = ["enabled", "disabled"] as const;
 
 /**
  * The Apex feature settings among a client's options, which it sends at
@@ -341,16 +418,24 @@ const readFeatureSettings = (
 	options: Record<string, unknown>,
 ): Pick<
 	ServerOptions,
-	"apexCompletion" | "apexSignatureHelp" | "salesforceApex"
+	| "apexCompletion"
+	| "apexSignatureHelp"
+	| "apexDocumentSymbols"
+	| "salesforceApex"
+	| "salesforceDocumentSymbols"
 > => {
 	const mode = (name: string) =>
 		FEATURE_MODES.find((candidate) => candidate === options[name]);
-	const salesforceApex = options.salesforceApex;
+	const { salesforceApex, salesforceDocumentSymbols } = options;
 	return {
 		apexCompletion: mode("apexCompletion"),
 		apexSignatureHelp: mode("apexSignatureHelp"),
+		apexDocumentSymbols: mode("apexDocumentSymbols"),
 		salesforceApex: SALESFORCE_STATES.find(
 			(candidate) => candidate === salesforceApex,
+		),
+		salesforceDocumentSymbols: SALESFORCE_CAPABILITY_STATES.find(
+			(candidate) => candidate === salesforceDocumentSymbols,
 		),
 	};
 };

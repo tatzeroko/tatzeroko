@@ -3,12 +3,14 @@ import { isApexFile, type TemplateCompletionItem } from "@tatzeroko/core";
 import {
 	type CompletionItem,
 	CompletionItemKind,
+	type DocumentSymbol,
 	type Hover,
 	LSPErrorCodes,
 	MarkupKind,
 	type Range,
 	ResponseError,
 	type SignatureHelp,
+	type SymbolInformation,
 } from "vscode-languageserver/node";
 import {
 	type DocumentPosition,
@@ -17,11 +19,14 @@ import {
 	type ServerContext,
 	toDefinitionResults,
 	toLocations,
+	toPath,
 } from "./context";
+import { toDocumentSymbols, toSymbolInformation } from "./document-symbols";
 import {
 	canSeeApexDeclaration,
 	isApexCompletionCoveredBySalesforce,
 	isLwcTemplate,
+	shouldAnswerApexDocumentSymbols,
 	shouldAnswerApexFeature,
 	shouldReturnNavigationResult,
 	shouldReturnReference,
@@ -44,6 +49,7 @@ export const decorateLanguageHandlers = (context: ServerContext): void => {
 	decorateSignatureHelp(context);
 	decorateHover(context);
 	decorateReferences(context);
+	decorateDocumentSymbols(context);
 };
 
 const decorateDefinition = ({
@@ -367,4 +373,55 @@ const decorateReferences = ({
 			}
 		}
 	});
+};
+
+/**
+ * Registers document symbols in Apex: the outline of an open file's
+ * declarations, from its syntax only. The answer is read from the text of
+ * the open document and converted with that document's positions, with no
+ * await between, so no edit can come between the two. Where routing leaves
+ * the outline to Salesforce's extension, there is none. A client that
+ * registers dynamically is not registered then (`syncDocumentSymbols`);
+ * this check serves the others and a request already on its way.
+ */
+const decorateDocumentSymbols = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
+	connection.onDocumentSymbol(
+		(
+			{ textDocument },
+			token,
+		): DocumentSymbol[] | SymbolInformation[] | ResponseError<void> | null => {
+			state.documentSymbolRequests = (state.documentSymbolRequests ?? 0) + 1;
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
+			const { service, options } = state;
+			const document = documents.get(textDocument.uri);
+			const file = toPath(textDocument.uri);
+			if (
+				!service ||
+				!document ||
+				!file ||
+				!isApexFile(file) ||
+				!shouldAnswerApexDocumentSymbols(options)
+			) {
+				return null;
+			}
+
+			const outline = service.apexDocumentSymbols(file, document.getText());
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
+			if (!outline) {
+				return null;
+			}
+			const positionAt = (offset: number) => document.positionAt(offset);
+			return state.canNestDocumentSymbols
+				? toDocumentSymbols(outline.items, positionAt)
+				: toSymbolInformation(outline.items, textDocument.uri, positionAt);
+		},
+	);
 };

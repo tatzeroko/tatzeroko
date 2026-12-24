@@ -14,11 +14,18 @@ import {
 // A measurement, run with the completion probes: what answers document
 // symbols, workspace symbols, implementation, type hierarchy and call
 // hierarchy in Apex beside Salesforce's pinned Apex extension. Tatzeroko's
-// server declares none of these five (packages/language-server/src/lifecycle.ts),
+// server declares none of the last four (packages/language-server/src/lifecycle.ts),
 // so whatever VS Code returns for an Apex position is Salesforce's, or comes
 // from another provider VS Code itself holds. Workspace symbols take no
 // document, and any provider for any language may answer them, TypeScript
 // once a script is open, so each answer names its files.
+//
+// Tatzeroko gives document symbols. The `salesforce-coverage` fixture turns
+// them off, so that its outline record is Salesforce's alone. The
+// `salesforce-coverage-symbols` fixture leaves them `auto`, which yields to
+// Salesforce's enabled outline: its record must hold one outline per file,
+// not two. "records the outline under each mode" then sets each mode of
+// `tatzeroko.apex.documentSymbols` in turn and counts the outlines.
 //
 // Each probe prints two lines. `C0 nav {json}` is what VS Code's command
 // returns, as the editor would. `C0 nav-jorje {json}` is what Jorje answers
@@ -370,7 +377,60 @@ suite("Salesforce's Apex navigation (measurement)", () => {
 			await jorje("documentSymbol", probe, "textDocument/documentSymbol", {
 				textDocument: textDocument(document),
 			});
+			// Each probe declares one top-level class: one outline has one root.
+			if (process.env.TZ_SUITE === "salesforce-coverage-symbols") {
+				assert.strictEqual(
+					answer.value?.length,
+					1,
+					`${probe}: Salesforce's outline is enabled, and auto must not add Tatzeroko's`,
+				);
+			}
 		}
+	});
+
+	test("records the outline under each mode", async function () {
+		this.timeout(3 * SETTLE_MS + MARGIN_MS);
+		const isSalesforceEnabled =
+			process.env.TZ_SUITE === "salesforce-coverage-symbols";
+		// Top-level symbols of NavigationProbe, which declares one class, by
+		// mode: Salesforce's root when its outline is enabled, Tatzeroko's
+		// root where Tatzeroko answers.
+		const expected = isSalesforceEnabled
+			? { auto: 1, always: 2, off: 1 }
+			: { auto: 1, always: 1, off: 0 };
+		const document = await vscode.workspace.openTextDocument(NAVIGATION);
+		await vscode.window.showTextDocument(document);
+		const settings = vscode.workspace.getConfiguration("tatzeroko.apex");
+		const fixtureValue =
+			settings.inspect<string>("documentSymbols")?.globalValue;
+		const roots: Record<string, number | string> = {};
+		try {
+			for (const mode of ["auto", "always", "off"] as const) {
+				await settings.update(
+					"documentSymbols",
+					mode,
+					vscode.ConfigurationTarget.Global,
+				);
+				const answer = await poll(
+					() =>
+						attempt<MergedSymbol[]>(
+							"vscode.executeDocumentSymbolProvider",
+							document.uri,
+						),
+					({ value }) => (value?.length ?? 0) === expected[mode],
+					SETTLE_MS,
+				);
+				roots[mode] = answer.error ?? answer.value?.length ?? 0;
+			}
+		} finally {
+			await settings.update(
+				"documentSymbols",
+				fixtureValue,
+				vscode.ConfigurationTarget.Global,
+			);
+		}
+		report("nav-outline-modes", { probe: "NavigationProbe.cls", roots });
+		assert.deepStrictEqual(roots, expected);
 	});
 
 	test("records workspace symbols", async function () {

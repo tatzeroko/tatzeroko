@@ -2,6 +2,7 @@
 	"editor.wordBasedSuggestions": "off",
 	"salesforcedx-vscode-apex.languageServer.restartBehavior": "restart",
 	"tatzeroko.apex.completion": "off",
+	"tatzeroko.apex.documentSymbols": "off",
 	"tatzeroko.apex.signatureHelp": "off",
 	"telemetry.telemetryLevel": "off"
 }

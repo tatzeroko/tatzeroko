@@ -73,6 +73,22 @@
 					"scope": "window",
 					"markdownDescription": "Completion in Apex files. `auto` decides from what the `salesforce-coverage` test suite measured Salesforce's Apex extension to answer, and from whether that extension is installed and enabled; Tatzeroko never sees another extension's answers. If that extension's server cannot start (no Java, say), choose `always`."
 				},
+				"tatzeroko.apex.documentSymbols": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"always",
+						"off"
+					],
+					"enumDescriptions": [
+						"Unless Salesforce's Apex extension is installed and enabled and its `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols` is `enabled`.",
+						"Always, beside any outline of Salesforce's.",
+						"Never."
+					],
+					"default": "auto",
+					"scope": "window",
+					"markdownDescription": "The outline of Apex classes and triggers: types, members and enum values, with parameter types and annotations as written. It comes from the file's syntax only. Salesforce applies a change of its `advanced.capabilities.documentSymbols` setting only when its Apex language server restarts, while `auto` follows it at once: until then there may be no outline, or two. Choose **Restart** in Salesforce's prompt; if the prompt was dismissed, run **Developer: Reload Window**. To keep Tatzeroko's outline whatever Salesforce's state, choose `always`; for Salesforce's alone, `off`."
+				},
 				"tatzeroko.experimental.crossProjectApex": {
 					"type": "boolean",
 					"default": false,

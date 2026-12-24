@@ -44,6 +44,27 @@ type ServerState = {
 	salesforceRoot?: string;
 	/** The client takes a signature's parameters as offsets into its label. */
 	canLabelParameterOffsets?: boolean;
+	/**
+	 * The client registers document symbols dynamically, so the server
+	 * registers them for Apex files once the first scan has started the
+	 * engine; otherwise it declares them at initialization.
+	 */
+	canRegisterDocumentSymbols?: boolean;
+	/** The client takes nested `DocumentSymbol`s, not flat `SymbolInformation`s. */
+	canNestDocumentSymbols?: boolean;
+	/** The first scan is done, so document symbols may be registered. */
+	isFirstScanDone?: boolean;
+	/** The client's registration of document symbols, while Tatzeroko answers them. */
+	documentSymbolRegistration?: { dispose(): void };
+	/** When the current registration of document symbols was accepted. */
+	documentSymbolsRegisteredAt?: number;
+	/** The last registration change asked for; the next waits for it. */
+	documentSymbolSync?: Promise<void>;
+	/**
+	 * Document symbol requests received, answered or not: whether and how
+	 * often the editor asks, for the status report.
+	 */
+	documentSymbolRequests?: number;
 	/** The roots are the client's workspace folders, which it reports changing. */
 	canFollowWorkspaceFolders: boolean;
 };
