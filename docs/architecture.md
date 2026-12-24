@@ -163,10 +163,13 @@ How they work together:
   cut off where the type could follow (`semantic_db/hierarchy.rs`). At a
   method or property, `implementationsAt` lists the declarations with a
   body that a call runs on the type or one below it: the member itself
-  when it has one, its overrides below, and a member a class below
-  inherits for it from elsewhere, all `confirmed`; a member below whose
+  when it has one, and what each class below runs for it (the nearest
+  member of its signature with a body in the class or its superclasses,
+  interfaces passed over), all `confirmed`; a member below whose
   unfinished parameter list begins as the member's is `possible`, and
-  leaves the answer incomplete. A static or private member, a constructor,
+  leaves the answer incomplete. So does a class below, not abstract, that
+  finds no body among the superclasses the files decide; its supertypes
+  outside the workspace are `outside`. A static or private member, a constructor,
   a field or an enum value has none. Completeness reads downwards only:
   what lies above the type holds no implementation of it.
 - **Questions and answers cross as JSON**, encoded once for both builds

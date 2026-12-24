@@ -306,8 +306,114 @@ fn an_unfinished_list_a_class_below_inherits_leaves_the_answer_open() {
             "/w/Mid.cls",
             "public virtual class Mid extends Top {\n\tpublic override void run(Integer count) {}\n}",
         ),
+        // Low inherits from Top as well as from Mid.
+        ("/w/Low.cls", "public class Low extends Mid {}"),
     ];
     let found = at(&files, "/w/Mid.cls", "run");
     assert_eq!(lines(&found), ["Mid.run confirmed"]);
+    assert!(found.complete);
+}
+
+#[test]
+fn a_body_deeper_in_the_superclasses_is_found_behind_an_interface() {
+    let files = [
+        ("/w/Runs.cls", "public interface Runs {\n\tvoid run();\n}"),
+        (
+            "/w/A.cls",
+            "public virtual class A {\n\tpublic virtual void run() {}\n}",
+        ),
+        ("/w/B.cls", "public virtual class B extends A {}"),
+        ("/w/C.cls", "public class C extends B implements Runs {}"),
+    ];
+    let found = at(&files, "/w/Runs.cls", "run");
+    assert_eq!(lines(&found), ["A.run confirmed"]);
+    assert!(found.complete);
+}
+
+#[test]
+fn a_class_below_inheriting_from_outside_leaves_the_answer_open() {
+    let files = [
+        ("/w/Runs.cls", "public interface Runs {\n\tvoid run();\n}"),
+        (
+            "/w/C.cls",
+            "public class C extends ns.ManagedBase implements Runs {}",
+        ),
+    ];
+    let found = at(&files, "/w/Runs.cls", "run");
+    assert_eq!(lines(&found), Vec::<String>::new());
+    assert!(!found.complete);
+    assert_eq!(found.outside, ["ns.ManagedBase"]);
+
+    // An abstract class runs nothing of its own; one that declares the
+    // method decides it.
+    let files = [
+        ("/w/Runs.cls", "public interface Runs {\n\tvoid run();\n}"),
+        (
+            "/w/C.cls",
+            "public abstract class C extends ns.ManagedBase implements Runs {}",
+        ),
+        (
+            "/w/D.cls",
+            "public class D extends ns.ManagedBase implements Runs {\n\tpublic void run() {}\n}",
+        ),
+    ];
+    let found = at(&files, "/w/Runs.cls", "run");
+    assert_eq!(lines(&found), ["D.run confirmed"]);
+    assert!(found.complete);
+    assert!(found.outside.is_empty());
+}
+
+#[test]
+fn a_class_below_with_an_ambiguous_superclass_leaves_the_answer_open() {
+    use crate::semantic_db::{PackageUnit, ProjectSpec};
+    let unit = |root: &str, name: &str| PackageUnit {
+        root: root.into(),
+        package_name: Some(name.into()),
+        ..PackageUnit::default()
+    };
+    let layout = WorkspaceLayout {
+        projects: vec![ProjectSpec {
+            root: "/w".into(),
+            namespace: String::new(),
+            units: vec![unit("/w/a", "A"), unit("/w/b", "B"), unit("/w/c", "C")],
+        }],
+        ..WorkspaceLayout::default()
+    };
+    let files = [
+        (
+            "/w/a/Util.cls",
+            "public virtual class Util {\n\tpublic void run() {}\n}",
+        ),
+        (
+            "/w/b/Util.cls",
+            "public virtual class Util {\n\tpublic void run() {}\n}",
+        ),
+        ("/w/c/Runs.cls", "public interface Runs {\n\tvoid run();\n}"),
+        (
+            "/w/c/C.cls",
+            "public class C extends Util implements Runs {}",
+        ),
+    ];
+    let index = WorkspaceIndex::from_files(layout, files.iter().copied());
+    let text = files[2].1;
+    let offset = text.find("run").expect("run") as u32;
+    let found = index
+        .implementations_at(&NoSchema, "/w/c/Runs.cls", text, offset)
+        .expect("a member");
+    assert_eq!(lines(&found), Vec::<String>::new());
+    assert!(!found.complete);
+    // Util is in the workspace, twice: not outside.
+    assert!(found.outside.is_empty());
+}
+
+#[test]
+fn a_private_method_of_a_superclass_is_not_what_a_class_runs() {
+    let files = [
+        ("/w/Runs.cls", "public interface Runs {\n\tvoid run();\n}"),
+        ("/w/A.cls", "public virtual class A {\n\tvoid run() {}\n}"),
+        ("/w/C.cls", "public class C extends A implements Runs {}"),
+    ];
+    let found = at(&files, "/w/Runs.cls", "run");
+    assert_eq!(lines(&found), Vec::<String>::new());
     assert!(found.complete);
 }

@@ -187,22 +187,26 @@ impl WorkspaceIndex {
     /// The implementations of a method or property: the declarations with a
     /// body that a call to it runs on an object of its type or a type below.
     ///
-    /// Confirmed: the member itself when it has a body, each member of its
-    /// override family declared below its type, and the member a class
-    /// below its type inherits from elsewhere for it (a base class's method
-    /// that implements an interface's). A member without a body, abstract or
-    /// of an interface, runs nowhere and is left out. Possible: a member of
-    /// its name with a body and an unfinished parameter list, below its type
-    /// or inherited by a class below it, when the types read so far begin
-    /// its parameter types; it is never taken for an override. A static or private member (a class's member without an
-    /// access modifier is private unless virtual, abstract or an override), a
-    /// constructor, a field or an enum value has none: an empty answer.
+    /// Confirmed: the member itself when it has a body, and what each class
+    /// below its type runs for it: the nearest member of its signature in the
+    /// class or its superclasses, which may be a base class's method that
+    /// implements an interface's. A member without a body, abstract or of an
+    /// interface, runs nowhere and is left out. Possible: a member of its
+    /// name with a body and an unfinished parameter list, below its type or
+    /// inherited by a class below it, when the types read so far begin its
+    /// parameter types; it is never taken for an override. A static or
+    /// private member (a class's member without an access modifier is
+    /// private unless virtual, abstract or an override), a constructor, a
+    /// field or an enum value has none: an empty answer.
     ///
     /// `complete` is false when a type not listed may still be below the
-    /// type ([`Declarations::is_below_complete`]), or a member of its name
+    /// type ([`Declarations::is_below_complete`]), when a member of its name
     /// with an unfinished parameter list is below it or inherited by a class
-    /// below it. What lies above the type does not matter: the member
-    /// overrides any implementation there.
+    /// below it, or when a class below that is not abstract finds no body
+    /// among the superclasses the files decide. The names of such a class's
+    /// supertypes that resolve to no workspace type are `outside`. What lies
+    /// above the type itself does not matter: the member overrides any
+    /// implementation there.
     fn member_implementations(
         &self,
         declarations: &Declarations,
@@ -225,27 +229,29 @@ impl WorkspaceIndex {
         let owner = member.owner;
         let descendants = declarations.descendants(owner);
         let below: HashSet<TypeId> = descendants.iter().copied().collect();
-        let family = declarations.override_family(member);
-        let mut confirmed: Vec<MemberRef> = family
-            .members
-            .iter()
-            .copied()
-            .filter(|other| *other == member || below.contains(&other.owner))
-            .collect();
+        // Each member of its override family below runs in a class below,
+        // which finds it as the nearest of its signature.
+        let mut confirmed = vec![member];
+        let mut superclasses_open = false;
+        let mut outside = Vec::new();
         for &class in &descendants {
             if declarations.item(class).kind != TypeKind::Class {
                 continue;
             }
-            // The member the class runs for this signature, from wherever it
-            // inherits it.
-            let runs = declarations
-                .resolve_member(class, &item.name)
-                .into_iter()
-                .find(|&candidate| declarations.signature(candidate).as_ref() == Some(&wanted));
-            if let Some(runs) = runs.filter(|runs| family.members.contains(runs)) {
-                confirmed.push(runs);
+            match runs_for(declarations, class, &wanted) {
+                Some(runs) => confirmed.push(runs),
+                None if !has(&declarations.item(class).modifiers, "abstract") => {
+                    let ancestors = declarations.ancestors(class);
+                    if !ancestors.are_superclasses_complete() {
+                        superclasses_open = true;
+                        outside.extend(unresolved_supertypes(declarations, class));
+                    }
+                }
+                None => {}
             }
         }
+        outside.sort_unstable();
+        outside.dedup();
 
         // Where a member of its name with an unfinished parameter list may
         // be one a call runs: in a type below, or in one a class below
@@ -308,8 +314,10 @@ impl WorkspaceIndex {
         items.dedup_by(|left, right| left.item.key == right.item.key);
         Implementations {
             items,
-            complete: !has_unfinished && declarations.is_below_complete(&targets, &below),
-            outside: Vec::new(),
+            complete: !has_unfinished
+                && !superclasses_open
+                && declarations.is_below_complete(&targets, &below),
+            outside,
         }
     }
 
@@ -348,6 +356,49 @@ impl WorkspaceIndex {
             .filter_map(|id| self.confirmed(id))
             .collect()
     }
+}
+
+/// The member a class runs for a signature: the nearest one in the class or
+/// its superclasses that a subclass inherits, when it has a body. Interfaces
+/// are passed over, as they hold no body; `None` when the nearest is
+/// abstract or none is known.
+fn runs_for(declarations: &Declarations, class: TypeId, wanted: &str) -> Option<MemberRef> {
+    let ancestors = declarations.ancestors(class);
+    let superclasses = std::iter::once(class).chain(
+        ancestors
+            .types
+            .iter()
+            .copied()
+            .filter(|&id| declarations.item(id).kind == TypeKind::Class),
+    );
+    superclasses
+        .flat_map(|id| declarations.members(id))
+        .find(|&candidate| {
+            let found = declarations.member(candidate);
+            is_overridable(found)
+                && !is_private(declarations.item(candidate.owner).kind, found)
+                && declarations.signature(candidate).as_deref() == Some(wanted)
+        })
+        .filter(|&runs| has_body(declarations, runs))
+}
+
+/// The supertypes a class or its superclasses write that resolve to no
+/// workspace type, as written.
+fn unresolved_supertypes(declarations: &Declarations, class: TypeId) -> Vec<String> {
+    let ancestors = declarations.ancestors(class);
+    std::iter::once(class)
+        .chain(ancestors.types.iter().copied())
+        .filter(|&id| declarations.item(id).kind == TypeKind::Class)
+        .flat_map(|id| {
+            let file = declarations.file(id);
+            declarations
+                .item(id)
+                .super_types
+                .iter()
+                .filter(move |written| declarations.resolve(&written.written, file).is_empty())
+                .map(|written| written.written.clone())
+        })
+        .collect()
 }
 
 /// Whether a member runs code of its own: not abstract, not an
