@@ -300,6 +300,13 @@ impl<'a> Resolver<'a> {
         found.map(str::to_owned)
     }
 
+    /// Whether a type is the platform's rather than the workspace's: a
+    /// platform class or an SObject that no workspace type of the name hides.
+    pub fn is_platform_type(&self, of: &TypeUse<'a>) -> bool {
+        self.declarations.resolve(&of.written, of.file).is_empty()
+            && (is_platform_class(&of.written) || self.is_sobject(of))
+    }
+
     fn is_sobject(&self, of: &TypeUse<'a>) -> bool {
         is_sobject_name(&of.written) || self.schema.is_object(of)
     }

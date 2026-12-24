@@ -1,8 +1,9 @@
 //! Every question about a place in arbitrary text, and its outline, has an
 //! answer, never a panic, and an open document answers it as its text does.
 //! The text as a workspace symbol query lists symbols that their keys find,
-//! and every item at the place is found again by its key, each of its
-//! subtypes with it among their supertypes.
+//! and every item at the place is found again by its key, its outgoing calls
+//! read alike from the text and the store, each of its subtypes with it
+//! among their supertypes.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -53,6 +54,15 @@ fuzz_target!(|input: (&str, u16)| {
         assert!(found.item.start <= found.item.name_offset);
         assert!(found.item.name_offset < found.item.end);
         assert_eq!(index.item_of(&found.item.key).as_ref(), Some(&found.item));
+        // Its outgoing calls, read from the text and from the store alike.
+        if found.item.file == FILE {
+            let kept = documents
+                .question_text(FILE, generation, length_u32)
+                .expect("the document is at this generation");
+            let from_text = index.calls_from(&NoSchema, &found.item.key, text);
+            assert!(from_text.is_some());
+            assert_eq!(from_text, index.calls_from(&NoSchema, &found.item.key, kept));
+        }
         // Each subtype has the type among its supertypes.
         for child in index.subtypes(&found.item.key).map_or_default(|below| below.items) {
             let above = index.supertypes(&child.item.key).expect("a listed type");

@@ -83,6 +83,11 @@ enum Question {
     ItemOf {
         key: SymbolKey,
     },
+    /// What the code of the declaration a key names calls, read from the
+    /// text beside, which must be the one last indexed for the key's file.
+    CallsFrom {
+        key: SymbolKey,
+    },
     /// The types the type a key names directly extends or implements.
     Supertypes {
         key: SymbolKey,
@@ -170,6 +175,7 @@ pub fn answer(
         Question::WorkspaceSymbol { key } => json(&index.workspace_symbol(&key)),
         Question::ItemsAt { file, offset } => json(&index.items_at(schema, &file, text, offset)),
         Question::ItemOf { key } => json(&index.item_of(&key)),
+        Question::CallsFrom { key } => json(&index.calls_from(schema, &key, text)),
         Question::Supertypes { key } => json(&index.supertypes(&key)),
         Question::Subtypes { key } => json(&index.subtypes(&key)),
         Question::ImplementationsAt { file, offset } => {
