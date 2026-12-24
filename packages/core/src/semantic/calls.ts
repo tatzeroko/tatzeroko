@@ -14,7 +14,9 @@ import type { ReadText, Span } from "./types";
  * The longest engine question measured between two checks takes 2.1 ms
  * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
  * about 10 ms. A read from disk does not hold a cancellation up: the search
- * stops without waiting for it.
+ * stops without waiting for it. The search also turns once after its start,
+ * before the first file, so that a cancellation read with the request is
+ * seen before any file is asked.
  */
 const YIELD_AFTER_MS = 4;
 
@@ -117,10 +119,17 @@ export async function incomingCallsOf(
 	const stale: string[] = [];
 	const callers = new Map<string, MutableCaller>();
 	const length = callee.name.length;
+	const candidates = apex.filesMentioning(callee.name);
+	// A server reads a $/cancelRequest sent with the request only once the
+	// loop turns: on a large workspace the start above takes about 10 ms.
+	await new Promise((resolve) => setImmediate(resolve));
+	if (isCancelled()) {
+		return cancelled;
+	}
 	let lastYield = performance.now();
 	// No text is known ahead: the callee is asked about by key.
 	for await (const [candidate, source] of textsInOrder(
-		apex.filesMentioning(callee.name),
+		candidates,
 		"",
 		"",
 		readText,

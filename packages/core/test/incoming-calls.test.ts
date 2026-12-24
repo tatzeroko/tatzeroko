@@ -167,13 +167,31 @@ describe("incomingCallsOf", () => {
 		expect(asked).toEqual(["/w/C0.cls", "/w/C1.cls"]);
 	});
 
+	it("lets a cancellation sent with the request stop the search before its first file", async () => {
+		// The cancellation comes in the next turn of the event loop, as a
+		// $/cancelRequest read with the request does; questions and reads
+		// alone would not give the loop a turn before 4 ms.
+		const controller = new AbortController();
+		const { apex, asked } = engine(files(20), 0);
+		setImmediate(() => controller.abort());
+		const report = await incomingCallsOf(
+			apex,
+			CALLEE_KEY,
+			read,
+			controller.signal,
+		);
+		expect(report?.cancelled).toBe(true);
+		expect(asked).toEqual([]);
+	});
+
 	it("lets the event loop turn while texts come from memory", async () => {
 		// Reads that settle without a turn of the event loop, and questions of
 		// 1 ms: a turn comes within 5 files, and a cancellation sent from
-		// another callback is seen there.
+		// another callback is seen there. It is sent in the turn after the
+		// one the search takes at its start.
 		const controller = new AbortController();
 		const { apex, asked } = engine(files(50), 1);
-		setImmediate(() => controller.abort());
+		setImmediate(() => setImmediate(() => controller.abort()));
 		const report = await incomingCallsOf(
 			apex,
 			CALLEE_KEY,
