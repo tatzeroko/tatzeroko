@@ -35,9 +35,10 @@ export const references = async (
 	offset: number,
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
+	signal?: AbortSignal,
 ): Promise<ReadonlyArray<Span>> => {
 	const { searches, workspace } = context.state;
-	const search = workspace.references(file, text, offset, read);
+	const search = workspace.references(file, text, offset, read, signal);
 	searches.add(search);
 	try {
 		const { references, stale = [] } = await search;

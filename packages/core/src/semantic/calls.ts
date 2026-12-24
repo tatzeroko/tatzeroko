@@ -4,19 +4,8 @@ import type {
 	ApexItem,
 	ApexSymbolKey,
 } from "../apex/engine";
-import { textsInOrder } from "./references";
+import { textsInOrder, YIELD_AFTER_MS } from "./references";
 import type { ReadText, Span } from "./types";
-
-/**
- * How long a search runs between turns of the event loop, in milliseconds.
- * With texts in memory every read settles without one, so without these
- * turns a cancellation, or any other request, waits for the whole search.
- * The longest engine question measured between two checks takes 2.1 ms
- * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
- * about 10 ms. A read from disk does not hold a cancellation up: the search
- * stops without waiting for it.
- */
-const YIELD_AFTER_MS = 4;
 
 /** One caller of a method or constructor and its calls, by class. */
 export type IncomingCaller = {

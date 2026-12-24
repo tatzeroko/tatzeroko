@@ -57,6 +57,8 @@ export type ReferenceReport = {
 	 * are left out; index them again to answer for them. Absent when none.
 	 */
 	readonly stale?: ReadonlyArray<string>;
+	/** Set when the search stopped because its signal was aborted. */
+	readonly cancelled?: true;
 };
 
 /** Reads a file other than the one asked about; undefined when unreadable. */

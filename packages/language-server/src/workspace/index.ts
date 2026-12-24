@@ -93,8 +93,8 @@ export const createWorkspaceService = (
 
 		definitions: (file, text, offset) =>
 			answerApex(context, () => definitions(state, file, text, offset)) ?? [],
-		references: (file, text, offset, read) =>
-			references(context, file, text, offset, read),
+		references: (file, text, offset, read, signal) =>
+			references(context, file, text, offset, read, signal),
 		templateCompletion: (file, text, offset) =>
 			templateCompletion(state, file, text, offset),
 		apexCompletion: (file, text, offset) =>

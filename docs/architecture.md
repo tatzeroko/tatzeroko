@@ -185,6 +185,12 @@ How they work together:
   the event loop turn at least every 4 ms; once its signal is aborted it
   asks no other file and stops without waiting for reads in flight
   (`semantic_db/callers.rs`, `core/src/semantic/calls.ts`).
+- **A reference search is paced and cancelled as incoming calls are.**
+  It turns the event loop before its first file and then at least every
+  4 ms; once its signal is aborted it asks no other file, answers
+  `cancelled` without waiting for reads in flight, and the server's
+  `textDocument/references` answers `RequestCancelled`. The server's token
+  aborts the signal (`core/src/semantic/references.ts`, `handlers.ts`).
 - **Type hierarchy reads one level per request.** `supertypes` resolves
   each supertype a type writes from its own file: one candidate is an item,
   several are listed as ambiguous with every candidate, none is outside as

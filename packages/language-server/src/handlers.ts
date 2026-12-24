@@ -346,48 +346,68 @@ const decorateReferences = ({
 		}
 
 		const { file, text, offset } = request;
-		for (let attempt = 1; ; attempt++) {
-			// Before the search, so both answer for the same workspace; again on
-			// a retry, as the file declaring the symbol may be the one edited.
-			const declarations = service.definitions(file, text, offset);
-			const snapshot = createTextSnapshot(
-				service.readText,
-				service.openText,
-				request,
-			);
-			const references = await service.references(
-				file,
-				text,
-				offset,
-				snapshot.read,
-			);
-			const routedReferences = references.filter((span) =>
-				shouldReturnReference(state.options, service, file, declarations, span),
-			);
-			const locations = await toLocations(routedReferences, snapshot.read);
-			if (token.isCancellationRequested) {
-				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
-			}
-
-			// The position asked about belongs to an older revision.
-			if (documents.get(textDocument.uri)?.getText() !== text) {
-				return new ResponseError(
-					LSPErrorCodes.ContentModified,
-					"the document changed",
+		// The token aborts the search, which then asks no other file.
+		const controller = new AbortController();
+		const listening = token.onCancellationRequested(() => controller.abort());
+		try {
+			for (let attempt = 1; ; attempt++) {
+				if (token.isCancellationRequested) {
+					return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+				}
+				// Before the search, so both answer for the same workspace; again on
+				// a retry, as the file declaring the symbol may be the one edited.
+				const declarations = service.definitions(file, text, offset);
+				const snapshot = createTextSnapshot(
+					service.readText,
+					service.openText,
+					request,
 				);
-			}
-
-			const changedFiles = snapshot.changedFiles();
-			if (changedFiles.length === 0) {
-				return locations;
-			}
-
-			if (attempt === REFERENCE_ATTEMPTS) {
-				const changedUris = new Set(
-					changedFiles.map((changed) => pathToFileURL(changed).href),
+				const references = await service.references(
+					file,
+					text,
+					offset,
+					snapshot.read,
+					controller.signal,
 				);
-				return locations.filter(({ uri }) => !changedUris.has(uri));
+				if (token.isCancellationRequested) {
+					return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+				}
+				const routedReferences = references.filter((span) =>
+					shouldReturnReference(
+						state.options,
+						service,
+						file,
+						declarations,
+						span,
+					),
+				);
+				const locations = await toLocations(routedReferences, snapshot.read);
+				if (token.isCancellationRequested) {
+					return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+				}
+
+				// The position asked about belongs to an older revision.
+				if (documents.get(textDocument.uri)?.getText() !== text) {
+					return new ResponseError(
+						LSPErrorCodes.ContentModified,
+						"the document changed",
+					);
+				}
+
+				const changedFiles = snapshot.changedFiles();
+				if (changedFiles.length === 0) {
+					return locations;
+				}
+
+				if (attempt === REFERENCE_ATTEMPTS) {
+					const changedUris = new Set(
+						changedFiles.map((changed) => pathToFileURL(changed).href),
+					);
+					return locations.filter(({ uri }) => !changedUris.has(uri));
+				}
 			}
+		} finally {
+			listening.dispose();
 		}
 	});
 };
