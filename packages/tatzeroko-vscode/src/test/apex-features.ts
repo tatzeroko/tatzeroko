@@ -316,11 +316,11 @@ export const SHAPE_IMPLEMENTATIONS = ["NavigationProbe.cls:13"];
 
 /**
  * The call hierarchy at the first `at` in NavigationProbe, once indexed:
- * the prepared items, then the first one's outgoing calls with the lines
- * of the calls, as VS Code's commands give them from the one provider it
- * asks.
+ * the prepared items, then the first one's outgoing and incoming calls
+ * with the lines of the calls, as VS Code's commands give them from the
+ * one provider it asks.
  */
-export const probeOutgoingCalls = async (at: string) => {
+export const probeCallHierarchy = async (at: string) => {
 	const document = await vscode.workspace.openTextDocument(navigationProbe());
 	await vscode.window.showTextDocument(document);
 	const offset = document.getText().indexOf(at);
@@ -342,16 +342,21 @@ export const probeOutgoingCalls = async (at: string) => {
 				vscode.CallHierarchyOutgoingCall[]
 			>("vscode.provideOutgoingCalls", first)) ?? [])
 		: [];
+	const incoming = first
+		? ((await vscode.commands.executeCommand<
+				vscode.CallHierarchyIncomingCall[]
+			>("vscode.provideIncomingCalls", first)) ?? [])
+		: [];
+	const lines = (item: vscode.CallHierarchyItem, ranges: vscode.Range[]) =>
+		`${hierarchyLine(item)} <- ${ranges.map(({ start }) => start.line + 1).join(",")}`;
 	return {
 		prepared: prepared.map(hierarchyLine),
-		outgoing: outgoing.map(
-			({ to, fromRanges }) =>
-				`${hierarchyLine(to)} <- ${fromRanges.map(({ start }) => start.line + 1).join(",")}`,
-		),
+		outgoing: outgoing.map(({ to, fromRanges }) => lines(to, fromRanges)),
+		incoming: incoming.map(({ from, fromRanges }) => lines(from, fromRanges)),
 	};
 };
 
-/** NavigationProbe's call hierarchy at `measure(`, as `probeOutgoingCalls` gives it. */
+/** NavigationProbe's call hierarchy at `measure(`, as `probeCallHierarchy` gives it. */
 export const MEASURE_CALLS = {
 	prepared: [
 		"Method measure (NavigationProbe · (Shape)) NavigationProbe.cls:21",
@@ -361,4 +366,5 @@ export const MEASURE_CALLS = {
 		"Method area (NavigationProbe.Shape) NavigationProbe.cls:6 <- 22",
 		"Method area (possible: via NavigationProbe.Shape.area · NavigationProbe.Square) NavigationProbe.cls:14 <- 22",
 	],
+	incoming: ["Method start (NavigationProbe) NavigationProbe.cls:27 <- 28"],
 };

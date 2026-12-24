@@ -5,10 +5,12 @@ import { pathToFileURL } from "node:url";
 import {
 	type ApexCallsFrom,
 	type ApexItem,
+	type IncomingCallsReport,
 	normalizePath,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+	type CallHierarchyIncomingCall,
 	type CallHierarchyItem,
 	type CallHierarchyOutgoingCall,
 	LSPErrorCodes,
@@ -17,6 +19,7 @@ import {
 } from "vscode-languageserver/node";
 import {
 	type CallHierarchySource,
+	incomingCalls,
 	outgoingCalls,
 	prepareCallHierarchy,
 } from "../src/call-hierarchy";
@@ -123,6 +126,20 @@ describe("call hierarchy over the protocol", () => {
 			"callHierarchy/outgoingCalls",
 			{ item },
 		);
+	const incoming = (item: CallHierarchyItem) =>
+		session.client.sendRequest<CallHierarchyIncomingCall[] | null>(
+			"callHierarchy/incomingCalls",
+			{ item },
+		);
+	/** One line per caller: its name, its detail, and the text of each call. */
+	const callers = (calls: CallHierarchyIncomingCall[] | null) =>
+		(calls ?? []).map(({ from, fromRanges }) => {
+			const text = fs.readFileSync(new URL(from.uri), "utf8");
+			const written = fromRanges.map(({ start, end }) =>
+				text.split("\n")[start.line].slice(start.character, end.character),
+			);
+			return `${from.name}${from.detail ? ` (${from.detail})` : ""} <- ${written.join(",")}`;
+		});
 	/** One line per row: the name, its detail, and the text of each call. */
 	const rows = (calls: CallHierarchyOutgoingCall[] | null, text: string) =>
 		(calls ?? []).map(({ to, fromRanges }) => {
@@ -279,6 +296,49 @@ describe("call hierarchy over the protocol", () => {
 			selectionRange: rangeOf(ENGLISH, "greet"),
 		});
 	});
+
+	it("lists who calls a method: callers whose calls resolve to it, and those that may dispatch to it", async () => {
+		await start();
+		const [english] =
+			(await prepare(alpha("English.cls"), ENGLISH, "greet")) ?? [];
+		// english.greet() is confirmed, greeter.greet() may reach it: one row.
+		expect(callers(await incoming(english))).toEqual([
+			"run (Caller · +1 possible via Greeter.greet) <- greet",
+		]);
+		const [french] =
+			(await prepare(alpha("French.cls"), FRENCH, "greet")) ?? [];
+		expect(callers(await incoming(french))).toEqual([
+			"run (possible: via Greeter.greet · Caller) <- greet",
+		]);
+		const [loud] = (await prepare(alpha("Shout.cls"), SHOUT, "loud")) ?? [];
+		expect(callers(await incoming(loud)).sort()).toEqual([
+			"AccountTrigger <- loud",
+			"run (Caller) <- loud",
+			"twice (Shout) <- loud,loud",
+		]);
+		const [blank] =
+			(await prepare(alpha("Caller.cls"), CALLER, "blank()")) ?? [];
+		expect(callers(await incoming(blank))).toEqual([
+			"Caller (Caller) <- blank",
+		]);
+	});
+
+	it("leaves out a caller whose file changed on disk until it is indexed again", async () => {
+		await start();
+		const [loud] = (await prepare(alpha("Shout.cls"), SHOUT, "loud")) ?? [];
+		const moved = CALLER.replace(
+			"String b = Shout.loud(a);",
+			"String b = Shout.loud(Shout.loud(a));",
+		);
+		fs.writeFileSync(alpha("Caller.cls"), moved);
+		const first = callers(await incoming(loud));
+		expect(first).not.toContain("run (Caller) <- loud");
+		const later = await eventually(
+			async () => callers(await incoming(loud)),
+			(found) => found.includes("run (Caller) <- loud,loud"),
+		);
+		expect(later).toContain("run (Caller) <- loud,loud");
+	});
 });
 
 describe("call hierarchy routing", () => {
@@ -322,6 +382,9 @@ describe("call hierarchy routing", () => {
 	): CallHierarchySource => ({
 		apexItemsAt: () => ({ items: [{ item: owner, class: "confirmed" }] }),
 		apexCallsFrom: calls,
+		apexRelations: () => ({ related: [], platformTypes: [], isComplete: true }),
+		apexIncomingCalls: async () => undefined,
+		openText: () => undefined,
 		apexHoldsText: () => true,
 		readText: async (file) => `public class ${path.basename(file, ".cls")} {}`,
 		filesChanged: () => {},
@@ -455,5 +518,221 @@ describe("call hierarchy routing", () => {
 				() => false,
 			),
 		).toBe(null);
+	});
+
+	describe("incoming calls", () => {
+		const site = (found: ApexItem, offset = 0) => ({
+			file: found.file,
+			offset,
+			length: 2,
+		});
+		const callerOf = (
+			found: ApexItem,
+			more: Partial<IncomingCallsReport["callers"][number]> = {},
+		): IncomingCallsReport["callers"][number] => ({
+			caller: found,
+			confirmed: [site(found)],
+			possible: [],
+			ambiguous: [],
+			incomplete: [],
+			...more,
+		});
+		const reportOf = (
+			callers: IncomingCallsReport["callers"],
+			more: Partial<IncomingCallsReport> = {},
+		): IncomingCallsReport => ({
+			callee: owner,
+			callers,
+			complete: true,
+			...more,
+		});
+		const searching = (
+			search: CallHierarchySource["apexIncomingCalls"],
+			more: Partial<CallHierarchySource> = {},
+		): CallHierarchySource => ({
+			...fakeSource(() => answer([])),
+			apexIncomingCalls: search,
+			...more,
+		});
+		const ask = (
+			source: CallHierarchySource,
+			options = {},
+			signal = new AbortController().signal,
+			log: (message: string) => void = () => {},
+		) => incomingCalls(source, options, prepared(owner), signal, log);
+		const callersOf = (rows: unknown) =>
+			(rows as CallHierarchyIncomingCall[]).map(({ from }) => from.name);
+		const codeOf = (result: unknown) => (result as ResponseError<void>).code;
+
+		it("keeps a caller as references to the callee are kept, and others with crossProjectApex", async () => {
+			const source = searching(async () =>
+				reportOf([callerOf(inA), callerOf(inB), callerOf(inC)]),
+			);
+			// B declares a dependency on A, so its call counts; C's does not.
+			expect(callersOf(await ask(source))).toEqual(["inA", "inB"]);
+			expect(callersOf(await ask(source, { crossProjectApex: true }))).toEqual([
+				"inA",
+				"inB",
+				"inC",
+			]);
+		});
+
+		it("lists confirmed calls, or else possible ones, and counts what a row leaves out", async () => {
+			const via = item("/a/Base.cls", "go");
+			const source = searching(async () =>
+				reportOf([
+					callerOf(inA, {
+						possible: [{ via, site: site(inA, 5) }],
+						ambiguous: [site(inA, 9)],
+					}),
+					callerOf(item("/a/Other.cls", "other"), {
+						confirmed: [],
+						possible: [
+							{ via, site: site(inA, 3) },
+							{ via: "Database.Batchable.go", site: site(inA, 1) },
+						],
+					}),
+				]),
+			);
+			const rows = (await ask(source)) as CallHierarchyIncomingCall[];
+			expect(rows.map(({ from }) => from.detail)).toEqual([
+				"Owner · +1 possible via Owner.go · 1 unsettled call not listed",
+				"possible: via Owner.go, Database.Batchable.go · Owner",
+			]);
+			expect(rows[1].fromRanges.map(({ start }) => start.character)).toEqual([
+				1, 3,
+			]);
+		});
+
+		it("leaves out callers with only unsettled calls, and logs every call left out with its reason", async () => {
+			const logged: string[] = [];
+			const source = searching(async () =>
+				reportOf(
+					[
+						callerOf(inA, {
+							confirmed: [],
+							ambiguous: [site(inA)],
+							incomplete: [
+								{ ...site(inA, 4), reason: "unreadable" },
+								{ ...site(inA, 6), reason: "unfinished" },
+							],
+						}),
+					],
+					{ complete: false, stale: ["/a/Gone.cls"] },
+				),
+			);
+			expect(
+				await ask(source, {}, undefined, (message) => logged.push(message)),
+			).toEqual([]);
+			expect(logged).toEqual([
+				"[tatzeroko] incoming calls of Owner.go: callers may be missing (the search is incomplete; 1 ambiguous call; 1 call to the unfinished callee; 1 call in types with syntax errors; 1 file changed on disk)",
+			]);
+		});
+
+		it("never asks the engine with a malformed key", async () => {
+			let asked = 0;
+			const source = searching(async () => {
+				asked++;
+				return reportOf([]);
+			});
+			for (const data of [undefined, { v: 2, key: owner.key }, { v: 1 }]) {
+				expect(
+					await incomingCalls(
+						source,
+						{},
+						{ ...prepared(owner), data },
+						new AbortController().signal,
+						() => {},
+					),
+				).toBe(null);
+			}
+			expect(asked).toBe(0);
+		});
+
+		it("answers ContentModified for a key no declaration has", async () => {
+			expect(codeOf(await ask(searching(async () => undefined)))).toBe(
+				LSPErrorCodes.ContentModified,
+			);
+		});
+
+		it("answers RequestCancelled once aborted: before the search, in it, and on a cancelled report", async () => {
+			let asked = 0;
+			const counting = searching(async () => {
+				asked++;
+				return reportOf([callerOf(inA)]);
+			});
+			expect(codeOf(await ask(counting, {}, AbortSignal.abort()))).toBe(
+				LSPErrorCodes.RequestCancelled,
+			);
+			expect(asked).toBe(0);
+			const controller = new AbortController();
+			const aborting = searching(async () => {
+				controller.abort();
+				return reportOf([callerOf(inA)]);
+			});
+			expect(codeOf(await ask(aborting, {}, controller.signal))).toBe(
+				LSPErrorCodes.RequestCancelled,
+			);
+			const reported = searching(async () =>
+				reportOf([], { cancelled: true, complete: false }),
+			);
+			expect(codeOf(await ask(reported))).toBe(LSPErrorCodes.RequestCancelled);
+		});
+
+		it("leaves out a caller whose text the engine does not hold, and indexes its file again", async () => {
+			const changed: string[][] = [];
+			const source = searching(
+				async () =>
+					reportOf([callerOf(inA), callerOf(item("/a/Also.cls", "also"))]),
+				{
+					apexHoldsText: (file) => file !== inA.file,
+					filesChanged: (files) => changed.push([...files]),
+				},
+			);
+			expect(callersOf(await ask(source))).toEqual(["also"]);
+			expect(changed).toEqual([[inA.file]]);
+		});
+
+		it("searches once more when a file read was edited meanwhile, then leaves its callers out", async () => {
+			let asked = 0;
+			let edits = 0;
+			const source = searching(
+				async (_key, read) => {
+					asked++;
+					await read(inA.file);
+					return reportOf([
+						callerOf(inA),
+						callerOf(item("/a/Also.cls", "also")),
+					]);
+				},
+				{
+					readText: async () => "public class InA {}",
+					// Open, and edited after every read.
+					openText: (file) =>
+						file === inA.file ? `public class InA {} // ${edits++}` : undefined,
+				},
+			);
+			expect(callersOf(await ask(source))).toEqual(["also"]);
+			expect(asked).toBe(2);
+		});
+
+		it("prepares a method whose override family the files leave open with callers may be missing", async () => {
+			const open = {
+				...fakeSource(() => answer([])),
+				apexRelations: () => ({
+					related: [],
+					platformTypes: [],
+					isComplete: false,
+				}),
+			};
+			const [prepared] =
+				((await prepareCallHierarchy(
+					open,
+					{},
+					{ file: "/a/Asker.cls", text: "", offset: 0 },
+					() => false,
+				)) as CallHierarchyItem[] | null) ?? [];
+			expect(prepared?.detail).toBe("Owner · callers may be missing");
+		});
 	});
 });

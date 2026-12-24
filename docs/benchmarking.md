@@ -206,7 +206,16 @@ Type hierarchy and implementations of types, frozen with them, are absolute in t
 Outgoing calls, frozen with them, are absolute in the same way, binding on NPSP:
 
 - **Outgoing calls p95:** 5 ms native, 10 ms WebAssembly.
-- **Engine memory:** `memory()` is the same after the outgoing call requests as before.
+- **Engine memory:** `memory()` is the same after the call hierarchy requests as before.
+
+Incoming calls have the caps frozen before 005H, native / WebAssembly, binding on each corpus that has them:
+
+| Corpus | Sampled methods p95 | Heaviest names, longest |
+|---|---|---|
+| NPSP | 7 / 10 ms | 75 / 122 ms |
+| NebulaLogger | 26 / 54 ms | 16 / 24 ms |
+| fflib-apex-common | 3 / 5 ms | 5 / 7 ms |
+| apex-recipes | 2 / 3 ms | 2 / 3 ms |
 
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
 
@@ -234,6 +243,10 @@ How the script reads what the requirements leave open, the stricter reading deci
   server's handler does, without reading files: `apexItemsAt` at each name finds the callable, and a sample is
   `apexCallsFrom` for its key and the file's text, as `outgoingCalls` asks after reading the caller. Shown too: the
   first asking, and the other corpora. Prepare, whose detail reads the same answer, is not a kind of its own.
+- **Incoming calls:** the same sampled methods, constructors among them, asked through the service's
+  `apexIncomingCalls` with files read by the service, as the server's handler searches them, without converting
+  offsets: the p95 warm and asked the first time. The heaviest names are the 5 method names the most files mention,
+  up to 8 declarations of each; the longest of their searches is judged against the heaviest cap.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is

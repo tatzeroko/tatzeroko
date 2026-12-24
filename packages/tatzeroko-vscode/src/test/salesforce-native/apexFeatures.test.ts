@@ -10,8 +10,8 @@ import {
 	OVERLOADS,
 	openProbe,
 	outlineLines,
+	probeCallHierarchy,
 	probeImplementations,
-	probeOutgoingCalls,
 	probeOverloads,
 	probeSoql,
 	probeTypeHierarchy,
@@ -89,9 +89,9 @@ suite("Apex signature help, Salesforce's Apex extension enabled", () => {
 	});
 
 	// Salesforce's Apex server advertises no call hierarchy: the outgoing
-	// calls are Tatzeroko's, each once.
-	test("gives Tatzeroko's outgoing calls, once", async function () {
+	// and incoming calls are Tatzeroko's, each once.
+	test("gives Tatzeroko's outgoing and incoming calls, once", async function () {
 		this.timeout(120000);
-		assert.deepStrictEqual(await probeOutgoingCalls("measure("), MEASURE_CALLS);
+		assert.deepStrictEqual(await probeCallHierarchy("measure("), MEASURE_CALLS);
 	});
 });

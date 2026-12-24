@@ -139,7 +139,11 @@ describe("incomingCallsOf", () => {
 			read,
 			controller.signal,
 		);
-		expect(report).toEqual({ callers: [], complete: false, cancelled: true });
+		expect(report).toMatchObject({
+			callers: [],
+			complete: false,
+			cancelled: true,
+		});
 		expect(asked).toEqual(["/w/C0.cls", "/w/C1.cls", "/w/C2.cls"]);
 	});
 

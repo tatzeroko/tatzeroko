@@ -508,9 +508,9 @@ asking file may not be shown (`canSeeApexDeclaration`) give none.
 by the key the item carries in `data: { v: 1, key }`, checked by
 `readSymbolKey` before the engine sees it; `data` the server did not write
 answers null, and a key that names no declaration any more, or whose file
-changed on disk and is indexed again, answers `ContentModified`. Incoming
-calls are not answered yet, so no `callHierarchy/incomingCalls` handler is
-registered.
+changed on disk and is indexed again, answers `ContentModified`.
+`callHierarchy/incomingCalls` lists who calls it, from the host's search
+(`HostWorkspace.incomingCalls`), by the same key.
 
 The engine answers only from the caller's text it indexed, so the server
 reads the item's own file first and asks with it. Offsets are converted as
@@ -535,6 +535,31 @@ also holds the container and the parameter types as written.
 Each callee is judged from the caller's file, as a supertype is: it must be
 one the caller's file may be shown (`canSeeApexDeclaration`). A callee in
 another project follows the same rule as references.
+
+Incoming calls give each caller one row, in the order found: a caller whose
+calls resolve to the item is a plain row, one whose calls may dispatch to it
+says `possible: via Greeter.greet` and lists those calls, and one with both
+lists its confirmed calls with `+1 possible via Greeter.greet` after its
+container. Ambiguous calls and incomplete ones, to an unfinished callee or
+in a type with a syntax error, are left out: a row that has other calls
+counts them, `1 unsettled call not listed`, and the server logs every call
+left out with the engine's reason. A caller is kept as a reference to the
+item would be (`shouldReturnReference`, the item as the declaration). There
+is no cap: a list cut short would look whole. The search reads files through
+one snapshot, as references do, and converts offsets only in texts the
+engine holds: a caller whose file changed on disk is left out and its file
+indexed again, and a search that read files edited meanwhile runs once more,
+after which their callers are left out. LSP gives an incoming answer no
+field for incompleteness, so only what is known before the search can be
+said: the prepared item's `detail` says `callers may be missing` when the
+files leave the method's override family open (`relations`). What the
+search itself finds open, stale files, unreadable types and unsettled
+calls, goes to the log as `callers may be missing (…)`.
+
+The token aborts the search's `AbortSignal`, so a cancelled request stops at
+the next file without waiting for the reads in flight, and answers
+`RequestCancelled`; the token is read before the search and after the
+conversion too.
 
 Salesforce's pinned Apex server advertises no call hierarchy and fails the
 request (the `salesforce-coverage` suite), so there is no routing around it

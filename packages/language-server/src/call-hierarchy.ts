@@ -1,17 +1,22 @@
+import { pathToFileURL } from "node:url";
 import type {
 	ApexCallsFrom,
 	ApexItem,
 	ApexItemsAt,
 	ApexSymbolKey,
+	IncomingCaller,
+	IncomingCallsReport,
+	Span,
 } from "@tatzeroko/core";
 import {
+	type CallHierarchyIncomingCall,
 	type CallHierarchyItem,
 	type CallHierarchyOutgoingCall,
 	LSPErrorCodes,
 	type Range,
 	ResponseError,
 } from "vscode-languageserver/node";
-import type { TextDocument } from "vscode-languageserver-textdocument";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import type { DocumentPosition } from "./context";
 import { SYMBOL_KINDS } from "./document-symbols";
 import { askInIndexedTexts, type IndexedTextSource } from "./indexed-texts";
@@ -19,7 +24,9 @@ import {
 	canSeeApexDeclaration,
 	type ProjectLookup,
 	type RoutingOptions,
+	shouldReturnReference,
 } from "./routing";
+import { createTextSnapshot } from "./snapshot";
 import {
 	cancelled,
 	DATA_VERSION,
@@ -40,7 +47,21 @@ const CALLER_KINDS: ReadonlySet<ApexItem["kind"]> = new Set([
 /** What call hierarchy needs of the server. */
 export type CallHierarchySource = IndexedTextSource &
 	ProjectLookup &
-	Pick<WorkspaceService, "apexItemsAt" | "apexCallsFrom">;
+	Pick<
+		WorkspaceService,
+		| "apexItemsAt"
+		| "apexCallsFrom"
+		| "apexRelations"
+		| "apexIncomingCalls"
+		| "openText"
+	>;
+
+/**
+ * How many times incoming calls are searched while files they read are
+ * edited meanwhile, as references are. After the last, the callers in
+ * those files are left out.
+ */
+const INCOMING_ATTEMPTS = 2;
 
 /**
  * The declaration with code that the name at a request's place stands for,
@@ -52,9 +73,12 @@ export type CallHierarchySource = IndexedTextSource &
  * (`canSeeApexDeclaration`) give none.
  *
  * Its `detail` says, beside its container and parameter types, what the
- * outgoing calls cannot show: an unfinished parameter list, calls that may
- * be missing, and calls left out because the files do not decide them.
- * Incoming calls are not answered yet.
+ * call lists cannot show: an unfinished parameter list, calls that may be
+ * missing, calls left out because the files do not decide them, and, for
+ * a method whose override family the files leave open (`relations`),
+ * that callers may be missing. Only what is known before incoming calls
+ * are searched can be said there: LSP gives an incoming answer no field
+ * for it.
  */
 export const prepareCallHierarchy = async (
 	source: CallHierarchySource,
@@ -92,13 +116,205 @@ export const prepareCallHierarchy = async (
 	if (!read.answer) {
 		return null;
 	}
+	const family = source.apexRelations(prepared.file, prepared.nameOffset);
 	return [
 		toCallItem(prepared, document, [
 			containerOf(prepared),
 			parametersOf(prepared),
 			...openNotes(prepared, read.answer),
+			family?.isComplete === false ? "callers may be missing" : "",
 		]),
 	];
+};
+
+/**
+ * The callers of the method or constructor an item of
+ * `prepareCallHierarchy` names, one row for each, with the places of its
+ * calls in the caller's file. A caller whose calls resolve to the item is
+ * a plain row; one whose calls may dispatch to it is a row whose `detail`
+ * says `possible: via` what they call; one with both is one row, its
+ * confirmed calls alone, with `+N possible via` in its `detail`. Ambiguous
+ * and incomplete calls are left out, and `detail` counts them on a row
+ * that has others; `log` hears every call left out, and why.
+ *
+ * Callers are judged as references to the item are
+ * (`shouldReturnReference`), and converted only in texts the engine holds:
+ * a caller whose file changed on disk is left out and its file indexed
+ * again. A search that read files edited meanwhile runs once more; after
+ * that their callers are left out. `RequestCancelled` once `signal` is
+ * aborted, `ContentModified` when the key names no declaration any more,
+ * null for `data` this server did not write. No cap: a list cut short
+ * would look whole.
+ */
+export const incomingCalls = async (
+	source: CallHierarchySource,
+	options: RoutingOptions,
+	item: CallHierarchyItem,
+	signal: AbortSignal,
+	log: (message: string) => void,
+): Promise<CallHierarchyIncomingCall[] | ResponseError<void> | null> => {
+	const key = readItemData(item.data);
+	if (!key) {
+		return null;
+	}
+	for (let attempt = 1; ; attempt++) {
+		if (signal.aborted) {
+			return cancelled();
+		}
+		const snapshot = createTextSnapshot(source.readText, source.openText);
+		const report = await source.apexIncomingCalls(key, snapshot.read, signal);
+		if (signal.aborted || report?.cancelled) {
+			return cancelled();
+		}
+		if (!report) {
+			return new ResponseError(
+				LSPErrorCodes.ContentModified,
+				"the declaration or its file changed",
+			);
+		}
+		const files = [...new Set(report.callers.map(({ caller }) => caller.file))];
+		// Read before: the snapshot holds every text the search read.
+		const texts = await Promise.all(files.map((file) => snapshot.read(file)));
+		if (signal.aborted) {
+			return cancelled();
+		}
+		const changed = snapshot.changedFiles();
+		if (changed.length > 0 && attempt < INCOMING_ATTEMPTS) {
+			continue;
+		}
+		// From here to the answer is one turn: the engine's check of each text
+		// and the conversion in it see one revision.
+		const documents = new Map<string, TextDocument>();
+		const stale: string[] = [];
+		files.forEach((file, index) => {
+			const text = texts[index];
+			if (
+				text !== undefined &&
+				!changed.includes(file) &&
+				source.apexHoldsText(file, text)
+			) {
+				documents.set(
+					file,
+					TextDocument.create(pathToFileURL(file).href, "apex", 0, text),
+				);
+			} else if (text !== undefined && !changed.includes(file)) {
+				stale.push(file);
+			}
+		});
+		if (stale.length > 0) {
+			source.filesChanged(stale);
+		}
+		const answer = callerRows(source, options, report, documents, log);
+		// Kept for a cancellation strategy that can act during conversion.
+		return signal.aborted ? cancelled() : answer;
+	}
+};
+
+/** One row per caller the asker is shown, in the order found. */
+const callerRows = (
+	source: CallHierarchySource,
+	options: RoutingOptions,
+	report: IncomingCallsReport,
+	documents: ReadonlyMap<string, TextDocument>,
+	log: (message: string) => void,
+): CallHierarchyIncomingCall[] => {
+	const { callee } = report;
+	const declaration: Span = {
+		file: callee.file,
+		offset: callee.nameOffset,
+		length: callee.name.length,
+	};
+	const left = { ambiguous: 0, unfinished: 0, unreadable: 0, unconverted: 0 };
+	const rows: CallHierarchyIncomingCall[] = [];
+	for (const caller of report.callers) {
+		left.ambiguous += caller.ambiguous.length;
+		for (const { reason } of caller.incomplete) {
+			left[reason === "unreadable" ? "unreadable" : "unfinished"]++;
+		}
+		const document = documents.get(caller.caller.file);
+		const sites = callsOf(caller);
+		if (!document) {
+			left.unconverted += sites.length;
+			continue;
+		}
+		if (
+			sites.length === 0 ||
+			!shouldReturnReference(options, source, callee.file, [declaration], {
+				file: caller.caller.file,
+				offset: sites[0].offset,
+				length: sites[0].length,
+			})
+		) {
+			continue;
+		}
+		const vias = [...new Set(caller.possible.map(({ via }) => viaName(via)))];
+		const confirmed = caller.confirmed.length > 0;
+		const omitted = caller.ambiguous.length + caller.incomplete.length;
+		rows.push({
+			from: toCallItem(caller.caller, document, [
+				...callParts(caller.caller, confirmed, vias),
+				omitted > 0 ? `${countOf(omitted, "unsettled call")} not listed` : "",
+			]),
+			fromRanges: sorted(
+				(confirmed
+					? caller.confirmed
+					: caller.possible.map(({ site }) => site)
+				).map(({ offset }) => offset),
+			).map((offset) => spanRange(document, offset, callee)),
+		});
+	}
+	const notes = [
+		report.complete ? "" : "the search is incomplete",
+		left.ambiguous > 0 ? countOf(left.ambiguous, "ambiguous call") : "",
+		left.unfinished > 0
+			? `${countOf(left.unfinished, "call")} to the unfinished callee`
+			: "",
+		left.unreadable > 0
+			? `${countOf(left.unreadable, "call")} in types with syntax errors`
+			: "",
+		left.unconverted > 0
+			? `${countOf(left.unconverted, "call")} in files changed meanwhile`
+			: "",
+		report.stale && report.stale.length > 0
+			? `${countOf(report.stale.length, "file")} changed on disk`
+			: "",
+	].filter(Boolean);
+	if (notes.length > 0) {
+		log(
+			`[tatzeroko] incoming calls of ${qualifiedName(callee)}: callers may be missing (${notes.join("; ")})`,
+		);
+	}
+	return rows;
+};
+
+/** The calls a caller's row lists: confirmed ones, or else possible ones. */
+const callsOf = (caller: IncomingCaller): ReadonlyArray<Span> =>
+	caller.confirmed.length > 0
+		? caller.confirmed
+		: caller.possible.map(({ site }) => site);
+
+/** What a possible call goes through, as a row's `detail` names it. */
+const viaName = (via: ApexItem | string): string =>
+	typeof via === "string" ? via : qualifiedName(via);
+
+/**
+ * The `detail` parts of a row for a declaration reached by calls, as both
+ * directions write them: its container, then `+N possible via` the
+ * declarations possible calls go through; or, with no confirmed call,
+ * `possible: via` them first.
+ */
+const callParts = (
+	item: ApexItem,
+	confirmed: boolean,
+	vias: ReadonlyArray<string>,
+): string[] => {
+	const names = vias.join(", ");
+	return confirmed
+		? [
+				containerOf(item),
+				vias.length > 0 ? `+${vias.length} possible via ${names}` : "",
+			]
+		: [`possible: via ${names}`, containerOf(item)];
 };
 
 /**
@@ -148,7 +364,7 @@ export const outgoingCalls = async (
 		return [
 			{
 				to: toCallItem(row.item, document, row.parts),
-				fromRanges: row.sites.map((site) => siteRange(caller, site, row.item)),
+				fromRanges: row.sites.map((site) => spanRange(caller, site, row.item)),
 			},
 		];
 	});
@@ -264,23 +480,14 @@ const rowsOf = (calls: ApexCallsFrom): Row[] => {
 		}
 	}
 	return [...gathered.values()].map(({ item, confirmed, possible }) => {
-		const container = containerOf(item);
 		const vias = [...possible.values()];
-		const names = vias.map(({ via }) => qualifiedName(via)).join(", ");
-		if (confirmed.length > 0) {
-			return {
-				item,
-				parts: [
-					container,
-					vias.length > 0 ? `+${vias.length} possible via ${names}` : "",
-				],
-				sites: sorted(confirmed),
-			};
-		}
+		const names = vias.map(({ via }) => qualifiedName(via));
 		return {
 			item,
-			parts: [`possible: via ${names}`, container],
-			sites: sorted(vias.flatMap(({ sites }) => sites)),
+			parts: callParts(item, confirmed.length > 0, names),
+			sites: sorted(
+				confirmed.length > 0 ? confirmed : vias.flatMap(({ sites }) => sites),
+			),
 		};
 	});
 };
@@ -323,7 +530,7 @@ const toCallItem = (
  * `new Outer.Inner(` is its first part, or the callee's name where the
  * text holds none.
  */
-const siteRange = (
+const spanRange = (
 	caller: TextDocument,
 	site: number,
 	callee: ApexItem,

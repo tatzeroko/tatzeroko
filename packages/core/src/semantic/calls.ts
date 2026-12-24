@@ -37,13 +37,20 @@ export type IncomingCaller = {
 	readonly ambiguous: ReadonlyArray<Span>;
 	/**
 	 * Calls to the unfinished callee, or in a type with a syntax error,
-	 * where the caller may be attributed wrongly.
+	 * where the caller may be attributed wrongly; `reason` says which.
 	 */
-	readonly incomplete: ReadonlyArray<Span>;
+	readonly incomplete: ReadonlyArray<IncompleteCall>;
+};
+
+/** A call the files do not settle, and why, as the engine says. */
+export type IncompleteCall = Span & {
+	readonly reason?: ApexCallerSite["reason"];
 };
 
 /** What `HostWorkspace.incomingCalls` answers. */
 export type IncomingCallsReport = {
+	/** The method or constructor whose calls these are. */
+	readonly callee: ApexItem;
 	/** In the order their first call was found. */
 	readonly callers: ReadonlyArray<IncomingCaller>;
 	/**
@@ -69,7 +76,7 @@ type MutableCaller = {
 	readonly confirmed: Span[];
 	readonly possible: { readonly via: ApexItem | string; readonly site: Span }[];
 	readonly ambiguous: Span[];
-	readonly incomplete: Span[];
+	readonly incomplete: IncompleteCall[];
 };
 
 /**
@@ -92,6 +99,7 @@ export async function incomingCallsOf(
 	}
 
 	const cancelled: IncomingCallsReport = {
+		callee,
 		callers: [],
 		complete: false,
 		cancelled: true,
@@ -153,6 +161,7 @@ export async function incomingCallsOf(
 	}
 
 	return {
+		callee,
 		callers: [...callers.values()],
 		complete,
 		...(stale.length > 0 ? { stale } : {}),
@@ -191,7 +200,9 @@ function add(
 			caller.ambiguous.push(span);
 			break;
 		case "incomplete":
-			caller.incomplete.push(span);
+			caller.incomplete.push(
+				site.reason === undefined ? span : { ...span, reason: site.reason },
+			);
 			break;
 	}
 }

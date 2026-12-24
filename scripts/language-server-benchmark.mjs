@@ -139,6 +139,21 @@ const CALL_HIERARCHY_BUDGETS = {
 	corpus: "NPSP",
 	milliseconds: { outgoing: { native: 5, wasm: 10 } },
 };
+/**
+ * The incoming call caps frozen before 005H (checkpoints 2026-12-29,
+ * docs/benchmarking.md), in milliseconds per build: the p95 of sampled
+ * methods and the longest of the heaviest names, binding on each corpus
+ * that has them.
+ */
+const INCOMING_CALL_CAPS = {
+	NPSP: { sampled: [7, 10], heaviest: [75, 122] },
+	NebulaLogger: { sampled: [26, 54], heaviest: [16, 24] },
+	"fflib-apex-common": { sampled: [3, 5], heaviest: [5, 7] },
+	"apex-recipes": { sampled: [2, 3], heaviest: [2, 3] },
+};
+/** The names the most files mention, and the declarations of each, asked. */
+const HEAVIEST_NAMES = 5;
+const HEAVIEST_DECLARATIONS = 8;
 /** Methods sampled where declared. */
 const CALL_HIERARCHY_PLACES = 100;
 /** Each place is asked this often, warm, after its first asking. */
@@ -582,6 +597,7 @@ async function makePlan(job) {
 			),
 			CALL_HIERARCHY_PLACES,
 		),
+		heavyCallPlaces: heaviestDeclarations(files, texts),
 	};
 	await service.dispose();
 	return plan;
@@ -989,6 +1005,44 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 }
 
 /**
+ * Declarations of the methods whose names the most files mention: up to
+ * `HEAVIEST_DECLARATIONS` of each of the `HEAVIEST_NAMES` names, as
+ * `[file, offset]`. Their incoming calls search the most files, so the
+ * longest of them stands for the heaviest name.
+ */
+function heaviestDeclarations(files, texts) {
+	const declaration =
+		/\b(?:public|private|protected|global)\s+(?:(?:static|override|virtual|abstract)\s+)*[\w.<>,[\]]+\s+([A-Za-z_]\w*)\s*\(/gi;
+	const places = new Map();
+	for (const file of files) {
+		for (const match of texts.get(file).matchAll(declaration)) {
+			const name = match[1].toLowerCase();
+			const found = places.get(name) ?? [];
+			found.push([file, match.index + match[0].lastIndexOf(match[1])]);
+			places.set(name, found);
+		}
+	}
+	const mentions = new Map();
+	for (const file of files) {
+		const words = new Set(
+			texts
+				.get(file)
+				.toLowerCase()
+				.match(/[a-z_]\w*/g) ?? [],
+		);
+		for (const name of places.keys()) {
+			if (words.has(name)) {
+				mentions.set(name, (mentions.get(name) ?? 0) + 1);
+			}
+		}
+	}
+	return [...mentions]
+		.sort(([a, left], [b, right]) => right - left || a.localeCompare(b))
+		.slice(0, HEAVIEST_NAMES)
+		.flatMap(([name]) => places.get(name).slice(0, HEAVIEST_DECLARATIONS));
+}
+
+/**
  * Outgoing calls through the service, asking the engine as the server's
  * handler does, without reading files or converting offsets: the callable
  * at each sampled method's name by `apexItemsAt`, then `apexCallsFrom` for
@@ -1004,13 +1058,32 @@ async function measureCallHierarchy({ engine, service, corpus, texts }, plan) {
 			),
 		);
 	const result = {
-		firstAsked: { outgoing: [] },
-		warm: { outgoing: [] },
+		firstAsked: { outgoing: [], incoming: [] },
+		warm: { outgoing: [], incoming: [] },
+		heaviest: { incoming: [] },
 		prepared: 0,
 		callees: 0,
+		callers: 0,
+		notComplete: 0,
 		digests: [],
 		engineBytesBefore: engineBytes(),
 	};
+	const keysAt = (places) =>
+		places.flatMap(([relative, offset]) => {
+			const found = service.apexItemsAt(
+				path.join(corpus, relative),
+				texts(relative),
+				offset,
+			);
+			const [only, ...rest] = found?.items ?? [];
+			return only &&
+				rest.length === 0 &&
+				only.class === "confirmed" &&
+				only.item.kind !== "trigger" &&
+				CALLER_KINDS.has(only.item.kind)
+				? [only.item.key]
+				: [];
+		});
 	const callers = [];
 	for (const [relative, offset] of plan.callPlaces ?? []) {
 		const file = path.join(corpus, relative);
@@ -1040,6 +1113,35 @@ async function measureCallHierarchy({ engine, service, corpus, texts }, plan) {
 					result.digests.push(digest(calls ?? null));
 				}
 			}
+		}
+	}
+	// Incoming calls as the server's handler searches them, files read
+	// through the service, without converting offsets.
+	if (service.apexIncomingCalls) {
+		const incoming = async (key) => {
+			const [elapsed, report] = await timed(() =>
+				service.apexIncomingCalls(key, service.readText),
+			);
+			return [elapsed, report];
+		};
+		const sampled = keysAt(plan.callPlaces ?? []);
+		for (const section of ["firstAsked", "warm"]) {
+			const rounds = section === "warm" ? CALL_HIERARCHY_ROUNDS : 1;
+			for (let round = 0; round < rounds; round++) {
+				for (const key of sampled) {
+					const [elapsed, report] = await incoming(key);
+					result[section].incoming.push(elapsed);
+					if (section === "firstAsked") {
+						result.callers += report?.callers.length ?? 0;
+						result.notComplete += report?.complete === false ? 1 : 0;
+						result.digests.push(digest(report ?? null));
+					}
+				}
+			}
+		}
+		for (const key of keysAt(plan.heavyCallPlaces ?? [])) {
+			const [elapsed] = await incoming(key);
+			result.heaviest.incoming.push(elapsed);
 		}
 	}
 	result.engineBytesAfter = engineBytes();
@@ -1963,9 +2065,10 @@ function judgeTypeHierarchy(corpus, sessions, build, add) {
 }
 
 /**
- * The `callHierarchy` kinds against their absolute budgets, binding on
- * NPSP and shown elsewhere. An engine whose service has no outgoing calls
- * recorded `null`, and is not judged.
+ * The `callHierarchy` kinds against their absolute budgets: outgoing calls
+ * binding on NPSP and shown elsewhere, incoming calls binding on each
+ * corpus with frozen caps (`INCOMING_CALL_CAPS`). An engine whose service
+ * has no outgoing calls recorded `null`, and is not judged.
  */
 function judgeCallHierarchy(corpus, sessions, build, add) {
 	if (
@@ -2003,11 +2106,48 @@ function judgeCallHierarchy(corpus, sessions, build, add) {
 			});
 		}
 	}
+	const caps = INCOMING_CALL_CAPS[corpus];
+	const column = build === "wasm" ? 1 : 0;
+	for (const [measure, samplesOf, value, cap] of [
+		[
+			"sampled methods, warm, p95",
+			(run) => run.warm.incoming ?? [],
+			p95,
+			caps?.sampled[column],
+		],
+		[
+			"sampled methods, asked the first time, p95",
+			(run) => run.firstAsked.incoming ?? [],
+			p95,
+			caps?.sampled[column],
+		],
+		[
+			"heaviest names, longest",
+			(run) => run.heaviest?.incoming ?? [],
+			(samples) => Math.max(...samples),
+			caps?.heaviest[column],
+		],
+	]) {
+		const samples = runs.flatMap(samplesOf);
+		const title = "Call hierarchy: incoming";
+		if (samples.length === 0) {
+			add(title, measure, { isBinding: caps !== undefined, isMissing: true });
+			continue;
+		}
+		const found = value(samples);
+		add(title, measure, {
+			isBinding: caps !== undefined,
+			value: found,
+			limit: cap,
+			samples: samples.length,
+			isPassing: cap === undefined || found <= cap,
+		});
+	}
 	const growth = runs.map(
 		({ engineBytesBefore, engineBytesAfter }) =>
 			engineBytesAfter - engineBytesBefore,
 	);
-	add("Engine memory", "memory() after outgoing call requests, bytes added", {
+	add("Engine memory", "memory() after call hierarchy requests, bytes added", {
 		isBinding,
 		...(growth.length === 0
 			? { isMissing: true }
@@ -2092,7 +2232,10 @@ function printTables(report) {
 					);
 				}
 			}
-			for (const kind of Object.keys(CALL_HIERARCHY_BUDGETS.milliseconds)) {
+			for (const kind of [
+				...Object.keys(CALL_HIERARCHY_BUDGETS.milliseconds),
+				"incoming",
+			]) {
 				for (const section of ["firstAsked", "warm"]) {
 					print(`call hierarchy ${kind} ${section}`, (label) =>
 						results.sessions[label].flatMap(
@@ -2101,6 +2244,11 @@ function printTables(report) {
 					);
 				}
 			}
+			print("call hierarchy incoming heaviest", (label) =>
+				results.sessions[label].flatMap(
+					(run) => run.callHierarchy?.heaviest?.incoming ?? [],
+				),
+			);
 			for (const measure of ["peakMiB", "rssMiB", "heapMiB", "engineMiB"]) {
 				print(measure, (label) =>
 					results.sessions[label].map((run) => run[measure]),
