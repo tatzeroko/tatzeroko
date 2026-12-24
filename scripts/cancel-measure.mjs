@@ -13,7 +13,13 @@
 //   --method references|incomingCalls
 //   --profile              run each server once more under --cpu-prof, with
 //                          a 1 ms loop sampler, and attribute every pause
-//                          longer than --pause-ms (3) to what ran in it
+//                          longer than --pause-ms (3) to what ran in it,
+//                          and each engine question longer than it
+//   --profile-runs 3       requests per delay in the profiled server
+//   --sample               run the measured server with the loop sampler and
+//                          the question timing on, and list for the slowest
+//                          runs of each delay the pauses, engine questions
+//                          and collections between cancel and response
 //   --out <file>           default artifacts/cancel-measure.json
 //
 // The server is the built `packages/language-server/dist`, started in a child
@@ -117,10 +123,55 @@ function serve(checkout, sample) {
 		return write(data, ...rest);
 	};
 
+	// With the sampler on, time each engine question, in the Node-API addon
+	// or the WebAssembly glue, and log the ones longer than 2 ms with what
+	// they asked about.
+	const timeQuestions = (loaded) => {
+		for (const value of Object.values(loaded ?? {})) {
+			const prototype = typeof value === "function" ? value.prototype : null;
+			for (const name of ["ask", "askDocument"]) {
+				const original = prototype?.[name];
+				if (typeof original !== "function" || original.__timed) {
+					continue;
+				}
+				const timed = function (question, ...rest) {
+					const start = performance.now();
+					const answer = original.call(this, question, ...rest);
+					const ms = performance.now() - start;
+					if (ms > 2) {
+						let asked = {};
+						try {
+							asked = JSON.parse(question);
+						} catch {}
+						const text = rest.find((part) => typeof part === "string");
+						log({
+							ev: "ask",
+							start: performance.timeOrigin + start,
+							ms,
+							kind: asked.kind,
+							file: asked.file,
+							bytes:
+								text?.length ?? rest.find((part) => typeof part === "number"),
+						});
+					}
+					return answer;
+				};
+				timed.__timed = true;
+				prototype[name] = timed;
+			}
+		}
+	};
+
 	// Wrap the handlers this script asks, to log the token and the return.
 	const load = Module._load;
 	Module._load = function (request, ...rest) {
 		const loaded = load.call(this, request, ...rest);
+		if (
+			sample &&
+			(request.endsWith(".node") || request.includes("tatzeroko_wasm"))
+		) {
+			timeQuestions(loaded);
+		}
 		if (request !== "vscode-languageserver/node" || loaded.__probed) {
 			return loaded;
 		}
@@ -179,6 +230,8 @@ async function main() {
 			method: { type: "string", default: "references" },
 			profile: { type: "boolean", default: false },
 			"pause-ms": { type: "string", default: "3" },
+			"profile-runs": { type: "string", default: "3" },
+			sample: { type: "boolean", default: false },
 			out: {
 				type: "string",
 				default: path.join(repositoryRoot, "artifacts/cancel-measure.json"),
@@ -233,6 +286,7 @@ async function main() {
 					method: values.method,
 					runs,
 					delays,
+					sample: values.sample,
 				});
 				let pauses;
 				if (values.profile) {
@@ -241,6 +295,7 @@ async function main() {
 						method: values.method,
 						delays,
 						pauseMs,
+						profileRuns: Number(values["profile-runs"]),
 					});
 				}
 				report.results.push({
@@ -476,8 +531,10 @@ async function stop(server) {
 }
 
 /** Uncancelled requests, then cancelled ones at each delay. */
-async function session(workspace, build, { method, runs, delays }) {
-	const { server, uri, position, indexMs } = await open(workspace, build);
+async function session(workspace, build, { method, runs, delays, sample }) {
+	const { server, uri, position, indexMs } = await open(workspace, build, {
+		sample,
+	});
 	const asked = await requestOf(server, method, uri, position);
 	const uncancelled = [];
 	for (let run = 0; run < 5; run++) {
@@ -510,7 +567,41 @@ async function session(workspace, build, { method, runs, delays }) {
 				(probe) =>
 					probe.ev === "gc" && probe.t + probe.ms > cancelAt && probe.t < t,
 			);
+			const between = (probe, start, end) =>
+				probe.start < end && probe.start + probe.ms > start;
 			samples.push({
+				...(sample
+					? {
+							during: {
+								pauses: mine
+									.filter(
+										(probe) =>
+											probe.ev === "pause" && between(probe, cancelAt - 1, t),
+									)
+									.map(({ start, ms }) => ({
+										fromCancel: round(start - cancelAt),
+										ms: round(ms),
+									})),
+								questions: mine
+									.filter(
+										(probe) =>
+											probe.ev === "ask" && between(probe, cancelAt - 5, t),
+									)
+									.map(({ start, ms, kind, file, bytes }) => ({
+										fromCancel: round(start - cancelAt),
+										ms: round(ms),
+										kind,
+										file: file && path.basename(file),
+										bytes,
+									})),
+								collections: collections.map(({ t: at, ms, kind }) => ({
+									fromCancel: round(at - cancelAt),
+									ms: round(ms),
+									kind,
+								})),
+							},
+						}
+					: {}),
 				cancelAfterMs: cancelAt - sentAt,
 				seenMs: seen ? seen.t - cancelAt : null,
 				tokenMs: flipped ? flipped.t - cancelAt : null,
@@ -533,6 +624,19 @@ async function session(workspace, build, { method, runs, delays }) {
 			withCollection: samples.filter(({ collectionMs }) => collectionMs > 0)
 				.length,
 			collectionMs: stats(samples.map(({ collectionMs }) => collectionMs)),
+			...(sample
+				? {
+						slowest: [...samples]
+							.sort((a, b) => b.responseMs - a.responseMs)
+							.slice(0, 3)
+							.map(({ responseMs, seenMs, tokenMs, during }) => ({
+								responseMs: round(responseMs),
+								seenMs: seenMs === null ? null : round(seenMs),
+								tokenMs: tokenMs === null ? null : round(tokenMs),
+								...during,
+							})),
+					}
+				: {}),
 		};
 	}
 	await stop(server);
@@ -548,7 +652,11 @@ async function session(workspace, build, { method, runs, delays }) {
  * The same requests once under --cpu-prof with the loop sampler on, and each
  * pause attributed to what the profile saw in it.
  */
-async function profiled(workspace, build, { method, delays, pauseMs }) {
+async function profiled(
+	workspace,
+	build,
+	{ method, delays, pauseMs, profileRuns },
+) {
 	const profileDir = mkdtempSync(path.join(tmpdir(), "tatzeroko-cancel-prof-"));
 	try {
 		const { server, uri, position } = await open(workspace, build, {
@@ -564,7 +672,7 @@ async function profiled(workspace, build, { method, delays, pauseMs }) {
 			await sleep(100);
 		}
 		for (const delay of delays) {
-			for (let run = 0; run < 3; run++) {
+			for (let run = 0; run < profileRuns; run++) {
 				const { id, sentAt, answered } = server.request(
 					asked.method,
 					asked.params,
@@ -697,6 +805,7 @@ function attribute(profile, probes, windows, pauseMs) {
 	);
 	const collections = probes.filter((probe) => probe.ev === "gc");
 	const incoming = probes.filter((probe) => probe.ev === "in");
+	const questions = probes.filter((probe) => probe.ev === "ask");
 	const attributed = pauses.map((pause) => {
 		const from = toProfile(pause.start);
 		const to = from + pause.ms * 1000;
@@ -743,6 +852,16 @@ function attribute(profile, probes, windows, pauseMs) {
 			messages: incoming
 				.filter((message) => message.t >= pause.start - 1 && message.t <= end)
 				.map(({ method }) => method),
+			questions: questions
+				.filter(
+					(asked) => asked.start < end && asked.start + asked.ms > pause.start,
+				)
+				.map(({ kind, file, ms, bytes }) => ({
+					kind,
+					file: file && path.basename(file),
+					ms: round(ms),
+					bytes,
+				})),
 		};
 	});
 	const byCause = {};
@@ -757,6 +876,20 @@ function attribute(profile, probes, windows, pauseMs) {
 			Object.entries(byCause).map(([cause, ms]) => [cause, stats(ms)]),
 		),
 		longest: [...attributed].sort((a, b) => b.ms - a.ms).slice(0, 12),
+		longestQuestions: questions
+			.filter((asked) =>
+				windows.some(
+					({ start, end }) => asked.start >= start && asked.start <= end,
+				),
+			)
+			.sort((a, b) => b.ms - a.ms)
+			.slice(0, 10)
+			.map(({ kind, file, ms, bytes }) => ({
+				kind,
+				file: file && path.basename(file),
+				ms: round(ms),
+				bytes,
+			})),
 	};
 }
 
@@ -774,6 +907,15 @@ function summary(report) {
 			);
 		}
 	}
+	for (const result of report.results) {
+		for (const [delay, row] of Object.entries(result.byDelay)) {
+			for (const slow of row.slowest ?? []) {
+				lines.push(
+					`  slow ${result.workspace} ${result.build} delay ${delay}: ${JSON.stringify(slow)}`,
+				);
+			}
+		}
+	}
 	for (const result of report.results.filter(({ pauses }) => pauses)) {
 		lines.push(
 			"",
@@ -781,9 +923,12 @@ function summary(report) {
 		);
 		for (const pause of result.pauses.longest.slice(0, 5)) {
 			lines.push(
-				`  ${pause.ms} ms ${pause.during}: ${JSON.stringify(pause.split)} gc ${pause.gcMs}; ${pause.top.join("; ")}`,
+				`  ${pause.ms} ms ${pause.during}: ${JSON.stringify(pause.split)} gc ${pause.gcMs}; ${pause.top.join("; ")}; questions ${JSON.stringify(pause.questions)}`,
 			);
 		}
+		lines.push(
+			`  longest questions: ${JSON.stringify(result.pauses.longestQuestions)}`,
+		);
 	}
 	return lines.join("\n");
 }

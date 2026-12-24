@@ -15,7 +15,7 @@ import type { ReadText, Span } from "./types";
  * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
  * about 10 ms. A read from disk does not hold a cancellation up: the search
  * stops without waiting for it. The search also turns once after its start,
- * before the first file, so that a cancellation read with the request is
+ * before the first file, so that a cancellation read during the start is
  * seen before any file is asked.
  */
 const YIELD_AFTER_MS = 4;
@@ -120,8 +120,10 @@ export async function incomingCallsOf(
 	const callers = new Map<string, MutableCaller>();
 	const length = callee.name.length;
 	const candidates = apex.filesMentioning(callee.name);
-	// A server reads a $/cancelRequest sent with the request only once the
-	// loop turns: on a large workspace the start above takes about 10 ms.
+	// A server reads a $/cancelRequest only once the loop turns; this turn
+	// lets one read during the start stop the search before its first file.
+	// It cannot shorten the start itself: on synthetic large in WebAssembly
+	// `filesMentioning` alone takes about 10 ms.
 	await new Promise((resolve) => setImmediate(resolve));
 	if (isCancelled()) {
 		return cancelled;
