@@ -45,9 +45,11 @@ every project by name, exact names first, then prefixes and word starts such as 
 
 **Apex type hierarchy and implementations.** **Show Type Hierarchy** on an Apex type lists the types it extends or
 implements and those that extend or implement it, one level at a time, across the projects that may see each other.
-**Go to Implementations** on a class or interface lists the classes below it at any depth. Only types the files decide
-are listed; the root's detail says what is left open, such as a supertype that may mean several types or none in the
-workspace, or subtypes that may be missing.
+**Go to Implementations** on a class or interface lists the classes below it at any depth. On a method or property it
+lists the declarations with a body that a call to it runs: the overrides and, for an interface method, the methods that
+implement it. Static and private members have none. Only what the files decide is listed. For the type hierarchy, the
+root's detail says what is left open, such as a supertype that may mean several types or none in the workspace, or
+subtypes that may be missing.
 
 **Apex call hierarchy.** **Show Call Hierarchy** on an Apex method, constructor or trigger, at its declaration or at a
 call, lists what its code calls. A call's static target is a plain entry; a declaration the call may run instead,

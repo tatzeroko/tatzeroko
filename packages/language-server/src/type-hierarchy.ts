@@ -1,4 +1,6 @@
 import type {
+	ApexConfirmedItem,
+	ApexImplementations,
 	ApexItem,
 	ApexItemsAt,
 	ApexSubtypes,
@@ -39,6 +41,12 @@ const HIERARCHY_KINDS: ReadonlySet<ApexItem["kind"]> = new Set([
 	"class",
 	"interface",
 	"enum",
+]);
+
+/** The kinds of member whose implementations an editor may ask for. */
+const IMPLEMENTED_MEMBER_KINDS: ReadonlySet<ApexItem["kind"]> = new Set([
+	"method",
+	"property",
 ]);
 
 /** What type hierarchy and implementations need of the server. */
@@ -155,25 +163,32 @@ export const relatedTypes = async (
 };
 
 /**
- * The classes that implement the type the name at a request's place
- * stands for, at any depth, or null where the files decide no one type: a
- * member's name (not answered yet), an ambiguous name, a trigger, and a
- * type the asking file may not be shown.
+ * The implementations of the type, method or property the name at a
+ * request's place stands for, or null where the files decide no one
+ * declaration: an ambiguous name, a trigger, a constructor, a field, and a
+ * declaration the asking file may not be shown.
  *
- * Routing follows references: the asker must be shown the type, and each
- * class is judged by its own project. The engine judges that edge by edge,
- * from the file that writes each supertype, as `subtypes` does, so a class
- * reached through a class of a project it declares is listed even when its
- * own project does not declare the type's. Checking each class against
- * the type here would drop those, and implementations would disagree with
- * the type hierarchy. Only classes the files decide are listed: the
- * protocol cannot say that more may exist.
+ * For a type, the classes that implement it at any depth. For a method or
+ * property, the declarations with a body that a call to it runs on an
+ * object of its type or a type below. A static or private member, which
+ * nothing overrides, gives an empty list.
+ *
+ * Routing follows references: the asker must be shown the type, or the
+ * member's own type, and each class is judged by its own project. The
+ * engine judges that edge by edge, from the file that writes each
+ * supertype, as `subtypes` does, so a class reached through a class of a
+ * project it declares is listed even when its own project does not
+ * declare the type's. Checking each class against the type here would drop
+ * those, and implementations would disagree with the type hierarchy. Only
+ * what the files decide is listed: the protocol cannot say that more may
+ * exist, and the engine's `possible` members, whose parameter lists are
+ * unfinished, are left out until their lists close.
  *
  * `LocationLink`s, with the declaration as target range and its name as
  * target selection range, where the client takes them (`canLink`);
  * otherwise `Location`s of the names.
  */
-export const implementationsOfType = async (
+export const implementationsAtName = async (
 	source: TypeHierarchySource,
 	options: RoutingOptions,
 	{ file, text, offset }: DocumentPosition,
@@ -183,14 +198,14 @@ export const implementationsOfType = async (
 	const located = await askInIndexedTexts(
 		source,
 		() => {
-			const owner = soleType(source.apexItemsAt(file, text, offset));
+			const owner = soleImplementable(source.apexItemsAt(file, text, offset));
 			if (!owner || !canSeeApexDeclaration(options, source, file, owner.file)) {
 				return undefined;
 			}
 			const implementations = source.apexImplementationsAt(file, text, offset);
-			return implementations && { implementations };
+			return implementations && { confirmed: confirmedOf(implementations) };
 		},
-		({ implementations }) => implementations.items.map(({ item }) => item.file),
+		({ confirmed }) => confirmed.map(({ item }) => item.file),
 		isCancelled,
 	);
 	if (!located) {
@@ -200,7 +215,7 @@ export const implementationsOfType = async (
 	if (!answer) {
 		return null;
 	}
-	const shown = answer.implementations.items.flatMap(({ item }) => {
+	const shown = answer.confirmed.flatMap(({ item }) => {
 		const document = documents.get(item.file);
 		return document ? [{ item, document }] : [];
 	});
@@ -215,6 +230,32 @@ export const implementationsOfType = async (
 		targetRange: rangeIn(document, item.start, item.end),
 		targetSelectionRange: nameRange(document, item),
 	}));
+};
+
+/** The items of an answer the files decide, leaving out the `possible`. */
+const confirmedOf = ({
+	items,
+}: ApexImplementations): ReadonlyArray<ApexConfirmedItem> =>
+	items.filter(
+		(found): found is ApexConfirmedItem => found.class === "confirmed",
+	);
+
+/**
+ * The one type, method or property a place's name stands for, when the
+ * files decide it. A member's `file` is its type's, so the asker is judged
+ * against the type's project either way.
+ */
+const soleImplementable = (
+	at: ApexItemsAt | undefined,
+): ApexItem | undefined => {
+	if (at?.items.length !== 1) {
+		return undefined;
+	}
+	const [{ item, class: certainty }] = at.items;
+	return certainty === "confirmed" &&
+		(HIERARCHY_KINDS.has(item.kind) || IMPLEMENTED_MEMBER_KINDS.has(item.kind))
+		? item
+		: undefined;
 };
 
 /** The one type a place's name stands for, when the files decide it. */

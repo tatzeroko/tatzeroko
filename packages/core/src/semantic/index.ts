@@ -472,9 +472,11 @@ export class HostWorkspace implements WorkspaceIndexes {
 	}
 
 	/**
-	 * The classes that extend or implement the type the name at an offset
-	 * stands for, at any depth. Undefined unless the name stands for exactly
-	 * one type, for other files and without an engine.
+	 * For the type the name at an offset stands for, the classes that extend
+	 * or implement it at any depth; for a method or property, the
+	 * declarations with a body that a call to it runs, `confirmed` or
+	 * `possible`. Undefined unless the name stands for exactly one type,
+	 * method or property, for other files and without an engine.
 	 */
 	apexImplementationsAt(
 		path: string,

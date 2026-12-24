@@ -74,8 +74,9 @@ and the same options.
 | 33 | `classes/NavigationProbe.cls` | add `public class TypedProbe {}` at the end, unsaved; then **Go to Symbol in Workspace** with `TypedProbe`, and choose it. Undo the edit | Listed, and choosing it selects the name in the edited text |
 | 35 | `classes/NavigationProbe.cls` | right-click `Square` in `class Square extends`, **Show Type Hierarchy**; switch between supertypes and subtypes in the view | `Square` with detail `NavigationProbe`; supertypes `Base` and `Shape`; no subtypes. Choosing a row selects its name |
 | 36 | same file | **Show Type Hierarchy** on `Shape` in `measure(Shape shape)`, subtypes | `Square`; expanding it lists nothing below |
-| 37 | same file | **Go to Implementations** (Ctrl+F12, Cmd+F12 on macOS) on `Shape` in `interface Shape`, then on `area` in it | `Square`, its name selected; on `area` nothing from Tatzeroko |
-| 39 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. **Show Incoming Calls**: `start` with detail `NavigationProbe`, its call on line 28 |
+| 37 | same file | **Go to Implementations** (Ctrl+F12, Cmd+F12 on macOS) on `Shape` in `interface Shape` | `Square`, its name selected |
+| 39 | same file | **Go to Implementations** on `area` in `interface Shape`, then on `sides` in `class Base`; then on `start` | `area`: `Square`'s `area`, its name selected; `sides`: `Base`'s own `sides` and `Square`'s override; `start` (static): nothing |
+| 41 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. **Show Incoming Calls**: `start` with detail `NavigationProbe`, its call on line 28 |
 
 ## 4. Beside Salesforce's extensions (optional)
 
@@ -103,8 +104,8 @@ checks 4, 7 and 8 and:
 | 29 | Settings | set `tatzeroko.apex.documentSymbols` to `always`, then back to `auto` | Two outlines, one labelled Tatzeroko, while `always`; one after |
 | 30 | Settings | set Salesforce's setting back to `disabled`, and dismiss its restart prompt | Two outlines (Salesforce's stays until its server restarts); **SFDX: Restart Apex Language Server** leaves one, Tatzeroko's |
 | 34 | Any file | check 31 again | The same two symbols, each once: Salesforce's server gives no workspace symbols |
-| 38 | `classes/NavigationProbe.cls` | checks 35 and 37 again | The same answers, once each: Salesforce's server gives no type hierarchy and no implementations |
-| 40 | `classes/NavigationProbe.cls` | check 39 again | The same three calls, and the one caller, each once: Salesforce's server gives no call hierarchy |
+| 38 | `classes/NavigationProbe.cls` | checks 35, 37 and 39 again | The same answers, once each: Salesforce's server gives no type hierarchy and no implementations |
+| 42 | `classes/NavigationProbe.cls` | check 41 again | The same three calls, and the one caller, each once: Salesforce's server gives no call hierarchy |
 
 ## 5. TypeScript 7 native preview (optional, experimental)
 
