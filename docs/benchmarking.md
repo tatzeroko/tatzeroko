@@ -201,6 +201,7 @@ Type hierarchy and implementations of types, frozen with them, are absolute in t
 - **Prepare and supertypes p95:** 2 ms native, 3 ms WebAssembly.
 - **Subtypes and implementations p95:** 5 ms native, 10 ms WebAssembly. On synthetic large, through
   `navigation-measure.mjs`: 15 / 30 ms.
+- **Member implementations p95:** 3 ms native, 4 ms WebAssembly, at method and property names.
 - **Engine memory:** `memory()` is the same after the type hierarchy and implementation requests as before.
 
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
@@ -222,9 +223,12 @@ How the script reads what the requirements leave open, the stricter reading deci
 - **Type hierarchy p95:** warm, five rounds over 100 type names sampled where declared, extended or implemented,
   asking the engine as the server's handlers do, without reading files: prepare is `apexItemsAt` and, for one type,
   its supertypes and subtypes, which the prepared item's detail reads; supertypes and subtypes are asked by the keys
-  prepared; an implementation is `apexItemsAt` and, for one type, `apexImplementationsAt`. A handler asks twice,
-  before and after reading the files it converts in (`askInIndexedTexts`); a sample is one asking. Shown too: the
-  first asking, and the other corpora.
+  prepared; an implementation is `apexItemsAt` and, for one type, `apexImplementationsAt`. A member
+  implementation is the same at 100 sampled places: 50 where the answer lists more than one item (override families
+  of virtual, abstract and interface methods), the rest spread over every method, property and constructor name,
+  including places that resolve to no member. The summary row counts the places that answered more than one item. A
+  handler asks twice, before and after reading the files it converts in (`askInIndexedTexts`); a sample is one
+  asking. Shown too: the first asking, and the other corpora.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is

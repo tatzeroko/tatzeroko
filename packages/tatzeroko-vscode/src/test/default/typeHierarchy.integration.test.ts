@@ -1,5 +1,6 @@
 import * as assert from "node:assert";
 import {
+	AREA_IMPLEMENTATIONS,
 	probeImplementations,
 	probeTypeHierarchy,
 	readyStatus,
@@ -36,6 +37,14 @@ suite(
 			assert.deepStrictEqual(
 				await probeImplementations("Shape {"),
 				SHAPE_IMPLEMENTATIONS,
+			);
+		});
+
+		test("goes to the methods implementing an interface method", async function () {
+			this.timeout(60_000);
+			assert.deepStrictEqual(
+				await probeImplementations("area()"),
+				AREA_IMPLEMENTATIONS,
 			);
 		});
 	},
