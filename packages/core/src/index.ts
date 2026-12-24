@@ -10,6 +10,8 @@ export type {
 	ApexCompletionItem,
 	ApexDeclaration,
 	ApexDescribed,
+	ApexDocumentSymbol,
+	ApexDocumentSymbols,
 	ApexEngine,
 	ApexFacts,
 	ApexLayout,

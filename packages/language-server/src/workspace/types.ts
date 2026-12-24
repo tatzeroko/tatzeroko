@@ -1,5 +1,6 @@
 import type {
 	ApexCompletion,
+	ApexDocumentSymbols,
 	HostWorkspace,
 	ProjectTypings,
 	SchemaSnapshot,
@@ -169,6 +170,14 @@ export type WorkspaceService = {
 		text: string,
 		offset: number,
 	) => ApexCompletion | undefined;
+	/**
+	 * The declarations of an Apex file, nested, as its syntax gives them. The
+	 * Rust store's parse answers when it holds `text` for an open file.
+	 */
+	readonly apexDocumentSymbols: (
+		file: string,
+		text: string,
+	) => ApexDocumentSymbols | undefined;
 	/** Markdown for a label or a name in inline SOQL in Apex, as core answers it. */
 	readonly apexHover: (
 		file: string,

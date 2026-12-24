@@ -22,6 +22,14 @@ export type RoutingOptions = {
 	readonly apexCompletion?: FeatureMode;
 	/** `tatzeroko.apex.signatureHelp`; undefined means `auto`. */
 	readonly apexSignatureHelp?: FeatureMode;
+	/** `tatzeroko.apex.documentSymbols`; undefined means `auto`. */
+	readonly apexDocumentSymbols?: FeatureMode;
+	/**
+	 * Salesforce's `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols`
+	 * as the client reads it: `enabled` only when it is exactly that.
+	 * Undefined when the client does not say.
+	 */
+	readonly salesforceDocumentSymbols?: "enabled" | "disabled";
 	/**
 	 * Whether Salesforce's Apex extension is installed and enabled in the
 	 * client, as the client reports it. Undefined when it does not say.
@@ -79,6 +87,24 @@ export const shouldAnswerApexFeature = (
 	}
 	return salesforceApex !== "present";
 };
+
+/**
+ * Whether Tatzeroko answers document symbols in Apex. Salesforce's Apex
+ * server computes an outline always, but its client passes it on only when
+ * its setting is `enabled` (the `salesforce-coverage-symbols` suite), so
+ * `auto` answers unless that extension is present and the setting is
+ * exactly `enabled`. Salesforce applies a change of its setting only when
+ * its server restarts, and Tatzeroko follows it at once; `always` and `off`
+ * hold whatever Salesforce's state.
+ */
+export const shouldAnswerApexDocumentSymbols = (
+	options: RoutingOptions,
+): boolean =>
+	shouldAnswerApexFeature(
+		options.apexDocumentSymbols,
+		options.salesforceDocumentSymbols === "enabled",
+		options.salesforceApex,
+	);
 
 /** Project ownership and dependency information for navigation routing. */
 export type ProjectLookup = {

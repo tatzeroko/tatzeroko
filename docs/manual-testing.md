@@ -66,6 +66,9 @@ and the same options.
 | 21 | same query | after `> ` type `:` then Ctrl+Space | Variables in scope (`counter`, `text`) |
 | 22 | `classes/CoverageProbe.cls`, Salesforce's Apex extension absent or `tatzeroko.apex.completion` = `always` | type `CoverageProbe.` | `run`, `twice` (one item, "+1 overload"); after `text.` nothing from Tatzeroko |
 | 23 | `multi/user/src/classes/MpProbe.cls` (nested project), with Salesforce's extension | type `MpUserHelper.` | `go`, once |
+| 24 | `classes/NavigationProbe.cls` | Explorer's **Outline**, and the breadcrumbs | `NavigationProbe` with `Shape`, `Base`, `Square` and the methods nested; `measure (Shape)`, `helper (Integer)`; sticky scroll shows the class and method lines |
+| 25 | same file | on a new line before `public static Integer start()` type `void typed(Integer a, String` | `typed (Integer…` in the outline; `start ()` and the other members stay. Delete it again |
+| 26 | Settings | `tatzeroko.apex.documentSymbols` to `off`, then `auto` | No outline while off; back without a reload |
 
 ## 4. Beside Salesforce's extensions (optional)
 
@@ -88,6 +91,10 @@ checks 4, 7 and 8 and:
 | 12 | `multi/user/.../MpUse.cls` | F12 on `MpUserHelper` | Exactly one location: `MpUserHelper.cls` (Salesforce's server does not read nested projects; Tatzeroko answers) |
 | 13 | same file | Ctrl+Space after `MpUtil.`; hover on `MpUtil` | No Apex completion and no type hover: known limitation in nested projects |
 | 17 | `classes/CoverageProbe.cls` | check 14 again | The same two overloads, each once: Salesforce's server gives no signature help |
+| 27 | `classes/NavigationProbe.cls` | check 24 (Salesforce's `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols` is `disabled` by default) | One outline, Tatzeroko's; **Tatzeroko: Show Status** shows `Apex document symbols: auto; Salesforce's outline setting disabled` |
+| 28 | Settings | set Salesforce's `advanced.capabilities.documentSymbols` to `enabled`; choose **Restart Only** in Salesforce's prompt ("Clean Apex DB and Restart? Or Restart Only?") | No outline until Salesforce's server has restarted, then one outline, Salesforce's (methods named `measure(NavigationProbe.Shape) : Integer`) |
+| 29 | Settings | set `tatzeroko.apex.documentSymbols` to `always`, then back to `auto` | Two outlines, one labelled Tatzeroko, while `always`; one after |
+| 30 | Settings | set Salesforce's setting back to `disabled`, and dismiss its restart prompt | Two outlines (Salesforce's stays until its server restarts); **SFDX: Restart Apex Language Server** leaves one, Tatzeroko's |
 
 ## 5. TypeScript 7 native preview (optional, experimental)
 

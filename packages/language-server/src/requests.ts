@@ -41,10 +41,29 @@ const decorateStatus = ({ connection, state }: ServerContext) => {
 				completion: options.apexCompletion ?? "auto",
 				signatureHelp: options.apexSignatureHelp ?? "auto",
 				salesforceApex: options.salesforceApex ?? "unknown",
+				documentSymbols: options.apexDocumentSymbols ?? "auto",
+				salesforceDocumentSymbols:
+					options.salesforceDocumentSymbols ?? "unknown",
+				documentSymbolsRegistration: documentSymbolsRegistration(state),
+				documentSymbolRequests: state.documentSymbolRequests ?? 0,
 			},
 			connected: state.connected.status(),
 		};
 	});
+};
+
+/**
+ * How the client was given document symbols: declared at initialization,
+ * registered at a time (ISO 8601), or not registered, before the first scan
+ * or while Tatzeroko leaves them to another extension or is off.
+ */
+const documentSymbolsRegistration = (state: ServerContext["state"]): string => {
+	if (!state.canRegisterDocumentSymbols) {
+		return "declared at start";
+	}
+	return state.documentSymbolsRegisteredAt === undefined
+		? "not registered"
+		: `registered ${new Date(state.documentSymbolsRegisteredAt).toISOString()}`;
 };
 
 /**
