@@ -347,13 +347,25 @@ and only then looks the key up again with `workspaceSymbol`, with no
 file whose text the engine does not hold, as when it changed on disk before
 a watcher said so, is indexed again and the symbol comes back without a
 range; so does a key no declaration has any more, and `data` the server did
-not write. A key cannot tell apart two members of one kind, name and
+not write. VS Code then opens the file at its first line. A key cannot tell apart two members of one kind, name and
 parameter types, which Apex refuses to compile: once an overload before
 them moves the ordinal, it names neither. `holdsText` compares a
 fingerprint, the length and a 64-bit hash, not the text. A client that cannot resolve gets ranges at once: each file is
 read once, eight at a time, the symbols are asked again after the reads,
 and those of a file the engine does not hold are left out and the file is
 indexed again.
+
+The engine fails on a question it cannot read, and the service stops an
+engine that fails, as it cannot tell that failure from a broken engine. So
+nothing unreadable reaches it: the service refuses a limit outside 0 to
+256 and a key `readSymbolKey` (`workspace/symbol-keys.ts`) does not accept,
+such as an ordinal past a u32, and reads a lone surrogate in the query as
+U+FFFD, since the engine's JSON reader refuses the escape `JSON.stringify`
+writes for one.
+
+The protocol tests cover both kinds of client, the resolve included. The
+editor suites cover the resolving client's list; VS Code's own resolve,
+when a symbol is chosen, is checked by hand (manual checks 31 and 33).
 
 Salesforce's pinned Apex server advertises no `workspaceSymbolProvider` and
 does not answer `workspace/symbol` (the `salesforce-coverage` suite), so
