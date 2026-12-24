@@ -426,7 +426,7 @@ describe("workspace symbols, located", () => {
 				return source.readText(file);
 			},
 		};
-		const first = asked.apexWorkspaceSymbols("A", WORKSPACE_SYMBOL_LIMIT);
+		const first: ApexWorkspaceSymbols = { items: [before], complete: true };
 		const located = await toLocatedSymbols(asked, "A", first, () => false);
 		expect(located?.map(({ location }) => location.range)).toEqual([
 			{
