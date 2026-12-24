@@ -494,7 +494,7 @@ it("answers incoming calls alike on both builds, confirmed and possible calls as
 							(item) =>
 								item.class === site.class &&
 								same(item.item.key, symbol.key) &&
-								same(item.via?.key ?? null, via?.key ?? null) &&
+								JSON.stringify(item.via?.key) === JSON.stringify(via?.key) &&
 								item.sites.includes(site.offset),
 						),
 						`${label}@${site.offset} (${site.class})`,
@@ -535,10 +535,9 @@ it("answers incoming calls alike on both builds, confirmed and possible calls as
 								site.class === item.class &&
 								site.offset === offset &&
 								same(site.caller.key, symbol.key) &&
-								same(
-									typeof site.via === "object" ? site.via.key : null,
-									item.via?.key ?? null,
-								),
+								JSON.stringify(
+									typeof site.via === "object" ? site.via.key : undefined,
+								) === JSON.stringify(item.via?.key),
 						),
 						`${item.item.name} from ${symbol.file}@${offset} (${item.class})`,
 					).toBe(true);
