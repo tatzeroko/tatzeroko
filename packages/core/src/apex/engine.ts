@@ -200,6 +200,57 @@ export type SignatureHelp = {
 	readonly activeParameter: number;
 };
 
+/**
+ * One declaration of an Apex file's outline, read from its syntax only.
+ * Offsets are UTF-16 code units.
+ */
+export type ApexDocumentSymbol = {
+	readonly kind:
+		| "class"
+		| "interface"
+		| "enum"
+		| "trigger"
+		| "constructor"
+		| "method"
+		| "property"
+		/** One declarator of a field declaration. */
+		| "field"
+		| "enumValue";
+	readonly name: string;
+	readonly nameOffset: number;
+	readonly nameLength: number;
+	/**
+	 * From the first annotation, modifier or keyword to the end of the last
+	 * token; the doc comment is outside. Several declarators of one field
+	 * declaration do not overlap, and an enum value's range is its name.
+	 */
+	readonly start: number;
+	readonly end: number;
+	/** Annotation names as written, without arguments. */
+	readonly annotations?: ReadonlyArray<string>;
+	/**
+	 * Parameter types as written, for methods and constructors; with
+	 * `incomplete`, only those parsed from an unfinished list.
+	 */
+	readonly parameters?: ReadonlyArray<string>;
+	readonly incomplete?: true;
+	/** A trigger's object as written, not resolved. */
+	readonly object?: string;
+	/** Members and inner types, in source order. */
+	readonly children?: ReadonlyArray<ApexDocumentSymbol>;
+};
+
+/** The outline of an Apex file. */
+export type ApexDocumentSymbols = {
+	/** The top-level types, in source order. */
+	readonly items: ReadonlyArray<ApexDocumentSymbol>;
+	/**
+	 * False when the text has syntax errors: the parser may then have read
+	 * declarations into others, so the outline can lack some.
+	 */
+	readonly complete: boolean;
+};
+
 /** The package layout that decides what a file sees. */
 export type ApexLayout = {
 	readonly projects: ReadonlyArray<{
@@ -357,4 +408,6 @@ export type ApexEngine = {
 		text: string,
 		offset: number,
 	) => SignatureHelp | undefined;
+	/** The declarations of a file's text, nested; any text, indexed or not. */
+	readonly documentSymbols: (file: string, text: string) => ApexDocumentSymbols;
 };

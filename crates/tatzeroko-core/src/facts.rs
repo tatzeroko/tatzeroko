@@ -121,6 +121,14 @@ pub struct Member {
     pub annotations: Vec<Annotation>,
     /// Offset of the name.
     pub offset: u32,
+    /// Where the declaration starts: its first annotation, modifier or
+    /// keyword, its doc comment left out. One of several field declarators
+    /// starts at its name, unless it is the first; an enum value at its name.
+    pub start: u32,
+    /// End of the declaration's last token. One of several field declarators
+    /// ends with its own last token, unless it is the last, so that their
+    /// ranges do not overlap; an enum value ends with its name.
+    pub end: u32,
     /// Range of the block comment directly before the declaration.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub doc: Option<(u32, u32)>,
@@ -147,6 +155,9 @@ pub struct Type {
     pub members: Vec<Member>,
     /// Offset of the name.
     pub offset: u32,
+    /// Where the declaration starts: its first annotation, modifier or
+    /// keyword, its doc comment left out.
+    pub start: u32,
     /// End of the declaration's last token.
     pub end: u32,
 }
@@ -339,14 +350,14 @@ impl Reader<'_> {
             .find(|&token| self.tree.tok_kind[token as usize] == IDENT)
     }
 
-    /// End of the last non-trivia token of a node, in UTF-16.
-    fn end(&self, node: NodeId) -> u32 {
-        let first = self.tree.node_first_tok[node as usize];
-        let mut token = self.tree.node_tok_end[node as usize];
-        while token > first && self.tree.tok_kind[token as usize - 1].is_trivia() {
-            token -= 1;
-        }
-        self.utf16.to_utf16(self.tree.tok_start[token as usize])
+    /// A node's range without trivia at either end, in UTF-16: where a
+    /// declaration starts and ends.
+    fn range(&self, node: NodeId) -> (u32, u32) {
+        let (start, end) = self.tree.trimmed_token_range(node);
+        (
+            self.utf16.to_utf16(self.tree.tok_start[start as usize]),
+            self.utf16.to_utf16(self.tree.tok_start[end as usize]),
+        )
     }
 
     /// Types at the top of a file. Core finds a type after any statement or
@@ -375,6 +386,7 @@ impl Reader<'_> {
         let target = words
             .next()
             .filter(|&token| self.tree.tok_kind[token as usize] == IDENT);
+        let (start, end) = self.range(node);
         types.push(Type {
             kind: TypeKind::Trigger,
             name: self.token_text(name).to_string(),
@@ -384,7 +396,8 @@ impl Reader<'_> {
             super_types: target.map_or_default(|token| vec![self.token_text(token).to_string()]),
             members: Vec::new(),
             offset: self.offset(name),
-            end: self.end(node),
+            start,
+            end,
         });
     }
 
@@ -425,6 +438,7 @@ impl Reader<'_> {
 
         // Reserve this type's place, so it precedes the inner types of its body.
         let slot = types.len();
+        let (start, end) = self.range(node);
         types.push(Type {
             kind,
             name: name_text.clone(),
@@ -434,7 +448,8 @@ impl Reader<'_> {
             super_types,
             members: Vec::new(),
             offset: self.offset(name),
-            end: self.end(node),
+            start,
+            end,
         });
 
         let members = if let Some(body) = self.child(node, ENUM_BODY) {
@@ -450,16 +465,21 @@ impl Reader<'_> {
     fn enum_values(&self, body: NodeId) -> Vec<Member> {
         self.tokens(body)
             .filter(|&token| self.tree.tok_kind[token as usize] == IDENT)
-            .map(|token| Member {
-                kind: MemberKind::EnumValue,
-                name: self.token_text(token).to_string(),
-                type_name: String::new(),
-                params: Vec::new(),
-                incomplete: false,
-                modifiers: Vec::new(),
-                annotations: Vec::new(),
-                offset: self.offset(token),
-                doc: None,
+            .map(|token| {
+                let (start, end) = self.tree.tok_range(token);
+                Member {
+                    kind: MemberKind::EnumValue,
+                    name: self.token_text(token).to_string(),
+                    type_name: String::new(),
+                    params: Vec::new(),
+                    incomplete: false,
+                    modifiers: Vec::new(),
+                    annotations: Vec::new(),
+                    offset: self.utf16.to_utf16(start),
+                    start: self.utf16.to_utf16(start),
+                    end: self.utf16.to_utf16(end),
+                    doc: None,
+                }
             })
             .collect()
     }
@@ -487,7 +507,13 @@ impl Reader<'_> {
                     if !self.token_text(name).eq_ignore_ascii_case(type_name) {
                         continue;
                     }
-                    members.push(self.member(node, MemberKind::Constructor, name, String::new()));
+                    members.push(self.member(
+                        node,
+                        MemberKind::Constructor,
+                        name,
+                        String::new(),
+                        self.range(node),
+                    ));
                 }
                 METHOD_DECL | PROPERTY_DECL => {
                     let (Some(type_text), Some(name)) = (
@@ -502,7 +528,7 @@ impl Reader<'_> {
                     } else {
                         MemberKind::Property
                     };
-                    members.push(self.member(node, kind, name, type_text));
+                    members.push(self.member(node, kind, name, type_text, self.range(node)));
                 }
                 FIELD_DECL => {
                     let Some(type_text) = self
@@ -511,16 +537,34 @@ impl Reader<'_> {
                     else {
                         continue;
                     };
-                    for declarator in self.tree.children(node) {
-                        if self.kind(declarator) != DECLARATOR {
-                            continue;
-                        }
+                    // The first declarator starts with the declaration and the
+                    // last ends with it: one alone spans it all, and several
+                    // do not overlap.
+                    let (start, end) = self.range(node);
+                    let mut declarators = self
+                        .tree
+                        .children(node)
+                        .filter(|&child| self.kind(child) == DECLARATOR)
+                        .peekable();
+                    let mut is_first = true;
+                    while let Some(declarator) = declarators.next() {
+                        let own = self.range(declarator);
+                        let range = (
+                            if is_first { start } else { own.0 },
+                            if declarators.peek().is_none() {
+                                end
+                            } else {
+                                own.1
+                            },
+                        );
+                        is_first = false;
                         if let Some(name) = self.name_token(declarator) {
                             members.push(self.member(
                                 node,
                                 MemberKind::Field,
                                 name,
                                 type_text.clone(),
+                                range,
                             ));
                         }
                     }
@@ -531,7 +575,14 @@ impl Reader<'_> {
         members
     }
 
-    fn member(&self, node: NodeId, kind: MemberKind, name: u32, type_name: String) -> Member {
+    fn member(
+        &self,
+        node: NodeId,
+        kind: MemberKind,
+        name: u32,
+        type_name: String,
+        (start, end): (u32, u32),
+    ) -> Member {
         let (modifiers, annotations) = self.head(node);
         let (params, incomplete) = match kind {
             MemberKind::Method | MemberKind::Constructor => self.params(node),
@@ -546,6 +597,8 @@ impl Reader<'_> {
             modifiers,
             annotations,
             offset: self.offset(name),
+            start,
+            end,
             doc: self.doc_before(node),
         }
     }

@@ -27,6 +27,7 @@ use crate::semantic::{
 mod assist;
 mod declarations;
 mod labels;
+mod outline;
 mod platform;
 mod questions;
 mod resolver;
@@ -42,6 +43,7 @@ pub use assist::{
 };
 use declarations::{Declarations, MemberRef, Owner, UnitId, has, has_annotation, reaching_units};
 pub use labels::{LabelUse, LabelUses, label_uses};
+pub use outline::{DocumentSymbol, DocumentSymbols, SymbolKind, document_symbols};
 use questions::declared_member;
 pub use questions::{
     ApexName, Declared, DeclaredMember, NamesAt, Occurrence, QuestionText, Relation, Relations,

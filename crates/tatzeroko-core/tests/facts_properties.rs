@@ -66,6 +66,30 @@ proptest! {
     }
 
     #[test]
+    fn declaration_ranges_hold_their_names_and_members_in_order(text in source()) {
+        let length = text.encode_utf16().count() as u32;
+        let types = extract(&text).types;
+        for t in &types {
+            let name_end = t.offset + t.name.encode_utf16().count() as u32;
+            prop_assert!(t.start <= t.offset && name_end <= t.end && t.end <= length);
+            let mut previous_end = t.start;
+            for m in &t.members {
+                let name_end = m.offset + m.name.encode_utf16().count() as u32;
+                prop_assert!(m.start <= m.offset && name_end <= m.end, "{} range", m.name);
+                prop_assert!(previous_end <= m.start && m.end <= t.end, "{} in order", m.name);
+                if let Some((_, doc_end)) = m.doc {
+                    prop_assert!(doc_end <= m.start, "{} doc outside", m.name);
+                }
+                previous_end = m.end;
+            }
+            // An inner type lies inside the type that holds it.
+            if t.outer.is_some() {
+                prop_assert!(types.iter().any(|o| o.start < t.start && t.end <= o.end));
+            }
+        }
+    }
+
+    #[test]
     fn is_deterministic(text in source()) {
         prop_assert_eq!(extract(&text), extract(&text));
     }

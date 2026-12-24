@@ -115,6 +115,17 @@ How they work together:
   the store answers from the document only while it holds both; any other
   question is asked with its text. Large files are therefore not sent, lexed
   or parsed again per question.
+- **An outline is the file's facts, nested.** `documentSymbols` lists a
+  file's types and members with their names, each name's offset and each
+  declaration's range: from its first annotation, modifier or keyword to its
+  last token, the doc comment outside. Several declarators of one field
+  declaration do not overlap. The facts compute these ranges for every file,
+  for later navigation features too; the index does not keep them yet. An
+  open document's outline is read from the facts the store keeps, with no
+  parse; any other text is parsed. The answer claims syntax only: parameter
+  types and a trigger's object as written, and `complete: false` when the
+  text has syntax errors, as the parser may then have read a declaration into
+  another (`semantic_db/outline.rs`).
 - **Questions and answers cross as JSON**, encoded once for both builds
   (`semantic_db/wire.rs`). The engine's questions about objects to the
   host's callback, and the JSON it answers with, are also handled there

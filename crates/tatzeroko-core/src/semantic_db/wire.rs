@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::QuestionText;
 use super::WorkspaceIndex;
+use super::outline::document_symbols;
 use super::schema::{Schema, SchemaObject};
 
 /// A question, by the name of the method that answers it. The text it is
@@ -61,6 +62,9 @@ enum Question {
         from_file: String,
         reference: String,
     },
+    /// Asked with `file`, which names the open document whose kept text the
+    /// host may pass; the answer reads only the text.
+    DocumentSymbols {},
     Memory,
 }
 
@@ -123,6 +127,7 @@ pub fn answer(
             from_file,
             reference,
         } => json(&index.resolve_declaration_types(&from_file, &reference)),
+        Question::DocumentSymbols {} => json(&document_symbols(text)),
         Question::Memory => json(&index.memory()),
     }
 }

@@ -6,6 +6,8 @@
 //! by file and offset. What Salesforce metadata declares is named by object
 //! and field, for the host to place.
 
+use std::sync::OnceLock;
+
 use serde::Serialize;
 
 use super::declarations::{Declarations, MemberRef, has, is_overridable, platform_name};
@@ -14,8 +16,9 @@ use super::resolver::{Reference, Resolver};
 use super::schema::{Schema, SchemaView};
 use super::source::{Lexed, Source};
 use super::{MemberKind, TypeId, WorkspaceIndex, normalize_path};
+use crate::facts::{self, Facts};
 use crate::positions::soql::{SoqlPlace, has_select_before, soql_place};
-use crate::syntax::Document;
+use crate::syntax::{Document, Tree};
 
 /// A type or member of the workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -140,11 +143,22 @@ pub struct Relations {
 }
 
 /// The text of the file a question is about. One an editor has open comes
-/// with its syntax tree and its tokens, which are then not read again.
+/// with its syntax tree, its tokens and its facts, which are then not read
+/// again.
 #[derive(Clone, Copy)]
 pub struct QuestionText<'t> {
     text: &'t str,
-    kept: Option<(&'t Document, &'t Lexed)>,
+    kept: Option<Kept<'t>>,
+}
+
+/// What the store keeps of an open document, all read from its one text.
+/// Its tokens are read on first use, by a question that resolves names,
+/// and kept until the document changes.
+#[derive(Clone, Copy)]
+struct Kept<'t> {
+    document: &'t Document,
+    lexed: &'t OnceLock<Lexed>,
+    facts: &'t Facts,
 }
 
 impl<'t> From<&'t str> for QuestionText<'t> {
@@ -160,19 +174,38 @@ impl<'t> From<&'t String> for QuestionText<'t> {
 }
 
 impl<'t> QuestionText<'t> {
-    /// An open document's text. `lexed` must be read from its text.
-    pub(crate) fn kept(document: &'t Document, lexed: &'t Lexed) -> Self {
+    /// An open document's text. `facts` must be read from its text and tree,
+    /// and `lexed`, once set, from its text.
+    pub(crate) fn kept(
+        document: &'t Document,
+        lexed: &'t OnceLock<Lexed>,
+        facts: &'t Facts,
+    ) -> Self {
         Self {
             text: &document.text,
-            kept: Some((document, lexed)),
+            kept: Some(Kept {
+                document,
+                lexed,
+                facts,
+            }),
         }
     }
 
     pub(super) fn source(self) -> Source<'t> {
         match self.kept {
-            Some((_, lexed)) => Source::read(self.text, lexed),
+            Some(kept) => Source::read(self.text, kept.lexed.get_or_init(|| Lexed::new(self.text))),
             None => Source::new(self.text),
         }
+    }
+
+    /// The text's facts and syntax tree: those kept, or read now.
+    pub(super) fn with_facts<R>(self, read: impl FnOnce(&Facts, &Tree) -> R) -> R {
+        if let Some(kept) = self.kept {
+            return read(kept.facts, &kept.document.tree);
+        }
+        let document = Document::open(self.text.to_owned());
+        let facts = facts::extract_from(&document.text, &document.tree, &document.utf16);
+        read(&facts, &document.tree)
     }
 
     /// The text parsed, and the byte offset of a UTF-16 offset in it; `None`
@@ -183,8 +216,8 @@ impl<'t> QuestionText<'t> {
         read: impl FnOnce(&Document, u32) -> R,
     ) -> Option<R> {
         let parsed;
-        let document = if let Some((document, _)) = self.kept {
-            document
+        let document = if let Some(kept) = self.kept {
+            kept.document
         } else {
             parsed = Document::open(self.text.to_owned());
             &parsed
