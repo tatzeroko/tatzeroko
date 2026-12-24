@@ -302,14 +302,6 @@ export class HostWorkspace implements WorkspaceIndexes {
 	}
 
 	/**
-	 * The calls of the Apex method or constructor a key names, grouped by
-	 * caller, in every file that mentions its name, read with `readText`.
-	 * Undefined without an Apex engine or when no declaration has the key.
-	 * The search lets the event loop turn between files and stops, answering
-	 * `cancelled`, once `signal` is aborted, without waiting for reads in
-	 * flight.
-	 */
-	/**
 	 * The declarations a call of the Apex member at a place may reach
 	 * instead, and whether the files decide them all; undefined without an
 	 * Apex engine.
@@ -318,6 +310,14 @@ export class HostWorkspace implements WorkspaceIndexes {
 		return this.apex?.relations([{ file: normalizePath(path), offset }]);
 	}
 
+	/**
+	 * The calls of the Apex method or constructor a key names, grouped by
+	 * caller, in every file that mentions its name, read with `readText`.
+	 * Undefined without an Apex engine or when no declaration has the key.
+	 * The search lets the event loop turn between files and stops, answering
+	 * `cancelled`, once `signal` is aborted, without waiting for reads in
+	 * flight.
+	 */
 	incomingCalls(
 		key: ApexSymbolKey,
 		readText: ReadText,

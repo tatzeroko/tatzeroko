@@ -553,30 +553,41 @@ Incoming calls give each caller one row, in the order found: a caller whose
 calls resolve to the item is a plain row, one whose calls may dispatch to it
 says `possible: via Greeter.greet` and lists those calls, and one with both
 lists its confirmed calls with `+1 possible via Greeter.greet` after its
-container. Ambiguous calls and incomplete ones, to an unfinished callee or
-in a type with a syntax error, are left out: a row that has other calls
-counts them, `1 unsettled call not listed`, and the server logs every call
-left out with the engine's reason. A caller is kept as a reference to the
-item would be (`shouldReturnReference`, the item as the declaration). There
-is no cap: a list cut short would look whole. The search reads files through
-one snapshot, as references do, and converts offsets only in texts the
-engine holds: a caller whose file changed on disk is left out and its file
-indexed again, and a search that read files edited meanwhile runs once more,
-after which their callers are left out. LSP gives an incoming answer no
-field for incompleteness, so only what is known before the search can be
-said: the prepared item's `detail` says `callers may be missing` when the
-files leave the method's override family open (`relations`). What the
-search itself finds open, stale files, unreadable types and unsettled
-calls, goes to the log as `callers may be missing (…)`. An empty list
-would read "No callers", and VS Code's language client turns both
-`ContentModified` and `RequestCancelled` into one too, so a search that
-lists nobody but left calls out answers `RequestFailed` with what may be
-missing as its message.
+container, counting the declarations the possible calls go through.
+Ambiguous calls and incomplete ones, to an unfinished callee or in a type
+with a syntax error, are left out: a row that has other calls counts them,
+`1 unsettled call not listed`, and the server logs every call left out
+with the engine's reason. There is no cap: a list cut short would look
+whole.
+
+Each call is routed before it is listed or counted. A confirmed, ambiguous
+or incomplete call is kept as a reference to the item would be
+(`shouldReturnReference`, the item as the declaration). A possible call is a
+dispatch edge, judged as outgoing calls judge one: kept when both the
+caller's file and the item's file may see the declaration it goes through
+(`canSeeApexDeclaration`), so outgoing and incoming calls show the same
+pairs. A call routing hides is neither listed nor counted.
+
+The search reads files through one snapshot, as references do, and
+converts offsets only in texts the engine holds: a caller whose file
+changed on disk is left out and its file indexed again, and a search that
+read files edited meanwhile runs once more, after which their callers are
+left out. Before the search, the prepared item's `detail` says `callers may
+be missing` when the files leave the method's override family open
+(`relations`), asked only while the engine holds the text the item was read
+from. When the search left out anything routing shows, the list ends with
+one row named `Callers may be missing` whose `detail` says what (`1
+ambiguous call · 1 call in types with syntax errors`), at the item's own
+range, with no calls and no `data`, so it expands to nothing. LSP gives an
+incoming answer no field for incompleteness, and VS Code shows neither an
+error's text nor anything but "No callers" for an empty list or a
+`ContentModified` or `RequestCancelled` answer; a row is what it shows. A
+complete search with no caller answers an empty list.
 
 The token aborts the search's `AbortSignal`, so a cancelled request stops at
 the next file without waiting for the reads in flight, and answers
 `RequestCancelled`; the token is read before the search and after the
-conversion too.
+reads too.
 
 Salesforce's pinned Apex server advertises no call hierarchy and fails the
 request (the `salesforce-coverage` suite), so there is no routing around it

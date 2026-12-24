@@ -1,9 +1,13 @@
 import * as assert from "node:assert";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import {
 	MEASURE_CALLS,
+	navigationProbe,
 	probeCallHierarchy,
 	readyStatus,
 } from "../apex-features";
+import { poll } from "../support";
 
 // Without Salesforce's extensions, Tatzeroko's are the only Apex answers.
 suite("Apex call hierarchy, Salesforce's Apex extension absent", () => {
@@ -34,5 +38,40 @@ suite("Apex call hierarchy, Salesforce's Apex extension absent", () => {
 		assert.deepStrictEqual(calls.incoming, [
 			"Method measure (possible: via NavigationProbe.Shape.area · NavigationProbe) NavigationProbe.cls:21 <- 22",
 		]);
+	});
+
+	// Last: it adds a class to this run's copy of the workspace, removed after.
+	test("ends incoming calls with a row that says callers may be missing, for a caller in a class with a syntax error", async function () {
+		this.timeout(120_000);
+		const broken = path.join(
+			path.dirname(navigationProbe()),
+			"BrokenCaller.cls",
+		);
+		fs.writeFileSync(
+			broken,
+			[
+				"public class BrokenCaller {",
+				"    public static Integer go() {",
+				"        return NavigationProbe.start();",
+				"    }",
+				"    public void bad() {",
+				"        if (x { }",
+				"    }",
+				"}",
+				"",
+			].join("\n"),
+		);
+		try {
+			const marker =
+				"Method Callers may be missing (1 call in types with syntax errors) NavigationProbe.cls:27 <- ";
+			const calls = await poll(
+				() => probeCallHierarchy("start() {"),
+				({ incoming }) => incoming.includes(marker),
+				60_000,
+			);
+			assert.deepStrictEqual(calls.incoming, [marker]);
+		} finally {
+			fs.rmSync(broken, { force: true });
+		}
 	});
 });

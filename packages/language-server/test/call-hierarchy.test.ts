@@ -14,6 +14,7 @@ import {
 	type CallHierarchyIncomingCall,
 	type CallHierarchyItem,
 	type CallHierarchyOutgoingCall,
+	CancellationTokenSource,
 	LSPErrorCodes,
 	ResponseError,
 	SymbolKind,
@@ -24,6 +25,7 @@ import {
 	outgoingCalls,
 	prepareCallHierarchy,
 } from "../src/call-hierarchy";
+import type { WorkspaceService } from "../src/workspace";
 import { type ProtocolSession, startProtocolSession } from "./protocol";
 
 /** Longest wait for the server to index the workspace. */
@@ -322,6 +324,58 @@ describe("call hierarchy over the protocol", () => {
 		expect(callers(await incoming(blank))).toEqual([
 			"Caller (Caller) <- blank",
 		]);
+	});
+
+	it("aborts the search when the client cancels the request, and answers RequestCancelled", async () => {
+		await start();
+		const [loud] = (await prepare(alpha("Shout.cls"), SHOUT, "loud")) ?? [];
+		const service = session.context.state.service;
+		if (!service) {
+			throw new Error("no service");
+		}
+		let sawAbort = false;
+		// A search that ends only when its signal is aborted, or after 2 s.
+		const search: WorkspaceService["apexIncomingCalls"] = (
+			key,
+			_read,
+			signal,
+		) =>
+			new Promise((resolve) => {
+				const answer = (cancelled: boolean) =>
+					resolve({
+						callee: {
+							key,
+							kind: "method",
+							name: "loud",
+							namespace: "",
+							file: key.file,
+							nameOffset: 0,
+							start: 0,
+							end: 0,
+						},
+						callers: [],
+						complete: !cancelled,
+						...(cancelled ? { cancelled: true as const } : {}),
+					});
+				const timer = setTimeout(() => answer(false), 2000);
+				signal?.addEventListener("abort", () => {
+					sawAbort = true;
+					clearTimeout(timer);
+					answer(true);
+				});
+			});
+		Object.assign(service, { apexIncomingCalls: search });
+		const cancelling = new CancellationTokenSource();
+		const asking = session.client.sendRequest(
+			"callHierarchy/incomingCalls",
+			{ item: loud },
+			cancelling.token,
+		);
+		setTimeout(() => cancelling.cancel(), 50);
+		await expect(asking).rejects.toMatchObject({
+			code: LSPErrorCodes.RequestCancelled,
+		});
+		expect(sawAbort).toBe(true);
 	});
 
 	it("leaves out a caller whose file changed on disk until it is indexed again", async () => {
@@ -677,6 +731,7 @@ describe("call hierarchy routing", () => {
 		const callersOf = (rows: unknown) =>
 			(rows as CallHierarchyIncomingCall[]).map(({ from }) => from.name);
 		const codeOf = (result: unknown) => (result as ResponseError<void>).code;
+		const MARKER = "Callers may be missing";
 
 		it("keeps a caller as references to the callee are kept, and others with crossProjectApex", async () => {
 			const source = searching(async () =>
@@ -712,13 +767,14 @@ describe("call hierarchy routing", () => {
 			expect(rows.map(({ from }) => from.detail)).toEqual([
 				"Owner · +1 possible via Owner.go · 1 unsettled call not listed",
 				"possible: via Owner.go, Database.Batchable.go · Owner",
+				"1 ambiguous call",
 			]);
 			expect(rows[1].fromRanges.map(({ start }) => start.character)).toEqual([
 				1, 3,
 			]);
 		});
 
-		it("fails rather than list nobody when it left calls out, and logs every call left out with its reason", async () => {
+		it("answers only the row that says callers may be missing when it lists nobody but left calls out, and logs every call left out", async () => {
 			const logged: string[] = [];
 			const source = searching(async () =>
 				reportOf(
@@ -738,15 +794,139 @@ describe("call hierarchy routing", () => {
 			const answer = await ask(source, {}, undefined, (message) =>
 				logged.push(message),
 			);
-			expect(answer).toBeInstanceOf(ResponseError);
-			expect(answer).toMatchObject({
-				code: LSPErrorCodes.RequestFailed,
-				message:
-					"Callers may be missing: the search is incomplete; 1 ambiguous call; 1 call to the unfinished callee; 1 call in types with syntax errors; 1 file changed on disk.",
-			});
+			const { data: _, ...asked } = prepared(owner);
+			expect(answer).toEqual([
+				{
+					from: {
+						...asked,
+						name: "Callers may be missing",
+						detail:
+							"the search is incomplete · 1 ambiguous call · 1 call to the unfinished callee · 1 call in types with syntax errors · 1 file changed on disk",
+					},
+					fromRanges: [],
+				},
+			]);
 			expect(logged).toEqual([
 				"[tatzeroko] incoming calls of Owner.go: callers may be missing (the search is incomplete; 1 ambiguous call; 1 call to the unfinished callee; 1 call in types with syntax errors; 1 file changed on disk)",
 			]);
+		});
+
+		it("lists the callers, then the row that says callers may be missing, when the search is incomplete", async () => {
+			const source = searching(async () =>
+				reportOf([callerOf(inA)], { complete: false }),
+			);
+			const rows = (await ask(source)) as CallHierarchyIncomingCall[];
+			expect(rows.map(({ from }) => [from.name, from.detail])).toEqual([
+				["inA", "Owner"],
+				[MARKER, "the search is incomplete"],
+			]);
+			expect(rows[1].from.data).toBeUndefined();
+		});
+
+		it("counts incomplete calls as unsettled on a row", async () => {
+			const source = searching(async () =>
+				reportOf([
+					callerOf(inA, {
+						incomplete: [{ ...site(inA, 4), reason: "unreadable" }],
+					}),
+				]),
+			);
+			const rows = (await ask(source)) as CallHierarchyIncomingCall[];
+			expect(rows[0].from.detail).toBe("Owner · 1 unsettled call not listed");
+		});
+
+		it("counts the declarations possible calls go through, not the calls", async () => {
+			const via = item("/a/Base.cls", "go");
+			const source = searching(async () =>
+				reportOf([
+					callerOf(inA, {
+						possible: [
+							{ via, site: site(inA, 5) },
+							{ via, site: site(inA, 7) },
+						],
+					}),
+				]),
+			);
+			const rows = (await ask(source)) as CallHierarchyIncomingCall[];
+			expect(rows[0].from.detail).toBe("Owner · +1 possible via Owner.go");
+		});
+
+		it("says nothing is missing for calls in callers routing does not show", async () => {
+			// C neither depends on A nor is A: its calls are not shown, nor
+			// counted, unless crossProjectApex shows them.
+			const source = searching(async () =>
+				reportOf([
+					callerOf(inA),
+					callerOf(inC, {
+						confirmed: [],
+						ambiguous: [site(inC)],
+						incomplete: [{ ...site(inC, 4), reason: "unreadable" }],
+					}),
+				]),
+			);
+			expect(callersOf(await ask(source))).toEqual(["inA"]);
+			const crossing = (await ask(source, {
+				crossProjectApex: true,
+			})) as CallHierarchyIncomingCall[];
+			expect(crossing.map(({ from }) => [from.name, from.detail])).toEqual([
+				["inA", "Owner"],
+				[MARKER, "1 ambiguous call · 1 call in types with syntax errors"],
+			]);
+		});
+
+		// `/b` depends on `/a`; `/c` is a stranger. A possible call is a
+		// dispatch edge, judged as outgoing calls judge it.
+		it("shows a possible caller exactly when outgoing calls show the callee", async () => {
+			const target = item("/a/Base.cls", "run");
+			const callees = [inA, inB, inC];
+			const outgoing = fakeSource(() => ({
+				...answer([target]),
+				items: [
+					...answer([target]).items,
+					...callees.map((callee) => ({
+						item: callee,
+						class: "possible" as const,
+						via: target,
+						sites: [0],
+					})),
+				],
+			}));
+			for (const options of [{}, { crossProjectApex: true }]) {
+				const shownOutgoing = nameOf(
+					await outgoingCalls(outgoing, options, prepared(owner), () => false),
+				).filter((name) => name !== "run");
+				const shownIncoming: string[] = [];
+				for (const callee of callees) {
+					const source = searching(async () => ({
+						callee,
+						callers: [
+							callerOf(owner, {
+								confirmed: [],
+								possible: [{ via: target, site: site(owner) }],
+							}),
+						],
+						complete: true,
+					}));
+					const rows = (await incomingCalls(
+						source,
+						options,
+						prepared(callee),
+						new AbortController().signal,
+						() => {},
+					)) as CallHierarchyIncomingCall[];
+					if (rows.some(({ from }) => from.name === owner.name)) {
+						shownIncoming.push(callee.name);
+					}
+				}
+				expect(shownIncoming).toEqual(
+					callees
+						.map(({ name }) => name)
+						.filter((name) => shownOutgoing.includes(name)),
+				);
+				expect(shownIncoming).toEqual(
+					options.crossProjectApex ? ["inA", "inB", "inC"] : ["inA", "inB"],
+				);
+			}
 		});
 
 		it("lists nobody when a complete search finds no caller", async () => {
@@ -818,20 +998,20 @@ describe("call hierarchy routing", () => {
 					filesChanged: (files) => changed.push([...files]),
 				},
 			);
-			expect(callersOf(await ask(source))).toEqual(["also"]);
+			expect(callersOf(await ask(source))).toEqual(["also", MARKER]);
 			expect(changed).toEqual([[inA.file]]);
 		});
 
-		it("fails rather than list nobody when its only caller's text is not the one the engine holds", async () => {
+		it("answers only the row that says callers may be missing when its only caller's text is not the one the engine holds", async () => {
 			const changed: string[][] = [];
 			const source = searching(async () => reportOf([callerOf(inA)]), {
 				apexHoldsText: () => false,
 				filesChanged: (files) => changed.push([...files]),
 			});
-			expect(await ask(source)).toMatchObject({
-				code: LSPErrorCodes.RequestFailed,
-				message: "Callers may be missing: 1 call in files changed meanwhile.",
-			});
+			const rows = (await ask(source)) as CallHierarchyIncomingCall[];
+			expect(rows.map(({ from }) => [from.name, from.detail])).toEqual([
+				[MARKER, "1 call in files changed meanwhile"],
+			]);
 			expect(changed).toEqual([[inA.file]]);
 		});
 
@@ -854,7 +1034,7 @@ describe("call hierarchy routing", () => {
 						file === inA.file ? `public class InA {} // ${edits++}` : undefined,
 				},
 			);
-			expect(callersOf(await ask(source))).toEqual(["also"]);
+			expect(callersOf(await ask(source))).toEqual(["also", MARKER]);
 			expect(asked).toBe(2);
 		});
 

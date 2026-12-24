@@ -160,6 +160,8 @@ const INCOMING_CALL_CAPS = {
 	"fflib-apex-common": { sampled: [3, 5], heaviest: [5, 7] },
 	"apex-recipes": { sampled: [2, 3], heaviest: [2, 3] },
 };
+/** 005B's condition: incoming calls p95 within this of references p95. */
+const INCOMING_REFERENCES_RATIO = 1.25;
 /** The names the most files mention, and the declarations of each, asked. */
 const HEAVIEST_NAMES = 5;
 const HEAVIEST_DECLARATIONS = 8;
@@ -606,7 +608,7 @@ async function makePlan(job) {
 			),
 			CALL_HIERARCHY_PLACES,
 		),
-		heavyCallPlaces: heaviestDeclarations(files, texts),
+		heavyCallPlaces: await heaviestDeclarations(service, corpus, files, texts),
 		memberPlaces: memberImplementationPlaces(service, corpus, files, texts),
 	};
 	await service.dispose();
@@ -1091,12 +1093,14 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 }
 
 /**
- * Declarations of the methods whose names the most files mention: up to
- * `HEAVIEST_DECLARATIONS` of each of the `HEAVIEST_NAMES` names, as
- * `[file, offset]`. Their incoming calls search the most files, so the
- * longest of them stands for the heaviest name.
+ * The heaviest declarations as 005B chose them
+ * (`navigation-measure.mjs`, `measureReferences`): for each of the
+ * `HEAVIEST_NAMES` method names the most files mention, up to
+ * `HEAVIEST_DECLARATIONS` of its declarations, those whose type name the
+ * most files mention first, and of them the one whose references search
+ * lists the most uses, as `[file, offset]`.
  */
-function heaviestDeclarations(files, texts) {
+async function heaviestDeclarations(service, corpus, files, texts) {
 	const declaration =
 		/\b(?:public|private|protected|global)\s+(?:(?:static|override|virtual|abstract)\s+)*[\w.<>,[\]]+\s+([A-Za-z_]\w*)\s*\(/gi;
 	const places = new Map();
@@ -1108,24 +1112,51 @@ function heaviestDeclarations(files, texts) {
 			places.set(name, found);
 		}
 	}
-	const mentions = new Map();
-	for (const file of files) {
-		const words = new Set(
-			texts
-				.get(file)
-				.toLowerCase()
-				.match(/[a-z_]\w*/g) ?? [],
-		);
-		for (const name of places.keys()) {
-			if (words.has(name)) {
-				mentions.set(name, (mentions.get(name) ?? 0) + 1);
+	const words = files.map(
+		(file) =>
+			new Set(
+				texts
+					.get(file)
+					.toLowerCase()
+					.match(/[a-z_]\w*/g) ?? [],
+			),
+	);
+	const filesMentioning = (name) =>
+		words.filter((inFile) => inFile.has(name.toLowerCase())).length;
+	const typeOf = ([file, offset]) => {
+		const [only] =
+			service.apexItemsAt(path.join(corpus, file), texts.get(file), offset)
+				?.items ?? [];
+		return only?.item.container?.split(".").pop() ?? "";
+	};
+	const heaviest = [];
+	const names = [...places.keys()]
+		.map((name) => [name, filesMentioning(name)])
+		.sort(([a, left], [b, right]) => right - left || a.localeCompare(b))
+		.slice(0, HEAVIEST_NAMES);
+	for (const [name] of names) {
+		const ranked = places
+			.get(name)
+			.map((place) => [place, filesMentioning(typeOf(place))])
+			.sort(([, left], [, right]) => right - left)
+			.slice(0, HEAVIEST_DECLARATIONS);
+		let best;
+		for (const [place] of ranked) {
+			const [file, offset] = place;
+			const uses = (
+				await service.references(
+					path.join(corpus, file),
+					texts.get(file),
+					offset,
+				)
+			).length;
+			if (best === undefined || uses > best.uses) {
+				best = { place, uses };
 			}
 		}
+		heaviest.push(best.place);
 	}
-	return [...mentions]
-		.sort(([a, left], [b, right]) => right - left || a.localeCompare(b))
-		.slice(0, HEAVIEST_NAMES)
-		.flatMap(([name]) => places.get(name).slice(0, HEAVIEST_DECLARATIONS));
+	return heaviest;
 }
 
 /**
@@ -1146,7 +1177,7 @@ async function measureCallHierarchy({ engine, service, corpus, texts }, plan) {
 	const result = {
 		firstAsked: { outgoing: [], incoming: [] },
 		warm: { outgoing: [], incoming: [] },
-		heaviest: { incoming: [] },
+		heaviest: { incoming: [], references: [] },
 		prepared: 0,
 		callees: 0,
 		callers: 0,
@@ -1225,9 +1256,25 @@ async function measureCallHierarchy({ engine, service, corpus, texts }, plan) {
 				}
 			}
 		}
-		for (const key of keysAt(plan.heavyCallPlaces ?? [])) {
-			const [elapsed] = await incoming(key);
-			result.heaviest.incoming.push(elapsed);
+		// The same declarations' references, in the same rounds, so that the
+		// two compare in one run, as 005B's condition reads them.
+		const heavy = (plan.heavyCallPlaces ?? []).flatMap((place) =>
+			keysAt([place]).map((key) => [place, key]),
+		);
+		for (let round = 0; round <= CALL_HIERARCHY_ROUNDS; round++) {
+			for (const [[relative, offset], key] of heavy) {
+				const [references] = await timed(() =>
+					service.references(
+						path.join(corpus, relative),
+						texts(relative),
+						offset,
+						service.readText,
+					),
+				);
+				const [elapsed] = await incoming(key);
+				result.heaviest.references.push(references);
+				result.heaviest.incoming.push(elapsed);
+			}
 		}
 	}
 	result.engineBytesAfter = engineBytes();
@@ -2208,9 +2255,9 @@ function judgeCallHierarchy(corpus, sessions, build, add) {
 			caps?.sampled[column],
 		],
 		[
-			"heaviest names, longest",
+			"heaviest names, p95",
 			(run) => run.heaviest?.incoming ?? [],
-			(samples) => Math.max(...samples),
+			p95,
 			caps?.heaviest[column],
 		],
 	]) {
@@ -2228,6 +2275,22 @@ function judgeCallHierarchy(corpus, sessions, build, add) {
 			samples: samples.length,
 			isPassing: cap === undefined || found <= cap,
 		});
+	}
+	const heavyIncoming = runs.flatMap((run) => run.heaviest?.incoming ?? []);
+	const heavyReferences = runs.flatMap((run) => run.heaviest?.references ?? []);
+	if (heavyIncoming.length > 0 && heavyReferences.length > 0) {
+		const ratio = p95(heavyIncoming) / p95(heavyReferences);
+		add(
+			"Call hierarchy: incoming",
+			"heaviest names, p95 against references p95 of the same declarations",
+			{
+				isBinding: caps !== undefined,
+				value: ratio,
+				limit: INCOMING_REFERENCES_RATIO,
+				samples: heavyIncoming.length,
+				isPassing: ratio <= INCOMING_REFERENCES_RATIO,
+			},
+		);
 	}
 	const growth = runs.map(
 		({ engineBytesBefore, engineBytesAfter }) =>
@@ -2330,11 +2393,13 @@ function printTables(report) {
 					);
 				}
 			}
-			print("call hierarchy incoming heaviest", (label) =>
-				results.sessions[label].flatMap(
-					(run) => run.callHierarchy?.heaviest?.incoming ?? [],
-				),
-			);
+			for (const kind of ["incoming", "references"]) {
+				print(`call hierarchy heaviest ${kind}`, (label) =>
+					results.sessions[label].flatMap(
+						(run) => run.callHierarchy?.heaviest?.[kind] ?? [],
+					),
+				);
+			}
 			for (const measure of ["peakMiB", "rssMiB", "heapMiB", "engineMiB"]) {
 				print(measure, (label) =>
 					results.sessions[label].map((run) => run[measure]),

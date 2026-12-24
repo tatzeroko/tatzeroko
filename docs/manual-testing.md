@@ -78,6 +78,7 @@ and the same options.
 | 39 | same file | **Go to Implementations** on `area` in `interface Shape`, then on `sides` in `class Base`; then on `start` | `area`: `Square`'s `area`, its name selected; `sides`: `Base`'s own `sides` and `Square`'s override; `start` (static): nothing |
 | 41 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. |
 | 43 | same file | in the view of check 41, **Show Incoming Calls**; then the same on `area` in `public Integer area()` of `Square` | `measure`: `start` with detail `NavigationProbe`, its call on line 28. `area`: `measure` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe`, its call on line 22 |
+| 45 | new `classes/BrokenCaller.cls` | save `public class BrokenCaller { public static Integer go() { return NavigationProbe.start(); } public void bad() { if (x { } } }`, then **Show Incoming Calls** on `start` in `NavigationProbe.cls`; delete the file after | One entry, `Callers may be missing`, with detail `1 call in types with syntax errors`; it has nothing to expand |
 
 ## 4. Beside Salesforce's extensions (optional)
 

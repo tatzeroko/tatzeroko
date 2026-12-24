@@ -115,7 +115,13 @@ export const prepareCallHierarchy = async (
 	if (!read.answer) {
 		return null;
 	}
-	const family = source.apexRelations(prepared.file, prepared.nameOffset);
+	// Its offset is of the text the engine held before the awaits above: the
+	// hint is given only while the engine still holds that text.
+	const ownText = read.documents.get(prepared.file)?.getText();
+	const family =
+		ownText !== undefined && source.apexHoldsText(prepared.file, ownText)
+			? source.apexRelations(prepared.file, prepared.nameOffset)
+			: undefined;
 	return [
 		toCallItem(prepared, document, [
 			containerOf(prepared),
@@ -136,17 +142,24 @@ export const prepareCallHierarchy = async (
  * and incomplete calls are left out, and `detail` counts them on a row
  * that has others; `log` hears every call left out, and why.
  *
- * Callers are judged as references to the item are
- * (`shouldReturnReference`), and converted only in texts the engine holds:
- * a caller whose file changed on disk is left out and its file indexed
- * again. A search that read files edited meanwhile runs once more; after
- * that their callers are left out. `RequestCancelled` once `signal` is
- * aborted, `ContentModified` when the key names no declaration any more,
- * null for `data` this server did not write. No cap: a list cut short
- * would look whole. An empty list would read "No callers", and both
- * `ContentModified` and `RequestCancelled` reach VS Code's view as one, so
- * a search that lists nobody but left calls out answers `RequestFailed`,
- * saying what may be missing.
+ * Each call is routed before it is listed or counted: confirmed,
+ * ambiguous and incomplete calls as references to the item are
+ * (`shouldReturnReference`), a possible call as the dispatch edge it is,
+ * shown when both the caller's file and the item's file may see the
+ * declaration it goes through (`canSeeApexDeclaration`), as outgoing calls
+ * judge one. Calls are converted only in texts the engine holds: a caller
+ * whose file changed on disk is left out and its file indexed again. A
+ * search that read files edited meanwhile runs once more; after that their
+ * callers are left out.
+ *
+ * When anything the asker may be shown was left out, the answer ends with
+ * one row named `Callers may be missing` whose `detail` says what, at the
+ * item's own range, with no calls and no `data`: VS Code shows neither an
+ * error's text nor a field for it, and an empty list reads "No callers". A
+ * complete search with no caller answers an empty list. No cap: a list cut
+ * short would look whole. `RequestCancelled` once `signal` is aborted,
+ * `ContentModified` when the key names no declaration any more, null for
+ * `data` this server did not write.
  */
 export const incomingCalls = async (
 	source: CallHierarchySource,
@@ -206,78 +219,98 @@ export const incomingCalls = async (
 		if (stale.length > 0) {
 			source.filesChanged(stale);
 		}
-		const { rows, notes } = callerRows(source, options, report, documents);
-		if (notes.length > 0) {
-			log(
-				`[tatzeroko] incoming calls of ${qualifiedName(report.callee)}: callers may be missing (${notes.join("; ")})`,
-			);
+		const { callee } = report;
+		const declaration: Span = {
+			file: callee.file,
+			offset: callee.nameOffset,
+			length: callee.name.length,
+		};
+		const routing: IncomingRouting = {
+			isUseShown: (use) =>
+				shouldReturnReference(options, source, callee.file, [declaration], use),
+			isDispatchShown: (callerFile, via) =>
+				typeof via === "string" ||
+				(canSeeApexDeclaration(options, source, callerFile, via.file) &&
+					canSeeApexDeclaration(options, source, callee.file, via.file)),
+		};
+		const { rows, notes } = callerRows(report, documents, routing);
+		if (notes.length === 0) {
+			return rows;
 		}
-		// Kept for a cancellation strategy that can act during conversion.
-		if (signal.aborted) {
-			return cancelled();
-		}
-		return rows.length === 0 && notes.length > 0
-			? new ResponseError(
-					LSPErrorCodes.RequestFailed,
-					`Callers may be missing: ${notes.join("; ")}.`,
-				)
-			: rows;
+		log(
+			`[tatzeroko] incoming calls of ${qualifiedName(callee)}: callers may be missing (${notes.join("; ")})`,
+		);
+		return [...rows, missingRow(item, notes)];
 	}
 };
 
+/** Which calls of a caller the asking file may be shown. */
+type IncomingRouting = {
+	/** A confirmed, ambiguous or incomplete call, as a reference is. */
+	readonly isUseShown: (use: Span) => boolean;
+	/** A possible call, as the dispatch edge through `via`. */
+	readonly isDispatchShown: (
+		callerFile: string,
+		via: ApexItem | string,
+	) => boolean;
+};
+
+/** The calls a caller's row lists: confirmed ones, or else possible ones. */
+const listedCalls = ({
+	confirmed,
+	possible,
+}: ReturnType<typeof shownCalls>): ReadonlyArray<Span> =>
+	confirmed.length > 0 ? confirmed : possible.map(({ site }) => site);
+
+/** The calls of a caller that routing shows, by class. */
+const shownCalls = (caller: IncomingCaller, routing: IncomingRouting) => ({
+	confirmed: caller.confirmed.filter(routing.isUseShown),
+	possible: caller.possible.filter(({ via }) =>
+		routing.isDispatchShown(caller.caller.file, via),
+	),
+	ambiguous: caller.ambiguous.filter(routing.isUseShown),
+	incomplete: caller.incomplete.filter(routing.isUseShown),
+});
+
 /**
  * One row per caller the asker is shown, in the order found, and what the
- * rows leave out, as notes.
+ * rows leave out of what routing shows, as notes. A row lists its
+ * confirmed calls, or else its possible ones.
  */
 const callerRows = (
-	source: CallHierarchySource,
-	options: RoutingOptions,
 	report: IncomingCallsReport,
 	documents: ReadonlyMap<string, TextDocument>,
+	routing: IncomingRouting,
 ): { rows: CallHierarchyIncomingCall[]; notes: string[] } => {
 	const { callee } = report;
-	const declaration: Span = {
-		file: callee.file,
-		offset: callee.nameOffset,
-		length: callee.name.length,
-	};
 	const left = { ambiguous: 0, unfinished: 0, unreadable: 0, unconverted: 0 };
 	const rows: CallHierarchyIncomingCall[] = [];
 	for (const caller of report.callers) {
-		left.ambiguous += caller.ambiguous.length;
-		for (const { reason } of caller.incomplete) {
+		const shown = shownCalls(caller, routing);
+		left.ambiguous += shown.ambiguous.length;
+		for (const { reason } of shown.incomplete) {
 			left[reason === "unreadable" ? "unreadable" : "unfinished"]++;
 		}
+		const listed = listedCalls(shown);
+		if (listed.length === 0) {
+			continue;
+		}
 		const document = documents.get(caller.caller.file);
-		const sites = callsOf(caller);
 		if (!document) {
-			left.unconverted += sites.length;
+			left.unconverted += shown.confirmed.length + shown.possible.length;
 			continue;
 		}
-		if (
-			sites.length === 0 ||
-			!shouldReturnReference(options, source, callee.file, [declaration], {
-				file: caller.caller.file,
-				offset: sites[0].offset,
-				length: sites[0].length,
-			})
-		) {
-			continue;
-		}
-		const vias = [...new Set(caller.possible.map(({ via }) => viaName(via)))];
-		const confirmed = caller.confirmed.length > 0;
-		const omitted = caller.ambiguous.length + caller.incomplete.length;
+		const confirmed = shown.confirmed.length > 0;
+		const vias = [...new Set(shown.possible.map(({ via }) => viaName(via)))];
+		const omitted = shown.ambiguous.length + shown.incomplete.length;
 		rows.push({
 			from: toCallItem(caller.caller, document, [
 				...callParts(caller.caller, confirmed, vias),
 				omitted > 0 ? `${countOf(omitted, "unsettled call")} not listed` : "",
 			]),
-			fromRanges: sorted(
-				(confirmed
-					? caller.confirmed
-					: caller.possible.map(({ site }) => site)
-				).map(({ offset }) => offset),
-			).map((offset) => spanRange(document, offset, callee)),
+			fromRanges: sorted(listed.map(({ offset }) => offset)).map((offset) =>
+				spanRange(document, offset, callee),
+			),
 		});
 	}
 	const notes = [
@@ -299,11 +332,25 @@ const callerRows = (
 	return { rows, notes };
 };
 
-/** The calls a caller's row lists: confirmed ones, or else possible ones. */
-const callsOf = (caller: IncomingCaller): ReadonlyArray<Span> =>
-	caller.confirmed.length > 0
-		? caller.confirmed
-		: caller.possible.map(({ site }) => site);
+/**
+ * The row that says callers may be missing, and what was left out: at the
+ * asked item's own range, with no calls, and no `data`, so that expanding
+ * it answers nothing.
+ */
+const missingRow = (
+	item: CallHierarchyItem,
+	notes: ReadonlyArray<string>,
+): CallHierarchyIncomingCall => ({
+	from: {
+		name: "Callers may be missing",
+		kind: item.kind,
+		uri: item.uri,
+		range: item.range,
+		selectionRange: item.selectionRange,
+		detail: notes.join(DETAIL_SEPARATOR),
+	},
+	fromRanges: [],
+});
 
 /** What a possible call goes through, as a row's `detail` names it. */
 const viaName = (via: ApexItem | string): string =>

@@ -250,8 +250,11 @@ How the script reads what the requirements leave open, the stricter reading deci
   not measured separately. Shown too: the first asking, and the other corpora. Prepare, whose detail reads the same answer, is not a kind of its own.
 - **Incoming calls:** the same sampled methods, constructors among them, asked through the service's
   `apexIncomingCalls` with files read by the service, as the server's handler searches them, without converting
-  offsets: the p95 warm and asked the first time. The heaviest names are the 5 method names the most files mention,
-  up to 8 declarations of each; the longest of their searches is judged against the heaviest cap.
+  offsets: the p95 warm and asked the first time. The heaviest declarations are chosen as 005B chose them
+  (`navigation-measure.mjs`): for each of the 5 method names the most files mention, of up to 8 declarations whose
+  type name the most files mention, the one whose references search lists the most uses. Each is asked six times,
+  references then incoming calls; the incoming p95 is judged against the heaviest cap, and against 1.25 times the
+  references p95 of the same declarations in the same run, 005B's condition.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is
