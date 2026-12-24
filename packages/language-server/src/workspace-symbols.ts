@@ -10,10 +10,8 @@ import type {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { SYMBOL_KINDS } from "./document-symbols";
+import { readTexts } from "./indexed-texts";
 import { readSymbolKey, WORKSPACE_SYMBOL_LIMIT } from "./workspace/symbol-keys";
-
-/** Files read at once while a request converts its symbols' ranges. */
-const READ_AHEAD = 8;
 
 /** Version of the `data` a workspace symbol carries to its resolve. */
 const DATA_VERSION = 1;
@@ -69,7 +67,7 @@ export const toUnresolvedSymbols = (
 
 /**
  * Symbols with their name ranges, for a client that cannot resolve them.
- * Each file is read once, `READ_AHEAD` at a time. The symbols are asked
+ * Each file is read once, eight at a time (`readTexts`). The symbols are asked
  * again after the reads, so that offsets and the check that the engine
  * holds each text read come from one turn, which no edit can enter. A file
  * whose text the engine does not hold, as when it changed on disk and is
@@ -178,32 +176,6 @@ const nameRange = (document: TextDocument, symbol: ApexWorkspaceSymbol) => ({
 	start: document.positionAt(symbol.nameOffset),
 	end: document.positionAt(symbol.nameOffset + symbol.name.length),
 });
-
-/**
- * Reads each file once, `READ_AHEAD` at a time; unreadable ones are
- * absent. Stops starting reads once `isCancelled` says so.
- */
-const readTexts = async (
-	files: ReadonlyArray<string>,
-	read: (file: string) => Promise<string | undefined>,
-	isCancelled: () => boolean,
-): Promise<Map<string, string>> => {
-	const texts = new Map<string, string>();
-	let next = 0;
-	const reader = async () => {
-		while (next < files.length && !isCancelled()) {
-			const file = files[next++];
-			const text = await read(file);
-			if (text !== undefined) {
-				texts.set(file, text);
-			}
-		}
-	};
-	await Promise.all(
-		Array.from({ length: Math.min(READ_AHEAD, files.length) }, reader),
-	);
-	return texts;
-};
 
 /**
  * The key a workspace symbol's `data` carries, as this server wrote it,

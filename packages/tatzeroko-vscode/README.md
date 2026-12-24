@@ -43,6 +43,12 @@ trigger shows as an event on its object. The outline comes from the file's synta
 every project by name, exact names first, then prefixes and word starts such as `NaPr` for `NavigationProbe`, at most
 256, each with its namespace and enclosing types.
 
+**Apex type hierarchy and implementations.** **Show Type Hierarchy** on an Apex type lists the types it extends or
+implements and those that extend or implement it, one level at a time, across the projects that may see each other.
+**Go to Implementations** on a class or interface lists the classes below it at any depth. Only types the files decide
+are listed; the root's detail says what is left open, such as a supertype that may mean several types or none in the
+workspace, or subtypes that may be missing.
+
 **Several Salesforce projects in one workspace.** Every `sfdx-project.json` in the workspace is a project, with its own
 namespace and package directories, and answers stay within it. A package that lists another package under
 `dependencies` in its `sfdx-project.json` is followed into that package's project.

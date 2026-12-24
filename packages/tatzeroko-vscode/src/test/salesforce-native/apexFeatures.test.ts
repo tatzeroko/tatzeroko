@@ -9,10 +9,14 @@ import {
 	OVERLOADS,
 	openProbe,
 	outlineLines,
+	probeImplementations,
 	probeOverloads,
 	probeSoql,
+	probeTypeHierarchy,
 	readyStatus,
+	SHAPE_IMPLEMENTATIONS,
 	SIDES_SYMBOLS,
+	SQUARE_HIERARCHY,
 	workspaceSymbols,
 } from "../apex-features";
 import { poll } from "../support";
@@ -65,5 +69,20 @@ suite("Apex signature help, Salesforce's Apex extension enabled", () => {
 			60000,
 		);
 		assert.deepStrictEqual(apexSymbolLines(symbols), SIDES_SYMBOLS);
+	});
+
+	// Salesforce's Apex server advertises neither (the salesforce-coverage
+	// suite): the type hierarchy is Tatzeroko's, and each implementation is
+	// listed once.
+	test("gives Tatzeroko's type hierarchy and implementations, once", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(
+			await probeTypeHierarchy("Square extends"),
+			SQUARE_HIERARCHY,
+		);
+		assert.deepStrictEqual(
+			await probeImplementations("Shape {"),
+			SHAPE_IMPLEMENTATIONS,
+		);
 	});
 });

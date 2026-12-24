@@ -21,6 +21,7 @@ import {
 	type WorkspaceService,
 } from "../src/workspace";
 import { loadApex } from "./apex";
+import { IGNORED_LANGUAGES } from "./ignored-languages";
 
 type ReferencesHandler = (
 	params: ReferenceParams,
@@ -153,13 +154,14 @@ describe("references across projects", () => {
 		const connection = new Proxy(
 			{},
 			{
-				get:
-					(_, name) =>
-					(handler: ReferencesHandler): void => {
-						if (name === "onReferences") {
-							references = handler;
-						}
-					},
+				get: (_, name) =>
+					name === "languages"
+						? IGNORED_LANGUAGES
+						: (handler: ReferencesHandler): void => {
+								if (name === "onReferences") {
+									references = handler;
+								}
+							},
 			},
 		) as unknown as Connection;
 		const documents = {

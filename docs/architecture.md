@@ -9,7 +9,7 @@ This describes the source branch. For the released extension, see the
 | package | published | role |
 |---|---|---|
 | `packages/core` (`@tatzeroko/core`) | no, private, 0.0.0 | What a Salesforce workspace holds apart from Apex: project discovery from `sfdx-project.json`, metadata, LWC, typings, and `HostWorkspace`, which joins them with the Apex engine it is given. No editor or LSP code. Bundled into the language server by esbuild. |
-| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, signature help, document and workspace symbols, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
+| `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, signature help, document and workspace symbols, type hierarchy and go to implementation, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Builds the server (`dist/index.js`) and the separate org sync process (`dist/org-sync.js`). |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
 | `packages/native` (`@tatzeroko/native`) | no, private, 0.0.0 | One API over the Rust crates' Node-API addon and WebAssembly module ([decision 8](decisions/0008-rust-workspace.md)). Bundled into the language server like core. The builds themselves are files: the extension names their folder, and the npm package carries the WebAssembly one. |
 | `crates/tatzeroko-core`, `-node`, `-wasm` | no, private | The Apex engine, and its Node-API and WebAssembly bindings, which only convert values. |
@@ -403,6 +403,62 @@ Salesforce's pinned Apex server advertises no `workspaceSymbolProvider` and
 does not answer `workspace/symbol` (the `salesforce-coverage` suite), so
 there is no routing and no setting: the capability is static, and VS Code
 merges Tatzeroko's list with those of other languages' providers.
+
+### Apex type hierarchy and go to implementation
+
+`textDocument/prepareTypeHierarchy` gives the one type the name at a place
+stands for, from the engine's `itemsAt`: only a class, interface or enum
+the files decide, so an ambiguous name, a member's, a trigger's and a type
+the asking file may not be shown (`canSeeApexDeclaration`) give none.
+`typeHierarchy/supertypes` and `typeHierarchy/subtypes` list one level
+from `supertypes` and `subtypes`, by the key the item carries in
+`data: { v: 1, key }`, checked by `readSymbolKey` before the engine sees
+it. A key that names no type any more answers `ContentModified`, which
+VS Code does not show; `data` the server did not write answers null.
+`range` is the declaration, `selectionRange` its name.
+
+Only types the files decide become items. `name` is the real name and
+`detail` the namespace and types around it, then `@IsTest` for a test
+class. The prepared item's `detail` also says what the lists cannot:
+supertypes that are ambiguous, `Util (ambiguous)`, or resolve to no
+workspace type, `Database.Batchable<SObject> (not resolved)` (a platform
+or managed type, or one the file cannot see: the answer does not tell them
+apart, nor `extends` from `implements`); `supertype list unfinished`;
+`subtypes may be missing` when a type not listed may still name it; and
+`subscribers may extend it` for a `global` interface, or virtual or
+abstract class, of a namespaced project.
+
+`textDocument/implementation` at a type lists the classes below it at any
+depth, from `implementationsAt`: `LocationLink`s with the declaration as
+target range and the name as target selection range, or the names'
+`Location`s for a client without link support. Members get null until
+their implementations are answered. The protocol cannot say that more
+implementations may exist, so none is guessed.
+
+Each edge is judged by the file that writes it, as references judge a use
+by its own project, and the asking file must be able to see the type it
+asks about. In the type hierarchy a supertype must be one the type's file
+may be shown, and a subtype's own file one that may be shown the type;
+the engine keeps to these already, and routing is the second check.
+Implementations are the classes `subtypes` reaches level by level, each
+edge judged in the engine: a class reached through a class of a project it
+declares is listed even when its own project does not declare the type's
+project, so routing checks only the asker.
+
+Offsets are converted as workspace symbols convert them
+(`askInIndexedTexts` in `indexed-texts.ts`): asked once to learn the files,
+which are read eight at a time, then asked again, so that the offsets and
+`holdsText` come from one turn. What lies in a file the engine does not
+hold is left out, and the file is indexed again.
+
+Salesforce's pinned Apex server advertises neither provider and fails
+both requests (the `salesforce-coverage` suite), so there is no routing
+around it and no setting. VS Code asks only the first type hierarchy
+provider of a document and merges implementation providers, sorted by
+place, each place once (the `provider-merge` suite). Both capabilities are
+static with an Apex-only selector, `**/*.{cls,trigger}` on `file:`, so
+scripts keep TypeScript's call hierarchy and implementations (the
+`coexistence` suite).
 
 ## TypeScript 7
 

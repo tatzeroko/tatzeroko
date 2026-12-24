@@ -22,6 +22,7 @@ import {
 	type WorkspaceService,
 } from "../src/workspace";
 import { loadApex } from "./apex";
+import { IGNORED_LANGUAGES } from "./ignored-languages";
 
 type Handler = (
 	params: TextDocumentPositionParams | ReferenceParams,
@@ -147,11 +148,12 @@ describe("Apex answers across projects", () => {
 		const connection = new Proxy(
 			{},
 			{
-				get:
-					(_, name) =>
-					(handler: Handler): void => {
-						handlers.set(String(name), handler);
-					},
+				get: (_, name) =>
+					name === "languages"
+						? IGNORED_LANGUAGES
+						: (handler: Handler): void => {
+								handlers.set(String(name), handler);
+							},
 			},
 		) as unknown as Connection;
 		const documents = {
