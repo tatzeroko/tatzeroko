@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ARTIFACTS, type BackendKind, loadBackend } from "../src";
 import { checkOutline, watchStoreAnswers } from "./outline";
+import { filesMentioningInPages, incomingCallsInWindows } from "./windows";
 
 /**
  * Both builds against each other on every Apex file of whole projects: the
@@ -404,6 +405,9 @@ it("answers every corpus type's hierarchy alike on both builds, each subtype wit
 
 /** Every how many corpus methods and constructors incoming calls are asked of. */
 const CALLEE_STEP = 10;
+/** Small pages and windows, so that most answers span several. */
+const FILES_PER_PAGE = 5;
+const SITES_PER_WINDOW = 3;
 
 it("answers incoming calls alike on both builds, confirmed calls as outgoing calls list them", () => {
 	const native = loadBackend("native").createRuntime(4);
@@ -438,7 +442,14 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 			const relations = nativeWorkspace.relations([
 				{ file: callee.file, offset: callee.nameOffset },
 			]);
-			for (const file of nativeWorkspace.filesMentioning(callee.name)) {
+			const mentioning = nativeWorkspace.filesMentioning(callee.name);
+			for (const workspace of [nativeWorkspace, wasmWorkspace]) {
+				expect(
+					filesMentioningInPages(workspace, callee.name, FILES_PER_PAGE),
+					callee.name,
+				).toEqual(mentioning);
+			}
+			for (const file of mentioning) {
 				const text = files.get(file) ?? "";
 				const label = `${callee.file}@${callee.nameOffset} in ${file}`;
 				const answer = nativeWorkspace.incomingCallsIn(
@@ -451,6 +462,20 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 					wasmWorkspace.incomingCallsIn(file, text, symbol.key, relations),
 					label,
 				).toEqual(answer);
+				// Windows of the occurrences list together what one question does.
+				for (const workspace of [nativeWorkspace, wasmWorkspace]) {
+					expect(
+						incomingCallsInWindows(
+							workspace,
+							file,
+							text,
+							symbol.key,
+							relations,
+							SITES_PER_WINDOW,
+						),
+						label,
+					).toEqual(answer);
+				}
 				for (const site of answer?.sites ?? []) {
 					if (site.class !== "confirmed") {
 						continue;
