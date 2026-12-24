@@ -352,6 +352,145 @@ fn relations_are_incomplete_beside_an_unfinished_override() {
 }
 
 #[test]
+fn a_cut_supertype_list_leaves_what_it_inherits_open() {
+    let base = (
+        "/consumer/app/Base.cls",
+        "public virtual class Base { public virtual void run() {} }",
+    );
+    let runner = (
+        "/consumer/app/Runner.cls",
+        "public interface Runner { void stop(); }",
+    );
+    let cut = |list: &str| {
+        format!(
+            "public class Cut extends Base implements {list} {{ \
+             public override void run() {{}} public void stop() {{}} void go() {{ missing(); }} }}"
+        )
+    };
+    let finished = cut("Runner");
+    let unfinished = cut("Runner,");
+    for (source, is_cut) in [(&finished, false), (&unfinished, true)] {
+        let index = index(&[base, runner, (CLIENT, source)]);
+        let at = |name: &str| source.find(name).expect("a declared name") as u32;
+
+        // The supertype still to be typed may declare run() or call it.
+        let found = index.relations([(CLIENT, at("run"))]);
+        assert_eq!(found.is_complete, !is_cut, "{source}");
+        let found = index.relations([(base.0, base.1.find("run").unwrap() as u32)]);
+        assert_eq!(found.is_complete, !is_cut, "{source}");
+        // It may declare a method a bare name calls.
+        let uses = index
+            .occurrences(&NoSchema, CLIENT, source.as_str(), "missing", false)
+            .expect("the indexed text");
+        assert_eq!(uses[0].is_undecided, is_cut, "{source}");
+    }
+
+    // Cutting or finishing the list changes what the declarations mean.
+    let mut index = index(&[base, runner, (CLIENT, &finished)]);
+    assert_eq!(
+        index.update_file(CLIENT, &unfinished).kind,
+        UpdateKind::SemanticChange
+    );
+    assert_eq!(
+        index.update_file(CLIENT, &finished).kind,
+        UpdateKind::SemanticChange
+    );
+}
+
+#[test]
+fn a_cut_supertype_list_hides_no_protected_member() {
+    // The supertype still to be typed may be `Other`, whose protected
+    // members a subclass may use.
+    let offered = |list: &str| {
+        let source = format!(
+            "public interface Runner {{}} \
+             public virtual class Other {{ protected Integer kept; }} \
+             public class Cut implements {list} {{ void run(Other other) {{ other.^ }} }}"
+        );
+        let (source, offset) = take(&source, '^');
+        index(&[(CLIENT, &source)])
+            .completion_at(&NoSchema, CLIENT, &source, offset)
+            .expect("a completion")
+            .items
+            .into_iter()
+            .map(|item| item.label)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(offered("Runner"), Vec::<String>::new());
+    assert_eq!(offered("Runner,"), ["kept"]);
+}
+
+#[test]
+fn a_trigger_is_no_subtype_of_a_class_named_like_its_object() {
+    let index = index(&[
+        ("/consumer/app/Foo.cls", "public virtual class Foo {}"),
+        ("/consumer/app/Sub.cls", "public class Sub extends Foo {}"),
+        (
+            "/consumer/app/Foo.trigger",
+            "trigger OnFoo on Foo (before insert) {}",
+        ),
+    ]);
+    let declarations = declarations::Declarations::new(&index);
+    let foo = declarations.resolve_one("Foo", CLIENT).expect("one Foo");
+    let below: Vec<_> = declarations
+        .descendants(foo)
+        .into_iter()
+        .map(|id| declarations.item(id).name.as_str())
+        .collect();
+    assert_eq!(below, ["Sub"]);
+}
+
+#[test]
+fn a_use_whose_only_candidate_is_unfinished_is_incomplete() {
+    let use_of = |declared: &str, call: &str, name: &str| {
+        let caller = format!("class Caller {{ void go() {{ {call}; }} }}");
+        let index = index(&[("/consumer/app/Only.cls", declared), (CLIENT, &caller)]);
+        let uses = index
+            .occurrences(&NoSchema, CLIENT, caller.as_str(), name, false)
+            .expect("the indexed text");
+        assert_eq!(uses.len(), 1, "{declared}");
+        (uses[0].names.len(), uses[0].is_incomplete)
+    };
+
+    // The only candidate: listed, but not decided.
+    assert_eq!(
+        use_of(
+            "public class Only { public static void solo(Integer count, }",
+            "Only.solo(1)",
+            "solo"
+        ),
+        (1, true)
+    );
+    assert_eq!(
+        use_of(
+            "public class Only { public void solo(Integer count, }",
+            "new Only().solo(1)",
+            "solo"
+        ),
+        (1, true)
+    );
+    // Beside a finished overload it is one of two, which is ambiguity.
+    assert_eq!(
+        use_of(
+            "public class Only { public static void two(String text) {} \
+             public static void two(Integer count, }",
+            "Only.two('x')",
+            "two"
+        ),
+        (2, false)
+    );
+    // A finished one decides it.
+    assert_eq!(
+        use_of(
+            "public class Only { public static void solo(Integer count) {} }",
+            "Only.solo(1)",
+            "solo"
+        ),
+        (1, false)
+    );
+}
+
+#[test]
 fn nested_types_are_no_more_visible_than_the_types_around_them() {
     let index = WorkspaceIndex::from_files(
         WorkspaceLayout {

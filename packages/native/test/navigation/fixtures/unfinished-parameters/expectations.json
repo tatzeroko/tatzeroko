@@ -57,8 +57,7 @@
 				],
 				"complete": true
 			},
-			"note": "The only candidate of the use has an unfinished parameter list, so the use is incomplete: it is listed, but the files do not decide that it calls Only.solo. One candidate is not several indistinguishable ones, so it is not ambiguous.",
-			"unchecked": "references cannot express incomplete yet. Today the use is certain, which the runner reads as confirmed direct: a defect against the rule that a call whose only candidate is unfinished remains uncertain."
+			"note": "The only candidate of the use has an unfinished parameter list, so the use is incomplete: it is listed, but the files do not decide that it calls Only.solo. One candidate is not several indistinguishable ones, so it is not ambiguous."
 		},
 		{
 			"feature": "references",

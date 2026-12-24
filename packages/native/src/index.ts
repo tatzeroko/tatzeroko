@@ -69,6 +69,12 @@ export type NativeType = {
 	readonly modifiers: ReadonlyArray<string>;
 	readonly annotations: ReadonlyArray<NativeAnnotation>;
 	readonly superTypes: ReadonlyArray<string>;
+	/**
+	 * The supertype list was cut off, so another may follow `superTypes`:
+	 * it ends in a comma or its keyword, or holds a type that could not be
+	 * read.
+	 */
+	readonly incompleteSupertypes?: true;
 	readonly members: ReadonlyArray<NativeMember>;
 	/** Offset of the name. */
 	readonly offset: number;

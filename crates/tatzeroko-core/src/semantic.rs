@@ -107,6 +107,9 @@ pub struct TypeItem {
     pub kind: TypeKind,
     /// Supertype names as written, without resolution.
     pub super_types: Vec<TypeRef>,
+    /// Whether the supertype list was cut off, so that another supertype may
+    /// follow `super_types`: see [`crate::facts::Type::incomplete_supertypes`].
+    pub incomplete_supertypes: bool,
     /// Modifiers as extracted by the facts reader.
     pub modifiers: Vec<String>,
     /// Annotation names and arguments in source order.
@@ -312,6 +315,7 @@ pub fn lower_declarations_with_text(
                     written: written.clone(),
                 })
                 .collect(),
+            incomplete_supertypes: fact_type.incomplete_supertypes,
             modifiers: fact_type.modifiers.clone(),
             annotations: fact_type
                 .annotations

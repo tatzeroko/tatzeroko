@@ -78,6 +78,11 @@ export type ApexOccurrence = {
 	readonly receiver?: string;
 	/** Whether an unresolved one could still be a declaration of that name. */
 	readonly isUndecided: boolean;
+	/**
+	 * Its only candidate, in `names`, is a method whose parameter list is
+	 * unfinished, so the files do not decide that it is meant.
+	 */
+	readonly isIncomplete?: true;
 };
 
 export type ApexRelations = {

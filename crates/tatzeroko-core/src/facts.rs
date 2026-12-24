@@ -153,6 +153,11 @@ pub struct Type {
     pub annotations: Vec<Annotation>,
     /// `extends` and `implements` types; a trigger's object.
     pub super_types: Vec<String>,
+    /// Whether a supertype list was cut off: it ends in a comma or in its
+    /// keyword, or holds a type that could not be read. `super_types` are
+    /// then the types read before the cut, and another may still follow.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete_supertypes: bool,
     /// Members in source order.
     pub members: Vec<Member>,
     /// Offset of the name.
@@ -417,6 +422,7 @@ impl Reader<'_> {
             modifiers: Vec::new(),
             annotations: Vec::new(),
             super_types: target.map_or_default(|token| vec![self.token_text(token).to_string()]),
+            incomplete_supertypes: false,
             members: Vec::new(),
             offset: self.offset(name),
             start,
@@ -440,19 +446,24 @@ impl Reader<'_> {
         let (modifiers, annotations) = self.head(node);
 
         let mut super_types = Vec::new();
+        let mut incomplete_supertypes = false;
         for clause in self.tree.children(node) {
             if matches!(self.kind(clause), EXTENDS_CLAUSE | IMPLEMENTS_CLAUSE) {
                 // Core stops at the first type it cannot read.
+                let mut last_read = None;
                 for child in self
                     .tree
                     .children(clause)
                     .filter(|&child| self.kind(child) == TYPE_REF)
                 {
-                    match self.type_text(child) {
-                        Some(text) => super_types.push(text),
-                        None => break,
-                    }
+                    let Some(text) = self.type_text(child) else {
+                        last_read = None;
+                        break;
+                    };
+                    super_types.push(text);
+                    last_read = Some(child);
                 }
+                incomplete_supertypes |= !last_read.is_some_and(|last| self.ends(clause, last));
             }
         }
 
@@ -466,6 +477,7 @@ impl Reader<'_> {
             modifiers,
             annotations,
             super_types,
+            incomplete_supertypes,
             members: Vec::new(),
             offset: self.offset(name),
             start,
@@ -780,6 +792,12 @@ impl Reader<'_> {
         Some(written)
     }
 
+    /// Whether `inner` ends `node`: nothing but trivia follows it there.
+    fn ends(&self, node: NodeId, inner: NodeId) -> bool {
+        (self.tree.node_tok_end[inner as usize]..self.tree.node_tok_end[node as usize])
+            .all(|token| self.tree.tok_kind[token as usize].is_trivia())
+    }
+
     fn last_token_kind(&self, node: NodeId) -> Option<SyntaxKind> {
         let first = self.tree.node_first_tok[node as usize];
         (first..self.tree.node_tok_end[node as usize])
@@ -844,6 +862,41 @@ mod tests {
     fn gives_no_type_for_an_unclosed_type_argument_list() {
         let text = "class C {\n Map<String, Integer x;\n List<Id> ids;\n}";
         assert_eq!(members(text), [("C".into(), vec!["ids".into()])]);
+    }
+
+    #[test]
+    fn marks_a_supertype_list_that_is_cut_off() {
+        let read = |text: &str| {
+            let first = &extract(text).types[0];
+            (first.super_types.clone(), first.incomplete_supertypes)
+        };
+        let types =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+
+        // Finished lists.
+        assert_eq!(read("class A {}"), (types(&[]), false));
+        assert_eq!(
+            read("class A extends B implements C, D<E> {}"),
+            (types(&["B", "C", "D<E>"]), false)
+        );
+        assert_eq!(
+            read("trigger T on Account (before insert) {}"),
+            (types(&["Account"]), false)
+        );
+        // A trailing comma: another supertype may still be typed.
+        assert_eq!(
+            read("class A extends Base implements Runner, {}"),
+            (types(&["Base", "Runner"]), true)
+        );
+        assert_eq!(read("interface I extends J, {}"), (types(&["J"]), true));
+        // A clause that ends in its keyword.
+        assert_eq!(read("class A extends {}"), (types(&[]), true));
+        assert_eq!(
+            read("class A extends B implements {}"),
+            (types(&["B"]), true)
+        );
+        // A type argument list never closed is no type.
+        assert_eq!(read("class A implements B, C< {}"), (types(&["B"]), true));
     }
 
     #[test]

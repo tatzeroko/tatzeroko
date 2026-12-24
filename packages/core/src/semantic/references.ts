@@ -211,8 +211,9 @@ export async function referencesAt(
 
 			references.push({
 				...span,
-				certain: related.length === uses.length,
+				certain: related.length === uses.length && !found.isIncomplete,
 				relation: related.includes("direct") ? "direct" : related[0],
+				...(found.isIncomplete ? { incomplete: true } : {}),
 			});
 		}
 	}

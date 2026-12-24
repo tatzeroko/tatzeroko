@@ -107,6 +107,10 @@ pub struct Occurrence {
     pub receiver: Option<String>,
     /// Whether it could still be a declaration of that name.
     pub is_undecided: bool,
+    /// Whether its only candidate is a method whose parameter list is
+    /// unfinished: listed in `names`, but not decided by the files.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_incomplete: bool,
 }
 
 /// How a use of another declaration reaches the one asked about.
@@ -300,6 +304,11 @@ impl WorkspaceIndex {
                     let resolved = resolver.resolve(token);
                     let is_undecided =
                         resolved.references.is_empty() && resolver.is_undecided(token, is_type);
+                    // One candidate that is unfinished is not decided either.
+                    let is_incomplete = matches!(
+                        resolved.references.as_slice(),
+                        [Reference::Member(member)] if resolver.declarations.member(*member).incomplete
+                    );
                     Occurrence {
                         offset: resolver.source.start(token),
                         names: apex_names(resolver, resolved.references),
@@ -307,6 +316,7 @@ impl WorkspaceIndex {
                             .receiver
                             .map(|receiver| platform_name(&receiver.written)),
                         is_undecided,
+                        is_incomplete,
                     }
                 })
                 .collect()

@@ -148,8 +148,9 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 
 	/*
 	 * A certain direct use is confirmed; a certain use through dispatch or an
-	 * override reaches the declaration only possibly; a use that also fits
-	 * an unrelated declaration is ambiguous; an undecided one is unresolved.
+	 * override reaches the declaration only possibly; a use whose only
+	 * candidate is unfinished is incomplete; a use that also fits an
+	 * unrelated declaration is ambiguous; an undecided one is unresolved.
 	 */
 	references: {
 		expresses: new Set([
@@ -159,6 +160,7 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			"ambiguous direct",
 			"ambiguous mayDispatch",
 			"ambiguous override",
+			"incomplete direct",
 			"unresolved",
 		]),
 		observesOutside: false,
@@ -172,7 +174,9 @@ const CHECKERS: Partial<Record<Feature, Checker>> = {
 			);
 			const items: ExpectedItem[] = report.references.map((reference) => {
 				let certainty: Certainty = "ambiguous";
-				if (reference.certain) {
+				if (reference.incomplete) {
+					certainty = "incomplete";
+				} else if (reference.certain) {
 					certainty =
 						reference.relation === "direct" ? "confirmed" : "possible";
 				}
@@ -537,12 +541,17 @@ describe(`the navigation runner on the ${BUILD} build`, () => {
 
 	it("holds a divergence to today's recorded answer", async () => {
 		const loaded = load(join(FIXTURES, "truncated-supertypes"));
-		const { query, checker } = queryAt(loaded, "references", "Cut.run");
+		const found = queryAt(loaded, "references", "Cut.run");
+		const { checker } = found;
+		// Today's answer recorded as a divergence from a made-up expectation.
+		const observed = found.query.expect;
+		const query: PlaceQuery = {
+			...found.query,
+			expect: { ...observed, complete: !observed.complete },
+			divergence: "made up",
+			observed,
+		};
 		await check(checker, query, loaded);
-		const observed = query.observed;
-		if (!observed) {
-			throw new Error("Cut.run lost its divergence");
-		}
 
 		const changed: PlaceQuery = {
 			...query,

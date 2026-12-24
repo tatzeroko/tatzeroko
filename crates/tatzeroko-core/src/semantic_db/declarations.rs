@@ -42,12 +42,16 @@ pub(super) struct Ancestors {
     /// Supertypes that did not resolve to one workspace type, ambiguous ones
     /// included, as [`platform_name`] spells them.
     pub outside: HashSet<String>,
+    /// Whether the type or one of `types` has a supertype list that was cut
+    /// off, so that a supertype not yet written may follow.
+    pub truncated: bool,
 }
 
 impl Ancestors {
-    /// Whether every supertype is a known workspace type.
+    /// Whether every supertype is a known workspace type and every list of
+    /// them is finished.
     pub fn is_complete(&self) -> bool {
-        self.outside.is_empty()
+        self.outside.is_empty() && !self.truncated
     }
 }
 
@@ -483,7 +487,8 @@ impl<'a> Declarations<'a> {
 
     /// Supertypes breadth first, one inheritance level at a time, each resolved
     /// from the file that declares it. A supertype that is not exactly one
-    /// workspace type ends its branch and is recorded as outside.
+    /// workspace type ends its branch and is recorded as outside; a list cut
+    /// off anywhere on the walk marks the whole answer truncated.
     pub fn ancestors(&self, owner: TypeId) -> Rc<Ancestors> {
         if let Some(known) = self.ancestors.borrow().get(&owner) {
             return Rc::clone(known);
@@ -494,6 +499,7 @@ impl<'a> Declarations<'a> {
         while !level.is_empty() {
             let mut next = Vec::new();
             for current in level {
+                found.truncated |= self.item(current).incomplete_supertypes;
                 for super_type in &self.item(current).super_types {
                     match self.resolve_one(&super_type.written, self.file(current)) {
                         Some(id) => {
@@ -529,6 +535,11 @@ impl<'a> Declarations<'a> {
             let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
             for &id in self.index.type_ids.values() {
                 let record = self.record(id);
+                // A trigger's supertype is its object, which it does not
+                // extend.
+                if record.item.kind == TypeKind::Trigger {
+                    continue;
+                }
                 for super_type in &record.item.super_types {
                     if let Some(parent) = self.resolve_one(&super_type.written, &record.file) {
                         children.entry(parent).or_default().push(id);
