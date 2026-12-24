@@ -2,7 +2,11 @@ import type {
 	ApexCompletion,
 	ApexDocumentSymbols,
 	ApexEngine,
+	ApexImplementations,
+	ApexItemsAt,
 	ApexSchema,
+	ApexSubtypes,
+	ApexSupertypes,
 	ApexSymbolKey,
 	ApexWorkspaceSymbol,
 	ApexWorkspaceSymbols,
@@ -399,5 +403,52 @@ export class HostWorkspace implements WorkspaceIndexes {
 	 */
 	apexHoldsText(path: string, text: string): boolean {
 		return this.apex?.holdsText(normalizePath(path), text) ?? false;
+	}
+
+	/**
+	 * The Apex declarations the name at an offset stands for, as items to ask
+	 * about again by key. Undefined for other files and without an engine.
+	 */
+	apexItemsAt(
+		path: string,
+		text: string,
+		offset: number,
+	): ApexItemsAt | undefined {
+		const file = normalizePath(path);
+		return isApexFile(file)
+			? this.apex?.itemsAt(file, text, offset)
+			: undefined;
+	}
+
+	/**
+	 * The types the type a key names directly extends or implements;
+	 * undefined when the key names no type now, or without an engine.
+	 */
+	apexSupertypes(key: ApexSymbolKey): ApexSupertypes | undefined {
+		return this.apex?.supertypes(key);
+	}
+
+	/**
+	 * The types that directly extend or implement the type a key names;
+	 * undefined when the key names no type now, or without an engine.
+	 */
+	apexSubtypes(key: ApexSymbolKey): ApexSubtypes | undefined {
+		return this.apex?.subtypes(key);
+	}
+
+	/**
+	 * The classes that extend or implement the type the name at an offset
+	 * stands for, at any depth. Undefined unless the name stands for exactly
+	 * one type, for other files and without an engine.
+	 */
+	apexImplementationsAt(
+		path: string,
+		text: string,
+		offset: number,
+	): ApexImplementations | undefined {
+		const file = normalizePath(path);
+		return isApexFile(file)
+			? this.apex?.implementationsAt(file, text, offset)
+			: undefined;
 	}
 }

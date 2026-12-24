@@ -191,6 +191,13 @@ workspace service, and binding on NPSP:
   symbols, the server's cap. On synthetic large, through `navigation-measure.mjs`: 30 / 60 ms.
 - **Engine memory:** `memory()` is the same after the workspace symbol requests as before.
 
+Type hierarchy and implementations of types, frozen with them, are absolute in the same way, binding on NPSP:
+
+- **Prepare and supertypes p95:** 2 ms native, 3 ms WebAssembly.
+- **Subtypes and implementations p95:** 5 ms native, 10 ms WebAssembly. On synthetic large, through
+  `navigation-measure.mjs`: 15 / 30 ms.
+- **Engine memory:** `memory()` is the same after the type hierarchy and implementation requests as before.
+
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
 
 - **Cold initialization:** loading the engine (WebAssembly compiles its module) plus indexing, median of all
@@ -207,6 +214,12 @@ How the script reads what the requirements leave open, the stricter reading deci
 - **Workspace symbols p95:** warm, five rounds of the fixed queries: empty, one letter, and the 3-letter prefix and
   whole name of ten sampled type names (file names) and ten member names (declared methods), capped at 256 as the
   server asks. Shown too: the first asking, and the other corpora, which have no budget.
+- **Type hierarchy p95:** warm, five rounds over 100 type names sampled where declared, extended or implemented,
+  asking the engine as the server's handlers do, without reading files: prepare is `apexItemsAt` and, for one type,
+  its supertypes and subtypes, which the prepared item's detail reads; supertypes and subtypes are asked by the keys
+  prepared; an implementation is `apexItemsAt` and, for one type, `apexImplementationsAt`. A handler asks twice,
+  before and after reading the files it converts in (`askInIndexedTexts`); a sample is one asking. Shown too: the
+  first asking, and the other corpora.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is

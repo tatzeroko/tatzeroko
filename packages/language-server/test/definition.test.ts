@@ -20,6 +20,7 @@ import {
 	type WorkspaceService,
 } from "../src/workspace";
 import { loadApex } from "./apex";
+import { IGNORED_LANGUAGES } from "./ignored-languages";
 
 type DefinitionHandler = (
 	params: DefinitionParams,
@@ -85,13 +86,14 @@ describe("definitions", () => {
 		const connection = new Proxy(
 			{},
 			{
-				get:
-					(_, name) =>
-					(handler: DefinitionHandler): void => {
-						if (name === "onDefinition") {
-							definition = handler;
-						}
-					},
+				get: (_, name) =>
+					name === "languages"
+						? IGNORED_LANGUAGES
+						: (handler: DefinitionHandler): void => {
+								if (name === "onDefinition") {
+									definition = handler;
+								}
+							},
 			},
 		) as unknown as Connection;
 		const documents = {

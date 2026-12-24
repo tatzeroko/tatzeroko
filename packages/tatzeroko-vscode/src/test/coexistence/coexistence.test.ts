@@ -1,4 +1,5 @@
 import * as assert from "node:assert";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import {
@@ -7,8 +8,12 @@ import {
 	memberLabels,
 	OVERLOADS,
 	openNestedProbe,
+	probeImplementations,
 	probeOverloads,
 	probeSoql,
+	probeTypeHierarchy,
+	SHAPE_IMPLEMENTATIONS,
+	SQUARE_HIERARCHY,
 	workspaceSymbols,
 } from "../apex-features";
 import { hoverText, poll } from "../support";
@@ -191,6 +196,79 @@ suite("with the official Salesforce extensions", () => {
 			lines.join("\n"),
 		);
 		assert.strictEqual(new Set(lines).size, lines.length);
+	});
+
+	// Salesforce's Apex server advertises neither type hierarchy nor
+	// implementations (the salesforce-coverage suite): the hierarchy is
+	// Tatzeroko's, and each implementation is listed once.
+	test("answers Apex type hierarchy and implementations beside Salesforce's server, once", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(
+			await probeTypeHierarchy("Square extends"),
+			SQUARE_HIERARCHY,
+		);
+		assert.deepStrictEqual(
+			await probeImplementations("Shape {"),
+			SHAPE_IMPLEMENTATIONS,
+		);
+	});
+
+	// Tatzeroko's hierarchy and implementation providers name Apex files
+	// only. VS Code asks only the first call or type hierarchy provider of a
+	// document, so one declared for scripts would hide TypeScript's there.
+	test("leaves VS Code's TypeScript its call hierarchy and implementations in a script", async function () {
+		this.timeout(240000);
+		// In this run's copy of the workspace, and removed after.
+		const script = path.join(root, "shapes-probe.ts");
+		fs.writeFileSync(
+			script,
+			[
+				"export interface Shape {",
+				"\tarea(): number;",
+				"}",
+				"export class Square implements Shape {",
+				"\tarea(): number {",
+				"\t\treturn 4;",
+				"\t}",
+				"}",
+				"export function measure(shape: Shape): number {",
+				"\treturn shape.area();",
+				"}",
+				"",
+			].join("\n"),
+		);
+		try {
+			const document = await vscode.workspace.openTextDocument(script);
+			await vscode.window.showTextDocument(document);
+			const at = (needle: string) =>
+				document.positionAt(document.getText().indexOf(needle) + 1);
+			const calls = await poll(
+				async () =>
+					(
+						(await vscode.commands.executeCommand<vscode.CallHierarchyItem[]>(
+							"vscode.prepareCallHierarchy",
+							document.uri,
+							at("measure"),
+						)) ?? []
+					).map(({ name }) => name),
+				(names) => names.length > 0,
+				180000,
+			);
+			assert.deepStrictEqual(calls, ["measure"]);
+			const implementations = names(
+				(await vscode.commands.executeCommand<Answer[]>(
+					"vscode.executeImplementationProvider",
+					document.uri,
+					at("Shape {"),
+				)) ?? [],
+			);
+			assert.deepStrictEqual(implementations, ["shapes-probe.ts:4"]);
+		} finally {
+			await vscode.commands.executeCommand(
+				"workbench.action.closeActiveEditor",
+			);
+			fs.rmSync(script, { force: true });
+		}
 	});
 
 	// Salesforce's Apex extension active and its server answering: signature
