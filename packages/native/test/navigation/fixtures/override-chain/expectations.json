@@ -59,8 +59,7 @@
 					}
 				],
 				"complete": true
-			},
-			"unchecked": "A method with a body is its own implementation, and relations never lists the asked method."
+			}
 		},
 		{
 			"feature": "implementations",
@@ -77,8 +76,7 @@
 					}
 				],
 				"complete": true
-			},
-			"unchecked": "A method with a body is its own implementation, and relations never lists the asked method."
+			}
 		},
 		{
 			"feature": "typeHierarchy",

@@ -100,8 +100,7 @@
 					}
 				],
 				"complete": false
-			},
-			"unchecked": "The expected class is possible, and relations has no certainty classes."
+			}
 		},
 		{
 			"feature": "outgoingCalls",

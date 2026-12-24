@@ -254,6 +254,60 @@ it("answers outgoing calls alike on both builds, each site inside its caller", (
 	}
 });
 
+it("answers every corpus method's and property's implementations alike on both builds, each a member of its name with a body", () => {
+	const native = loadBackend("native").createRuntime(4);
+	const wasm = loadBackend("wasm").createRuntime();
+	try {
+		const nativeWorkspace = native.createSemanticWorkspace(NO_OBJECTS);
+		const wasmWorkspace = wasm.createSemanticWorkspace(NO_OBJECTS);
+		const files = new Map(
+			[...apexFiles(corpora)].map((path) => [
+				path.replaceAll("\\", "/"),
+				readFileSync(path, "utf8"),
+			]),
+		);
+		nativeWorkspace.indexFiles([...files]);
+		wasmWorkspace.indexFiles([...files]);
+
+		const members = nativeWorkspace
+			.workspaceSymbols("", EVERY_SYMBOL)
+			.items.filter(({ kind }) => kind === "method" || kind === "property");
+		let overrides = 0;
+		for (const symbol of members) {
+			const label = `${symbol.file}@${symbol.nameOffset}`;
+			const text = files.get(symbol.file) ?? "";
+			const found = nativeWorkspace.implementationsAt(
+				symbol.file,
+				text,
+				symbol.nameOffset,
+			);
+			expect(found, label).toBeDefined();
+			expect(
+				wasmWorkspace.implementationsAt(symbol.file, text, symbol.nameOffset),
+				label,
+			).toEqual(found);
+			for (const { item, class: certainty } of found?.items ?? []) {
+				expect(item.kind, label).toBe(symbol.kind);
+				expect(item.name.toLowerCase(), label).toBe(symbol.name.toLowerCase());
+				if (certainty === "confirmed") {
+					expect(item.isAbstract, label).toBeUndefined();
+				}
+				const itemText = files.get(item.file) ?? "";
+				expect(itemText.substr(item.nameOffset, item.name.length), label).toBe(
+					item.name,
+				);
+				if (JSON.stringify(item.key) !== JSON.stringify(symbol.key)) {
+					overrides++;
+				}
+			}
+		}
+		expect(overrides).toBeGreaterThan(100);
+	} finally {
+		native.dispose();
+		wasm.dispose();
+	}
+});
+
 it("answers every corpus type's hierarchy alike on both builds, each subtype with the type among its supertypes", () => {
 	const native = loadBackend("native").createRuntime(4);
 	const wasm = loadBackend("wasm").createRuntime();
