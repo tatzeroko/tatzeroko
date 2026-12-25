@@ -74,6 +74,13 @@ If the extension's tests pass but publishing fails, do not move the tag: run **R
 `tested-run` (the failed run's id) and `tested-sha256` (the SHA-256 in its log). It publishes that run's tested VSIX,
 checked by SHA-256, without building or testing again.
 
+If GitHub never gives one install job a runner, do not move the tag either. Cancel the tag run once that job is the
+only one left. Download the run's `vsix-targets` and check them against its `SHA256SUMS`. Run that job's steps from
+`vsix-targets.yml` by hand on the platform, from a checkout of the tag, and record the result with the release. Then
+run **Release extensions** by hand as above, adding `install-tested-by-hand` (`<target> <SHA-256 of that VSIX>`).
+Only that job is excused, and only if it was cancelled without ever getting a runner. Every other job must have
+passed, and the VSIX must be the one listed in `SHA256SUMS`.
+
 ### A partial publication
 
 Each VSIX is a separate upload, so a version can reach the Marketplace with only some of its nine. After publishing,

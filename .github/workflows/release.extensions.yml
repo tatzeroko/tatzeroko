@@ -35,6 +35,14 @@ on:
         description: The SHA-256 of that run's SHA256SUMS, from its log
         required: false
         default: ""
+      # With tested-run, when GitHub never gave one install job a runner: its
+      # target and the full SHA-256 of its VSIX, which a maintainer then
+      # installed and tested by hand with that job's steps, recorded with the
+      # release. Only that job is excused, and only if it never started.
+      install-tested-by-hand:
+        description: With tested-run, "<target> <sha256>" of the one install job tested by hand because it never got a runner
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -115,10 +123,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TESTED_RUN: ${{ inputs.tested-run }}
           TESTED_SHA256: ${{ inputs.tested-sha256 }}
+          BY_HAND: ${{ inputs.install-tested-by-hand }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ "$GITHUB_REF" = refs/heads/main ] || fail "publish a tested run only from a dispatch on main"
-          [ -n "$TESTED_SHA256" ] || fail "tested-sha256 is required"
+          [[ "$TESTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "tested-sha256 must be a full SHA-256"
+          EXCUSED=""
+          if [ -n "$BY_HAND" ]; then
+            [[ "$BY_HAND" =~ ^([a-z0-9-]+)\ ([0-9a-f]{64})$ ]] || fail "install-tested-by-hand must be '<target> <full sha256>'"
+            EXCUSED="Targets / Install ${BASH_REMATCH[1]}"
+          fi
           RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN")
           # This workflow, in this repository, run by the push of a release tag.
           jq -e --arg repo "$GITHUB_REPOSITORY" '.path == ".github/workflows/release.extensions.yml"
@@ -131,7 +145,15 @@ jobs:
           JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs?per_page=100" \
             --jq '[.jobs[] | select(.name != "Publish VSIX")]')
           [ "$(jq length <<<"$JOBS")" -ge 20 ] || fail "the run has fewer jobs than a release builds and tests"
-          jq -e 'all(.conclusion == "success")' <<<"$JOBS" >/dev/null || fail "not every build and test of the run passed"
+          if [ -n "$EXCUSED" ]; then
+            # The excused job exists once, was cancelled, and never ran a step.
+            jq -e --arg name "$EXCUSED" '[.[] | select(.name == $name)] | length == 1 and
+              all(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and ((.steps // []) | length) == 0)' \
+              <<<"$JOBS" >/dev/null || fail "$EXCUSED is not a single job that was cancelled before it got a runner"
+            echo "::notice::$EXCUSED never got a runner; tested by hand: $BY_HAND"
+          fi
+          jq -e --arg name "$EXCUSED" 'all(.name == $name or .conclusion == "success")' <<<"$JOBS" >/dev/null \
+            || fail "not every build and test of the run passed"
           # The tag still names the revision that run built, and it is on main.
           TAG=$(jq -r .head_branch <<<"$RUN")
           REVISION=$(jq -r .head_sha <<<"$RUN")
@@ -152,11 +174,18 @@ jobs:
           VERSION: ${{ steps.tested.outputs.version || needs.version.outputs.version }}
           REVISION: ${{ steps.tested.outputs.revision || github.sha }}
           TESTED_SHA256: ${{ inputs.tested-sha256 }}
+          BY_HAND: ${{ inputs.install-tested-by-hand }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           SUMS_SHA256=$(sha256sum vsix/SHA256SUMS | cut -d' ' -f1)
           echo "SHA256SUMS: $SUMS_SHA256"
           [ -z "$TESTED_SHA256" ] || [ "$SUMS_SHA256" = "$TESTED_SHA256" ] || fail "tested-sha256 differs from the run's SHA256SUMS"
+          if [ -n "$BY_HAND" ]; then
+            # The VSIX tested by hand is the one this run publishes.
+            read -r TARGET SHA256 <<<"$BY_HAND"
+            grep -qxF "$SHA256  tatzeroko-vscode-$TARGET.vsix" vsix/SHA256SUMS \
+              || fail "the $TARGET VSIX in SHA256SUMS is not the one tested by hand"
+          fi
           # Eight platforms and the universal VSIX, every one as listed.
           [ "$(wc -l < vsix/SHA256SUMS)" = 9 ] || fail "SHA256SUMS does not list nine VSIXs"
           node scripts/check-sha256.mjs vsix/SHA256SUMS
