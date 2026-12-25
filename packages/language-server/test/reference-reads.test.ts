@@ -361,4 +361,52 @@ describe.each<ApexBackendKind>([
 		// Answered from the engine as it was when the search began.
 		expect(await searching).toEqual(everyUse());
 	});
+
+	it("asks no candidate once its signal is aborted, for methods and labels alike, without waiting for reads in flight", async () => {
+		const questions: [string, string, number][] = [
+			[svc(), SVC, SVC.indexOf("foo")],
+			[labelUser(0), labelUserText(0), labelUserText(0).indexOf("Greeting")],
+		];
+		for (const [file, text, offset] of questions) {
+			const controller = new AbortController();
+			const hanging = createGate();
+			let reads = 0;
+			// The fourth read never settles while the search runs.
+			const searching = service.references(
+				file,
+				text,
+				offset,
+				(read) => {
+					reads++;
+					return reads === 4
+						? hanging.opened.then(() => service.readText(read))
+						: service.readText(read);
+				},
+				controller.signal,
+			);
+			await until(() => reads >= 4);
+			controller.abort();
+			const readsAtAbort = reads;
+			expect(await settledYet(searching)).toBe(true);
+			expect(await searching).toEqual([]);
+			expect(reads).toBe(readsAtAbort);
+			hanging.open();
+		}
+	});
+
+	it("reads nothing for a signal aborted before it starts", async () => {
+		let reads = 0;
+		const found = await service.references(
+			svc(),
+			SVC,
+			SVC.indexOf("foo"),
+			(read) => {
+				reads++;
+				return service.readText(read);
+			},
+			AbortSignal.abort(),
+		);
+		expect(found).toEqual([]);
+		expect(reads).toBe(0);
+	});
 });

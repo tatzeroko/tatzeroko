@@ -24,10 +24,16 @@ enum Question {
         file: String,
         offset: u32,
     },
+    /// With `limit`, only that many of the places from the `from`th, and
+    /// the answer's `next` says where the next window starts.
     Occurrences {
         file: String,
         name: String,
         is_type: bool,
+        #[serde(default)]
+        from: u32,
+        #[serde(default)]
+        limit: Option<u32>,
     },
     LabelUses {
         file: String,
@@ -158,7 +164,19 @@ pub fn answer(
             file,
             name,
             is_type,
-        } => json(&index.occurrences(schema, &file, text, &name, is_type)),
+            from,
+            limit,
+        } => match limit {
+            None => json(&index.occurrences(schema, &file, text, &name, is_type)),
+            Some(limit) => json(&index.occurrences_in_window(
+                schema,
+                &file,
+                text,
+                &name,
+                is_type,
+                Some(Window { from, limit }),
+            )),
+        },
         Question::LabelUses { file } => json(&index.label_uses(&file, text)),
         Question::FilesMentioning { name, after, limit } => match limit {
             None => json(&index.files_mentioning(&name)),

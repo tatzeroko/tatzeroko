@@ -290,15 +290,25 @@ export class HostWorkspace implements WorkspaceIndexes {
 	 * names declarations of different names.
 	 *
 	 * Apex is searched only in files that mention the name; `text` stands in
-	 * for the file asked about, which may be unsaved.
+	 * for the file asked about, which may be unsaved. The search lets the
+	 * event loop turn between files and stops, answering `cancelled`, once
+	 * `signal` is aborted, without waiting for reads in flight.
 	 */
 	references(
 		path: string,
 		text: string,
 		offset: number,
 		readText: ReadText,
+		signal?: AbortSignal,
 	): Promise<ReferenceReport> {
-		return referencesAt(this, normalizePath(path), text, offset, readText);
+		return referencesAt(
+			this,
+			normalizePath(path),
+			text,
+			offset,
+			readText,
+			signal,
+		);
 	}
 
 	/**

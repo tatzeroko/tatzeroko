@@ -185,6 +185,20 @@ How they work together:
   the event loop turn at least every 4 ms; once its signal is aborted it
   asks no other file and stops without waiting for reads in flight
   (`semantic_db/callers.rs`, `core/src/semantic/calls.ts`).
+- **A reference search is paced and cancelled as incoming calls are.**
+  It turns the event loop before its first question that grows with the
+  workspace and then at least every 4 ms; once its signal is aborted it
+  asks no other question, answers `cancelled` without waiting for reads in
+  flight, and the server's `textDocument/references` answers
+  `RequestCancelled`. The server's token aborts the signal
+  (`core/src/semantic/references.ts`, `handlers.ts`). Every question is
+  bounded, so a cancellation waits at most 4 ms plus one: the files that
+  mention the name come in pages of 256 (`filesMentioningPage`) and a
+  file's places in windows of 64 (`occurrencesWindow`), whose uses are read
+  once the last window is; a window that finds the file stale leaves them
+  all out. Each turn also lets the work queued in it run before the search
+  goes on, since vscode-jsonrpc cancels the token in a setImmediate queued
+  then.
 - **Type hierarchy reads one level per request.** `supertypes` resolves
   each supertype a type writes from its own file: one candidate is an item,
   several are listed as ambiguous with every candidate, none is outside as
