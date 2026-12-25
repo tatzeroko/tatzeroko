@@ -51,6 +51,11 @@ implement it. Static and private members have none. Only what the files decide i
 root's detail says what is left open, such as a supertype that may mean several types or none in the workspace, or
 subtypes that may be missing.
 
+**Apex call hierarchy.** **Show Call Hierarchy** on an Apex method, constructor or trigger, at its declaration or at a
+call, lists what its code calls. A call's static target is a plain entry; a declaration the call may run instead,
+below the receiver's type, is marked `possible: via` the target. Ambiguous calls and calls the files do not resolve are
+not listed, and the root's detail counts them. Incoming calls are not answered yet.
+
 **Several Salesforce projects in one workspace.** Every `sfdx-project.json` in the workspace is a project, with its own
 namespace and package directories, and answers stay within it. A package that lists another package under
 `dependencies` in its `sfdx-project.json` is followed into that package's project.

@@ -1,4 +1,5 @@
 import type {
+	ApexCallsFrom,
 	ApexCompletion,
 	ApexDocumentSymbols,
 	ApexImplementations,
@@ -252,6 +253,17 @@ export type WorkspaceService = {
 		text: string,
 		offset: number,
 	) => ApexImplementations | undefined;
+	/**
+	 * What the code of the declaration a key names calls, with the offsets
+	 * of the calls in `text`, the text of the key's file. Undefined when the
+	 * key names no declaration now or `text` is not the text the engine
+	 * indexed for the file (`apexHoldsText`). A key the engine cannot read
+	 * throws a `TypeError` before it is asked.
+	 */
+	readonly apexCallsFrom: (
+		key: ApexSymbolKey,
+		text: string,
+	) => ApexCallsFrom | undefined;
 	/** Markdown for a label or a name in inline SOQL in Apex, as core answers it. */
 	readonly apexHover: (
 		file: string,

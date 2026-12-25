@@ -140,6 +140,21 @@ const TYPE_HIERARCHY_ROUNDS = 5;
 const HIERARCHY_KINDS = new Set(["class", "interface", "enum"]);
 const MEMBER_KINDS = new Set(["method", "property"]);
 
+/**
+ * The outgoing call budget frozen for Batch 005 (docs/benchmarking.md):
+ * absolute, p95 per build, binding on NPSP.
+ */
+const CALL_HIERARCHY_BUDGETS = {
+	corpus: "NPSP",
+	milliseconds: { outgoing: { native: 5, wasm: 10 } },
+};
+/** Methods sampled where declared. */
+const CALL_HIERARCHY_PLACES = 100;
+/** Each place is asked this often, warm, after its first asking. */
+const CALL_HIERARCHY_ROUNDS = 5;
+/** The kinds of item a call hierarchy starts at, as the server's does. */
+const CALLER_KINDS = new Set(["method", "constructor", "trigger"]);
+
 /** The accepted requirements of 2026-12-21, docs/benchmarking.md. */
 const LIMITS = {
 	coldRatio: 1.2,
@@ -564,6 +579,18 @@ async function makePlan(job) {
 			),
 			TYPE_HIERARCHY_PLACES,
 		),
+		callPlaces: spread(
+			files.flatMap((file) =>
+				[
+					...texts
+						.get(file)
+						.matchAll(
+							/\b(?:public|private|protected|global)\s+(?:(?:static|override|virtual|abstract)\s+)*[\w.<>,[\]]+\s+([A-Za-z_]\w*)\s*\(/gi,
+						),
+				].map((match) => [file, match.index + match[0].lastIndexOf(match[1])]),
+			),
+			CALL_HIERARCHY_PLACES,
+		),
 		memberPlaces: memberImplementationPlaces(service, corpus, files, texts),
 	};
 	await service.dispose();
@@ -757,6 +784,9 @@ async function measureSession(job, plan, isWhole) {
 		: null;
 	result.typeHierarchy = service.apexItemsAt
 		? await measureTypeHierarchy({ engine, service, corpus, texts }, plan)
+		: null;
+	result.callHierarchy = service.apexCallsFrom
+		? await measureCallHierarchy({ engine, service, corpus, texts }, plan)
 		: null;
 	assertRunning(service, build);
 	await service.dispose();
@@ -1040,6 +1070,64 @@ async function measureTypeHierarchy({ engine, service, corpus, texts }, plan) {
 		}
 	}
 	result.prepared = keys.length;
+	result.engineBytesAfter = engineBytes();
+	return result;
+}
+
+/**
+ * Outgoing calls through the service, asking the engine as the server's
+ * handler does, without reading files or converting offsets: the callable
+ * at each sampled method's name by `apexItemsAt`, then `apexCallsFrom` for
+ * its key and the file's text, each the first time, then warm. The
+ * engine's own memory is read before and after, which must leave it as it
+ * was.
+ */
+async function measureCallHierarchy({ engine, service, corpus, texts }, plan) {
+	const engineBytes = () =>
+		sum(
+			Object.values(engine.workspace?.memory?.() ?? {}).filter(
+				(value) => typeof value === "number",
+			),
+		);
+	const result = {
+		firstAsked: { outgoing: [] },
+		warm: { outgoing: [] },
+		prepared: 0,
+		callees: 0,
+		digests: [],
+		engineBytesBefore: engineBytes(),
+	};
+	const callers = [];
+	for (const [relative, offset] of plan.callPlaces ?? []) {
+		const file = path.join(corpus, relative);
+		const text = texts(relative);
+		const found = service.apexItemsAt(file, text, offset);
+		const [only, ...rest] = found?.items ?? [];
+		if (
+			only &&
+			rest.length === 0 &&
+			only.class === "confirmed" &&
+			CALLER_KINDS.has(only.item.kind)
+		) {
+			callers.push([only.item.key, text]);
+		}
+	}
+	result.prepared = callers.length;
+	for (const section of ["firstAsked", "warm"]) {
+		const rounds = section === "warm" ? CALL_HIERARCHY_ROUNDS : 1;
+		for (let round = 0; round < rounds; round++) {
+			for (const [key, text] of callers) {
+				const [elapsed, calls] = await timed(() =>
+					service.apexCallsFrom(key, text),
+				);
+				result[section].outgoing.push(elapsed);
+				if (section === "firstAsked") {
+					result.callees += calls?.items.length ?? 0;
+					result.digests.push(digest(calls ?? null));
+				}
+			}
+		}
+	}
 	result.engineBytesAfter = engineBytes();
 	return result;
 }
@@ -1351,12 +1439,14 @@ const keepFirstDigests = (sessions) => {
 			documentSymbol,
 			workspaceSymbol,
 			typeHierarchy,
+			callHierarchy,
 		} of results.slice(1)) {
 			delete answers.digests;
 			delete answersInLargest.digests;
 			delete documentSymbol?.digests;
 			delete workspaceSymbol?.digests;
 			delete typeHierarchy?.digests;
+			delete callHierarchy?.digests;
 		}
 	}
 };
@@ -1661,6 +1751,12 @@ function judge(report, baselineLabel) {
 				report.engines?.[label]?.build,
 				add,
 			);
+			judgeCallHierarchy(
+				corpus,
+				sessions(label),
+				report.engines?.[label]?.build,
+				add,
+			);
 
 			const soaks = judgeSoaks(results.soak?.[label] ?? []);
 			if (soaks.length === 0) {
@@ -1952,6 +2048,63 @@ function judgeTypeHierarchy(corpus, sessions, build, add) {
 	);
 }
 
+/**
+ * The `callHierarchy` kinds against their absolute budgets, binding on
+ * NPSP and shown elsewhere. An engine whose service has no outgoing calls
+ * recorded `null`, and is not judged.
+ */
+function judgeCallHierarchy(corpus, sessions, build, add) {
+	if (
+		sessions.length > 0 &&
+		sessions.every(({ callHierarchy }) => callHierarchy === null)
+	) {
+		return;
+	}
+	const runs = sessions
+		.map(({ callHierarchy }) => callHierarchy)
+		.filter(Boolean);
+	const isBinding = corpus === CALL_HIERARCHY_BUDGETS.corpus;
+	for (const [kind, limits] of Object.entries(
+		CALL_HIERARCHY_BUDGETS.milliseconds,
+	)) {
+		const limit = limits[build];
+		for (const [measure, section] of [
+			["warm", "warm"],
+			["asked the first time", "firstAsked"],
+		]) {
+			const samples = runs.flatMap((run) => run[section][kind]);
+			const isSectionBinding = isBinding && section === "warm";
+			const title = `Call hierarchy p95: ${kind}`;
+			if (samples.length === 0 || (isSectionBinding && limit === undefined)) {
+				add(title, measure, { isBinding: isSectionBinding, isMissing: true });
+				continue;
+			}
+			const value = p95(samples);
+			add(title, measure, {
+				isBinding: isSectionBinding,
+				value,
+				limit,
+				samples: samples.length,
+				isPassing: limit === undefined || value <= limit,
+			});
+		}
+	}
+	const growth = runs.map(
+		({ engineBytesBefore, engineBytesAfter }) =>
+			engineBytesAfter - engineBytesBefore,
+	);
+	add("Engine memory", "memory() after outgoing call requests, bytes added", {
+		isBinding,
+		...(growth.length === 0
+			? { isMissing: true }
+			: {
+					value: Math.max(...growth),
+					limit: 0,
+					isPassing: Math.max(...growth) <= 0,
+				}),
+	});
+}
+
 /** What each engine measured, a row per measure. */
 function printTables(report) {
 	for (const [corpus, results] of Object.entries(report.corpora)) {
@@ -2021,6 +2174,15 @@ function printTables(report) {
 					print(`type hierarchy ${kind} ${section}`, (label) =>
 						results.sessions[label].flatMap(
 							(run) => run.typeHierarchy?.[section][kind] ?? [],
+						),
+					);
+				}
+			}
+			for (const kind of Object.keys(CALL_HIERARCHY_BUDGETS.milliseconds)) {
+				for (const section of ["firstAsked", "warm"]) {
+					print(`call hierarchy ${kind} ${section}`, (label) =>
+						results.sessions[label].flatMap(
+							(run) => run.callHierarchy?.[section][kind] ?? [],
 						),
 					);
 				}
@@ -2103,6 +2265,22 @@ function printAnswers({ sessions }, labels) {
 					(answer, index) => answer !== other?.[index],
 				).length;
 				return `${sum(symbols.counts)}, ${Math.max(0, ...symbols.counts)}; ${different} differ`;
+			})
+			.join(" | ")} |`,
+	);
+	const callsOf = (label) => sessions[label][0].callHierarchy;
+	console.log(
+		`| call hierarchy: callers, callees; differ | ${labels
+			.map((label) => {
+				const calls = callsOf(label);
+				if (!calls) {
+					return "—";
+				}
+				const other = labels.map(callsOf).find(Boolean)?.digests;
+				const different = calls.digests.filter(
+					(answer, index) => answer !== other?.[index],
+				).length;
+				return `${calls.prepared}, ${calls.callees}; ${different} differ`;
 			})
 			.join(" | ")} |`,
 	);

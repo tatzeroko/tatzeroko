@@ -204,6 +204,11 @@ Type hierarchy and implementations of types, frozen with them, are absolute in t
 - **Member implementations p95:** 3 ms native, 4 ms WebAssembly, at method and property names.
 - **Engine memory:** `memory()` is the same after the type hierarchy and implementation requests as before.
 
+Outgoing calls, frozen with them, are absolute in the same way, binding on NPSP:
+
+- **Outgoing calls p95:** 5 ms native, 10 ms WebAssembly.
+- **Engine memory:** `memory()` is the same after the outgoing call requests as before.
+
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
 
 - **Cold initialization:** loading the engine (WebAssembly compiles its module) plus indexing, median of all
@@ -229,6 +234,11 @@ How the script reads what the requirements leave open, the stricter reading deci
   including places that resolve to no member. The summary row counts the places that answered more than one item. A
   handler asks twice, before and after reading the files it converts in (`askInIndexedTexts`); a sample is one
   asking. Shown too: the first asking, and the other corpora.
+- **Call hierarchy p95:** warm, five rounds over 100 methods sampled where declared, asking the engine as the
+  server's handler does, without reading files: `apexItemsAt` at each name finds the callable, and a sample is
+  `apexCallsFrom` for its key and the file's text, as `outgoingCalls` asks after reading the caller. A handler asks twice, before and after
+  reading the files it converts in (`askInIndexedTexts`); a sample is one asking. The methods of the largest file are
+  not measured separately. Shown too: the first asking, and the other corpora. Prepare, whose detail reads the same answer, is not a kind of its own.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is

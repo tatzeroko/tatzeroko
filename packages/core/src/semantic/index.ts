@@ -1,4 +1,5 @@
 import type {
+	ApexCallsFrom,
 	ApexCompletion,
 	ApexDocumentSymbols,
 	ApexEngine,
@@ -472,5 +473,15 @@ export class HostWorkspace implements WorkspaceIndexes {
 		return isApexFile(file)
 			? this.apex?.implementationsAt(file, text, offset)
 			: undefined;
+	}
+
+	/**
+	 * What the code of the declaration a key names calls, read from `text`,
+	 * the text of the key's file. Undefined when the key names no
+	 * declaration now, when `text` is not the text indexed for the file, and
+	 * without an engine.
+	 */
+	apexCallsFrom(key: ApexSymbolKey, text: string): ApexCallsFrom | undefined {
+		return this.apex?.callsFrom(key, text);
 	}
 }

@@ -148,6 +148,12 @@ export const createWorkspaceService = (
 			const readable = readableKey(key);
 			return answerApex(context, () => state.workspace.apexSubtypes(readable));
 		},
+		apexCallsFrom: (key, text) => {
+			const readable = readableKey(key);
+			return answerApex(context, () =>
+				state.workspace.apexCallsFrom(readable, text),
+			);
+		},
 		apexImplementationsAt: (file, text, offset) =>
 			answerApex(context, () =>
 				state.workspace.apexImplementationsAt(file, text, offset),
