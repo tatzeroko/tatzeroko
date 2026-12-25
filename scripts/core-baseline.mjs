@@ -447,23 +447,29 @@ function recordApexAnswers(workspace, file, text, write) {
 	const afterDots = [...code.matchAll(/\w\.(?=[A-Za-z_])/g)].map(
 		({ index }) => index + 2,
 	);
-	write(
-		"apex completion",
-		ask(
-			[
-				...spread(afterDots, COMPLETIONS_PER_APEX_FILE),
-				...spread(names, COMPLETIONS_PER_APEX_FILE).map(({ end }) => end),
-			],
-			"apexCompletion",
-		).map(([offset, completion]) => [offset, describeCompletion(completion)]),
-	);
+	// A checkout from before completion and signature help (0.3.2) answers
+	// neither, so `baseline:compare --base` can record it.
+	if (workspace.apexCompletion) {
+		write(
+			"apex completion",
+			ask(
+				[
+					...spread(afterDots, COMPLETIONS_PER_APEX_FILE),
+					...spread(names, COMPLETIONS_PER_APEX_FILE).map(({ end }) => end),
+				],
+				"apexCompletion",
+			).map(([offset, completion]) => [offset, describeCompletion(completion)]),
+		);
+	}
 	const calls = [...code.matchAll(/\w\(/g)].map(({ index }) => index + 2);
-	write(
-		"apex signature help",
-		ask(spread(calls, SIGNATURES_PER_APEX_FILE), "signatureHelp").map(
-			([offset, help]) => [offset, describeSignatures(help)],
-		),
-	);
+	if (workspace.signatureHelp) {
+		write(
+			"apex signature help",
+			ask(spread(calls, SIGNATURES_PER_APEX_FILE), "signatureHelp").map(
+				([offset, help]) => [offset, describeSignatures(help)],
+			),
+		);
+	}
 	// An engine from before the question has no items to record.
 	const apex = workspace.apex;
 	if (apex?.itemsAt) {
