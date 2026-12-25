@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+### Patch Changes
+
+- 2a2eef4: Link the npm packages to the official documentation and their source directories, and explain how the VS Code extension includes both packages.
+
 ## 0.3.0
 
 ### Minor Changes
