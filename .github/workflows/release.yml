@@ -320,7 +320,7 @@ jobs:
             version=$(jq -r .version <<< "$pkg")
             folder=$(jq -r .folder <<< "$pkg")
             tag=$(jq -r .tag <<< "$pkg")
-            tarball="tarballs/$(sed 's/^@//; s/\//-/' <<< "$name")-$version.tgz"
+            tarball="./tarballs/$(sed 's/^@//; s/\//-/' <<< "$name")-$version.tgz"
             [ -f "$tarball" ] || { echo "::error::no tarball $tarball"; exit 1; }
 
             if npm view "$name@$version" version >/dev/null 2>&1; then
