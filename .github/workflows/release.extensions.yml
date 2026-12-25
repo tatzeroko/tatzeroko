@@ -125,6 +125,8 @@ jobs:
           TESTED_SHA256: ${{ inputs.tested-sha256 }}
           BY_HAND: ${{ inputs.install-tested-by-hand }}
         run: |
+          # A failed page of a paginated job list must fail the step.
+          set -o pipefail
           fail() { echo "::error::$1"; exit 1; }
           [ "$GITHUB_REF" = refs/heads/main ] || fail "publish a tested run only from a dispatch on main"
           [[ "$TESTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "tested-sha256 must be a full SHA-256"
