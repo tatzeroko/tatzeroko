@@ -608,8 +608,13 @@ async function makePlan(job) {
 			),
 			CALL_HIERARCHY_PLACES,
 		),
-		heavyCallPlaces: await heaviestDeclarations(service, corpus, files, texts),
-		memberPlaces: memberImplementationPlaces(service, corpus, files, texts),
+		// An engine without Apex items (the TypeScript reference) plans none.
+		heavyCallPlaces: service.apexItemsAt
+			? await heaviestDeclarations(service, corpus, files, texts)
+			: [],
+		memberPlaces: service.apexItemsAt
+			? memberImplementationPlaces(service, corpus, files, texts)
+			: [],
 	};
 	await service.dispose();
 	return plan;
@@ -1547,6 +1552,15 @@ function runAll({
 		try {
 			// The first engine plans: the TypeScript one when there is a reference.
 			const plan = runJob({ ...engines[0], corpus, kind: "plan" });
+			// The TypeScript reference has no Apex items, so the places for
+			// call hierarchy and member implementations come from a Rust engine;
+			// a run without one plans none.
+			const rust = engines.find(({ build }) => build !== "typescript");
+			if (engines[0].build === "typescript" && rust) {
+				const rustPlan = runJob({ ...rust, corpus, kind: "plan" });
+				plan.heavyCallPlaces = rustPlan.heavyCallPlaces;
+				plan.memberPlaces = rustPlan.memberPlaces;
+			}
 			writeFileSync(planFile, JSON.stringify(plan));
 			const results = { plan, load: [os.loadavg()[0]] };
 			const collect = (section, kind, count) => {
