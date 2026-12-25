@@ -25,6 +25,7 @@ use crate::semantic::{
 };
 
 mod assist;
+mod callers;
 mod calls;
 mod declarations;
 mod hierarchy;
@@ -45,6 +46,7 @@ mod wire;
 pub use assist::{
     Completion, CompletionContext, CompletionItem, CompletionKind, Signature, SignatureHelp,
 };
+pub use callers::{CallerClass, CallerSite, IncomingCalls, Unsettled, Via, Window};
 pub use calls::{AmbiguousCall, CallClass, Callee, CallsFrom, UnresolvedCall};
 use declarations::{Declarations, MemberRef, Owner, UnitId, has, has_annotation, reaching_units};
 pub use hierarchy::{Ambiguous, Implementations, Subtypes, Supertypes};
@@ -53,7 +55,8 @@ pub use labels::{LabelUse, LabelUses, label_uses};
 pub use outline::{DocumentSymbol, DocumentSymbols, SymbolKind, document_symbols};
 use questions::declared_member;
 pub use questions::{
-    ApexName, Declared, DeclaredMember, NamesAt, Occurrence, QuestionText, Relation, Relations,
+    ApexName, Declared, DeclaredMember, FilesPage, NamesAt, Occurrence, QuestionText, Related,
+    Relation, Relations,
 };
 pub use schema::{NoSchema, Schema, SchemaField, SchemaObject};
 pub use symbols::{MemberSymbolKey, SymbolKey, WorkspaceSymbol, WorkspaceSymbols};
@@ -659,6 +662,12 @@ impl WorkspaceIndex {
             positions.types.capacity() * size_of::<(TypeKey, u32)>()
                 + positions.type_spans.capacity() * size_of::<(TypeKey, Span)>()
                 + positions.members.capacity() * size_of::<(MemberKey, MemberPlace)>()
+                + positions.unreadable.capacity() * size_of::<TypeKey>()
+                + positions
+                    .unreadable
+                    .iter()
+                    .map(type_key_capacity_bytes)
+                    .sum::<usize>()
                 + 2 * positions
                     .types
                     .keys()

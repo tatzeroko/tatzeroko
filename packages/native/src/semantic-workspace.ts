@@ -1,6 +1,7 @@
 import type {
 	ApexDescribed,
 	ApexEngine,
+	ApexRelations,
 	ApexSchema,
 	ApexSymbolKey,
 } from "@tatzeroko/core";
@@ -114,7 +115,7 @@ type Question =
 	| { kind: "namesAt"; file: string; offset: number }
 	| { kind: "occurrences"; file: string; name: string; isType: boolean }
 	| { kind: "labelUses"; file: string }
-	| { kind: "filesMentioning"; name: string }
+	| { kind: "filesMentioning"; name: string; after?: string; limit?: number }
 	| { kind: "relations"; members: ReadonlyArray<object> }
 	| { kind: "typesNamed"; reference: string; fromFile: string }
 	| { kind: "methodsNamed"; owner: string; name: string; fromFile: string }
@@ -129,6 +130,15 @@ type Question =
 	| { kind: "itemsAt"; file: string; offset: number }
 	| { kind: "itemOf"; key: object }
 	| { kind: "callsFrom"; key: object }
+	| {
+			kind: "incomingCallsIn";
+			file: string;
+			callee: object;
+			family: ApexRelations["related"];
+			platformTypes: ApexRelations["platformTypes"];
+			from?: number;
+			limit?: number;
+	  }
 	| { kind: "supertypes"; key: object }
 	| { kind: "subtypes"; key: object }
 	| { kind: "implementationsAt"; file: string; offset: number }
@@ -254,6 +264,8 @@ export const wrapSemanticWorkspace = (
 				text,
 			) ?? undefined,
 		filesMentioning: (name) => ask({ kind: "filesMentioning", name }),
+		filesMentioningPage: (name, after, limit) =>
+			ask({ kind: "filesMentioning", name, after, limit }),
 		relations: (members) => ask({ kind: "relations", members }),
 		typesNamed: (reference, fromFile) =>
 			ask({ kind: "typesNamed", reference, fromFile }),
@@ -297,6 +309,19 @@ export const wrapSemanticWorkspace = (
 		callsFrom: (key, text) =>
 			ask<ReturnType<ApexEngine["callsFrom"]> | null>(
 				{ kind: "callsFrom", key },
+				text,
+			) ?? undefined,
+		// A stale text or a key no declaration has is answered with `null`.
+		incomingCallsIn: (file, text, callee, { related, platformTypes }, window) =>
+			ask<ReturnType<ApexEngine["incomingCallsIn"]> | null>(
+				{
+					kind: "incomingCallsIn",
+					file,
+					callee,
+					family: related,
+					platformTypes,
+					...window,
+				},
 				text,
 			) ?? undefined,
 		// `null` where the key names no type, or the name no single type.

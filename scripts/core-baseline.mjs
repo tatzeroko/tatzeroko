@@ -19,8 +19,9 @@
 // sample of methods and properties, workspace symbols for a
 // fixed list of queries per corpus, definitions, hovers,
 // completion and signature help at sampled positions,
-// references from a sample of names, LWC, link and named indexes, template
-// answers, generated typings and their source maps, the answers on truncated
+// references from a sample of names, incoming calls of the methods among
+// them, LWC, link and named indexes, template answers, generated typings and
+// their source maps, the answers on truncated
 // copies of files (half-typed source), and the answers after incremental
 // updates. A small in-memory corpus adds SObject describe files, which the
 // public projects do not contain. Paths are written relative to the corpus.
@@ -345,6 +346,7 @@ async function recordCorpus(opened, root) {
 		write("workspace symbols", key, value),
 	);
 	await recordReferences(opened, workspace, scan, texts, write);
+	await recordIncomingCalls(opened, workspace, scan, texts, write);
 	recordMemberImplementations(opened, workspace, scan, texts, write);
 	await recordOtherFiles(core, workspace, scan, texts, write);
 	recordTruncated(opened, workspace, scan, texts, write);
@@ -445,23 +447,29 @@ function recordApexAnswers(workspace, file, text, write) {
 	const afterDots = [...code.matchAll(/\w\.(?=[A-Za-z_])/g)].map(
 		({ index }) => index + 2,
 	);
-	write(
-		"apex completion",
-		ask(
-			[
-				...spread(afterDots, COMPLETIONS_PER_APEX_FILE),
-				...spread(names, COMPLETIONS_PER_APEX_FILE).map(({ end }) => end),
-			],
-			"apexCompletion",
-		).map(([offset, completion]) => [offset, describeCompletion(completion)]),
-	);
+	// A checkout from before completion and signature help (0.3.2) answers
+	// neither, so `baseline:compare --base` can record it.
+	if (workspace.apexCompletion) {
+		write(
+			"apex completion",
+			ask(
+				[
+					...spread(afterDots, COMPLETIONS_PER_APEX_FILE),
+					...spread(names, COMPLETIONS_PER_APEX_FILE).map(({ end }) => end),
+				],
+				"apexCompletion",
+			).map(([offset, completion]) => [offset, describeCompletion(completion)]),
+		);
+	}
 	const calls = [...code.matchAll(/\w\(/g)].map(({ index }) => index + 2);
-	write(
-		"apex signature help",
-		ask(spread(calls, SIGNATURES_PER_APEX_FILE), "signatureHelp").map(
-			([offset, help]) => [offset, describeSignatures(help)],
-		),
-	);
+	if (workspace.signatureHelp) {
+		write(
+			"apex signature help",
+			ask(spread(calls, SIGNATURES_PER_APEX_FILE), "signatureHelp").map(
+				([offset, help]) => [offset, describeSignatures(help)],
+			),
+		);
+	}
 	// An engine from before the question has no items to record.
 	const apex = workspace.apex;
 	if (apex?.itemsAt) {
@@ -709,6 +717,69 @@ async function recordReferences(
 		);
 		write("references", `${file}@${offset}`, report);
 	}
+}
+
+/**
+ * Incoming calls of the methods and constructors among the reference
+ * queries, asked through the host as an editor asks them.
+ */
+async function recordIncomingCalls(
+	{ apexFacts },
+	workspace,
+	scan,
+	texts,
+	write,
+) {
+	// An engine or host from before the question has no calls to record.
+	const apex = workspace.apex;
+	if (!apex?.itemsAt || !workspace.incomingCalls) {
+		return;
+	}
+	const readText = async (file) =>
+		texts.get(file) ?? readFileSync(file, "utf8");
+	for (const [file, nameOffset] of referenceQueries(apexFacts, scan, texts)) {
+		const text = texts.get(file);
+		if (!file.endsWith(".cls") && !file.endsWith(".trigger")) {
+			continue;
+		}
+		const [found] = apex
+			.itemsAt(file, text, nameOffset)
+			.items.filter(({ item }) => item.file === file);
+		if (!found || !["method", "constructor"].includes(found.item.kind)) {
+			continue;
+		}
+		const report = await workspace.incomingCalls(found.item.key, readText);
+		write(
+			"incoming calls",
+			`${file}@${nameOffset}`,
+			report ? describeIncoming(report) : null,
+		);
+	}
+}
+
+/** Incoming calls with each caller named by its file and offset. */
+function describeIncoming(report) {
+	const place = (item) => `${item.file}@${item.nameOffset}`;
+	const offsets = (spans) => spans.map(({ offset }) => offset).join(",");
+	return {
+		callers: report.callers.map((caller) =>
+			[
+				place(caller.caller),
+				caller.confirmed.length > 0 && `confirmed ${offsets(caller.confirmed)}`,
+				...caller.possible.map(
+					({ via, site }) =>
+						`possible ${site.offset} via ${typeof via === "string" ? via : place(via)}`,
+				),
+				caller.ambiguous.length > 0 && `ambiguous ${offsets(caller.ambiguous)}`,
+				caller.incomplete.length > 0 &&
+					`incomplete ${offsets(caller.incomplete)}`,
+			]
+				.filter(Boolean)
+				.join(" "),
+		),
+		complete: report.complete,
+		...(report.stale ? { stale: report.stale } : {}),
+	};
 }
 
 async function recordOtherFiles(core, workspace, scan, texts, write) {

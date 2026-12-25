@@ -967,18 +967,39 @@ impl<'a> Declarations<'a> {
 
     /// Files mentioning an identifier, in path order.
     pub fn files_mentioning(&self, identifier: &str) -> Vec<&'a str> {
+        self.files_mentioning_after(identifier, None, usize::MAX).0
+    }
+
+    /// The first `limit` files in path order that mention an identifier and
+    /// whose paths sort after `after`, and whether more follow; a `limit` of
+    /// 0 lists one, so that a host asking after each page advances. The work
+    /// that grows with the answer, copying and encoding paths, is bounded
+    /// by `limit`; finding them reads every file's sorted names once.
+    pub fn files_mentioning_after(
+        &self,
+        identifier: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> (Vec<&'a str>, bool) {
         let Some(name) = self.index.names.lookup(identifier) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
+        let limit = limit.max(1);
         let mut files: Vec<&str> = self
             .index
             .files
             .iter()
+            .filter(|(file, _)| after.is_none_or(|after| file.as_str() > after))
             .filter(|(_, state)| state.mentions.binary_search(&name).is_ok())
             .map(|(file, _)| file.as_str())
             .collect();
+        let has_more = files.len() > limit;
+        if has_more {
+            files.select_nth_unstable(limit);
+            files.truncate(limit);
+        }
         files.sort_unstable();
-        files
+        (files, has_more)
     }
 }
 

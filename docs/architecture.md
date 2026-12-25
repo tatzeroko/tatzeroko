@@ -162,6 +162,29 @@ How they work together:
   dispatch to a type or method the files do not decide yet. Implicit calls
   (DML-fired triggers, accessors, constructor chaining) are never listed
   (`semantic_db/calls.rs`).
+- **Incoming calls are searched one file at a time.** The host asks
+  `relations` once for the callee, then `incomingCallsIn` for each file
+  that mentions its name, with that file's text. A call that resolves to
+  the callee alone is `confirmed`; one that resolves to a declaration the
+  callee overrides or implements, on a receiver that is neither `super`
+  nor a type's name and whose type may hold a class that runs the callee,
+  is `possible`, `via` that declaration, or a platform member as written;
+  one that may mean the callee or another, overloads that may dispatch to
+  it among them, is `ambiguous`. An interface's method dispatches to a
+  method a class below the callee's type inherits for it, as `relations`
+  says. A call of an override of the callee is not its call. Each call is
+  attributed to the innermost member whose indexed range holds it, or else
+  the innermost type, so the text must be the indexed one. Every call of
+  the name inside a type the parser reported an error in is `incomplete`,
+  whatever it resolves to, as recovery may have read it or attributed it
+  wrongly; a file with a syntax error or a call of the name outside every
+  type makes the answer incomplete. A call on a receiver whose type the
+  files do not decide (`unknownThing.log()`, `make().log()`) is left out
+  and leaves the answer complete, as outgoing calls leave it out: listing
+  every method of the name would be guessing. Between files the host lets
+  the event loop turn at least every 4 ms; once its signal is aborted it
+  asks no other file and stops without waiting for reads in flight
+  (`semantic_db/callers.rs`, `core/src/semantic/calls.ts`).
 - **Type hierarchy reads one level per request.** `supertypes` resolves
   each supertype a type writes from its own file: one candidate is an item,
   several are listed as ambiguous with every candidate, none is outside as
@@ -481,6 +504,117 @@ place, each place once (the `provider-merge` suite). Both capabilities are
 static with an Apex-only selector, `**/*.{cls,trigger}` on `file:`, so
 scripts keep TypeScript's call hierarchy and implementations (the
 `coexistence` suite).
+
+### Apex call hierarchy
+
+`textDocument/prepareCallHierarchy` gives the one declaration with code that
+the name at a place stands for, from the engine's `itemsAt`: a method or
+constructor, at its declaration, at a call, or at `new T(` where one
+constructor is selected, and a trigger's name. An ambiguous or unfinished
+name, a type without a declared constructor, a field, and a declaration the
+asking file may not be shown (`canSeeApexDeclaration`) give none.
+`callHierarchy/outgoingCalls` lists what its code calls, from `callsFrom`,
+by the key the item carries in `data: { v: 1, key }`, checked by
+`readSymbolKey` before the engine sees it; `data` the server did not write
+answers null, and a key that names no declaration any more, or whose file
+changed on disk, answers `ContentModified`; the file is then indexed again.
+`callHierarchy/incomingCalls` lists who calls it, from the host's search
+(`HostWorkspace.incomingCalls`), by the same key.
+
+The engine answers only from the caller's text it indexed, so the server
+reads the item's own file first and asks with it. Offsets are converted as
+type hierarchy converts them (`askInIndexedTexts`), in the text of each
+file the answer names: the call sites in the caller's file, each callee's
+range in the callee's. A callee in a file the engine does not hold is left
+out. A call's `fromRange` is the identifier written at the site.
+
+Each callee is one row. The call's static target is a plain row, also when
+it is abstract or a method of an interface. The declarations below the
+receiver's type that the call may dispatch to are rows whose `detail` says
+`possible: via Greeter.greet`, then their container. A declaration reached
+both ways is one row with the confirmed calls only and `+1 possible via
+Greeter.greet` after its container, as two rows of one URI and range would
+be one entry in VS Code's tree. Ambiguous calls, calls to one unfinished
+method and unresolved calls are left out: the protocol cannot show their
+certainty, and the prepared item's `detail` counts them,
+`2 unresolved calls not listed`, with `calls may be missing` when the files
+do not decide a dispatch yet; calls to unfinished methods are counted by call,
+not by callee. Its detail also holds the container and the parameter types
+as written.
+
+A static target is judged from the caller's file, as a supertype is: it must
+be one the caller's file may be shown (`canSeeApexDeclaration`). A possible
+callee is a dispatch edge, as a subtype is, so it is judged from its own
+file against the target it goes through: a package that depends on the
+caller's package may override a method the caller calls, though the caller's
+package does not see it.
+
+Incoming calls give each caller one row, in the order found: a caller whose
+calls resolve to the item is a plain row, one whose calls may dispatch to it
+says `possible: via Greeter.greet` and lists those calls, and one with both
+lists its confirmed calls with `+1 possible via Greeter.greet` after its
+container, counting the declarations the possible calls go through.
+Ambiguous calls and incomplete ones, to an unfinished callee or in a type
+with a syntax error, are left out: a row that has other calls counts them,
+`1 unsettled call not listed`, and the server logs every call left out
+with the engine's reason. There is no cap: a list cut short would look
+whole.
+
+Each call is routed before it is listed or counted. A confirmed call is
+kept as a reference to the item would be (`shouldReturnReference`, the item
+as the declaration). A possible call through a declaration is a dispatch
+edge, judged as outgoing calls judge one: kept when both the caller's file
+and the item's file may see the declaration it goes through
+(`canSeeApexDeclaration`), so outgoing and incoming calls show the same
+pairs. A possible call through a platform member (`Database.Batchable`)
+goes through no declaration either file can see, so it is kept as a
+reference would be, or with `crossProjectApex`. An ambiguous or incomplete
+call goes through no known declaration: it is counted when a reference
+would be kept, or when both files see a declaration in the item's family
+that a call may reach it through (`relations`, `mayDispatch`). A call
+routing hides is neither listed nor counted.
+
+Two limits are accepted. The notes for a possible call through a platform
+interface name only the platform member, not which declaration of the
+interface the caller's code resolves. A file found incomplete as a whole
+(code outside every type) makes the search incomplete without routing:
+the marker row may then appear for a file the asker would not be shown,
+which errs toward saying callers may be missing.
+
+The search reads files through one snapshot, as references do, and
+converts offsets only in texts the engine holds: a caller whose file
+changed on disk is left out and its file indexed again, and a search that
+read files edited meanwhile runs once more, after which their callers are
+left out. Before the search, the prepared item's `detail` says `callers may
+be missing` when the files leave the method's override family open
+(`relations`), asked only while the engine holds the text the item was read
+from. When the search left out anything routing shows, the answer has one
+more row, named `Callers may be missing`, whose `detail` says what (`1
+ambiguous call · 1 call in types with syntax errors`), at the item's own
+range, with kind `Null`, no calls and no `data`, so it expands to nothing.
+VS Code sorts the rows by file and range, so it appears among the callers,
+not at the end. LSP gives an
+incoming answer no field for incompleteness, and VS Code shows neither an
+error's text nor anything but "No callers" for an empty list or a
+`ContentModified` or `RequestCancelled` answer; a row is what it shows. A
+complete search with no caller answers an empty list.
+
+The token aborts the search's `AbortSignal`, so a cancelled request stops at
+the next engine question without waiting for the reads in flight, and
+answers `RequestCancelled`; the token is read before the search and after
+the reads too. Every question the search asks is bounded, so that the event
+loop turns at least every 4 ms plus one question: the files that mention
+the name come in pages of 256 (`filesMentioningPage`), and a file's
+occurrences of the name are read in windows of 64 (`incomingCallsIn` with
+`from` and `limit`), whose calls are added once the last window is read. A
+window that finds the file stale leaves all of its calls out.
+
+Salesforce's pinned Apex server advertises no call hierarchy and fails the
+request (the `salesforce-coverage` suite), so there is no routing around it
+and no setting. VS Code asks only the first call hierarchy provider of a
+document, so the capability is static with the Apex-only selector,
+`**/*.{cls,trigger}` on `file:`, and TypeScript's call hierarchy stays
+alone in scripts (the `coexistence` suite).
 
 ## TypeScript 7
 

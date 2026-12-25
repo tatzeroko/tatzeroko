@@ -12,10 +12,10 @@ import {
 	SymbolKind,
 	type TypeHierarchyItem,
 } from "vscode-languageserver/node";
+import { readItemData } from "../src/hierarchy-items";
 import {
 	implementationsAtName,
 	prepareTypeHierarchy,
-	readItemData,
 	relatedTypes,
 	type TypeHierarchySource,
 } from "../src/type-hierarchy";

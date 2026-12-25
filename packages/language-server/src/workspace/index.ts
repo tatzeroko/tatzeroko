@@ -10,6 +10,7 @@ import {
 	declaresDependency,
 	definitions,
 	describeScriptImport,
+	incomingCalls,
 	references,
 	sameProject,
 	templateCompletion,
@@ -148,6 +149,16 @@ export const createWorkspaceService = (
 			const readable = readableKey(key);
 			return answerApex(context, () => state.workspace.apexSubtypes(readable));
 		},
+		apexCallsFrom: (key, text) => {
+			const readable = readableKey(key);
+			return answerApex(context, () =>
+				state.workspace.apexCallsFrom(readable, text),
+			);
+		},
+		apexRelations: (file, offset) =>
+			answerApex(context, () => state.workspace.apexRelations(file, offset)),
+		apexIncomingCalls: (key, read, signal) =>
+			incomingCalls(context, readableKey(key), read, signal),
 		apexImplementationsAt: (file, text, offset) =>
 			answerApex(context, () =>
 				state.workspace.apexImplementationsAt(file, text, offset),

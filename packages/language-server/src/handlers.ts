@@ -16,6 +16,11 @@ import {
 	type WorkspaceSymbol,
 } from "vscode-languageserver/node";
 import {
+	incomingCalls,
+	outgoingCalls,
+	prepareCallHierarchy,
+} from "./call-hierarchy";
+import {
 	type DocumentPosition,
 	readSpanText,
 	resolveDocumentPosition,
@@ -66,6 +71,7 @@ export const decorateLanguageHandlers = (context: ServerContext): void => {
 	decorateDocumentSymbols(context);
 	decorateWorkspaceSymbols(context);
 	decorateTypeHierarchy(context);
+	decorateCallHierarchy(context);
 	decorateImplementation(context);
 };
 
@@ -527,7 +533,10 @@ const decorateWorkspaceSymbols = ({ connection, state }: ServerContext) => {
  * names Apex files only (`lifecycle.ts`), and other languages keep theirs.
  *
  * Each request reads the token before the engine is asked and again after
- * the files it converts in are read.
+ * the files it converts in are read. Incoming calls search every file that
+ * mentions the name, so they stop as soon as the token is cancelled: the
+ * token aborts the search's signal, which answers without waiting for the
+ * file it is reading.
  */
 const decorateTypeHierarchy = ({
 	connection,
@@ -579,6 +588,87 @@ const decorateTypeHierarchy = ({
 		};
 	connection.languages.typeHierarchy.onSupertypes(answerRelated("supertypes"));
 	connection.languages.typeHierarchy.onSubtypes(answerRelated("subtypes"));
+};
+
+/**
+ * Registers the call hierarchy of Apex: the one method, constructor or
+ * trigger the name at a place stands for, then what its code calls and
+ * what calls it, from the engine. Salesforce's pinned
+ * Apex server offers no call hierarchy (the `salesforce-coverage` suite),
+ * so there is no routing against it and no setting. VS Code asks only the
+ * first call hierarchy provider for a document, so the capability names
+ * Apex files only (`lifecycle.ts`), and TypeScript's stays alone for
+ * scripts.
+ *
+ * Each request reads the token before the engine is asked and again after
+ * the files it converts in are read.
+ */
+const decorateCallHierarchy = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
+	connection.languages.callHierarchy.onPrepare(
+		({ textDocument, position }, token) => {
+			const { service } = state;
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
+			const request = resolveDocumentPosition(
+				documents,
+				textDocument.uri,
+				position,
+			);
+			if (!service || !request || !isApexFile(request.file)) {
+				return null;
+			}
+			return prepareCallHierarchy(
+				service,
+				state.options,
+				request,
+				() => token.isCancellationRequested,
+			);
+		},
+	);
+	connection.languages.callHierarchy.onOutgoingCalls(({ item }, token) => {
+		const { service } = state;
+		if (token.isCancellationRequested) {
+			return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+		}
+		if (!service) {
+			return null;
+		}
+		return outgoingCalls(
+			service,
+			state.options,
+			item,
+			() => token.isCancellationRequested,
+		);
+	});
+	connection.languages.callHierarchy.onIncomingCalls(
+		async ({ item }, token) => {
+			const { service } = state;
+			if (token.isCancellationRequested) {
+				return new ResponseError(LSPErrorCodes.RequestCancelled, "cancelled");
+			}
+			if (!service) {
+				return null;
+			}
+			const controller = new AbortController();
+			const listening = token.onCancellationRequested(() => controller.abort());
+			try {
+				return await incomingCalls(
+					service,
+					state.options,
+					item,
+					controller.signal,
+					(message) => connection.console.log(message),
+				);
+			} finally {
+				listening.dispose();
+			}
+		},
+	);
 };
 
 /**

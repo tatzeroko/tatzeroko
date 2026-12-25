@@ -8,9 +8,10 @@
 
 use std::sync::OnceLock;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::declarations::{Declarations, MemberRef, has, is_overridable, platform_name};
+use super::hierarchy::runs_below;
 use super::labels::{LabelUse, LabelUses, label_use_at, label_uses_in};
 use super::resolver::{Reference, Resolver};
 use super::schema::{Schema, SchemaView};
@@ -114,7 +115,7 @@ pub struct Occurrence {
 }
 
 /// How a use of another declaration reaches the one asked about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Relation {
     /// A call through a supertype, which may run the declaration.
@@ -124,7 +125,7 @@ pub enum Relation {
 }
 
 /// A declaration related to another.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Related {
     /// Normalized path of the declaring file.
     pub file: String,
@@ -230,16 +231,9 @@ impl<'t> QuestionText<'t> {
             parsed = Document::open(self.text.to_owned());
             &parsed
         };
-        let tree = &document.tree;
-        let (start, end) = (document.utf16.to_byte(start), document.utf16.to_byte(end));
-        let last_end = (0..tree.token_count())
-            .rev()
-            .find(|&token| !tree.tok_kind[token].is_trivia())
-            .map_or(0, |token| tree.tok_range(token as u32).1);
-        let reaches_text_end = end >= last_end;
-        tree.errors.iter().any(|&(offset, _)| {
-            (start..=end).contains(&offset) || (reaches_text_end && offset >= end)
-        })
+        document
+            .tree
+            .has_error_between(document.utf16.to_byte(start), document.utf16.to_byte(end))
     }
 
     /// The text parsed, and the byte offset of a UTF-16 offset in it; `None`
@@ -273,6 +267,17 @@ pub(super) fn with_resolver<R>(
     let schema = SchemaView::new(index, schema);
     let file = normalize_path(file);
     question(&Resolver::new(&declarations, &schema, &file, text), &schema)
+}
+
+/// A page of the files that mention an identifier, in path order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesPage {
+    /// In path order.
+    pub files: Vec<String>,
+    /// More files follow the last one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_more: bool,
 }
 
 impl WorkspaceIndex {
@@ -391,8 +396,30 @@ impl WorkspaceIndex {
             .collect()
     }
 
+    /// A page of [`Self::files_mentioning`]: the first `limit` files whose
+    /// paths sort after `after`. The pages from no `after`, each after the
+    /// last file of the one before, until one says no more follow, list
+    /// what `files_mentioning` lists.
+    #[must_use]
+    pub fn files_mentioning_page(
+        &self,
+        identifier: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> FilesPage {
+        let (files, has_more) =
+            Declarations::new(self).files_mentioning_after(identifier, after, limit);
+        FilesPage {
+            files: files.into_iter().map(str::to_owned).collect(),
+            has_more,
+        }
+    }
+
     /// The declarations a call to any of some members may reach instead: a
-    /// supertype's method may dispatch to it, a subtype's overrides it. Members
+    /// supertype's method may dispatch to it, a subtype's overrides it, and
+    /// so does an interface's method that a class below inherits it for,
+    /// or a superclass's method that a class below the interface inherits
+    /// for the interface's. Members
     /// are given by file and offset; anything else there has no relations.
     #[must_use]
     pub fn relations<'t>(&self, members: impl IntoIterator<Item = (&'t str, u32)>) -> Relations {
@@ -418,9 +445,15 @@ impl WorkspaceIndex {
                     continue;
                 }
                 let inherits = |below, above| declarations.is_subtype(below, above) == Some(true);
-                let relation = if inherits(member.owner, other.owner) {
+                // A class below may also inherit one member for the other's
+                // signature, as for an interface it implements.
+                let relation = if inherits(member.owner, other.owner)
+                    || runs_below(&declarations, other, member)
+                {
                     Relation::MayDispatch
-                } else if inherits(other.owner, member.owner) {
+                } else if inherits(other.owner, member.owner)
+                    || runs_below(&declarations, member, other)
+                {
                     Relation::Override
                 } else {
                     // A sibling that shares a base, whose calls never arrive.
@@ -472,7 +505,7 @@ fn reads_labels(resolver: &Resolver) -> bool {
         .is_empty()
 }
 
-fn member_at(declarations: &Declarations, file: &str, offset: u32) -> Option<MemberRef> {
+pub(super) fn member_at(declarations: &Declarations, file: &str, offset: u32) -> Option<MemberRef> {
     declarations
         .types_in(file)
         .iter()

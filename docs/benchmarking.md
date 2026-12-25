@@ -115,7 +115,10 @@ asks of each; outgoing calls on sampled methods and on every method of the large
 and after 1,000 asks): facts extraction (on whole, truncated and half-typed files),
 typing through the document store and `updateFileFromDocument` as the server indexes an open document, `updateFile`,
 declaration counts, `typesNamed` on every supertype, `relations` and the references search on sampled methods and on
-the methods with the most uses among the most mentioned names, and memory after indexing. Each result names the
+the methods with the most uses among the most mentioned names, incoming calls through the host on the same methods
+right after their references, with exact `memory()` before and after, the cancellation of the heaviest incoming-calls
+search after delays from 0 to 100 ms (20 runs each, texts from memory and from disk, collections that overlap a
+cancellation counted), and memory after indexing. Each result names the
 primitive it measures, and a feature with no primitive says "no capability today". The references times are the
 search alone, with texts served from memory: without file I/O, routing or conversion to locations, they are a lower
 bound of a request. Each corpus runs in its own process. `--synthetic` generates workspaces with
@@ -201,6 +204,20 @@ Type hierarchy and implementations of types, frozen with them, are absolute in t
 - **Member implementations p95:** 3 ms native, 4 ms WebAssembly, at method and property names.
 - **Engine memory:** `memory()` is the same after the type hierarchy and implementation requests as before.
 
+Outgoing calls, frozen with them, are absolute in the same way, binding on NPSP:
+
+- **Outgoing calls p95:** 5 ms native, 10 ms WebAssembly.
+- **Engine memory:** `memory()` is the same after the call hierarchy requests as before.
+
+Incoming calls have the caps frozen before 005H, native / WebAssembly, binding on each corpus that has them:
+
+| Corpus | Sampled methods p95 | Heaviest names, longest |
+|---|---|---|
+| NPSP | 7 / 10 ms | 75 / 122 ms |
+| NebulaLogger | 26 / 54 ms | 16 / 24 ms |
+| fflib-apex-common | 3 / 5 ms | 5 / 7 ms |
+| apex-recipes | 2 / 3 ms | 2 / 3 ms |
+
 How the script reads what the requirements leave open, the stricter reading deciding and the other shown:
 
 - **Cold initialization:** loading the engine (WebAssembly compiles its module) plus indexing, median of all
@@ -226,6 +243,18 @@ How the script reads what the requirements leave open, the stricter reading deci
   including places that resolve to no member. The summary row counts the places that answered more than one item. A
   handler asks twice, before and after reading the files it converts in (`askInIndexedTexts`); a sample is one
   asking. Shown too: the first asking, and the other corpora.
+- **Call hierarchy p95:** warm, five rounds over 100 methods sampled where declared, asking the engine as the
+  server's handler does, without reading files: `apexItemsAt` at each name finds the callable, and a sample is
+  `apexCallsFrom` for its key and the file's text, as `outgoingCalls` asks after reading the caller. A handler asks twice, before and after
+  reading the files it converts in (`askInIndexedTexts`); a sample is one asking. The methods of the largest file are
+  not measured separately. Shown too: the first asking, and the other corpora. Prepare, whose detail reads the same answer, is not a kind of its own.
+- **Incoming calls:** the same sampled methods, constructors among them, asked through the service's
+  `apexIncomingCalls` with files read by the service, as the server's handler searches them, without converting
+  offsets: the p95 warm and asked the first time. The heaviest declarations are chosen as 005B chose them
+  (`navigation-measure.mjs`): for each of the 5 method names the most files mention, of up to 8 declarations whose
+  type name the most files mention, the one whose references search lists the most uses. Each is asked six times,
+  references then incoming calls; the incoming p95 is judged against the heaviest cap, and against 1.25 times the
+  references p95 of the same declarations in the same run, 005B's condition.
 - **Peak RSS:** the process's highest resident memory over a whole session, median of the sessions. Shown too: the
   highest session, and the peak after indexing.
 - **Memory growth:** a metric climbs when, after a quarter of the cycles as warm-up, the median of its last third is

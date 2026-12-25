@@ -407,6 +407,34 @@ export type ApexCallsFrom = {
 	readonly complete: boolean;
 };
 
+/** One call of a method or constructor, as `incomingCallsIn` lists it. */
+export type ApexCallerSite = {
+	/** Offset of the called name. */
+	readonly offset: number;
+	/**
+	 * `confirmed`: it resolves to the callee; `possible`: it may dispatch to
+	 * the callee, through `via`; `ambiguous`: it may mean the callee or
+	 * another; `incomplete`: see `reason`.
+	 */
+	readonly class: "confirmed" | "possible" | "ambiguous" | "incomplete";
+	/**
+	 * For a possible call: the declaration it resolves to statically, or a
+	 * platform member as written (`Database.Batchable<SObject>.execute`).
+	 */
+	readonly via?: ApexItem | string;
+	/**
+	 * For an incomplete call: the callee is its only candidate and is
+	 * unfinished, or the type around it has a syntax error, so that the
+	 * caller may be attributed wrongly.
+	 */
+	readonly reason?: "unfinished" | "unreadable";
+	/**
+	 * The innermost member whose range holds the call, or else the innermost
+	 * type (initializer blocks, a trigger's body).
+	 */
+	readonly caller: ApexItem;
+};
+
 /** An item the files decide, as hierarchy answers list them. */
 export type ApexConfirmedItem = {
 	readonly item: ApexItem;
@@ -586,7 +614,19 @@ export type ApexEngine = {
 				readonly dynamic: ReadonlyArray<number>;
 		  }
 		| undefined;
+	/** Files that mention a name, in path order. */
 	readonly filesMentioning: (name: string) => ReadonlyArray<string>;
+	/**
+	 * The first `limit` files, in path order, that mention a name and whose
+	 * paths sort after `after`; `hasMore` when more follow. The engine's
+	 * work grows with `limit`, not with how many files mention the name, so
+	 * a host can ask in pages and let the event loop turn between them.
+	 */
+	readonly filesMentioningPage: (
+		name: string,
+		after: string | undefined,
+		limit: number,
+	) => { readonly files: ReadonlyArray<string>; readonly hasMore?: true };
 	/** Relations of the methods declared at some places. */
 	readonly relations: (
 		members: ReadonlyArray<{ readonly file: string; readonly offset: number }>,
@@ -677,6 +717,37 @@ export type ApexEngine = {
 		key: ApexSymbolKey,
 		text: string,
 	) => ApexCallsFrom | undefined;
+	/**
+	 * The calls in one file, read from `text`, of the method or constructor
+	 * a key names, in text order. `relations` is what `relations` answered
+	 * for the callee, passed unchanged to every file. Undefined when no
+	 * declaration has the key or `text` is not the text indexed for `file`.
+	 *
+	 * With `window`, only `limit` of the file's occurrences of the callee's
+	 * name, from the `from`th, are read, so the engine's work is bounded by
+	 * `limit`; `next` says where the next window starts. The windows from 0
+	 * list together what one question without a window lists, and the file
+	 * is incomplete when any of them says so.
+	 */
+	readonly incomingCallsIn: (
+		file: string,
+		text: string,
+		callee: ApexSymbolKey,
+		relations: Pick<ApexRelations, "related" | "platformTypes">,
+		window?: { readonly from: number; readonly limit: number },
+	) =>
+		| {
+				readonly sites: ReadonlyArray<ApexCallerSite>;
+				/**
+				 * The parser reported a syntax error outside every type, or a
+				 * call of the callee's name lies outside every type: calls in
+				 * code that belongs to no declaration are not listed.
+				 */
+				readonly incomplete?: true;
+				/** With a window, where the next one starts; absent after the last. */
+				readonly next?: number;
+		  }
+		| undefined;
 	/**
 	 * The types the type a key names directly extends or implements, each
 	 * resolved from its file; undefined when the key names no type now. A

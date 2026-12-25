@@ -1,9 +1,11 @@
 import type {
+	ApexCallsFrom,
 	ApexCompletion,
 	ApexDocumentSymbols,
 	ApexEngine,
 	ApexImplementations,
 	ApexItemsAt,
+	ApexRelations,
 	ApexSchema,
 	ApexSubtypes,
 	ApexSupertypes,
@@ -27,6 +29,7 @@ import { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 import { isApexFile, isComponentMetaFile, isLwcFile } from "../workspace/scan";
 import { apexLayout, createApexSchema } from "./apex-host";
+import { type IncomingCallsReport, incomingCallsOf } from "./calls";
 import { apexHoverAt, templateHoverAt } from "./hovers";
 import { componentUses, referencesAt } from "./references";
 import { importAt, symbolsAt } from "./resolution";
@@ -39,6 +42,11 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
+export type {
+	IncomingCaller,
+	IncomingCallsReport,
+	IncompleteCall,
+} from "./calls";
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /** Settings fixed for a workspace's lifetime. */
@@ -293,6 +301,33 @@ export class HostWorkspace implements WorkspaceIndexes {
 		return referencesAt(this, normalizePath(path), text, offset, readText);
 	}
 
+	/**
+	 * The declarations a call of the Apex member at a place may reach
+	 * instead, and whether the files decide them all; undefined without an
+	 * Apex engine.
+	 */
+	apexRelations(path: string, offset: number): ApexRelations | undefined {
+		return this.apex?.relations([{ file: normalizePath(path), offset }]);
+	}
+
+	/**
+	 * The calls of the Apex method or constructor a key names, grouped by
+	 * caller, in every file that mentions its name, read with `readText`.
+	 * Undefined without an Apex engine or when no declaration has the key.
+	 * The search lets the event loop turn between files and stops, answering
+	 * `cancelled`, once `signal` is aborted, without waiting for reads in
+	 * flight.
+	 */
+	incomingCalls(
+		key: ApexSymbolKey,
+		readText: ReadText,
+		signal?: AbortSignal,
+	): Promise<IncomingCallsReport | undefined> {
+		return this.apex
+			? incomingCallsOf(this.apex, key, readText, signal)
+			: Promise.resolve(undefined);
+	}
+
 	/** Imports and template tags of the component whose main script this is. */
 	componentUses(path: string): Reference[] {
 		return componentUses(this, normalizePath(path));
@@ -452,5 +487,15 @@ export class HostWorkspace implements WorkspaceIndexes {
 		return isApexFile(file)
 			? this.apex?.implementationsAt(file, text, offset)
 			: undefined;
+	}
+
+	/**
+	 * What the code of the declaration a key names calls, read from `text`,
+	 * the text of the key's file. Undefined when the key names no
+	 * declaration now, when `text` is not the text indexed for the file, and
+	 * without an engine.
+	 */
+	apexCallsFrom(key: ApexSymbolKey, text: string): ApexCallsFrom | undefined {
+		return this.apex?.callsFrom(key, text);
 	}
 }

@@ -6,6 +6,7 @@
  */
 
 export type {
+	ApexCallsFrom,
 	ApexCompletion,
 	ApexCompletionItem,
 	ApexConfirmedItem,
@@ -19,6 +20,7 @@ export type {
 	ApexItem,
 	ApexItemsAt,
 	ApexLayout,
+	ApexRelations,
 	ApexSchema,
 	ApexSubtypes,
 	ApexSupertypes,
@@ -64,7 +66,14 @@ export {
 	serializeSchemaPointer,
 } from "./metadata/schema-cache";
 export type { SchemaSnapshot } from "./metadata/sobject-index";
-export { HostWorkspace, type Reference, type Span } from "./semantic";
+export {
+	HostWorkspace,
+	type IncomingCaller,
+	type IncomingCallsReport,
+	type IncompleteCall,
+	type Reference,
+	type Span,
+} from "./semantic";
 export {
 	expandTypings,
 	generateTypings,

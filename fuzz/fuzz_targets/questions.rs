@@ -62,6 +62,24 @@ fuzz_target!(|input: (&str, u16)| {
             let from_text = index.calls_from(&NoSchema, &found.item.key, text);
             assert!(from_text.is_some());
             assert_eq!(from_text, index.calls_from(&NoSchema, &found.item.key, kept));
+            // Its incoming calls in the file, alike.
+            let relations = index.relations([(FILE, found.item.name_offset)]);
+            let incoming = |text| {
+                index.incoming_calls_in(
+                    &NoSchema,
+                    FILE,
+                    text,
+                    &found.item.key,
+                    &relations.related,
+                    &relations.platform_types,
+                )
+            };
+            let kept = documents
+                .question_text(FILE, generation, length_u32)
+                .expect("the document is at this generation");
+            let from_text = incoming(text.into());
+            assert!(from_text.is_some());
+            assert_eq!(from_text, incoming(kept));
         }
         // Each subtype has the type among its supertypes.
         for child in index.subtypes(&found.item.key).map_or_default(|below| below.items) {

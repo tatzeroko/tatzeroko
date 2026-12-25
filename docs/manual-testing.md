@@ -76,6 +76,9 @@ and the same options.
 | 36 | same file | **Show Type Hierarchy** on `Shape` in `measure(Shape shape)`, subtypes | `Square`; expanding it lists nothing below |
 | 37 | same file | **Go to Implementations** (Ctrl+F12, Cmd+F12 on macOS) on `Shape` in `interface Shape` | `Square`, its name selected |
 | 39 | same file | **Go to Implementations** on `area` in `interface Shape`, then on `sides` in `class Base`; then on `start` | `area`: `Square`'s `area`, its name selected; `sides`: `Base`'s own `sides` and `Square`'s override; `start` (static): nothing |
+| 41 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. |
+| 43 | same file | in the view of check 41, **Show Incoming Calls**; then the same on `area` in `public Integer area()` of `Square` | `measure`: `start` with detail `NavigationProbe`, its call on line 28. `area`: `measure` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe`, its call on line 22 |
+| 45 | new `classes/BrokenCaller.cls` | save `public class BrokenCaller { public static Integer go() { return NavigationProbe.start(); } public void bad() { if (x { } } }`, then **Show Incoming Calls** on `start` in `NavigationProbe.cls`; delete the file after | One entry, `Callers may be missing`, with detail `1 call in types with syntax errors`; it has nothing to expand |
 
 ## 4. Beside Salesforce's extensions (optional)
 
@@ -104,6 +107,8 @@ checks 4, 7 and 8 and:
 | 30 | Settings | set Salesforce's setting back to `disabled`, and dismiss its restart prompt | Two outlines (Salesforce's stays until its server restarts); **SFDX: Restart Apex Language Server** leaves one, Tatzeroko's |
 | 34 | Any file | check 31 again | The same two symbols, each once: Salesforce's server gives no workspace symbols |
 | 38 | `classes/NavigationProbe.cls` | checks 35, 37 and 39 again | The same answers, once each: Salesforce's server gives no type hierarchy and no implementations |
+| 42 | `classes/NavigationProbe.cls` | check 41 again | The same three calls, each once: Salesforce's server gives no call hierarchy |
+| 44 | `classes/NavigationProbe.cls` | check 43 again | The same callers, each once: Salesforce's server gives no call hierarchy |
 
 ## 5. TypeScript 7 native preview (optional, experimental)
 

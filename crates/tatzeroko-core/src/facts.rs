@@ -173,16 +173,27 @@ pub struct Type {
     pub start: u32,
     /// End of the declaration's last token.
     pub end: u32,
+    /// Whether the parser reported a syntax error inside the declaration:
+    /// error recovery may then have placed its members, and their ranges,
+    /// otherwise than the text means.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_syntax_errors: bool,
 }
 
 /// What one file declares and which identifiers it mentions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Facts {
     /// Every type in source order, each outer type before its inner ones.
     pub types: Vec<Type>,
     /// Every identifier in the file, lower case and unique, in order of first
     /// appearance.
     pub identifiers: Vec<String>,
+    /// Whether the parser reported a syntax error outside every type, as
+    /// [`Type::has_syntax_errors`] reads a type's range: code there, such as
+    /// a member after a stray closing brace, belongs to no declaration.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_syntax_errors_outside_types: bool,
 }
 
 /// Inner types are read to this depth and deeper ones are skipped whole:
@@ -205,7 +216,12 @@ pub fn extract_from(text: &str, tree: &Tree, utf16: &Utf16Map) -> Facts {
     if tree.node_count() > 0 {
         reader.top_level(0, &mut types);
     }
+    let ranges: Vec<(u32, u32)> = types
+        .iter()
+        .map(|found| (utf16.to_byte(found.start), utf16.to_byte(found.end)))
+        .collect();
     Facts {
+        has_syntax_errors_outside_types: tree.has_error_outside(&ranges),
         types,
         identifiers: identifiers(text, tree),
     }
@@ -384,6 +400,12 @@ impl Reader<'_> {
         (token < count).then_some(token)
     }
 
+    /// Whether the parser reported an error inside a UTF-16 range.
+    fn has_error_between(&self, start: u32, end: u32) -> bool {
+        self.tree
+            .has_error_between(self.utf16.to_byte(start), self.utf16.to_byte(end))
+    }
+
     /// A node's range without trivia at either end, in UTF-16: where a
     /// declaration starts and ends.
     fn range(&self, node: NodeId) -> (u32, u32) {
@@ -434,6 +456,7 @@ impl Reader<'_> {
             offset: self.offset(name),
             start,
             end,
+            has_syntax_errors: self.has_error_between(start, end),
         });
     }
 
@@ -497,6 +520,7 @@ impl Reader<'_> {
             offset: self.offset(name),
             start,
             end,
+            has_syntax_errors: self.has_error_between(start, end),
         });
 
         let members = if let Some(body) = self.child(node, ENUM_BODY) {
@@ -877,6 +901,42 @@ mod tests {
     fn gives_no_type_for_an_unclosed_type_argument_list() {
         let text = "class C {\n Map<String, Integer x;\n List<Id> ids;\n}";
         assert_eq!(members(text), [("C".into(), vec!["ids".into()])]);
+    }
+
+    #[test]
+    fn marks_a_type_the_parser_reported_an_error_in() {
+        let flags = |text: &str| -> Vec<(String, bool)> {
+            extract(text)
+                .types
+                .into_iter()
+                .map(|found| (found.name, found.has_syntax_errors))
+                .collect()
+        };
+        let named = |pairs: &[(&str, bool)]| -> Vec<(String, bool)> {
+            pairs
+                .iter()
+                .map(|&(name, flag)| (name.to_owned(), flag))
+                .collect()
+        };
+        assert_eq!(flags("class A { void m() {} }"), named(&[("A", false)]));
+        assert_eq!(
+            flags("class A { void m() { if (x { } }"),
+            named(&[("A", true)])
+        );
+        // An error in an inner type is inside the outer one too.
+        assert_eq!(
+            flags("class A { class B { void m() { x = ; } } void n() {} }"),
+            named(&[("A", true), ("B", true)])
+        );
+        assert_eq!(
+            flags("class A { class B { void m() { x = ; } } class C {} }"),
+            named(&[("A", true), ("B", true), ("C", false)])
+        );
+        // Left unclosed at the end of the text.
+        assert_eq!(flags("class A { void m() {"), named(&[("A", true)]));
+        // Not serialized when false, so earlier recordings stay the same.
+        let json = serde_json::to_string(&extract("class A {}").types[0]).expect("json");
+        assert!(!json.contains("hasSyntaxErrors"), "{json}");
     }
 
     #[test]

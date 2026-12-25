@@ -4,11 +4,13 @@ import {
 	apexSymbolLines,
 	documentSymbolStatus,
 	documentSymbols,
+	MEASURE_CALLS,
 	NAVIGATION_OUTLINE,
 	navigationProbe,
 	OVERLOADS,
 	openProbe,
 	outlineLines,
+	probeCallHierarchy,
 	probeImplementations,
 	probeOverloads,
 	probeSoql,
@@ -84,5 +86,12 @@ suite("Apex signature help, Salesforce's Apex extension enabled", () => {
 			await probeImplementations("Shape {"),
 			SHAPE_IMPLEMENTATIONS,
 		);
+	});
+
+	// Salesforce's Apex server advertises no call hierarchy: the outgoing
+	// and incoming calls are Tatzeroko's, each once.
+	test("gives Tatzeroko's outgoing and incoming calls, once", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(await probeCallHierarchy("measure("), MEASURE_CALLS);
 	});
 });

@@ -5,9 +5,11 @@ import * as vscode from "vscode";
 import {
 	apexSymbolLines,
 	completionLabels,
+	MEASURE_CALLS,
 	memberLabels,
 	OVERLOADS,
 	openNestedProbe,
+	probeCallHierarchy,
 	probeImplementations,
 	probeOverloads,
 	probeSoql,
@@ -213,6 +215,14 @@ suite("with the official Salesforce extensions", () => {
 		);
 	});
 
+	// Salesforce's Apex server advertises no call hierarchy, and fails the
+	// request (the salesforce-coverage suite): the outgoing and incoming
+	// calls are Tatzeroko's, each once.
+	test("answers Apex outgoing and incoming calls beside Salesforce's server, once", async function () {
+		this.timeout(120000);
+		assert.deepStrictEqual(await probeCallHierarchy("measure("), MEASURE_CALLS);
+	});
+
 	// Tatzeroko's hierarchy and implementation providers name Apex files
 	// only. VS Code asks only the first call or type hierarchy provider of a
 	// document, so one declared for scripts would hide TypeScript's there.
@@ -233,6 +243,9 @@ suite("with the official Salesforce extensions", () => {
 				"}",
 				"export function measure(shape: Shape): number {",
 				"\treturn shape.area();",
+				"}",
+				"export function start(): number {",
+				"\treturn measure(new Square());",
 				"}",
 				"",
 			].join("\n"),
@@ -255,6 +268,18 @@ suite("with the official Salesforce extensions", () => {
 				180000,
 			);
 			assert.deepStrictEqual(calls, ["measure"]);
+			const [measure] =
+				(await vscode.commands.executeCommand<vscode.CallHierarchyItem[]>(
+					"vscode.prepareCallHierarchy",
+					document.uri,
+					at("measure"),
+				)) ?? [];
+			const callers = (
+				(await vscode.commands.executeCommand<
+					vscode.CallHierarchyIncomingCall[]
+				>("vscode.provideIncomingCalls", measure)) ?? []
+			).map(({ from }) => from.name);
+			assert.deepStrictEqual(callers, ["start"]);
 			const implementations = names(
 				(await vscode.commands.executeCommand<Answer[]>(
 					"vscode.executeImplementationProvider",
