@@ -984,6 +984,36 @@ describe("call hierarchy routing", () => {
 			]);
 		});
 
+		it("counts an unsettled call it cannot judge when the callee's relations are unanswered", async () => {
+			// No engine to answer relations: SpeakBroken's call is counted, not
+			// dropped, so the list does not look complete.
+			const speak = item("/b/Loud.cls", "speak");
+			const broken = item("/d/SpeakBroken.cls", "go");
+			const source = searching(
+				async () =>
+					reportOf(
+						[
+							callerOf(broken, {
+								confirmed: [],
+								incomplete: [{ ...site(broken), reason: "unreadable" }],
+							}),
+						],
+						{ callee: speak },
+					),
+				{ ...reaching, apexRelations: () => undefined },
+			);
+			const rows = (await incomingCalls(
+				source,
+				{},
+				prepared(speak),
+				new AbortController().signal,
+				() => {},
+			)) as CallHierarchyIncomingCall[];
+			expect(rows.map(({ from }) => [from.name, from.detail])).toEqual([
+				[MARKER, "1 call in types with syntax errors"],
+			]);
+		});
+
 		it("lists a possible call through a platform member as a reference, or with crossProjectApex", async () => {
 			// MyBatch.execute in `/a` implements Database.Batchable's; FreeCaller
 			// in `/c` sees nothing of `/a`.

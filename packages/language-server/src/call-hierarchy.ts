@@ -232,10 +232,14 @@ export const incomingCalls = async (
 		const isEdgeShown = (callerFile: string, through: string) =>
 			canSeeApexDeclaration(options, source, callerFile, through) &&
 			canSeeApexDeclaration(options, source, callee.file, through);
-		// The declarations a call may reach the callee through.
+		// The declarations a call may reach the callee through. Without them
+		// (no engine now) an unsettled call cannot be judged, so it is counted
+		// rather than dropped: a marker over a hidden caller beats a list that
+		// looks complete.
+		const relations = source.apexRelations(callee.file, callee.nameOffset);
 		const dispatchFiles = [
 			...new Set(
-				(source.apexRelations(callee.file, callee.nameOffset)?.related ?? [])
+				(relations?.related ?? [])
 					.filter(({ relation }) => relation === "mayDispatch")
 					.map(({ file }) => file),
 			),
@@ -249,6 +253,7 @@ export const incomingCalls = async (
 					? isUseShown(use)
 					: isEdgeShown(use.file, via.file),
 			isUnsettledShown: (use) =>
+				relations === undefined ||
 				isUseShown(use) ||
 				dispatchFiles.some((through) => isEdgeShown(use.file, through)),
 		};
