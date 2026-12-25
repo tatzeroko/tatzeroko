@@ -26,6 +26,16 @@ on:
   # Retries a release of the tip of main, after the same checks, for example
   # when an approval was rejected or timed out.
   workflow_dispatch:
+    inputs:
+      # When GitHub's macOS runners cannot be acquired: the SHA-256 lines of
+      # tarballs a maintainer has run scripts/smoke-packages.mjs on by hand on
+      # macOS, recorded with the release. The macOS entry then runs on Linux
+      # and passes only if this run packed exactly those files; every other
+      # entry, the gate and the approval are unchanged.
+      macos-tested-sha256:
+        description: SHA-256 lines of tarballs tested by hand on macOS (only when no macOS runner can be had)
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -180,8 +190,8 @@ jobs:
           - os: windows-latest
           - os: ubuntu-latest
             node: oldest
-    name: test (${{ matrix.os }}${{ matrix.node && ', oldest Node' || '' }})
-    runs-on: ${{ matrix.os }}
+    name: test (${{ matrix.os }}${{ matrix.node && ', oldest Node' || '' }}${{ matrix.os == 'macos-latest' && inputs.macos-tested-sha256 && ', tested by hand' || '' }})
+    runs-on: ${{ (matrix.os == 'macos-latest' && inputs.macos-tested-sha256 && 'ubuntu-latest') || matrix.os }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -217,8 +227,22 @@ jobs:
         run: |
           if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
           printf '%s\n' "$SHA256" | $sum -c --strict -
-      - shell: bash
+      - if: ${{ !(matrix.os == 'macos-latest' && inputs.macos-tested-sha256) }}
+        shell: bash
         run: node scripts/smoke-packages.mjs --tarballs tarballs ${NODE_UNDER_TEST:+--node "$NODE_UNDER_TEST"}
+      - name: Same files as tested by hand on macOS
+        if: ${{ matrix.os == 'macos-latest' && inputs.macos-tested-sha256 }}
+        env:
+          PACKED: ${{ needs.pack.outputs.sha256 }}
+          TESTED: ${{ inputs.macos-tested-sha256 }}
+        run: |
+          normalize() { tr -s '[:space:]' '\n' | sed '/^$/d' | paste - - | sort; }
+          if [ "$(normalize <<< "$PACKED")" != "$(normalize <<< "$TESTED")" ]; then
+            echo "::error::the packed tarballs are not the ones tested on macOS"
+            printf 'packed:\n%s\ntested:\n%s\n' "$PACKED" "$TESTED"
+            exit 1
+          fi
+          echo "::notice::macOS: tested by hand on these files, not on a GitHub runner"
 
   # Waits for a maintainer's approval of the `npm` environment, then publishes
   # the tested tarballs and gives each version its tag and GitHub release.
