@@ -1553,9 +1553,10 @@ function runAll({
 			// The first engine plans: the TypeScript one when there is a reference.
 			const plan = runJob({ ...engines[0], corpus, kind: "plan" });
 			// The TypeScript reference has no Apex items, so the places for
-			// call hierarchy and member implementations come from a Rust engine.
-			if (engines[0].build === "typescript") {
-				const rust = engines.find(({ build }) => build !== "typescript");
+			// call hierarchy and member implementations come from a Rust engine;
+			// a run without one plans none.
+			const rust = engines.find(({ build }) => build !== "typescript");
+			if (engines[0].build === "typescript" && rust) {
 				const rustPlan = runJob({ ...rust, corpus, kind: "plan" });
 				plan.heavyCallPlaces = rustPlan.heavyCallPlaces;
 				plan.memberPlaces = rustPlan.memberPlaces;
