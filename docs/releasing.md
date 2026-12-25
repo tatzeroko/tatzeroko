@@ -34,8 +34,10 @@ environment (step 3), and the extension for a tag (step 4).
    that is no longer the tip of `main` is never released.
    If GitHub cannot provide a macOS runner, the maintainer may run `node scripts/smoke-packages.mjs --tarballs <dir>`
    on macOS, on the run's `npm-tarballs` after checking them against its `pack` log. They record the result with the
-   release and run **Release** by hand with those SHA-256 lines as `macos-tested-sha256`. That run's macOS entry
-   passes only if it packed the same files.
+   release and run **Release** by hand with those SHA-256 lines as `macos-tested-sha256` and the tested run as
+   `tarballs-from-run`. That run publishes the tested files instead of packing again, since packing does not
+   give the same bytes twice. It does so only if the tested run's commit differs from the tip of `main` only in
+   `.github` and `docs`, and its macOS entry passes only if the files match those lines.
 4. Merge the extension's changelog entry for the version (see [the extension's changelog](#the-extensions-changelog)),
    then tag the extension release on `main`: `git tag extension-X.Y.Z && git push origin extension-X.Y.Z`. The
    extension carries the workspace's own server and plugin, so it does not wait for npm.

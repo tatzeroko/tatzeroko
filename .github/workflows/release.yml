@@ -36,6 +36,14 @@ on:
         description: SHA-256 lines of tarballs tested by hand on macOS (only when no macOS runner can be had)
         required: false
         default: ""
+      # With macos-tested-sha256: the Release run whose `npm-tarballs` were
+      # tested, published instead of packing again (packing does not give the
+      # same bytes twice). Its commit must differ from this one only in
+      # .github and docs.
+      tarballs-from-run:
+        description: Release run whose tested tarballs to publish instead of packing (needs macos-tested-sha256)
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -139,6 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
     outputs:
       sha256: ${{ steps.sums.outputs.sha256 }}
@@ -146,16 +155,41 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.plan.outputs.commit }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          fetch-depth: ${{ inputs.tarballs-from-run && '0' || '1' }}
+      - name: Tarballs of an earlier run, from the same sources
+        if: ${{ inputs.tarballs-from-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM_RUN: ${{ inputs.tarballs-from-run }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          TESTED: ${{ inputs.macos-tested-sha256 }}
+        run: |
+          [ -n "$TESTED" ] || { echo "::error::tarballs-from-run needs macos-tested-sha256"; exit 1; }
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FROM_RUN" --jq '[.path, .head_sha, .conclusion] | @tsv')
+          IFS=$'\t' read -r RUN_PATH RUN_SHA RUN_CONCLUSION <<< "$RUN"
+          [ "$RUN_PATH" = .github/workflows/release.yml ] || { echo "::error::run $FROM_RUN is not a Release run"; exit 1; }
+          if ! git diff --quiet "$RUN_SHA" "$COMMIT" -- . ':!.github' ':!docs'; then
+            echo "::error::run $FROM_RUN packed $RUN_SHA, which differs from $COMMIT outside .github and docs"
+            exit 1
+          fi
+          echo "::notice::publishing the tarballs run $FROM_RUN packed from $RUN_SHA (it ended $RUN_CONCLUSION)"
+          gh run download "$FROM_RUN" --repo "$GITHUB_REPOSITORY" --name npm-tarballs --dir "$RUNNER_TEMP/tarballs"
+      - if: ${{ !inputs.tarballs-from-run }}
+        uses: pnpm/action-setup@v4
+      - if: ${{ !inputs.tarballs-from-run }}
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: ${{ !inputs.tarballs-from-run }}
+        run: pnpm install --frozen-lockfile
       # The language server's package carries the WebAssembly build.
-      - uses: ./.github/actions/apex-engine
-      - run: pnpm build
+      - if: ${{ !inputs.tarballs-from-run }}
+        uses: ./.github/actions/apex-engine
+      - if: ${{ !inputs.tarballs-from-run }}
+        run: pnpm build
       - name: Pack
+        if: ${{ !inputs.tarballs-from-run }}
         run: |
           mkdir -p "$RUNNER_TEMP/tarballs"
           for name in language-server typescript-plugin; do
