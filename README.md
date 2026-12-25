@@ -27,6 +27,10 @@ The extension includes the language server and TypeScript plugin.
   message channels and custom permissions. Generated declarations stay in memory.
 - **Follow references across files.** Jump from a template tag to its component, a flow action to its Apex
   class, or an inline SOQL field to its metadata. Navigate labels in Aura and Visualforce.
+- **Read Apex with a Rust engine.** One engine answers Apex questions, as a native build where the extension has
+  one for your platform and as WebAssembly elsewhere.
+- **Navigate Apex.** Document symbols for the outline, workspace symbols, type hierarchy, go to implementation
+  (types, methods and properties) and call hierarchy (incoming and outgoing calls).
 - **Work across projects.** Keep each project's namespace and package directories separate and
   follow declared package dependencies.
 

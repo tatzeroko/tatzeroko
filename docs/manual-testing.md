@@ -56,7 +56,6 @@ and the same options.
 | 8 | same file | F12 on `MpUserHelper` | `multi/user/.../MpUserHelper.cls` |
 | 9 | `multi/other/src/classes/MpGuess.cls` | F12 on `MpUtil` | No answer: `multi/other` does not declare `mp-base` (setting `tatzeroko.experimental.crossProjectApex` and reloading makes it answer) |
 | 10 | `multi/base/src/classes/MpUtil.cls` | find all references (Shift+F12) on `MpUtil` | `multi/user/.../MpUse.cls` only: `multi/user` declares `mp-base`, `multi/other` does not |
-| 11 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
 | 14 | `classes/CoverageProbe.cls` | cursor after `CoverageProbe.twice(counter, `; Ctrl+Shift+Space | Two overloads; `Integer twice(Integer value, Integer times)` shown, `Integer times` highlighted |
 | 15 | same file | type `text.toUpperCase(` on a new line | No signature help: platform methods are not described |
 | 16 | Settings | `tatzeroko.apex.signatureHelp` to `off`, then check 14 again; set it back | No signature help while off; back without a reload |
@@ -79,6 +78,7 @@ and the same options.
 | 41 | `classes/NavigationProbe.cls` | right-click `measure` in `public static Integer measure(Shape shape)`, **Show Call Hierarchy**, then **Show Outgoing Calls** in the view | `measure` with detail `NavigationProbe · (Shape)`. Outgoing: `helper`, `area` of `Shape`, and `area` of `Square` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe.Square`. Choosing a row selects the callee's name. |
 | 43 | same file | in the view of check 41, **Show Incoming Calls**; then the same on `area` in `public Integer area()` of `Square` | `measure`: `start` with detail `NavigationProbe`, its call on line 28. `area`: `measure` with detail `possible: via NavigationProbe.Shape.area · NavigationProbe`, its call on line 22 |
 | 45 | new `classes/BrokenCaller.cls` | save `public class BrokenCaller { public static Integer go() { return NavigationProbe.start(); } public void bad() { if (x { } } }`, then **Show Incoming Calls** on `start` in `NavigationProbe.cls`; delete the file after | One entry, `Callers may be missing`, with detail `1 call in types with syntax errors`; it has nothing to expand |
+| 40 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
 
 ## 4. Beside Salesforce's extensions (optional)
 
