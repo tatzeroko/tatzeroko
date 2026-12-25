@@ -41,7 +41,7 @@ suite("Apex call hierarchy, Salesforce's Apex extension absent", () => {
 	});
 
 	// Last: it adds a class to this run's copy of the workspace, removed after.
-	test("ends incoming calls with a row that says callers may be missing, for a caller in a class with a syntax error", async function () {
+	test("lists a row that says callers may be missing among incoming calls, for a caller in a class with a syntax error", async function () {
 		this.timeout(120_000);
 		const broken = path.join(
 			path.dirname(navigationProbe()),
@@ -62,8 +62,9 @@ suite("Apex call hierarchy, Salesforce's Apex extension absent", () => {
 			].join("\n"),
 		);
 		try {
+			// Kind Null: VS Code shows the row, and it does not read as a method.
 			const marker =
-				"Method Callers may be missing (1 call in types with syntax errors) NavigationProbe.cls:27 <- ";
+				"Null Callers may be missing (1 call in types with syntax errors) NavigationProbe.cls:27 <- ";
 			const calls = await poll(
 				() => probeCallHierarchy("start() {"),
 				({ incoming }) => incoming.includes(marker),

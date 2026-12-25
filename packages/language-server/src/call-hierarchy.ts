@@ -15,6 +15,7 @@ import {
 	LSPErrorCodes,
 	type Range,
 	ResponseError,
+	SymbolKind,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { DocumentPosition } from "./context";
@@ -152,9 +153,9 @@ export const prepareCallHierarchy = async (
  * search that read files edited meanwhile runs once more; after that their
  * callers are left out.
  *
- * When anything the asker may be shown was left out, the answer ends with
- * one row named `Callers may be missing` whose `detail` says what, at the
- * item's own range, with no calls and no `data`: VS Code shows neither an
+ * When anything the asker may be shown was left out, the answer has one
+ * more row, named `Callers may be missing`, whose `detail` says what, at
+ * the item's own range, with kind `Null`, no calls and no `data`: VS Code shows neither an
  * error's text nor a field for it, and an empty list reads "No callers". A
  * complete search with no caller answers an empty list. No cap: a list cut
  * short would look whole. `RequestCancelled` once `signal` is aborted,
@@ -225,13 +226,31 @@ export const incomingCalls = async (
 			offset: callee.nameOffset,
 			length: callee.name.length,
 		};
+		const isUseShown = (use: Span) =>
+			shouldReturnReference(options, source, callee.file, [declaration], use);
+		// Both ends of a dispatch edge see the declaration it goes through.
+		const isEdgeShown = (callerFile: string, through: string) =>
+			canSeeApexDeclaration(options, source, callerFile, through) &&
+			canSeeApexDeclaration(options, source, callee.file, through);
+		// The declarations a call may reach the callee through.
+		const dispatchFiles = [
+			...new Set(
+				(source.apexRelations(callee.file, callee.nameOffset)?.related ?? [])
+					.filter(({ relation }) => relation === "mayDispatch")
+					.map(({ file }) => file),
+			),
+		];
 		const routing: IncomingRouting = {
-			isUseShown: (use) =>
-				shouldReturnReference(options, source, callee.file, [declaration], use),
-			isDispatchShown: (callerFile, via) =>
-				typeof via === "string" ||
-				(canSeeApexDeclaration(options, source, callerFile, via.file) &&
-					canSeeApexDeclaration(options, source, callee.file, via.file)),
+			isUseShown,
+			// A platform member is not a declaration either end can see: the
+			// call is judged as a reference, unless crossProjectApex is on.
+			isDispatchShown: (via, use) =>
+				typeof via === "string"
+					? isUseShown(use)
+					: isEdgeShown(use.file, via.file),
+			isUnsettledShown: (use) =>
+				isUseShown(use) ||
+				dispatchFiles.some((through) => isEdgeShown(use.file, through)),
 		};
 		const { rows, notes } = callerRows(report, documents, routing);
 		if (notes.length === 0) {
@@ -246,13 +265,19 @@ export const incomingCalls = async (
 
 /** Which calls of a caller the asking file may be shown. */
 type IncomingRouting = {
-	/** A confirmed, ambiguous or incomplete call, as a reference is. */
+	/** A confirmed call, as a reference is. */
 	readonly isUseShown: (use: Span) => boolean;
-	/** A possible call, as the dispatch edge through `via`. */
-	readonly isDispatchShown: (
-		callerFile: string,
-		via: ApexItem | string,
-	) => boolean;
+	/**
+	 * A possible call: through a declaration, as the dispatch edge outgoing
+	 * calls judge; through a platform member, as a reference.
+	 */
+	readonly isDispatchShown: (via: ApexItem | string, use: Span) => boolean;
+	/**
+	 * An ambiguous or incomplete call, which goes through no known
+	 * declaration: as a reference, or as a dispatch edge through any
+	 * declaration a call may reach the callee through.
+	 */
+	readonly isUnsettledShown: (use: Span) => boolean;
 };
 
 /** The calls a caller's row lists: confirmed ones, or else possible ones. */
@@ -265,11 +290,11 @@ const listedCalls = ({
 /** The calls of a caller that routing shows, by class. */
 const shownCalls = (caller: IncomingCaller, routing: IncomingRouting) => ({
 	confirmed: caller.confirmed.filter(routing.isUseShown),
-	possible: caller.possible.filter(({ via }) =>
-		routing.isDispatchShown(caller.caller.file, via),
+	possible: caller.possible.filter(({ via, site }) =>
+		routing.isDispatchShown(via, site),
 	),
-	ambiguous: caller.ambiguous.filter(routing.isUseShown),
-	incomplete: caller.incomplete.filter(routing.isUseShown),
+	ambiguous: caller.ambiguous.filter(routing.isUnsettledShown),
+	incomplete: caller.incomplete.filter(routing.isUnsettledShown),
 });
 
 /**
@@ -335,7 +360,8 @@ const callerRows = (
 /**
  * The row that says callers may be missing, and what was left out: at the
  * asked item's own range, with no calls, and no `data`, so that expanding
- * it answers nothing.
+ * it answers nothing. Its kind is `Null`, not the item's: a method row
+ * named for nothing would read as a caller.
  */
 const missingRow = (
 	item: CallHierarchyItem,
@@ -343,7 +369,7 @@ const missingRow = (
 ): CallHierarchyIncomingCall => ({
 	from: {
 		name: "Callers may be missing",
-		kind: item.kind,
+		kind: SymbolKind.Null,
 		uri: item.uri,
 		range: item.range,
 		selectionRange: item.selectionRange,

@@ -560,13 +560,26 @@ with a syntax error, are left out: a row that has other calls counts them,
 with the engine's reason. There is no cap: a list cut short would look
 whole.
 
-Each call is routed before it is listed or counted. A confirmed, ambiguous
-or incomplete call is kept as a reference to the item would be
-(`shouldReturnReference`, the item as the declaration). A possible call is a
-dispatch edge, judged as outgoing calls judge one: kept when both the
-caller's file and the item's file may see the declaration it goes through
+Each call is routed before it is listed or counted. A confirmed call is
+kept as a reference to the item would be (`shouldReturnReference`, the item
+as the declaration). A possible call through a declaration is a dispatch
+edge, judged as outgoing calls judge one: kept when both the caller's file
+and the item's file may see the declaration it goes through
 (`canSeeApexDeclaration`), so outgoing and incoming calls show the same
-pairs. A call routing hides is neither listed nor counted.
+pairs. A possible call through a platform member (`Database.Batchable`)
+goes through no declaration either file can see, so it is kept as a
+reference would be, or with `crossProjectApex`. An ambiguous or incomplete
+call goes through no known declaration: it is counted when a reference
+would be kept, or when both files see a declaration in the item's family
+that a call may reach it through (`relations`, `mayDispatch`). A call
+routing hides is neither listed nor counted.
+
+Two limits are accepted. The notes for a possible call through a platform
+interface name only the platform member, not which declaration of the
+interface the caller's code resolves. A file found incomplete as a whole
+(code outside every type) makes the search incomplete without routing:
+the marker row may then appear for a file the asker would not be shown,
+which errs toward saying callers may be missing.
 
 The search reads files through one snapshot, as references do, and
 converts offsets only in texts the engine holds: a caller whose file
@@ -575,10 +588,12 @@ read files edited meanwhile runs once more, after which their callers are
 left out. Before the search, the prepared item's `detail` says `callers may
 be missing` when the files leave the method's override family open
 (`relations`), asked only while the engine holds the text the item was read
-from. When the search left out anything routing shows, the list ends with
-one row named `Callers may be missing` whose `detail` says what (`1
+from. When the search left out anything routing shows, the answer has one
+more row, named `Callers may be missing`, whose `detail` says what (`1
 ambiguous call · 1 call in types with syntax errors`), at the item's own
-range, with no calls and no `data`, so it expands to nothing. LSP gives an
+range, with kind `Null`, no calls and no `data`, so it expands to nothing.
+VS Code sorts the rows by file and range, so it appears among the callers,
+not at the end. LSP gives an
 incoming answer no field for incompleteness, and VS Code shows neither an
 error's text nor anything but "No callers" for an empty list or a
 `ContentModified` or `RequestCancelled` answer; a row is what it shows. A

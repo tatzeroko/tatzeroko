@@ -56,8 +56,8 @@ call, lists what its code calls. A call's static target is a plain entry; a decl
 below the receiver's type, is marked `possible: via` the target. Ambiguous calls and calls the files do not resolve are
 not listed, and the root's detail counts them. Incoming calls list each caller once, marked `possible: via` when its
 calls may dispatch to the method through a supertype's declaration. Ambiguous and incomplete calls are not listed: the
-root's detail says when the files leave the method's overrides open, and when the search left calls out, the list ends
-with an entry named `Callers may be missing` whose detail says what.
+root's detail says when the files leave the method's overrides open, and when the search left calls out, an entry named
+`Callers may be missing` among the callers says what.
 
 **Several Salesforce projects in one workspace.** Every `sfdx-project.json` in the workspace is a project, with its own
 namespace and package directories, and answers stay within it. A package that lists another package under

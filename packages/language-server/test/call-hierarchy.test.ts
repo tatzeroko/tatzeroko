@@ -800,6 +800,8 @@ describe("call hierarchy routing", () => {
 					from: {
 						...asked,
 						name: "Callers may be missing",
+						// Not the callee's kind: it is no caller.
+						kind: SymbolKind.Null,
 						detail:
 							"the search is incomplete · 1 ambiguous call · 1 call to the unfinished callee · 1 call in types with syntax errors · 1 file changed on disk",
 					},
@@ -927,6 +929,109 @@ describe("call hierarchy routing", () => {
 					options.crossProjectApex ? ["inA", "inB", "inC"] : ["inA", "inB"],
 				);
 			}
+		});
+
+		// `/b` and `/d` each depend on `/a` only; `/c` depends on nothing.
+		const reaching = {
+			declaresDependency: (from: string, to: string) =>
+				["b", "d"].includes(projectOf(from)) && projectOf(to) === "a",
+		};
+
+		it("counts an unsettled call when both files see a declaration a call may reach the callee through", async () => {
+			// Loud.speak in `/b` implements Speaker.speak in `/a`. SpeakBroken
+			// in `/d` sees Speaker but not Loud; its call in a class with a
+			// syntax error may still reach Loud.speak. A stranger's is not
+			// counted.
+			const speak = item("/b/Loud.cls", "speak");
+			const broken = item("/d/SpeakBroken.cls", "go");
+			const stranger = item("/c/Stranger.cls", "go");
+			const source = searching(
+				async () =>
+					reportOf(
+						[
+							callerOf(broken, {
+								confirmed: [],
+								incomplete: [{ ...site(broken), reason: "unreadable" }],
+							}),
+							callerOf(stranger, {
+								confirmed: [],
+								ambiguous: [site(stranger)],
+							}),
+						],
+						{ callee: speak },
+					),
+				{
+					...reaching,
+					apexRelations: () => ({
+						related: [
+							{ file: "/a/Speaker.cls", offset: 30, relation: "mayDispatch" },
+							{ file: "/c/Other.cls", offset: 30, relation: "override" },
+						],
+						platformTypes: [],
+						isComplete: true,
+					}),
+				},
+			);
+			const rows = (await incomingCalls(
+				source,
+				{},
+				prepared(speak),
+				new AbortController().signal,
+				() => {},
+			)) as CallHierarchyIncomingCall[];
+			expect(rows.map(({ from }) => [from.name, from.detail])).toEqual([
+				[MARKER, "1 call in types with syntax errors"],
+			]);
+		});
+
+		it("lists a possible call through a platform member as a reference, or with crossProjectApex", async () => {
+			// MyBatch.execute in `/a` implements Database.Batchable's; FreeCaller
+			// in `/c` sees nothing of `/a`.
+			const free = item("/c/FreeCaller.cls", "go");
+			const source = searching(async () =>
+				reportOf([
+					callerOf(inB, {
+						confirmed: [],
+						possible: [{ via: "Database.Batchable.execute", site: site(inB) }],
+					}),
+					callerOf(free, {
+						confirmed: [],
+						possible: [{ via: "Database.Batchable.execute", site: site(free) }],
+					}),
+				]),
+			);
+			expect(callersOf(await ask(source))).toEqual(["inB"]);
+			expect(callersOf(await ask(source, { crossProjectApex: true }))).toEqual([
+				"inB",
+				"go",
+			]);
+		});
+
+		it("shows a possible call only when the caller's file sees what it goes through too", async () => {
+			// The callee in `/b` sees Base in `/a`; a caller in `/c` does not.
+			const run = item("/b/Impl.cls", "run");
+			const via = item("/a/Base.cls", "run");
+			const source = searching(
+				async () =>
+					reportOf(
+						[
+							callerOf(inC, {
+								confirmed: [],
+								possible: [{ via, site: site(inC) }],
+							}),
+						],
+						{ callee: run },
+					),
+				reaching,
+			);
+			const rows = await incomingCalls(
+				source,
+				{},
+				prepared(run),
+				new AbortController().signal,
+				() => {},
+			);
+			expect(rows).toEqual([]);
 		});
 
 		it("lists nobody when a complete search finds no caller", async () => {

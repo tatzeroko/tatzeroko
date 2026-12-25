@@ -479,8 +479,11 @@ it("answers incoming calls alike on both builds, confirmed and possible calls as
 					).toEqual(answer);
 				}
 				for (const site of answer?.sites ?? []) {
-					// A possible call through a platform member has no item to
-					// list outgoing.
+					// A possible call through a platform member is left out: the
+					// engine's outgoing calls list workspace callees only, so a
+					// platform interface's implementation has no outgoing item to
+					// match, and the server routes such a call as a reference,
+					// not as a dispatch edge.
 					const via = typeof site.via === "object" ? site.via : undefined;
 					if (
 						site.class !== "confirmed" &&

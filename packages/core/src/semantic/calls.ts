@@ -234,7 +234,10 @@ export async function incomingCallsOf(
  * before the search goes on. vscode-jsonrpc decodes a message it reads in a
  * setImmediate queued during the turn, behind the search's own, and cancels
  * the request's token only then: with one setImmediate the search would run
- * another {@link YIELD_AFTER_MS} before seeing it.
+ * another {@link YIELD_AFTER_MS} before seeing it. The reader decodes one
+ * message per setImmediate, so a cancellation read behind N other messages
+ * in one chunk is seen after N turns, each at most {@link YIELD_AFTER_MS}
+ * apart.
  */
 const turn = async () => {
 	await new Promise((resolve) => setImmediate(resolve));
