@@ -691,7 +691,12 @@ async function namedReferences(
 			)
 		);
 	};
+	// Reads that come from memory give the event loop no turn of their own.
+	const pace = createPacer(signal);
 	for (const use of lwc.uses(importsTarget)) {
+		if (await pace()) {
+			return CANCELLED_REFERENCES;
+		}
 		// Where the name starts within the module, so the reference covers it alone.
 		const nameStart = namedModule(
 			(await readText(use.file))?.slice(use.offset, use.offset + use.length) ??
@@ -745,7 +750,6 @@ async function namedReferences(
 		complete = false;
 	} else if (kind === "label" && apex) {
 		// Files that name the label, and those that may read one by a computed name.
-		const pace = createPacer(signal);
 		const naming = await filesMentioningPaced(apex, name, pace);
 		const reading = naming && (await filesMentioningPaced(apex, "Label", pace));
 		if (!naming || !reading) {
