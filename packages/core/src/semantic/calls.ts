@@ -4,15 +4,13 @@ import type {
 	ApexItem,
 	ApexSymbolKey,
 } from "../apex/engine";
-import { textsInOrder, YIELD_AFTER_MS } from "./references";
+import {
+	FILES_PER_PAGE,
+	textsInOrder,
+	turn,
+	YIELD_AFTER_MS,
+} from "./references";
 import type { ReadText, Span } from "./types";
-
-/**
- * Files asked per `filesMentioningPage`. The engine's work for a page grows
- * with it: on synthetic large in WebAssembly, before V8 optimizes the code,
- * the 4,175 files that mention `log` took 9 to 10 ms in one question.
- */
-const FILES_PER_PAGE = 256;
 
 /**
  * Occurrences of the callee's name read per `incomingCallsIn`. The engine's
@@ -215,21 +213,6 @@ export async function incomingCallsOf(
 		...(stale.length > 0 ? { stale } : {}),
 	};
 }
-
-/**
- * Lets the event loop turn, and then lets the work queued in that turn run
- * before the search goes on. vscode-jsonrpc decodes a message it reads in a
- * setImmediate queued during the turn, behind the search's own, and cancels
- * the request's token only then: with one setImmediate the search would run
- * another {@link YIELD_AFTER_MS} before seeing it. The reader decodes one
- * message per setImmediate, so a cancellation read behind N other messages
- * in one chunk is seen after N turns, each at most {@link YIELD_AFTER_MS}
- * apart.
- */
-const turn = async () => {
-	await new Promise((resolve) => setImmediate(resolve));
-	await new Promise((resolve) => setImmediate(resolve));
-};
 
 function add(
 	callers: Map<string, MutableCaller>,

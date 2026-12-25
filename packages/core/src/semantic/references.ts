@@ -45,12 +45,13 @@ type Settled =
 const ABORTED = Symbol("aborted");
 
 /**
- * How long a search runs between turns of the event loop, in milliseconds.
- * With texts in memory every read settles without one, so without these
- * turns a cancellation, or any other request, waits for the whole search.
- * A cancellation waits at most this long plus one engine question, and the
- * question that grows with the workspace, the files that mention a name, is
- * asked in pages ({@link FILES_PER_PAGE}). A read from disk does not hold a
+ * How long a reference or incoming calls search runs between turns of the
+ * event loop, in milliseconds. With texts in memory every read settles
+ * without one, so without these turns a cancellation, or any other request,
+ * waits for the whole search. A cancellation waits at most this long plus
+ * one engine question: every question that grows with the workspace or a
+ * file is asked in pages or windows ({@link FILES_PER_PAGE} here, the
+ * per-file windows beside each search). A read from disk does not hold a
  * cancellation up: the search stops without waiting for it.
  */
 export const YIELD_AFTER_MS = 4;
@@ -67,7 +68,10 @@ export const FILES_PER_PAGE = 256;
  * before the search goes on. vscode-jsonrpc decodes a message it reads in a
  * setImmediate queued during the turn, behind the search's own, and cancels
  * the request's token only then: with one setImmediate the search would run
- * another {@link YIELD_AFTER_MS} before seeing it.
+ * another {@link YIELD_AFTER_MS} before seeing it. The reader decodes one
+ * message per setImmediate, so a cancellation read behind N other messages
+ * in one chunk is seen after N turns, each at most {@link YIELD_AFTER_MS}
+ * apart.
  */
 export const turn = async () => {
 	await new Promise((resolve) => setImmediate(resolve));
