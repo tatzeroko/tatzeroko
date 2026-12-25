@@ -7,6 +7,13 @@ so projects need no generated declaration files on disk.
 For VS Code, [install Tatzeroko Language Tools](https://tatzeroko.dev/docs/getting-started/).
 The extension includes the plugin and supplies the declarations.
 
+## Package use
+
+Install this package only when integrating Tatzeroko with a TypeScript server outside the bundled
+VS Code extension. The plugin is loaded by `tsserver`; it does not generate declaration files on
+disk. For the supported editor setup, use the extension and follow the
+[language-tools guide](https://tatzeroko.dev/docs/language-tools/).
+
 [Language tools](https://tatzeroko.dev/docs/language-tools/) ·
 [Architecture](https://github.com/tatzeroko/tatzeroko/blob/main/docs/architecture.md) ·
 [Source](https://github.com/tatzeroko/tatzeroko/tree/main/packages/typescript-plugin) ·

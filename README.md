@@ -1,8 +1,8 @@
 # Tatzeroko
 
-Tatzeroko builds open-source developer tools for Salesforce. Its VS Code extension,
-**Tatzeroko Language Tools**, lets you follow an Apex import from a Lightning web
-component to the method definition and see its parameter and return types in your editor.
+Tatzeroko builds open-source developer tools for Salesforce. **Tatzeroko Language Tools**
+is a VS Code extension for typed Apex imports, cross-language navigation and
+package-aware workspace intelligence across Apex, Lightning web components and metadata.
 
 [Website](https://tatzeroko.dev) · [Documentation](https://tatzeroko.dev/docs/) ·
 [Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=tatzeroko.tatzeroko-vscode)
@@ -16,8 +16,9 @@ ext install tatzeroko.tatzeroko-vscode
 ```
 
 Open a folder containing a Salesforce project with `sfdx-project.json`. Run **Tatzeroko: Show Status**
-from the Command Palette to check which projects and package directories the extension found.
-The extension includes the language server and TypeScript plugin.
+from the Command Palette to confirm which projects and package directories the extension found.
+The extension includes the language server and TypeScript plugin, so there are no extra Tatzeroko
+packages to install for VS Code.
 
 [Getting started](https://tatzeroko.dev/docs/getting-started/) · [Commands and settings](https://tatzeroko.dev/docs/references/commands-and-settings/)
 
@@ -34,12 +35,21 @@ The extension includes the language server and TypeScript plugin.
 - **Work across projects.** Keep each project's namespace and package directories separate and
   follow declared package dependencies.
 
-Tatzeroko runs alongside the Salesforce Extension Pack. Salesforce provides template expression
-support and Apex type hovers. Both extensions can offer results for the same component tag.
+Tatzeroko is designed to complement the Salesforce Extension Pack. Salesforce continues to provide
+template expression support and Apex type hovers; Tatzeroko adds the navigation and declarations it
+can determine from the workspace. Both extensions may contribute results for the same component tag.
 
 [Language tools](https://tatzeroko.dev/docs/language-tools/) ·
 [Beside Salesforce's extensions](https://tatzeroko.dev/docs/guides/alongside-salesforce/) ·
 [Limits](https://tatzeroko.dev/docs/references/limits/)
+
+## Compatibility and trust
+
+- VS Code 1.100 or later on desktop; the extension is not published for the browser.
+- The native Apex engine is selected when a matching build is available; the included WebAssembly
+  build is the fallback. **Tatzeroko: Show Status** reports which build is active.
+- Generated declarations stay in memory. Tatzeroko does not write declarations into your workspace.
+- Review the [security policy](.github/SECURITY.md) for private vulnerability reporting.
 
 ## Inside the repository
 

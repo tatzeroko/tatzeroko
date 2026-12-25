@@ -5,7 +5,9 @@
 		"salesforce",
 		"lwc",
 		"typescript",
-		"tsserver"
+		"tsserver",
+		"typescript-plugin",
+		"sfdx"
 	],
 	"version": "0.3.1",
 	"author": "Tatzeroko Contributors",
