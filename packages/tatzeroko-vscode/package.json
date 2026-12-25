@@ -2,13 +2,20 @@
 	"name": "tatzeroko-vscode",
 	"displayName": "Tatzeroko Language Tools",
 	"description": "Follow Apex imports from Lightning web components, see parameter and return types, and navigate Salesforce code and metadata in VS Code.",
+	"categories": [
+		"Programming Languages",
+		"Other"
+	],
 	"keywords": [
 		"salesforce",
 		"apex",
 		"lwc",
 		"soql",
 		"visualforce",
-		"aura"
+		"aura",
+		"sfdx",
+		"lightning web components",
+		"language server"
 	],
 	"version": "0.0.0",
 	"private": true,

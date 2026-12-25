@@ -5,7 +5,9 @@
 		"salesforce",
 		"apex",
 		"lwc",
-		"language-server"
+		"language-server",
+		"language-server-protocol",
+		"sfdx"
 	],
 	"version": "0.4.0",
 	"author": "Tatzeroko Contributors",

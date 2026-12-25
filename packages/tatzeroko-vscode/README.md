@@ -1,11 +1,13 @@
 # Tatzeroko Language Tools
 
-Follow a Lightning web component's Apex import to its method definition and see the
-parameter and return types in VS Code. Tatzeroko reads your Salesforce project and
-keeps generated declarations in memory.
+Make Salesforce code easier to navigate in VS Code. Follow a Lightning web component's
+Apex import to its method definition, see parameter and return types, and move between
+Apex, LWC, metadata and project packages. Tatzeroko reads your workspace and keeps
+generated declarations in memory.
 
-[Tatzeroko](https://tatzeroko.dev) · [Documentation](https://tatzeroko.dev/docs/) ·
-[Getting started](https://tatzeroko.dev/docs/getting-started/)
+[Website](https://tatzeroko.dev) · [Documentation](https://tatzeroko.dev/docs/) ·
+[Getting started](https://tatzeroko.dev/docs/getting-started/) ·
+[Source](https://github.com/tatzeroko/tatzeroko) · [Discussions](https://github.com/tatzeroko/tatzeroko/discussions)
 
 ## Install
 
@@ -14,6 +16,10 @@ or open Quick Open (`Ctrl+P` or `Cmd+P`) and run `ext install tatzeroko.tatzerok
 
 Open a folder containing a Salesforce project with `sfdx-project.json`. Run **Tatzeroko: Show Status**
 from the Command Palette to confirm project discovery.
+
+The extension supports desktop VS Code 1.100 or later. It is not published for browser-based VS Code.
+The Salesforce Extension Pack is complementary: Tatzeroko does not replace it, and both extensions may
+contribute results for the same language feature.
 
 ## What it does
 
