@@ -5,9 +5,10 @@ import { ARTIFACTS } from "../src";
 
 /**
  * V8 recompiles a hot WebAssembly function with TurboFan, whose memory grows
- * faster than the function: an 82 KB question reader took 76 MiB, kept as
- * peak RSS. Peak RSS on fflib-apex-common was 114 MiB when the reader was
- * 44 KB and rose as it grew. The largest function is now about 26 KB.
+ * faster than the function and stays as peak RSS. The limit sits below the
+ * size at which a single question reader raised fflib's peak RSS past its
+ * budget. It measures the wasm `build:rust` last wrote: run it after the
+ * release build, not after `--fault-injection`.
  */
 const LARGEST_FUNCTION_BYTES = 40_000;
 const CODE_SECTION = 10;

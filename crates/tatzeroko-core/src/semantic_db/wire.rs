@@ -162,12 +162,11 @@ const KINDS: &[&str] = &[
 /// Reads a question: its `kind` first, then the fields of that kind's shape.
 ///
 /// Not a derived internally tagged `Deserialize`: that derive decodes every
-/// kind in one function, which with LTO grew to 82 KB of WebAssembly as
-/// kinds were added. V8 recompiles a function this hot with its optimizing
-/// compiler, and compiling that one took up to 76 MiB of memory, which
-/// raised the WebAssembly build's peak RSS on fflib-apex-common from 114 to 176 MiB.
-/// Read this way, no function of the module is over 27 KB and the peak is
-/// about 100 MiB.
+/// kind in one function, which LTO makes larger with each kind. V8
+/// recompiles a function this hot with its optimizing compiler, whose
+/// memory grows faster than the function, and that compilation sets the
+/// WebAssembly build's peak RSS. One small reader per shape keeps every
+/// function small; `packages/native/test/wasm-size.test.ts` guards it.
 ///
 /// Questions read, and refusals given, are those of the derive, which
 /// `wire/tests.rs` keeps as the reference, except that a question written
