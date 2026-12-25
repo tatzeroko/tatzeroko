@@ -1585,3 +1585,72 @@ fn pages_of_files_mentioning_a_name_list_together_what_one_question_lists() {
         r#"{"files":["/w/C3.cls","/w/C5.cls"],"hasMore":true}"#
     );
 }
+
+#[test]
+fn windows_of_the_places_that_spell_a_name_list_together_what_one_question_lists() {
+    let util = "public class Util { public static void run() {} public void run(Integer a) {} }";
+    let caller = "public class Caller { void go(Util u) { Util.run(); u.run(1); run(); x.run(); Util.run(); } }";
+    let files = [("/w/Util.cls", util), ("/w/Caller.cls", caller)];
+    let index = WorkspaceIndex::from_files(WorkspaceLayout::default(), files.iter().copied());
+    let whole = index
+        .occurrences(&NoSchema, "/w/Caller.cls", caller, "run", false)
+        .expect("the indexed text");
+    assert_eq!(whole.len(), 5);
+    for limit in 1..=6 {
+        let mut listed = Vec::new();
+        let mut from = 0;
+        loop {
+            let window = index
+                .occurrences_in_window(
+                    &NoSchema,
+                    "/w/Caller.cls",
+                    caller,
+                    "run",
+                    false,
+                    Some(Window { from, limit }),
+                )
+                .expect("the indexed text");
+            assert!(window.occurrences.len() <= limit as usize);
+            listed.extend(window.occurrences);
+            match window.next {
+                Some(next) => {
+                    assert_eq!(next, from + limit);
+                    from = next;
+                }
+                None => break,
+            }
+        }
+        assert_eq!(listed, whole, "windows of {limit}");
+    }
+    assert!(
+        index
+            .occurrences_in_window(
+                &NoSchema,
+                "/w/Caller.cls",
+                "class Caller {}",
+                "run",
+                false,
+                None
+            )
+            .is_none()
+    );
+    let wired = answer(
+        &index,
+        &NoSchema,
+        r#"{"kind":"occurrences","file":"/w/Caller.cls","name":"run","isType":false,"from":3,"limit":1}"#,
+        caller.into(),
+    )
+    .expect("an answer");
+    let direct = index
+        .occurrences_in_window(
+            &NoSchema,
+            "/w/Caller.cls",
+            caller,
+            "run",
+            false,
+            Some(Window { from: 3, limit: 1 }),
+        )
+        .expect("the indexed text");
+    assert_eq!(wired, serde_json::to_string(&direct).expect("json"));
+    assert!(wired.ends_with(r#""next":4}"#), "{wired}");
+}

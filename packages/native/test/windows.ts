@@ -1,4 +1,8 @@
-import type { ApexRelations, ApexSymbolKey } from "../../core/src/apex/engine";
+import type {
+	ApexOccurrence,
+	ApexRelations,
+	ApexSymbolKey,
+} from "../../core/src/apex/engine";
 import type { SemanticWorkspace } from "../src";
 
 /**
@@ -62,4 +66,43 @@ export const filesMentioningInPages = (
 			return files;
 		}
 	}
+};
+
+/**
+ * The places a file spells a name at, asked in windows of `limit`, each from
+ * the `next` the one before answered, concatenated. Undefined when a window
+ * has no answer; throws when the windows do not advance.
+ */
+export const occurrencesInWindows = (
+	workspace: SemanticWorkspace,
+	file: string,
+	text: string,
+	name: string,
+	isType: boolean,
+	limit: number,
+): ApexOccurrence[] | undefined => {
+	const occurrences: ApexOccurrence[] = [];
+	let from: number | undefined = 0;
+	while (from !== undefined) {
+		const found = workspace.occurrencesWindow(file, text, name, isType, {
+			from,
+			limit,
+		});
+		if (!found) {
+			return undefined;
+		}
+		if (found.occurrences.length > limit) {
+			throw new Error(
+				`${file}: ${found.occurrences.length} places in a window of ${limit}`,
+			);
+		}
+		if (found.next !== undefined && found.next !== from + limit) {
+			throw new Error(
+				`${file}: the window after ${from} starts at ${found.next}`,
+			);
+		}
+		occurrences.push(...found.occurrences);
+		from = found.next;
+	}
+	return occurrences;
 };

@@ -603,6 +603,24 @@ export type ApexEngine = {
 		name: string,
 		isType: boolean,
 	) => ReadonlyArray<ApexOccurrence> | undefined;
+	/**
+	 * `occurrences` over `limit` of the places from the `from`th, so that the
+	 * engine's work is bounded by `limit`; `next` says where the next window
+	 * starts. The windows from 0 list together what `occurrences` lists.
+	 */
+	readonly occurrencesWindow: (
+		file: string,
+		text: string,
+		name: string,
+		isType: boolean,
+		window: { readonly from: number; readonly limit: number },
+	) =>
+		| {
+				readonly occurrences: ReadonlyArray<ApexOccurrence>;
+				/** Where the next window starts; absent after the last. */
+				readonly next?: number;
+		  }
+		| undefined;
 	/** The custom labels a file reads; undefined as for `occurrences`. */
 	readonly labelUses: (
 		file: string,

@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ARTIFACTS, addonName, type BackendKind, loadBackend } from "../src";
 import { checkOutline } from "./outline";
-import { filesMentioningInPages, incomingCallsInWindows } from "./windows";
+import {
+	filesMentioningInPages,
+	incomingCallsInWindows,
+	occurrencesInWindows,
+} from "./windows";
 
 /**
  * Both builds against each other, and against the tokens recorded from the
@@ -549,6 +553,12 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 					);
 					// Windows of the occurrences list together what one question does.
 					for (const each of [workspace, otherWorkspace]) {
+						for (const isType of [false, true]) {
+							expect(
+								occurrencesInWindows(each, file, text, callee.name, isType, 2),
+								`${label}, places`,
+							).toEqual(workspace.occurrences(file, text, callee.name, isType));
+						}
 						for (const limit of [1, 2]) {
 							expect(
 								incomingCallsInWindows(

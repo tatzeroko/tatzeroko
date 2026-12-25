@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use super::callers::Window;
 use super::declarations::{Declarations, MemberRef, has, is_overridable, platform_name};
 use super::hierarchy::runs_below;
 use super::labels::{LabelUse, LabelUses, label_use_at, label_uses_in};
@@ -269,6 +270,16 @@ pub(super) fn with_resolver<R>(
     question(&Resolver::new(&declarations, &schema, &file, text), &schema)
 }
 
+/// A window of the places in a file that spell a name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct OccurrencesWindow {
+    /// In text order.
+    pub occurrences: Vec<Occurrence>,
+    /// Where the next window starts; absent after the last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<u32>,
+}
+
 /// A page of the files that mention an identifier, in path order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -328,14 +339,34 @@ impl WorkspaceIndex {
         name: &str,
         is_type: bool,
     ) -> Option<Vec<Occurrence>> {
+        self.occurrences_in_window(schema, file, text, name, is_type, None)
+            .map(|found| found.occurrences)
+    }
+
+    /// [`Self::occurrences`] over a window of the places that spell the
+    /// name, or over all of them without one. The windows of a file, each
+    /// from the `next` the one before answered, list together what one
+    /// question without a window lists.
+    #[must_use]
+    pub fn occurrences_in_window<'t>(
+        &self,
+        schema: &dyn Schema,
+        file: &str,
+        text: impl Into<QuestionText<'t>>,
+        name: &str,
+        is_type: bool,
+        window: Option<Window>,
+    ) -> Option<OccurrencesWindow> {
         let text = text.into();
         if !self.holds_text(file, text.text) {
             return None;
         }
         Some(with_resolver(self, schema, file, text, |resolver, _| {
-            resolver
-                .occurrences(name)
-                .map(|token| {
+            let tokens: Vec<isize> = resolver.occurrences(name).collect();
+            let (from, to) = window.map_or((0, tokens.len()), |window| window.range(tokens.len()));
+            let occurrences = tokens[from..to]
+                .iter()
+                .map(|&token| {
                     let resolved = resolver.resolve(token);
                     let is_undecided =
                         resolved.references.is_empty() && resolver.is_undecided(token, is_type);
@@ -354,7 +385,11 @@ impl WorkspaceIndex {
                         is_incomplete,
                     }
                 })
-                .collect()
+                .collect();
+            let next = (window.is_some() && to < tokens.len())
+                .then(|| u32::try_from(to).ok())
+                .flatten();
+            OccurrencesWindow { occurrences, next }
         }))
     }
 
