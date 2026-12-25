@@ -150,6 +150,11 @@ jobs:
             jq -e --arg name "$EXCUSED" '[.[] | select(.name == $name)] | length == 1 and
               all(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and ((.steps // []) | length) == 0)' \
               <<<"$JOBS" >/dev/null || fail "$EXCUSED is not a single job that was cancelled before it got a runner"
+            # In every attempt: a test that ran and failed before a rerun is never excused.
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs?per_page=100&filter=all" \
+              --jq '.jobs[]' | jq -s -e --arg name "$EXCUSED" '[.[] | select(.name == $name)] | length >= 1 and
+              all(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and ((.steps // []) | length) == 0)' \
+              >/dev/null || fail "$EXCUSED ran or did not end cancelled in an earlier attempt"
             echo "::notice::$EXCUSED never got a runner; tested by hand: $BY_HAND"
           fi
           jq -e --arg name "$EXCUSED" 'all(.name == $name or .conclusion == "success")' <<<"$JOBS" >/dev/null \
