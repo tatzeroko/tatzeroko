@@ -2,4 +2,4 @@
 "@tatzeroko/language-server": patch
 ---
 
-Resolve Apex names about 9% faster on NPSP than the build before this change.
+Resolve Apex names faster: the local scan lowercases a declaration's first word once.

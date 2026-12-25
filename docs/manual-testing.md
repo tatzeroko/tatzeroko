@@ -56,7 +56,7 @@ and the same options.
 | 8 | same file | F12 on `MpUserHelper` | `multi/user/.../MpUserHelper.cls` |
 | 9 | `multi/other/src/classes/MpGuess.cls` | F12 on `MpUtil` | No answer: `multi/other` does not declare `mp-base` (setting `tatzeroko.experimental.crossProjectApex` and reloading makes it answer) |
 | 10 | `multi/base/src/classes/MpUtil.cls` | find all references (Shift+F12) on `MpUtil` | `multi/user/.../MpUse.cls` only: `multi/user` declares `mp-base`, `multi/other` does not |
-| 11 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
+| 40 | The workspace folder in a terminal | `git status` or `ls -a` before and after | No new files (`.sfdx`, `node_modules`, `*.d.ts`) |
 | 14 | `classes/CoverageProbe.cls` | cursor after `CoverageProbe.twice(counter, `; Ctrl+Shift+Space | Two overloads; `Integer twice(Integer value, Integer times)` shown, `Integer times` highlighted |
 | 15 | same file | type `text.toUpperCase(` on a new line | No signature help: platform methods are not described |
 | 16 | Settings | `tatzeroko.apex.signatureHelp` to `off`, then check 14 again; set it back | No signature help while off; back without a reload |
