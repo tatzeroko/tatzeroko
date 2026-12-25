@@ -115,8 +115,18 @@ pub struct IncomingCalls {
 pub struct Window {
     /// The first occurrence read, counted from 0.
     pub from: u32,
-    /// How many occurrences are read at most.
+    /// How many occurrences are read at most; 0 reads one, so that a host
+    /// asking from each `next` always advances.
     pub limit: u32,
+}
+
+impl Window {
+    /// The indexes it reads of `count` occurrences.
+    pub(super) fn range(self, count: usize) -> (usize, usize) {
+        let from = (self.from as usize).min(count);
+        let limit = self.limit.max(1) as usize;
+        (from, from.saturating_add(limit).min(count))
+    }
 }
 
 impl WorkspaceIndex {
@@ -201,16 +211,9 @@ impl WorkspaceIndex {
                 ..IncomingCalls::default()
             };
             let occurrences: Vec<isize> = resolver.occurrences(&item.name).collect();
-            let (from, to) = match window {
-                None => (0, occurrences.len()),
-                Some(Window { from, limit }) => {
-                    let from = (from as usize).min(occurrences.len());
-                    (
-                        from,
-                        from.saturating_add(limit as usize).min(occurrences.len()),
-                    )
-                }
-            };
+            let (from, to) = window.map_or((0, occurrences.len()), |window| {
+                window.range(occurrences.len())
+            });
             for &token in &occurrences[from..to] {
                 match search.site(token) {
                     Found::Site(site) => found.sites.push(*site),

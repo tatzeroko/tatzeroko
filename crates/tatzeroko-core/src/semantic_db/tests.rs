@@ -1585,3 +1585,17 @@ fn pages_of_files_mentioning_a_name_list_together_what_one_question_lists() {
         r#"{"files":["/w/C3.cls","/w/C5.cls"],"hasMore":true}"#
     );
 }
+
+#[test]
+fn a_page_of_no_files_lists_one_so_that_pages_advance() {
+    let index = WorkspaceIndex::from_files(
+        WorkspaceLayout::default(),
+        [
+            ("/w/A.cls", "class A { void a() { run(); } }"),
+            ("/w/B.cls", "class B { void b() { run(); } }"),
+        ],
+    );
+    let page = index.files_mentioning_page("run", None, 0);
+    assert_eq!(page.files, ["/w/A.cls"]);
+    assert!(page.has_more);
+}

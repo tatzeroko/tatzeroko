@@ -971,7 +971,8 @@ impl<'a> Declarations<'a> {
     }
 
     /// The first `limit` files in path order that mention an identifier and
-    /// whose paths sort after `after`, and whether more follow. The work
+    /// whose paths sort after `after`, and whether more follow; a `limit` of
+    /// 0 lists one, so that a host asking after each page advances. The work
     /// that grows with the answer, copying and encoding paths, is bounded
     /// by `limit`; finding them reads every file's sorted names once.
     pub fn files_mentioning_after(
@@ -983,6 +984,7 @@ impl<'a> Declarations<'a> {
         let Some(name) = self.index.names.lookup(identifier) else {
             return (Vec::new(), false);
         };
+        let limit = limit.max(1);
         let mut files: Vec<&str> = self
             .index
             .files

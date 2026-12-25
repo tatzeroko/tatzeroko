@@ -633,6 +633,29 @@ fn windows_of_occurrences_list_together_what_one_question_lists() {
 }
 
 #[test]
+fn a_window_of_no_occurrences_reads_one_so_that_windows_advance() {
+    let files = greeting_files();
+    let index = index(&files);
+    let key = key_at(&index, "/w/Caller.cls", CALLER, "count", 0);
+    let ask = |from| {
+        index
+            .incoming_calls_in_window(
+                &NoSchema,
+                "/w/Caller.cls",
+                CALLER,
+                &key,
+                &[],
+                &[],
+                Some(Window { from, limit: 0 }),
+            )
+            .expect("the indexed text")
+    };
+    let first = ask(0);
+    assert_eq!(first.next, Some(1));
+    assert!(first.sites.len() <= 1);
+}
+
+#[test]
 fn a_window_past_the_occurrences_lists_nothing() {
     let files = greeting_files();
     let index = index(&files);
