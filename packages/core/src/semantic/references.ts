@@ -1,4 +1,4 @@
-import type { ApexEngine, ApexRelations } from "../apex/engine";
+import type { ApexEngine, ApexOccurrence, ApexRelations } from "../apex/engine";
 import { propertyOfAttribute } from "../lwc/facts";
 import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
@@ -48,12 +48,31 @@ const ABORTED = Symbol("aborted");
  * How long a search runs between turns of the event loop, in milliseconds.
  * With texts in memory every read settles without one, so without these
  * turns a cancellation, or any other request, waits for the whole search.
- * The longest engine question measured between two checks takes 2.1 ms
- * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
- * about 10 ms. A read from disk does not hold a cancellation up: the search
- * stops without waiting for it.
+ * A cancellation waits at most this long plus one engine question, and the
+ * question that grows with the workspace, the files that mention a name, is
+ * asked in pages ({@link FILES_PER_PAGE}). A read from disk does not hold a
+ * cancellation up: the search stops without waiting for it.
  */
 export const YIELD_AFTER_MS = 4;
+
+/**
+ * Files asked per `filesMentioningPage`. The engine's work for a page grows
+ * with it: on synthetic large in WebAssembly, before V8 optimizes the code,
+ * the 4,175 files that mention `log` took 9 to 10 ms in one question.
+ */
+export const FILES_PER_PAGE = 256;
+
+/**
+ * Lets the event loop turn, and then lets the work queued in that turn run
+ * before the search goes on. vscode-jsonrpc decodes a message it reads in a
+ * setImmediate queued during the turn, behind the search's own, and cancels
+ * the request's token only then: with one setImmediate the search would run
+ * another {@link YIELD_AFTER_MS} before seeing it.
+ */
+export const turn = async () => {
+	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => setImmediate(resolve));
+};
 
 /**
  * Paces a search over files: the first `pace` takes a turn of the event
@@ -65,12 +84,76 @@ export const createPacer = (signal: AbortSignal | undefined) => {
 	let lastTurn = Number.NEGATIVE_INFINITY;
 	return async (): Promise<boolean> => {
 		if (performance.now() - lastTurn > YIELD_AFTER_MS) {
-			await new Promise((resolve) => setImmediate(resolve));
+			await turn();
 			lastTurn = performance.now();
 		}
 		return signal?.aborted === true;
 	};
 };
+
+/**
+ * The files that mention a name, in path order, asked in pages with `pace`
+ * before each; undefined once it says the search is cancelled.
+ */
+export async function filesMentioningPaced(
+	apex: ApexEngine,
+	name: string,
+	pace: () => Promise<boolean>,
+): Promise<string[] | undefined> {
+	const files: string[] = [];
+	for (;;) {
+		if (await pace()) {
+			return undefined;
+		}
+		const page = apex.filesMentioningPage(name, files.at(-1), FILES_PER_PAGE);
+		files.push(...page.files);
+		if (!page.hasMore) {
+			return files;
+		}
+	}
+}
+
+/**
+ * Places a file spells a name at, read per `occurrencesWindow`. The
+ * engine's work for a window grows with it: NPSP's `fflib_InOrderTest.cls`
+ * spells `add` 555 times, 3.5 ms in one question with Node-API.
+ */
+export const OCCURRENCES_PER_WINDOW = 64;
+
+/** What {@link occurrencesPaced} answers once `pace` says the search is cancelled. */
+const CANCELLED = Symbol("cancelled");
+
+/**
+ * The places a file spells a name at, asked in windows with `pace` after
+ * each. Undefined when a window finds the text stale, so that none of the
+ * file's places are used; {@link CANCELLED} once `pace` says so.
+ */
+async function occurrencesPaced(
+	apex: ApexEngine,
+	file: string,
+	text: string,
+	name: string,
+	isType: boolean,
+	pace: () => Promise<boolean>,
+): Promise<ApexOccurrence[] | undefined | typeof CANCELLED> {
+	const occurrences: ApexOccurrence[] = [];
+	let from: number | undefined = 0;
+	while (from !== undefined) {
+		const found = apex.occurrencesWindow(file, text, name, isType, {
+			from,
+			limit: OCCURRENCES_PER_WINDOW,
+		});
+		if (!found) {
+			return undefined;
+		}
+		occurrences.push(...found.occurrences);
+		from = found.next;
+		if (from !== undefined && (await pace())) {
+			return CANCELLED;
+		}
+	}
+	return occurrences;
+}
 
 /** A search's answer once its signal is aborted. */
 const CANCELLED_REFERENCES: ReferenceReport = {
@@ -223,8 +306,12 @@ export async function referencesAt(
 	const name = nameOf(symbol);
 	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
 	const pace = createPacer(signal);
+	const candidates = await filesMentioningPaced(apex, name, pace);
+	if (!candidates) {
+		return CANCELLED_REFERENCES;
+	}
 	for await (const [candidate, source] of textsInOrder(
-		apex.filesMentioning(name),
+		candidates,
 		file,
 		text,
 		readText,
@@ -240,7 +327,17 @@ export async function referencesAt(
 			continue;
 		}
 
-		const occurrences = apex.occurrences(candidate, source, name, isType);
+		const occurrences = await occurrencesPaced(
+			apex,
+			candidate,
+			source,
+			name,
+			isType,
+			pace,
+		);
+		if (occurrences === CANCELLED) {
+			return CANCELLED_REFERENCES;
+		}
 		if (!occurrences) {
 			stale.push(candidate);
 			complete = false;
@@ -644,11 +741,13 @@ async function namedReferences(
 		complete = false;
 	} else if (kind === "label" && apex) {
 		// Files that name the label, and those that may read one by a computed name.
-		const candidates = new Set([
-			...apex.filesMentioning(name),
-			...apex.filesMentioning("Label"),
-		]);
 		const pace = createPacer(signal);
+		const naming = await filesMentioningPaced(apex, name, pace);
+		const reading = naming && (await filesMentioningPaced(apex, "Label", pace));
+		if (!naming || !reading) {
+			return CANCELLED_REFERENCES;
+		}
+		const candidates = new Set([...naming, ...reading]);
 		for await (const [candidate, source] of textsInOrder(
 			candidates,
 			file,

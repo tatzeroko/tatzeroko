@@ -15,7 +15,10 @@ export type EngineRecord = {
 		indexFiles: (files: IndexedFiles) => void,
 		files: IndexedFiles,
 	) => void;
-	/** When set, `occurrences`, which reference searches ask, throws it. */
+	/**
+	 * When set, `occurrences` and `occurrencesWindow`, which reference
+	 * searches ask, throw it.
+	 */
 	occurrencesError?: Error;
 };
 
@@ -93,6 +96,15 @@ export const recordApex = (
 										throw record.occurrencesError;
 									}
 									return engine.occurrences(...args);
+								};
+							case "occurrencesWindow":
+								return (
+									...args: Parameters<SemanticWorkspace["occurrencesWindow"]>
+								) => {
+									if (record.occurrencesError) {
+										throw record.occurrencesError;
+									}
+									return engine.occurrencesWindow(...args);
 								};
 							default:
 								return undefined;

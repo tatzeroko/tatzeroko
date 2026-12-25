@@ -6,7 +6,7 @@ import type {
 	ApexSymbolKey,
 } from "../src/apex/engine";
 import { incomingCallsOf } from "../src/semantic/calls";
-import { textsInOrder } from "../src/semantic/references";
+import { createPacer, textsInOrder } from "../src/semantic/references";
 
 const CALLEE_KEY: ApexSymbolKey = {
 	file: "/w/Util.cls",
@@ -303,5 +303,18 @@ describe("textsInOrder", () => {
 				file === "/w/C3.cls" ? `${file}:open` : `${file}:text of ${file}`,
 			),
 		);
+	});
+});
+
+describe("createPacer", () => {
+	it("lets work queued in the turn it takes run before it answers, as a JSON-RPC message's decoding is", async () => {
+		// vscode-jsonrpc decodes a message read in a turn in a setImmediate
+		// queued then, behind the search's own; the cancellation here is
+		// queued the same way.
+		const controller = new AbortController();
+		const pace = createPacer(controller.signal);
+		const cancelled = pace();
+		setImmediate(() => controller.abort());
+		expect(await cancelled).toBe(true);
 	});
 });
