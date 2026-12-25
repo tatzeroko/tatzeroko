@@ -107,10 +107,11 @@ pub struct IncomingCalls {
     pub next: Option<u32>,
 }
 
-/// Which of a file's occurrences of the callee's name a question reads: the
-/// `limit` occurrences from the `from`th, in text order. A host asks a file
-/// in windows so that each question's work is bounded by `limit`, and
-/// concatenates their sites; `incomplete` holds if any window says so.
+/// Which of a file's occurrences of a name a question reads: the `limit`
+/// occurrences from the `from`th, in text order. A host asks a file in
+/// windows so that each question's work is bounded by `limit`, and
+/// concatenates their answers; for incoming calls, `incomplete` holds if any
+/// window says so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
     /// The first occurrence read, counted from 0.

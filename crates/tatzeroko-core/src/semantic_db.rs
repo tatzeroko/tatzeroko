@@ -55,8 +55,8 @@ pub use labels::{LabelUse, LabelUses, label_uses};
 pub use outline::{DocumentSymbol, DocumentSymbols, SymbolKind, document_symbols};
 use questions::declared_member;
 pub use questions::{
-    ApexName, Declared, DeclaredMember, FilesPage, NamesAt, Occurrence, QuestionText, Related,
-    Relation, Relations,
+    ApexName, Declared, DeclaredMember, FilesPage, NamesAt, Occurrence, OccurrencesWindow,
+    QuestionText, Related, Relation, Relations,
 };
 pub use schema::{NoSchema, Schema, SchemaField, SchemaObject};
 pub use symbols::{MemberSymbolKey, SymbolKey, WorkspaceSymbol, WorkspaceSymbols};

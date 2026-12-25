@@ -113,7 +113,14 @@ type WorkspaceHost = {
 /** Questions by name, as `semantic_db/wire.rs` answers them. */
 type Question =
 	| { kind: "namesAt"; file: string; offset: number }
-	| { kind: "occurrences"; file: string; name: string; isType: boolean }
+	| {
+			kind: "occurrences";
+			file: string;
+			name: string;
+			isType: boolean;
+			from?: number;
+			limit?: number;
+	  }
 	| { kind: "labelUses"; file: string }
 	| { kind: "filesMentioning"; name: string; after?: string; limit?: number }
 	| { kind: "relations"; members: ReadonlyArray<object> }
@@ -252,10 +259,15 @@ export const wrapSemanticWorkspace = (
 
 		namesAt: (file, text, offset) =>
 			ask({ kind: "namesAt", file, offset }, text),
-		// Text other than the indexed text is answered with `null`.
+		// Text other than the indexed text is answered with `null`, by both.
 		occurrences: (file, text, name, isType) =>
 			ask<ReturnType<ApexEngine["occurrences"]> | null>(
 				{ kind: "occurrences", file, name, isType },
+				text,
+			) ?? undefined,
+		occurrencesWindow: (file, text, name, isType, window) =>
+			ask<ReturnType<ApexEngine["occurrencesWindow"]> | null>(
+				{ kind: "occurrences", file, name, isType, ...window },
 				text,
 			) ?? undefined,
 		labelUses: (file, text) =>

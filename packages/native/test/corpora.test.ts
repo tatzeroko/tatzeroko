@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ARTIFACTS, type BackendKind, loadBackend } from "../src";
 import { checkOutline, watchStoreAnswers } from "./outline";
-import { filesMentioningInPages, incomingCallsInWindows } from "./windows";
+import {
+	filesMentioningInPages,
+	incomingCallsInWindows,
+	occurrencesInWindows,
+} from "./windows";
 
 /**
  * Both builds against each other on every Apex file of whole projects: the
@@ -465,7 +469,24 @@ it("answers incoming calls alike on both builds, confirmed and possible calls as
 					label,
 				).toEqual(answer);
 				// Windows of the occurrences list together what one question does.
+				const places = nativeWorkspace.occurrences(
+					file,
+					text,
+					callee.name,
+					false,
+				);
 				for (const workspace of [nativeWorkspace, wasmWorkspace]) {
+					expect(
+						occurrencesInWindows(
+							workspace,
+							file,
+							text,
+							callee.name,
+							false,
+							SITES_PER_WINDOW,
+						),
+						`${label}, places`,
+					).toEqual(places);
 					expect(
 						incomingCallsInWindows(
 							workspace,
