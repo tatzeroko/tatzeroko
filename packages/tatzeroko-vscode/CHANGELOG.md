@@ -1,5 +1,228 @@
 # Changelog
 
+## 0.4.0
+
+This release replaces the engine that reads Apex with one written in Rust. It adds Apex document symbols, workspace
+symbols, type hierarchy, go to implementations and call hierarchy. Apex completion and signature help answer where
+Salesforce's Apex extension does not, under the default setting.
+
+### Reliability
+
+- **A defect in the Apex engine ends only Apex answers.** A panic in the native or WebAssembly engine fails that
+  request. Components and metadata keep working. Apex questions get no answer, and the log and **Tatzeroko: Show
+  Status** say why. A rescan starts a new engine and document store.
+- **Failed rescans.** A rescan's Apex engine that fails while it loads frees its memory. The store of parsed open
+  documents survives an engine failure unless the failure reached the store. Open documents are freed as soon as the
+  server stops or replaces its store.
+- **Edits and snapshots during a scan.** An edit to an open flow, layout or other metadata file made during the first
+  scan or a rescan is kept, instead of being replaced by the text read before it. An org schema snapshot set, replaced
+  or cleared while the server started or rescanned is kept.
+- **Folders moved back.** When the editor reports only a folder's arrival, files elsewhere with the same names are
+  checked on disk, and those that no longer exist are forgotten. A component no longer stands at two places.
+- **Files outside the workspace.** An Apex or component file opened from outside every workspace folder is ignored,
+  whether opened, edited, changed on disk or closed. An older copy of a class opened to compare no longer makes the
+  workspace's class ambiguous.
+- **Stale files in references.** Find references leaves out an Apex file that changed on disk before the change was
+  indexed. The file is indexed again at once, so the next search finds its uses.
+- **TypeScript 7 mode.** A replaced session's snapshot is released when the overlay abandons the session. The overlay
+  holds at most the current session's snapshot, and a refused release no longer keeps one snapshot per request.
+  TypeScript 7 mode works with TypeScript 7.1, which version 1.1 of the TypeScript 7 extension bundles. Before, typed
+  answers stopped after three failed starts.
+- **Cancelled references.** A cancelled Find All References in Apex stops within 10 ms: 95% of cancellations answered
+  within 7.3 ms on NPSP. It no longer searches the whole workspace first, and the server answers the cancellation.
+
+### Fixed
+
+- **Inline SOQL navigation.** Go to definition and hover read inline SOQL from tokens. Comments and nested parentheses
+  no longer hide a query's object, and a comment inside a query no longer hides its fields. A bind that continues on the
+  next line is read as Apex throughout. A query still being typed, with no closing `]` yet, ends where Apex resumes,
+  such as at the next member declaration or statement. A bare name in a query, such as a field in `WHERE Name = :name`,
+  is no longer read as an Apex variable, member or class of the same name.
+- **Unfinished code.** An unfinished statement no longer hides the members after it. An unfinished `extends` or
+  `implements` list is treated as open while it is typed, so completion in an unfinished `extends` clause offers
+  protected members of other classes. Members of nested types stay completable when an unfinished method body would
+  otherwise swallow their declarations.
+- **Declarations and hovers.** Hovers for Apex methods and named metadata come from the declarations the engine records,
+  not from parsing generated text. A label whose text spans lines keeps its documentation. Find all references on an
+  interface method also lists the calls of a superclass method that a class below the interface inherits to implement
+  it.
+- **Local variables and names.** The `private set;` and `public get;` of a property, and the events of a trigger such as
+  `before insert`, are no longer read as local variables. A local or loop variable declared as `Case` is typed, so its
+  fields resolve. Go to a static field, rather than an inner class of the same name, in expressions such as
+  `Service.lastCallData.value`.
+- **Child relationships.** A child relationship is answered exactly when the lookup it comes from is answered.
+  Relationships whose lookup a dependency declares navigate, including a managed subquery such as `(SELECT ns__Label__c
+  FROM ns__Gadgets__r)`. A subquery naming its parent, such as `(SELECT Quantity__c FROM Invoice__c.Lines__r)`, looks up
+  its fields on the child object. A record's child relationship, such as `invoice.Lines__r`, is defined and typed as a
+  list of the child object, and gets no answer when two lookups name it. When a `.sfdx` describe also declares a lookup,
+  its relationship is listed once in completion.
+- **SObject fields and metadata.** Go to definition on a field name in `new Account(Name = value)` leads to the field,
+  never to a variable of the same name. Go to a field whose metadata gives no type, such as a retrieved standard field,
+  from `contact.Title` and from `new Contact(Title = …)`, as from SOQL. Go to definition on a namespaced custom field
+  from outside its namespace selects exactly the field's name.
+- **Quick actions, workflows and layouts.** A quick action's fields link to the object that its `<targetObject>` names,
+  not to the object in its file name. A workflow field update with a `<targetObject>` links the updated field to the
+  parent record that relationship refers to, and leaves that object open, since the file does not name it. In a layout,
+  quick action, other object metadata or flow whose tags do not balance, a field's object is left open and its link is
+  uncertain.
+- **Generated declarations.** A namespace spelt with different letter case in two projects is one namespace when
+  `@salesforce/apex` declarations are generated, as in the org. An SObject has a separate shape for each resolution
+  context, so a method imported from a dependency types the object with the fields that project sees. A generated
+  declaration's go to definition selects the name in its source file, even where the generated spelling differs in
+  length. `calculateTransitiveDependencies` in `sfdx-project.json` is honored: a package directory that sets it lists
+  only its direct dependencies, and Apex in the packages those depend on is navigable.
+- **Lightning Web Components.** Go to definition on a component attribute that sets an `@api` member answers with the
+  member's whole declaration as its target. Beside Salesforce's LWC extension, both extensions answer with the same
+  place, which VS Code shows once.
+- **References during edits.** Find references keeps one revision of each file while files change during the search. An
+  edit to a file during the search makes the search run once more. If that file is edited again, its locations are left
+  out rather than misplaced. If the document asked about changes, the server answers `ContentModified`. If the client
+  cancels, the server answers `RequestCancelled`.
+
+### Performance
+
+- **Projects with triggers.** Apex names resolve faster in projects with triggers. Resolving every name of NebulaLogger,
+  which has 9 triggers, took 20% less time (1,214–1,246 ms before, 972–996 ms after) and NPSP 6% less, on one machine.
+- **Lookups.** Where nothing is found at the cursor, only the tokens around the cursor are read to look for a custom
+  label. Hover, definition and other questions about an open document read only the tokens around the cursor, not the
+  whole text. Signature help and completion read only the member around the cursor, not every body in the file. The
+  local scan lowercases a declaration's first word once, and reads a word only once its tokens look like a declaration.
+  Answers are unchanged. On NebulaLogger, the 95th percentile of go to definition fell from 2.7–2.8 ms to 1.4–1.5 ms,
+  and of hover from 2.7–2.8 ms to 1.4–1.5 ms.
+- **Workspace start.** Files are read while the previous batch is indexed, not in turn. A workspace closed while it is
+  still loading no longer indexes a batch read after the close. Answers and memory are unchanged. Projects with many
+  generated SObject classes read each batch of classes in one call to the Apex engine, and on its threads in the native
+  build.
+- **Reference search.** Up to 8 files ahead of the one being searched are read from disk together. Answers are
+  unchanged. Files changed on disk but not yet indexed are still left out and indexed again.
+- **Edits.** Only the edited block is re-parsed when it has syntax errors, as code being typed does, instead of the
+  whole file. An open document is indexed after an edit from the facts its store already read, instead of reading the
+  file again.
+
+### Changed
+
+- **One engine, written in Rust, reads Apex.** Navigation, references, hover, completion, signature help and the
+  declarations of Apex imports come from it. The native build runs where the extension has a build for the platform.
+  Elsewhere the WebAssembly build runs, and the npm package carries that build.
+- **Engine setting.** The experimental setting `tatzeroko.experimental.apexFactsBackend` chooses the build: `native`
+  (the default) or `wasm`. Reload the window after changing it. If the native build cannot load, Tatzeroko uses
+  WebAssembly. If neither build loads, or a build fails later, Apex has no answers, and components and metadata keep
+  working.
+- **Show Status.** Tatzeroko: Show Status names the engine in use and says why another was passed over. It lists each
+  package dependency with the version it pins and the workspace source standing in for it. Local source is never
+  reported as the pinned release, so compatibility stays unknown. It shows each org binding's snapshot, when the
+  snapshot was captured, and why a binding has none.
+- **Apex answers keep their order.** Apex answers come in the order of a fresh scan, whatever was edited before. Classes
+  of the same name, subclasses and implementations, and the types completion offers no longer depend on the order of
+  earlier edits.
+- **Members the compiler cannot reach.** Apex members that the compiler would not let the code reach are no longer
+  offered: private members of other classes, protected members outside subclasses, and members of another namespace that
+  are not global. Go to definition, hover, references and overload choice now agree with the compiler.
+- **Field conflicts.** An SObject field that package directories in reach declare differently gets no answer. Before,
+  the answer was the declaration of whichever file was read last. Declarations that differ only in letter case still
+  agree, and a describe file no longer fills in such a field.
+- **Standard objects.** A standard object such as `Account` is typed as a record in generated declarations when the
+  project has no metadata or describe file for it. A name that is not a standard object stays `any`.
+- **Wired Apex methods.** With the decorator types of `lwc` 8 and later, a wired Apex property or handler whose type is
+  not `{ data?, error? }` of the method's result is an error. Before, any type was accepted. Calling the method directly
+  still returns its result. The LWC typings that Salesforce's extension installs still accept any wired type.
+- **Methods with unfinished parameter lists.** A method whose parameter list is still being typed has unknown
+  parameters. It never decides an overload or an override. Find references says its results may be incomplete. Signature
+  help and completion show its parameters followed by `…`. Its `@salesforce/apex` module accepts any parameters.
+- **Project boundaries.** Completion and signature help stay within the asking project and the packages it declares, as
+  definitions and references do. A file in a project with no dependency on another gets none of that project's members
+  or signatures. A chain of an Apex expression, such as `Holder.inst.`, stays within the project boundary at every step.
+  Types of undeclared projects, including supertypes and field types, resolve only when
+  `tatzeroko.experimental.crossProjectApex` is on.
+- **Inner types.** An inner Apex type is judged by the types that enclose it too. A `global` inner type of a
+  non-`global` outer type no longer crosses namespaces, and an inner type is `@NamespaceAccessible` only when its outer
+  types are.
+- **Lightning Web Components in other namespaces.** A component of another namespace is offered only when its
+  `.js-meta.xml` has `isExposed` set to true. A missing or unreadable `.js-meta.xml` exposes nothing. Use in the same
+  namespace is unchanged.
+- **Changed setting scope.** The description of `tatzeroko.experimental.crossProjectApex` now lists go to definition,
+  references, completion, signature help and every type an expression goes through, such as a field's type or a
+  supertype. Packages listed under `dependencies` in `sfdx-project.json` are followed without this setting. Reload the
+  window after changing it.
+- **Removed settings.** None. Every setting of 0.3.2 is still present.
+
+### Added
+
+- **Document symbols in Apex.** The outline of a class or trigger lists its types, members, enum values and one symbol
+  per field declarator. The outline comes from the file's syntax alone. A method shows its parameter types and
+  annotations as written, and a trigger shows its event on its object. The server offers the outline once the workspace
+  is first indexed. The setting `tatzeroko.apex.documentSymbols` decides whether Salesforce's outline is used instead.
+- **Workspace symbols in Apex.** Go to Symbol in Workspace lists the types and members of every project whose name
+  matches, best first and at most 256 results. Each result shows its namespace and enclosing types. A result's range is
+  read when the result is chosen, so no file is read while the query is typed. Salesforce's Apex server offers no
+  workspace symbols, so there is no setting for them.
+- **Type hierarchy in Apex.** Show Type Hierarchy on a type lists the types it directly extends or implements, and the
+  types that directly extend or implement it, across the projects that may see each other. The prepared type's detail
+  says what is left open: a supertype that may mean several types or none in the workspace, a supertype list cut off,
+  subtypes that may be missing, and a global type of a namespaced package that subscribers may extend. Salesforce's Apex
+  server offers neither type hierarchy nor go to implementations, so there is no setting for either.
+- **Go to implementations in Apex.** On a class or interface, Go to Implementations lists the classes below it at any
+  depth. On a method or property, it lists the declarations with a body that a call to it runs: its overrides and, for
+  an interface method, the methods that implement it. Only what the files decide is listed.
+- **Call hierarchy in Apex.** Show Call Hierarchy on a method, constructor or trigger, at its declaration or at a call,
+  lists what its code calls across the projects that may see each other. A call's static target is a plain entry. A
+  declaration that the call may run instead, below the receiver's type, is marked `possible: via` that target. Incoming
+  calls list each caller once. A caller whose calls may dispatch to the method through a supertype's declaration is
+  marked `possible: via` that declaration. Ambiguous calls, calls to unfinished methods and unresolved calls are not
+  listed. The prepared item's detail counts them, and it says `callers may be missing` when the files leave the method's
+  overrides open. When the incoming search leaves calls out, an entry named `Callers may be missing` among the callers
+  says what it left out. A cancelled incoming search stops at the next file. Call hierarchy applies to Apex files only,
+  so TypeScript keeps its own in scripts.
+- **Apex completion.** Completion offers members after `.` (inherited and accessible ones, statics on a type, SObject
+  fields from metadata), variables, members and types where an expression starts, and types after `new`. Under `auto`,
+  Tatzeroko answers where Salesforce's Apex extension does not: in nested projects, in other workspace folders, or
+  without that extension. If Salesforce's Apex server cannot start, for example without Java, choose `always`.
+- **Apex signature help.** Signature help for methods and constructors declared in the workspace shows the overload and
+  the parameter at the cursor. Platform methods get none. The overload that the arguments written so far fit is marked,
+  also while the call is still open. A cast argument such as `(Contact) null` decides between overloads. Go to
+  definition and find references choose the overload the same way.
+- **Field initializers.** Signature help and member completion work inside field initializers, such as `static final
+  Service S = Service.make(`. Completion offers names there too, and offers static names only in a static field.
+- **Inline SOQL completion.** Completion offers objects after `FROM`, fields and relationship paths, and child
+  relationships in subqueries, from the project's metadata and describe files. It also offers field names in `new
+  Account(`, and variables in a bind, where Salesforce's Apex extension does not answer.
+- **More inline SOQL.** A field read directly on an inline query, as in `[SELECT Id FROM Account LIMIT 1].Name`, goes to
+  that field on one record of the queried object. The object after `FROM` opens its describe file when only a describe
+  file declares it. An aggregate wrapped in another function, such as `FORMAT(MIN(CloseDate))`, is typed
+  `List<AggregateResult>`.
+- **Org schemas (experimental).** Bind a Salesforce project to an org with `tatzeroko.experimental.orgBindings`, which
+  maps a folder to a Salesforce CLI alias. Run **Tatzeroko: Sync Org Schemas** to describe that org's objects into
+  Tatzeroko's own cache. The sync runs in a separate process. It only reads, uses the Salesforce CLI's session for the
+  alias, stores no credentials, and can be cancelled. A failed or cancelled sync keeps the snapshot in use.
+- **Org schema snapshots.** Snapshots are kept per org and user. An alias that later names another org or user is not
+  followed until it is confirmed. Fields from a snapshot are those the user could see, and local metadata always comes
+  first.
+- **Standard objects in org schemas (experimental).** `tatzeroko.experimental.orgSchemaObjects` lists the standard
+  objects that the sync describes, besides every custom object. Each one is a request per sync.
+- **Read-only documents.** Go to definition on a field that only the snapshot has opens a read-only `tatzeroko-org:`
+  document. The document shows the snapshot generation that gave the answer, and it still opens after a later sync
+  replaces that generation.
+- **Reload Org Schemas.** **Tatzeroko: Reload Org Schemas** sends the org bindings and the schema cache to the language
+  server again. **Tatzeroko: Sync Org Schemas** runs it at the end of each run, and a change to
+  `tatzeroko.experimental.orgBindings` does the same. It does not contact an org.
+- **New settings.** `tatzeroko.apex.signatureHelp`, `tatzeroko.apex.completion` and `tatzeroko.apex.documentSymbols`
+  each take `auto` (the default), `always` or `off`. `auto` answers where Salesforce's Apex extension does not answer.
+  For document symbols, `auto` follows Salesforce's `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols`
+  setting. Salesforce applies a change to that setting only when its Apex language server restarts, so choose **Restart
+  Only** in its prompt, or run **SFDX: Restart Apex Language Server**.
+- **New experimental settings.** `tatzeroko.experimental.apexFactsBackend` (`native` or `wasm`),
+  `tatzeroko.experimental.orgBindings` and `tatzeroko.experimental.orgSchemaObjects` are described in their entries
+  above.
+- **New commands.** **Tatzeroko: Sync Org Schemas** and **Tatzeroko: Reload Org Schemas** are new. **Tatzeroko: Show
+  Status** is unchanged in name.
+
+### Known limitations
+
+- On Windows, a file path holding a lone UTF-16 surrogate stops Apex answers until the workspace is scanned again
+  ([#302](https://github.com/tatzeroko/tatzeroko/issues/302)).
+- Find All References on a custom field does not list its uses inside inline SOQL, as in 0.3.2
+  ([#321](https://github.com/tatzeroko/tatzeroko/issues/321)).
+
 ## 0.3.2
 
 ### Reliability
