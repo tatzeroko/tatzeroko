@@ -13,12 +13,7 @@ use super::{QuestionText, Related, SymbolKey, WorkspaceIndex};
 
 /// A question, by the name of the method that answers it. The text it is
 /// about, if any, is passed beside it.
-#[derive(Debug, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Debug)]
 enum Question {
     NamesAt {
         file: String,
@@ -30,9 +25,7 @@ enum Question {
         file: String,
         name: String,
         is_type: bool,
-        #[serde(default)]
         from: u32,
-        #[serde(default)]
         limit: Option<u32>,
     },
     LabelUses {
@@ -42,9 +35,7 @@ enum Question {
     /// paths sort after `after`.
     FilesMentioning {
         name: String,
-        #[serde(default)]
         after: Option<String>,
-        #[serde(default)]
         limit: Option<u32>,
     },
     Relations {
@@ -111,9 +102,7 @@ enum Question {
         callee: SymbolKey,
         family: Vec<Related>,
         platform_types: Vec<String>,
-        #[serde(default)]
         from: u32,
-        #[serde(default)]
         limit: Option<u32>,
     },
     /// The types the type a key names directly extends or implements.
@@ -143,6 +132,335 @@ struct Place {
     offset: u32,
 }
 
+/// The names of the kinds of question, in the order of [`Question`].
+const KINDS: &[&str] = &[
+    "namesAt",
+    "occurrences",
+    "labelUses",
+    "filesMentioning",
+    "relations",
+    "typesNamed",
+    "methodsNamed",
+    "completionAt",
+    "signatureHelpAt",
+    "importableMethods",
+    "resolveDeclarationTypes",
+    "documentSymbols",
+    "workspaceSymbols",
+    "workspaceSymbol",
+    "itemsAt",
+    "itemOf",
+    "callsFrom",
+    "incomingCallsIn",
+    "supertypes",
+    "subtypes",
+    "implementationsAt",
+    "holdsText",
+    "memory",
+];
+
+/// Reads a question: its `kind` first, then the fields of that kind's shape.
+///
+/// Not a derived internally tagged `Deserialize`: that derive decodes every
+/// kind in one function, which with LTO grew to 82 KB of WebAssembly as
+/// kinds were added. V8 recompiles a function this hot with its optimizing
+/// compiler, and compiling that one took up to 76 MiB of memory, which
+/// raised the WebAssembly build's peak RSS on fflib-apex-common from 114 to 176 MiB.
+/// Read this way, no function of the module is over 27 KB and the peak is
+/// about 100 MiB.
+///
+/// Questions read, and refusals given, are those of the derive, which
+/// `wire/tests.rs` keeps as the reference, except that a question written
+/// as a JSON array instead of an object is refused.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each kind of question, as in `answer`"
+)]
+fn read_question(json: &str) -> serde_json::Result<Question> {
+    use shapes as s;
+    let Head(kind) = serde_json::from_str(json)?;
+    Ok(match kind {
+        "namesAt" => read(json).map(|s::At { file, offset }| Question::NamesAt { file, offset })?,
+        "occurrences" => {
+            let s::Occurrences {
+                file,
+                name,
+                is_type,
+                from,
+                limit,
+            } = read(json)?;
+            Question::Occurrences {
+                file,
+                name,
+                is_type,
+                from,
+                limit,
+            }
+        }
+        "labelUses" => read(json).map(|s::InFile { file }| Question::LabelUses { file })?,
+        "filesMentioning" => read(json).map(|s::FilesMentioning { name, after, limit }| {
+            Question::FilesMentioning { name, after, limit }
+        })?,
+        "relations" => {
+            read(json).map(|s::Relations { members }| Question::Relations { members })?
+        }
+        "typesNamed" => {
+            let s::Reference {
+                reference,
+                from_file,
+            } = read(json)?;
+            Question::TypesNamed {
+                reference,
+                from_file,
+            }
+        }
+        "methodsNamed" => {
+            let s::MethodsNamed {
+                owner,
+                name,
+                from_file,
+            } = read(json)?;
+            Question::MethodsNamed {
+                owner,
+                name,
+                from_file,
+            }
+        }
+        "completionAt" => {
+            read(json).map(|s::At { file, offset }| Question::CompletionAt { file, offset })?
+        }
+        "signatureHelpAt" => {
+            read(json).map(|s::At { file, offset }| Question::SignatureHelpAt { file, offset })?
+        }
+        "importableMethods" => read(json)
+            .map(|s::ProjectRoot { project_root }| Question::ImportableMethods { project_root })?,
+        "resolveDeclarationTypes" => {
+            let s::Reference {
+                reference,
+                from_file,
+            } = read(json)?;
+            Question::ResolveDeclarationTypes {
+                reference,
+                from_file,
+            }
+        }
+        "documentSymbols" => Question::DocumentSymbols {},
+        "workspaceSymbols" => {
+            read(json).map(
+                |s::WorkspaceSymbols { query, limit }| Question::WorkspaceSymbols { query, limit },
+            )?
+        }
+        "workspaceSymbol" => {
+            read(json).map(|s::Keyed { key }| Question::WorkspaceSymbol { key })?
+        }
+        "itemsAt" => read(json).map(|s::At { file, offset }| Question::ItemsAt { file, offset })?,
+        "itemOf" => read(json).map(|s::Keyed { key }| Question::ItemOf { key })?,
+        "callsFrom" => read(json).map(|s::Keyed { key }| Question::CallsFrom { key })?,
+        "incomingCallsIn" => {
+            let s::IncomingCallsIn {
+                file,
+                callee,
+                family,
+                platform_types,
+                from,
+                limit,
+            } = read(json)?;
+            Question::IncomingCallsIn {
+                file,
+                callee,
+                family,
+                platform_types,
+                from,
+                limit,
+            }
+        }
+        "supertypes" => read(json).map(|s::Keyed { key }| Question::Supertypes { key })?,
+        "subtypes" => read(json).map(|s::Keyed { key }| Question::Subtypes { key })?,
+        "implementationsAt" => {
+            read(json).map(|s::At { file, offset }| Question::ImplementationsAt { file, offset })?
+        }
+        "holdsText" => read(json).map(|s::InFile { file }| Question::HoldsText { file })?,
+        "memory" => Question::Memory,
+        _ => return Err(serde::de::Error::unknown_variant(kind, KINDS)),
+    })
+}
+
+/// Reads the fields of one shape, in a function of its own for each, so
+/// that no single function decodes them all.
+///
+/// The derive decoded fields from content it had buffered, so their errors
+/// had no position; this removes the position `serde_json` gives them. The
+/// text has been read whole by [`Head`] already, so only such errors remain.
+#[inline(never)]
+fn read<T: DeserializeOwned>(json: &str) -> serde_json::Result<T> {
+    serde_json::from_str(json).map_err(|error| {
+        let message = error.to_string();
+        let position = format!(" at line {} column {}", error.line(), error.column());
+        serde::de::Error::custom(message.strip_suffix(&position).unwrap_or(&message))
+    })
+}
+
+/// A question's `kind`, one of [`KINDS`], read from the whole text with its
+/// other fields skipped, and refused as the derive refused it.
+struct Head(&'static str);
+
+impl<'de> Deserialize<'de> for Head {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(HeadVisitor)
+    }
+}
+
+struct HeadVisitor;
+
+impl<'de> serde::de::Visitor<'de> for HeadVisitor {
+    type Value = Head;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("internally tagged enum Question")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Head, A::Error> {
+        let mut kind = None;
+        while let Some(field) = map.next_key::<HeadField>()? {
+            match field {
+                HeadField::Kind if kind.is_some() => {
+                    return Err(serde::de::Error::duplicate_field("kind"));
+                }
+                HeadField::Kind => kind = Some(map.next_value::<KindName>()?.0),
+                HeadField::Other => {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+        }
+        kind.map(Head)
+            .ok_or_else(|| serde::de::Error::missing_field("kind"))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "lowercase")]
+enum HeadField {
+    Kind,
+    #[serde(other)]
+    Other,
+}
+
+/// A name in [`KINDS`].
+struct KindName(&'static str);
+
+impl<'de> Deserialize<'de> for KindName {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_identifier(KindNameVisitor)
+    }
+}
+
+struct KindNameVisitor;
+
+impl serde::de::Visitor<'_> for KindNameVisitor {
+    type Value = KindName;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("variant identifier")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<KindName, E> {
+        KINDS
+            .iter()
+            .find(|&&kind| kind == name)
+            .map(|&kind| KindName(kind))
+            .ok_or_else(|| E::unknown_variant(name, KINDS))
+    }
+}
+
+/// The fields of each shape of question; several kinds share one.
+mod shapes {
+    use serde::Deserialize;
+
+    use super::{Place, Related, SymbolKey};
+
+    #[derive(Deserialize)]
+    pub(super) struct At {
+        pub file: String,
+        pub offset: u32,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct InFile {
+        pub file: String,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct Keyed {
+        pub key: SymbolKey,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct Occurrences {
+        pub file: String,
+        pub name: String,
+        pub is_type: bool,
+        #[serde(default)]
+        pub from: u32,
+        #[serde(default)]
+        pub limit: Option<u32>,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct FilesMentioning {
+        pub name: String,
+        #[serde(default)]
+        pub after: Option<String>,
+        #[serde(default)]
+        pub limit: Option<u32>,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct Relations {
+        pub members: Vec<Place>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct Reference {
+        pub reference: String,
+        pub from_file: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct MethodsNamed {
+        pub owner: String,
+        pub name: String,
+        pub from_file: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct ProjectRoot {
+        pub project_root: String,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct WorkspaceSymbols {
+        pub query: String,
+        pub limit: u32,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct IncomingCallsIn {
+        pub file: String,
+        pub callee: SymbolKey,
+        pub family: Vec<Related>,
+        pub platform_types: Vec<String>,
+        #[serde(default)]
+        pub from: u32,
+        #[serde(default)]
+        pub limit: Option<u32>,
+    }
+}
+
 /// Answers a question as JSON; `null` where there is no answer. `text` is the
 /// text of the file a question at a place is about.
 ///
@@ -155,10 +473,12 @@ pub fn answer(
     question: &str,
     text: QuestionText,
 ) -> serde_json::Result<String> {
+    // Its own function, for the reason `read` is.
+    #[inline(never)]
     fn json(answer: &impl Serialize) -> serde_json::Result<String> {
         serde_json::to_string(answer)
     }
-    match serde_json::from_str(question)? {
+    match read_question(question)? {
         Question::NamesAt { file, offset } => json(&index.names_at(schema, &file, text, offset)),
         Question::Occurrences {
             file,
@@ -336,3 +656,6 @@ where
             .unwrap_or_default()
     }
 }
+
+#[cfg(test)]
+mod tests;
