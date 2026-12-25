@@ -127,7 +127,7 @@ that has not reached the Marketplace.
   again; everything else keeps working. **Tatzeroko: Show Status** shows the build in use, the one asked for, and why any
   was passed over or failed. Reload the window after changing it.
 - **Tatzeroko: Reload Org Schemas** sends the extension's org bindings and schema cache to the language server again.
-  **Tatzeroko: Sync Org Schemas** runs it after each sync, and a change to `tatzeroko.experimental.orgBindings` does
+  **Tatzeroko: Sync Org Schemas** runs it at the end of each run, and a change to `tatzeroko.experimental.orgBindings` does
   the same. It does not contact an org.
 - Org schemas (experimental): `tatzeroko.experimental.orgBindings` binds a project folder to a Salesforce CLI alias, for
   example `{ ".": "dev" }`.
