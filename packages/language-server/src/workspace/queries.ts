@@ -1,5 +1,7 @@
 import {
+	type ApexSymbolKey,
 	completeInTemplate,
+	type IncomingCallsReport,
 	lwcImports,
 	normalizePath,
 	type Span,
@@ -35,35 +37,71 @@ export const references = async (
 	offset: number,
 	read: (file: string) => Promise<string | undefined> = (path) =>
 		readText(context, path),
-): Promise<ReadonlyArray<Span>> => {
+): Promise<ReadonlyArray<Span>> =>
+	(
+		await search(
+			context,
+			"reference",
+			(workspace) => workspace.references(file, text, offset, read),
+			(found) => found.stale,
+		)
+	)?.references ?? [];
+
+/**
+ * The calls of the Apex method or constructor a key names, from the
+ * files that mention its name, read with `read`. Undefined when no
+ * declaration has the key, or the search failed.
+ */
+export const incomingCalls = (
+	context: WorkspaceContext,
+	key: ApexSymbolKey,
+	read: (file: string) => Promise<string | undefined>,
+	signal?: AbortSignal,
+): Promise<IncomingCallsReport | undefined> =>
+	search(
+		context,
+		"incoming calls",
+		(workspace) => workspace.incomingCalls(key, read, signal),
+		(found) => found?.stale,
+	);
+
+/**
+ * Runs a search that reads the engine across awaits. Files it found
+ * changed on disk, whose change is not indexed yet, are left out of its
+ * answer and indexed again as a watcher event would, so that the next
+ * search answers for them. Undefined when the search failed.
+ */
+const search = async <Answer>(
+	context: WorkspaceContext,
+	label: string,
+	start: (workspace: WorkspaceState["workspace"]) => Promise<Answer>,
+	staleOf: (answer: Answer) => ReadonlyArray<string> | undefined,
+): Promise<Answer | undefined> => {
 	const { searches, workspace } = context.state;
-	const search = workspace.references(file, text, offset, read);
-	searches.add(search);
+	const running = start(workspace);
+	searches.add(running);
 	try {
-		const { references, stale = [] } = await search;
-		// Files changed on disk whose change is not indexed yet: their uses are
-		// left out, and they are indexed again as a watcher event would, so
-		// that the next search answers for them.
-		for (const staleFile of stale) {
+		const answer = await running;
+		for (const staleFile of staleOf(answer) ?? []) {
 			void enqueue(context, () => refreshFile(context, staleFile));
 		}
-		return references;
+		return answer;
 	} catch (error) {
 		if (workspace !== context.state.workspace) {
 			// A rescan replaced the workspace during this search; its engine is
 			// freed once its searches end, and the current one is not affected.
 			// The store is shared, and a failure that reached it is replaced.
 			context.options.log?.(
-				`[tatzeroko] a reference search failed after a rescan replaced its Apex engine: ${error instanceof Error ? error.message : String(error)}`,
+				`[tatzeroko] a ${label} search failed after a rescan replaced its Apex engine: ${error instanceof Error ? error.message : String(error)}`,
 			);
 			replaceRefusingDocuments(context);
 		} else if (workspace.apex) {
 			// Another question may have stopped the engine during this search.
 			stopApex(context, workspace, error);
 		}
-		return [];
+		return undefined;
 	} finally {
-		searches.delete(search);
+		searches.delete(running);
 	}
 };
 

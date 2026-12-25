@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ARTIFACTS, addonName, type BackendKind, loadBackend } from "../src";
 import { checkOutline } from "./outline";
+import { filesMentioningInPages, incomingCallsInWindows } from "./windows";
 
 /**
  * Both builds against each other, and against the tokens recorded from the
@@ -525,7 +526,16 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				const relations = workspace.relations([
 					{ file: callee.file, offset: callee.nameOffset },
 				]);
-				for (const file of workspace.filesMentioning(callee.name)) {
+				const mentioning = workspace.filesMentioning(callee.name);
+				for (const each of [workspace, otherWorkspace]) {
+					for (const limit of [1, 3]) {
+						expect(
+							filesMentioningInPages(each, callee.name, limit),
+							`${callee.name}, pages of ${limit}`,
+						).toEqual(mentioning);
+					}
+				}
+				for (const file of mentioning) {
 					const text = files.get(file) ?? "";
 					const label = `${callee.name} in ${file}`;
 					const answer = workspace.incomingCallsIn(
@@ -537,6 +547,22 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 					expect(answer, label).toEqual(
 						otherWorkspace.incomingCallsIn(file, text, symbol.key, relations),
 					);
+					// Windows of the occurrences list together what one question does.
+					for (const each of [workspace, otherWorkspace]) {
+						for (const limit of [1, 2]) {
+							expect(
+								incomingCallsInWindows(
+									each,
+									file,
+									text,
+									symbol.key,
+									relations,
+									limit,
+								),
+								`${label}, windows of ${limit}`,
+							).toEqual(answer);
+						}
+					}
 					if (!answer) {
 						throw new Error(`${label}: no calls for the indexed text`);
 					}

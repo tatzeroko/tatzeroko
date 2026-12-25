@@ -5,6 +5,7 @@ import type {
 	ApexEngine,
 	ApexImplementations,
 	ApexItemsAt,
+	ApexRelations,
 	ApexSchema,
 	ApexSubtypes,
 	ApexSupertypes,
@@ -41,7 +42,11 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
-export type { IncomingCaller, IncomingCallsReport } from "./calls";
+export type {
+	IncomingCaller,
+	IncomingCallsReport,
+	IncompleteCall,
+} from "./calls";
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /** Settings fixed for a workspace's lifetime. */
@@ -294,6 +299,15 @@ export class HostWorkspace implements WorkspaceIndexes {
 		readText: ReadText,
 	): Promise<ReferenceReport> {
 		return referencesAt(this, normalizePath(path), text, offset, readText);
+	}
+
+	/**
+	 * The declarations a call of the Apex member at a place may reach
+	 * instead, and whether the files decide them all; undefined without an
+	 * Apex engine.
+	 */
+	apexRelations(path: string, offset: number): ApexRelations | undefined {
+		return this.apex?.relations([{ file: normalizePath(path), offset }]);
 	}
 
 	/**

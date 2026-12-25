@@ -36,7 +36,9 @@ const busy = (ms: number) => {
 /**
  * An engine whose files all mention the callee and call it once, each
  * question taking `cost` ms; `asked` lists the files asked about in order,
- * and `onAsk` runs at the end of each question.
+ * `pages` the pages of files asked for, and `onAsk` runs at the end of each
+ * question about a file. A text `calls:N` holds N confirmed calls, read in
+ * windows; `stale after:N` is found stale after its first N occurrences.
  */
 function engine(
 	files: ReadonlyArray<string>,
@@ -44,17 +46,60 @@ function engine(
 	onAsk: (asked: ReadonlyArray<string>) => void = () => {},
 ) {
 	const asked: string[] = [];
+	const pages: { after?: string; limit: number }[] = [];
+	const windowed = (
+		file: string,
+		text: string,
+		window?: { from: number; limit: number },
+	) => {
+		const [, mode, count] = /^(calls|stale after):(\d+)$/.exec(text) ?? [];
+		if (mode === undefined || window === undefined) {
+			return undefined;
+		}
+		const total = mode === "calls" ? Number(count) : Number(count) * 2;
+		if (mode === "stale after" && window.from >= Number(count)) {
+			return { stale: true as const };
+		}
+		const to = Math.min(total, window.from + window.limit);
+		const sites = Array.from({ length: to - window.from }, (_, index) => ({
+			offset: 10 * (window.from + index),
+			class: "confirmed" as const,
+			caller: item(file, file.slice(3, -4)),
+		}));
+		return { sites, ...(to < total ? { next: to } : {}) };
+	};
 	const stub = {
 		itemOf: (key: ApexSymbolKey) =>
 			key === CALLEE_KEY
 				? { ...item("/w/Util.cls", "Util"), key, name: "log" }
 				: undefined,
 		relations: () => ({ related: [], platformTypes: [], isComplete: true }),
-		filesMentioning: () => files,
-		incomingCallsIn: (file: string, text: string) => {
+		filesMentioningPage: (
+			_name: string,
+			after: string | undefined,
+			limit: number,
+		) => {
+			pages.push({ after, limit });
+			const from = after === undefined ? 0 : files.indexOf(after) + 1;
+			const page = files.slice(from, from + limit);
+			return from + limit < files.length
+				? { files: page, hasMore: true as const }
+				: { files: page };
+		},
+		incomingCallsIn: (
+			file: string,
+			text: string,
+			_key: ApexSymbolKey,
+			_relations: unknown,
+			window?: { from: number; limit: number },
+		) => {
 			asked.push(file);
 			busy(cost);
 			onAsk(asked);
+			const inWindows = windowed(file, text, window);
+			if (inWindows) {
+				return "stale" in inWindows ? undefined : inWindows;
+			}
 			if (text === "stale") {
 				return undefined;
 			}
@@ -70,7 +115,7 @@ function engine(
 			return { sites: [site, { ...site, offset: 40, class: "ambiguous" }] };
 		},
 	};
-	return { apex: stub as unknown as ApexEngine, asked };
+	return { apex: stub as unknown as ApexEngine, asked, pages };
 }
 
 const files = (count: number) =>
@@ -139,7 +184,11 @@ describe("incomingCallsOf", () => {
 			read,
 			controller.signal,
 		);
-		expect(report).toEqual({ callers: [], complete: false, cancelled: true });
+		expect(report).toMatchObject({
+			callers: [],
+			complete: false,
+			cancelled: true,
+		});
 		expect(asked).toEqual(["/w/C0.cls", "/w/C1.cls", "/w/C2.cls"]);
 	});
 
@@ -163,13 +212,54 @@ describe("incomingCallsOf", () => {
 		expect(asked).toEqual(["/w/C0.cls", "/w/C1.cls"]);
 	});
 
+	it("lets work queued in the turn it takes run before it goes on, as a JSON-RPC message's decoding is", async () => {
+		// vscode-jsonrpc decodes a message read in a turn in a setImmediate
+		// queued then, behind the search's own. The cancellation here is
+		// queued the same way: in the turn after the second question.
+		const controller = new AbortController();
+		const { apex, asked } = engine(files(20), 5, (asked) => {
+			if (asked.length === 2) {
+				setImmediate(() => setImmediate(() => controller.abort()));
+			}
+		});
+		const report = await incomingCallsOf(
+			apex,
+			CALLEE_KEY,
+			read,
+			controller.signal,
+		);
+		expect(report?.cancelled).toBe(true);
+		expect(asked).toEqual(["/w/C0.cls", "/w/C1.cls"]);
+	});
+
+	it("lets a cancellation sent with the request stop the search before its first file", async () => {
+		// The cancellation comes in the next turn of the event loop, as a
+		// $/cancelRequest read with the request does; questions and reads
+		// alone would not give the loop a turn before 4 ms.
+		const controller = new AbortController();
+		const { apex, asked } = engine(files(20), 0);
+		setImmediate(() => controller.abort());
+		const report = await incomingCallsOf(
+			apex,
+			CALLEE_KEY,
+			read,
+			controller.signal,
+		);
+		expect(report?.cancelled).toBe(true);
+		expect(asked).toEqual([]);
+	});
+
 	it("lets the event loop turn while texts come from memory", async () => {
 		// Reads that settle without a turn of the event loop, and questions of
 		// 1 ms: a turn comes within 5 files, and a cancellation sent from
-		// another callback is seen there.
+		// another callback is seen there. It is sent during the first
+		// question.
 		const controller = new AbortController();
-		const { apex, asked } = engine(files(50), 1);
-		setImmediate(() => controller.abort());
+		const { apex, asked } = engine(files(50), 1, (asked) => {
+			if (asked.length === 1) {
+				setImmediate(() => controller.abort());
+			}
+		});
 		const report = await incomingCallsOf(
 			apex,
 			CALLEE_KEY,
@@ -217,6 +307,83 @@ describe("incomingCallsOf", () => {
 		expect(inFlight).toBe(0);
 		// Well before the 200 ms reads end.
 		expect(settledAfterMs).toBeLessThan(150);
+	});
+
+	it("asks for the files in pages, each after the last file of the one before", async () => {
+		const { apex, asked, pages } = engine(files(600), 0);
+		const report = await incomingCallsOf(apex, CALLEE_KEY, read);
+		expect(report?.callers).toHaveLength(600);
+		expect(asked).toEqual(files(600));
+		expect(pages).toEqual([
+			{ after: undefined, limit: 256 },
+			{ after: "/w/C255.cls", limit: 256 },
+			{ after: "/w/C511.cls", limit: 256 },
+		]);
+	});
+
+	it("stops between pages of files once cancelled, before asking about any file", async () => {
+		const controller = new AbortController();
+		const { apex, asked, pages } = engine(files(2000), 0);
+		const page = apex.filesMentioningPage;
+		Object.assign(apex, {
+			filesMentioningPage: (...asked: Parameters<typeof page>) => {
+				busy(5);
+				if (pages.length === 1) {
+					setImmediate(() => controller.abort());
+				}
+				return page(...asked);
+			},
+		});
+		const report = await incomingCallsOf(
+			apex,
+			CALLEE_KEY,
+			read,
+			controller.signal,
+		);
+		expect(report?.cancelled).toBe(true);
+		expect(pages).toHaveLength(2);
+		expect(asked).toEqual([]);
+	});
+
+	it("reads a file's calls in windows and lists them all, in order", async () => {
+		const { apex, asked } = engine(["/w/Big.cls"], 0);
+		const report = await incomingCallsOf(apex, CALLEE_KEY, () =>
+			Promise.resolve("calls:150"),
+		);
+		expect(asked).toEqual(["/w/Big.cls", "/w/Big.cls", "/w/Big.cls"]);
+		expect(report?.complete).toBe(true);
+		expect(report?.callers[0].confirmed.map(({ offset }) => offset)).toEqual(
+			Array.from({ length: 150 }, (_, index) => 10 * index),
+		);
+	});
+
+	it("leaves out every call of a file a later window finds stale", async () => {
+		const { apex } = engine(["/w/Big.cls", "/w/C1.cls"], 0);
+		const report = await incomingCallsOf(apex, CALLEE_KEY, (file) =>
+			Promise.resolve(
+				file === "/w/Big.cls" ? "stale after:64" : `text of ${file}`,
+			),
+		);
+		expect(report?.stale).toEqual(["/w/Big.cls"]);
+		expect(report?.complete).toBe(false);
+		expect(report?.callers.map(({ caller }) => caller.name)).toEqual(["C1"]);
+	});
+
+	it("stops between windows of a file once cancelled", async () => {
+		const controller = new AbortController();
+		const { apex, asked } = engine(["/w/Big.cls"], 5, (asked) => {
+			if (asked.length === 1) {
+				setImmediate(() => controller.abort());
+			}
+		});
+		const report = await incomingCallsOf(
+			apex,
+			CALLEE_KEY,
+			() => Promise.resolve("calls:640"),
+			controller.signal,
+		);
+		expect(report?.cancelled).toBe(true);
+		expect(asked).toEqual(["/w/Big.cls"]);
 	});
 
 	it("is cancelled before any question when already cancelled", async () => {

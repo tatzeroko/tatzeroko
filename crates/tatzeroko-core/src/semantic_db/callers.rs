@@ -101,6 +101,32 @@ pub struct IncomingCalls {
     /// to no declaration, so calls there are not listed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
+    /// For an answer over a window of the name's occurrences, where the next
+    /// window starts; absent once the last occurrence was read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<u32>,
+}
+
+/// Which of a file's occurrences of the callee's name a question reads: the
+/// `limit` occurrences from the `from`th, in text order. A host asks a file
+/// in windows so that each question's work is bounded by `limit`, and
+/// concatenates their sites; `incomplete` holds if any window says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// The first occurrence read, counted from 0.
+    pub from: u32,
+    /// How many occurrences are read at most; 0 reads one, so that a host
+    /// asking from each `next` always advances.
+    pub limit: u32,
+}
+
+impl Window {
+    /// The indexes it reads of `count` occurrences.
+    pub(super) fn range(self, count: usize) -> (usize, usize) {
+        let from = (self.from as usize).min(count);
+        let limit = self.limit.max(1) as usize;
+        (from, from.saturating_add(limit).min(count))
+    }
 }
 
 impl WorkspaceIndex {
@@ -123,6 +149,25 @@ impl WorkspaceIndex {
         callee: &SymbolKey,
         family: &[Related],
         platform_types: &[String],
+    ) -> Option<IncomingCalls> {
+        self.incoming_calls_in_window(schema, file, text, callee, family, platform_types, None)
+    }
+
+    /// [`Self::incoming_calls_in`] over a window of the name's occurrences,
+    /// or over all of them without one. The windows of a file, each from the
+    /// `next` the one before answered, list together what one question
+    /// without a window lists.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn incoming_calls_in_window<'t>(
+        &self,
+        schema: &dyn Schema,
+        file: &str,
+        text: impl Into<QuestionText<'t>>,
+        callee: &SymbolKey,
+        family: &[Related],
+        platform_types: &[String],
+        window: Option<Window>,
     ) -> Option<IncomingCalls> {
         let text = text.into();
         let (owner, member) = self.declaration_of(callee)?;
@@ -165,12 +210,19 @@ impl WorkspaceIndex {
                 incomplete: has_errors_outside_types,
                 ..IncomingCalls::default()
             };
-            for token in resolver.occurrences(&item.name) {
+            let occurrences: Vec<isize> = resolver.occurrences(&item.name).collect();
+            let (from, to) = window.map_or((0, occurrences.len()), |window| {
+                window.range(occurrences.len())
+            });
+            for &token in &occurrences[from..to] {
                 match search.site(token) {
                     Found::Site(site) => found.sites.push(*site),
                     Found::OutsideTypes => found.incomplete = true,
                     Found::Nothing => {}
                 }
+            }
+            if window.is_some() && to < occurrences.len() {
+                found.next = u32::try_from(to).ok();
             }
             found
         }))

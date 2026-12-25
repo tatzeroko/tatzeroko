@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ARTIFACTS, type BackendKind, loadBackend } from "../src";
 import { checkOutline, watchStoreAnswers } from "./outline";
+import { filesMentioningInPages, incomingCallsInWindows } from "./windows";
 
 /**
  * Both builds against each other on every Apex file of whole projects: the
@@ -404,8 +405,11 @@ it("answers every corpus type's hierarchy alike on both builds, each subtype wit
 
 /** Every how many corpus methods and constructors incoming calls are asked of. */
 const CALLEE_STEP = 10;
+/** Small pages and windows, so that most answers span several. */
+const FILES_PER_PAGE = 5;
+const SITES_PER_WINDOW = 3;
 
-it("answers incoming calls alike on both builds, confirmed calls as outgoing calls list them", () => {
+it("answers incoming calls alike on both builds, confirmed and possible calls as outgoing calls list them", () => {
 	const native = loadBackend("native").createRuntime(4);
 	const wasm = loadBackend("wasm").createRuntime();
 	try {
@@ -429,7 +433,9 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 			)
 			.filter((_, index) => index % CALLEE_STEP === 0);
 		let confirmed = 0;
-		// c in incoming(m) implies m in outgoing(c).
+		let possible = 0;
+		// c in incoming(m) implies m in outgoing(c), confirmed or possible
+		// through the same declaration.
 		for (const symbol of callees) {
 			const callee = nativeWorkspace.itemOf(symbol.key);
 			if (!callee) {
@@ -438,7 +444,14 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 			const relations = nativeWorkspace.relations([
 				{ file: callee.file, offset: callee.nameOffset },
 			]);
-			for (const file of nativeWorkspace.filesMentioning(callee.name)) {
+			const mentioning = nativeWorkspace.filesMentioning(callee.name);
+			for (const workspace of [nativeWorkspace, wasmWorkspace]) {
+				expect(
+					filesMentioningInPages(workspace, callee.name, FILES_PER_PAGE),
+					callee.name,
+				).toEqual(mentioning);
+			}
+			for (const file of mentioning) {
 				const text = files.get(file) ?? "";
 				const label = `${callee.file}@${callee.nameOffset} in ${file}`;
 				const answer = nativeWorkspace.incomingCallsIn(
@@ -451,21 +464,49 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 					wasmWorkspace.incomingCallsIn(file, text, symbol.key, relations),
 					label,
 				).toEqual(answer);
+				// Windows of the occurrences list together what one question does.
+				for (const workspace of [nativeWorkspace, wasmWorkspace]) {
+					expect(
+						incomingCallsInWindows(
+							workspace,
+							file,
+							text,
+							symbol.key,
+							relations,
+							SITES_PER_WINDOW,
+						),
+						label,
+					).toEqual(answer);
+				}
 				for (const site of answer?.sites ?? []) {
-					if (site.class !== "confirmed") {
+					// A possible call through a platform member is left out: the
+					// engine's outgoing calls list workspace callees only, so a
+					// platform interface's implementation has no outgoing item to
+					// match, and the server routes such a call as a reference,
+					// not as a dispatch edge.
+					const via = typeof site.via === "object" ? site.via : undefined;
+					if (
+						site.class !== "confirmed" &&
+						!(site.class === "possible" && via)
+					) {
 						continue;
 					}
 					const outgoing = nativeWorkspace.callsFrom(site.caller.key, text);
 					expect(
 						outgoing?.items.some(
 							(item) =>
-								item.class === "confirmed" &&
+								item.class === site.class &&
 								same(item.item.key, symbol.key) &&
+								JSON.stringify(item.via?.key) === JSON.stringify(via?.key) &&
 								item.sites.includes(site.offset),
 						),
-						`${label}@${site.offset}`,
+						`${label}@${site.offset} (${site.class})`,
 					).toBe(true);
-					confirmed++;
+					if (site.class === "confirmed") {
+						confirmed++;
+					} else {
+						possible++;
+					}
 				}
 			}
 		}
@@ -477,7 +518,7 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 			const text = files.get(symbol.file) ?? "";
 			for (const item of nativeWorkspace.callsFrom(symbol.key, text)?.items ??
 				[]) {
-				if (item.class !== "confirmed") {
+				if (item.class !== "confirmed" && item.class !== "possible") {
 					continue;
 				}
 				const relations = nativeWorkspace.relations([
@@ -494,17 +535,25 @@ it("answers incoming calls alike on both builds, confirmed calls as outgoing cal
 					expect(
 						sites.some(
 							(site) =>
-								site.class === "confirmed" &&
+								site.class === item.class &&
 								site.offset === offset &&
-								same(site.caller.key, symbol.key),
+								same(site.caller.key, symbol.key) &&
+								JSON.stringify(
+									typeof site.via === "object" ? site.via.key : undefined,
+								) === JSON.stringify(item.via?.key),
 						),
-						`${item.item.name} from ${symbol.file}@${offset}`,
+						`${item.item.name} from ${symbol.file}@${offset} (${item.class})`,
 					).toBe(true);
-					confirmed++;
+					if (item.class === "confirmed") {
+						confirmed++;
+					} else {
+						possible++;
+					}
 				}
 			}
 		}
 		expect(confirmed).toBeGreaterThan(callees.length);
+		expect(possible).toBeGreaterThan(0);
 	} finally {
 		native.dispose();
 		wasm.dispose();

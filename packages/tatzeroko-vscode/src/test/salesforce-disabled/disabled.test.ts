@@ -10,8 +10,8 @@ import {
 	OVERLOADS,
 	openProbe,
 	outlineLines,
+	probeCallHierarchy,
 	probeImplementations,
-	probeOutgoingCalls,
 	probeOverloads,
 	probeTypeHierarchy,
 	readyStatus,
@@ -76,8 +76,8 @@ suite("Apex signature help, Salesforce's Apex extension disabled", () => {
 		);
 	});
 
-	test("gives Tatzeroko's outgoing calls", async function () {
+	test("gives Tatzeroko's outgoing and incoming calls", async function () {
 		this.timeout(120000);
-		assert.deepStrictEqual(await probeOutgoingCalls("measure("), MEASURE_CALLS);
+		assert.deepStrictEqual(await probeCallHierarchy("measure("), MEASURE_CALLS);
 	});
 });

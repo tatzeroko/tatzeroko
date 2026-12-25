@@ -70,6 +70,7 @@ export {
 	HostWorkspace,
 	type IncomingCaller,
 	type IncomingCallsReport,
+	type IncompleteCall,
 	type Reference,
 	type Span,
 } from "./semantic";

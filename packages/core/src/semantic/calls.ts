@@ -11,12 +11,28 @@ import type { ReadText, Span } from "./types";
  * How long a search runs between turns of the event loop, in milliseconds.
  * With texts in memory every read settles without one, so without these
  * turns a cancellation, or any other request, waits for the whole search.
- * The longest engine question measured between two checks takes 2.1 ms
- * (Node-API) and 4.5 ms (WebAssembly), so a cancellation is seen within
- * about 10 ms. A read from disk does not hold a cancellation up: the search
- * stops without waiting for it.
+ * Every engine question it asks is bounded ({@link FILES_PER_PAGE},
+ * {@link SITES_PER_QUESTION}), so a cancellation waits at most this long
+ * plus one question. A read from disk does not hold a cancellation up: the
+ * search stops without waiting for it. The search also turns once after
+ * its start, before the first question that grows with the workspace, so
+ * that a cancellation read during the start stops it there.
  */
 const YIELD_AFTER_MS = 4;
+
+/**
+ * Files asked per `filesMentioningPage`. The engine's work for a page grows
+ * with it: on synthetic large in WebAssembly, before V8 optimizes the code,
+ * the 4,175 files that mention `log` took 9 to 10 ms in one question.
+ */
+const FILES_PER_PAGE = 256;
+
+/**
+ * Occurrences of the callee's name read per `incomingCallsIn`. The engine's
+ * work for a window grows with it: NPSP's `fflib_InOrderTest.cls` holds 555
+ * calls of `add`, 7 to 10 ms in one question in WebAssembly.
+ */
+const SITES_PER_QUESTION = 64;
 
 /** One caller of a method or constructor and its calls, by class. */
 export type IncomingCaller = {
@@ -37,13 +53,20 @@ export type IncomingCaller = {
 	readonly ambiguous: ReadonlyArray<Span>;
 	/**
 	 * Calls to the unfinished callee, or in a type with a syntax error,
-	 * where the caller may be attributed wrongly.
+	 * where the caller may be attributed wrongly; `reason` says which.
 	 */
-	readonly incomplete: ReadonlyArray<Span>;
+	readonly incomplete: ReadonlyArray<IncompleteCall>;
+};
+
+/** A call the files do not settle, and why, as the engine says. */
+export type IncompleteCall = Span & {
+	readonly reason?: ApexCallerSite["reason"];
 };
 
 /** What `HostWorkspace.incomingCalls` answers. */
 export type IncomingCallsReport = {
+	/** The method or constructor whose calls these are. */
+	readonly callee: ApexItem;
 	/** In the order their first call was found. */
 	readonly callers: ReadonlyArray<IncomingCaller>;
 	/**
@@ -69,7 +92,7 @@ type MutableCaller = {
 	readonly confirmed: Span[];
 	readonly possible: { readonly via: ApexItem | string; readonly site: Span }[];
 	readonly ambiguous: Span[];
-	readonly incomplete: Span[];
+	readonly incomplete: IncompleteCall[];
 };
 
 /**
@@ -92,6 +115,7 @@ export async function incomingCallsOf(
 	}
 
 	const cancelled: IncomingCallsReport = {
+		callee,
 		callers: [],
 		complete: false,
 		cancelled: true,
@@ -109,10 +133,37 @@ export async function incomingCallsOf(
 	const stale: string[] = [];
 	const callers = new Map<string, MutableCaller>();
 	const length = callee.name.length;
+	// A server reads a $/cancelRequest only once the loop turns; this turn
+	// lets one read during the start stop the search before it asks for the
+	// files.
+	await turn();
 	let lastYield = performance.now();
+	/** Lets the loop turn once {@link YIELD_AFTER_MS} passed since the last turn. */
+	const pace = async () => {
+		if (performance.now() - lastYield > YIELD_AFTER_MS) {
+			await turn();
+			lastYield = performance.now();
+		}
+	};
+	const candidates: string[] = [];
+	for (;;) {
+		if (isCancelled()) {
+			return cancelled;
+		}
+		const page = apex.filesMentioningPage(
+			callee.name,
+			candidates.at(-1),
+			FILES_PER_PAGE,
+		);
+		candidates.push(...page.files);
+		if (!page.hasMore) {
+			break;
+		}
+		await pace();
+	}
 	// No text is known ahead: the callee is asked about by key.
 	for await (const [candidate, source] of textsInOrder(
-		apex.filesMentioning(callee.name),
+		candidates,
 		"",
 		"",
 		readText,
@@ -125,26 +176,44 @@ export async function incomingCallsOf(
 		}
 		if (source === undefined) {
 			complete = false;
-		} else {
-			const found = apex.incomingCallsIn(candidate, source, key, relations);
-			if (found) {
-				if (found.incomplete) {
-					complete = false;
-				}
-				for (const site of found.sites) {
-					add(callers, site, { file: candidate, offset: site.offset, length });
-				}
-			} else {
-				stale.push(candidate);
-				complete = false;
+			await pace();
+			continue;
+		}
+		// A file's calls are added once its last window is read: a window
+		// that finds the file stale leaves out the calls of the ones before.
+		const sites: ApexCallerSite[] = [];
+		let isIncomplete = false;
+		let isStale = false;
+		let from: number | undefined = 0;
+		while (from !== undefined) {
+			const found = apex.incomingCallsIn(candidate, source, key, relations, {
+				from,
+				limit: SITES_PER_QUESTION,
+			});
+			if (!found) {
+				isStale = true;
+				break;
+			}
+			sites.push(...found.sites);
+			isIncomplete ||= found.incomplete === true;
+			from = found.next;
+			// A cancellation seen in this turn stops the search at the next
+			// window, or below once there is none.
+			await pace();
+			if (isCancelled()) {
+				return cancelled;
 			}
 		}
-
-		// A cancellation seen in this turn stops the search at the next
-		// file, or below once it has none.
-		if (performance.now() - lastYield > YIELD_AFTER_MS) {
-			await new Promise((resolve) => setImmediate(resolve));
-			lastYield = performance.now();
+		if (isStale) {
+			stale.push(candidate);
+			complete = false;
+			continue;
+		}
+		if (isIncomplete) {
+			complete = false;
+		}
+		for (const site of sites) {
+			add(callers, site, { file: candidate, offset: site.offset, length });
 		}
 	}
 
@@ -153,11 +222,27 @@ export async function incomingCallsOf(
 	}
 
 	return {
+		callee,
 		callers: [...callers.values()],
 		complete,
 		...(stale.length > 0 ? { stale } : {}),
 	};
 }
+
+/**
+ * Lets the event loop turn, and then lets the work queued in that turn run
+ * before the search goes on. vscode-jsonrpc decodes a message it reads in a
+ * setImmediate queued during the turn, behind the search's own, and cancels
+ * the request's token only then: with one setImmediate the search would run
+ * another {@link YIELD_AFTER_MS} before seeing it. The reader decodes one
+ * message per setImmediate, so a cancellation read behind N other messages
+ * in one chunk is seen after N turns, each at most {@link YIELD_AFTER_MS}
+ * apart.
+ */
+const turn = async () => {
+	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => setImmediate(resolve));
+};
 
 function add(
 	callers: Map<string, MutableCaller>,
@@ -191,7 +276,9 @@ function add(
 			caller.ambiguous.push(span);
 			break;
 		case "incomplete":
-			caller.incomplete.push(span);
+			caller.incomplete.push(
+				site.reason === undefined ? span : { ...span, reason: site.reason },
+			);
 			break;
 	}
 }

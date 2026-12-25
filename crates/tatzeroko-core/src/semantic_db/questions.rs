@@ -269,6 +269,17 @@ pub(super) fn with_resolver<R>(
     question(&Resolver::new(&declarations, &schema, &file, text), &schema)
 }
 
+/// A page of the files that mention an identifier, in path order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesPage {
+    /// In path order.
+    pub files: Vec<String>,
+    /// More files follow the last one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_more: bool,
+}
+
 impl WorkspaceIndex {
     /// What the name at an offset stands for.
     #[must_use]
@@ -383,6 +394,25 @@ impl WorkspaceIndex {
             .into_iter()
             .map(str::to_owned)
             .collect()
+    }
+
+    /// A page of [`Self::files_mentioning`]: the first `limit` files whose
+    /// paths sort after `after`. The pages from no `after`, each after the
+    /// last file of the one before, until one says no more follow, list
+    /// what `files_mentioning` lists.
+    #[must_use]
+    pub fn files_mentioning_page(
+        &self,
+        identifier: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> FilesPage {
+        let (files, has_more) =
+            Declarations::new(self).files_mentioning_after(identifier, after, limit);
+        FilesPage {
+            files: files.into_iter().map(str::to_owned).collect(),
+            has_more,
+        }
     }
 
     /// The declarations a call to any of some members may reach instead: a

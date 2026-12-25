@@ -10,6 +10,7 @@ import {
 	declaresDependency,
 	definitions,
 	describeScriptImport,
+	incomingCalls,
 	references,
 	sameProject,
 	templateCompletion,
@@ -154,6 +155,10 @@ export const createWorkspaceService = (
 				state.workspace.apexCallsFrom(readable, text),
 			);
 		},
+		apexRelations: (file, offset) =>
+			answerApex(context, () => state.workspace.apexRelations(file, offset)),
+		apexIncomingCalls: (key, read, signal) =>
+			incomingCalls(context, readableKey(key), read, signal),
 		apexImplementationsAt: (file, text, offset) =>
 			answerApex(context, () =>
 				state.workspace.apexImplementationsAt(file, text, offset),

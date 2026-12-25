@@ -19,20 +19,21 @@ type Read = { readonly text: string | undefined; readonly wasOpen: boolean };
  * immutable, and an open document's text is the editor's own string.
  * `asked` seeds the text the request was made against; whether that has
  * changed is the editor's document store's to say, as the workspace leaves
- * out files outside its folders.
+ * out files outside its folders. A request made against no document, such
+ * as one for a call hierarchy item, gives none.
  */
 export const createTextSnapshot = (
 	readText: (file: string) => Promise<string | undefined>,
 	openText: (file: string) => string | undefined,
-	asked: { readonly file: string; readonly text: string },
+	asked?: { readonly file: string; readonly text: string },
 ): TextSnapshot => {
 	const reads = new Map<string, Read>();
-	const askedText = Promise.resolve(asked.text);
+	const askedText = Promise.resolve(asked?.text);
 	// Concurrent reads of one file share the first.
 	const pending = new Map<string, Promise<string | undefined>>();
 
 	const read = (file: string): Promise<string | undefined> => {
-		if (file === asked.file) {
+		if (asked !== undefined && file === asked.file) {
 			return askedText;
 		}
 

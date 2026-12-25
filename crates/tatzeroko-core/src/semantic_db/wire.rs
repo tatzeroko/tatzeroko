@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::callers::Window;
 use super::outline::document_symbols;
 use super::schema::{Schema, SchemaObject};
 use super::{QuestionText, Related, SymbolKey, WorkspaceIndex};
@@ -31,8 +32,14 @@ enum Question {
     LabelUses {
         file: String,
     },
+    /// Without `limit`, every file; with it, a page of the files whose
+    /// paths sort after `after`.
     FilesMentioning {
         name: String,
+        #[serde(default)]
+        after: Option<String>,
+        #[serde(default)]
+        limit: Option<u32>,
     },
     Relations {
         members: Vec<Place>,
@@ -90,12 +97,18 @@ enum Question {
     },
     /// The calls in `file`, whose text is beside, of the method or
     /// constructor `callee` names; `family` and `platformTypes` are what
-    /// `relations` answered for it.
+    /// `relations` answered for it. With `limit`, only that many of the
+    /// name's occurrences from the `from`th are read, and the answer's
+    /// `next` says where the next window starts.
     IncomingCallsIn {
         file: String,
         callee: SymbolKey,
         family: Vec<Related>,
         platform_types: Vec<String>,
+        #[serde(default)]
+        from: u32,
+        #[serde(default)]
+        limit: Option<u32>,
     },
     /// The types the type a key names directly extends or implements.
     Supertypes {
@@ -147,7 +160,14 @@ pub fn answer(
             is_type,
         } => json(&index.occurrences(schema, &file, text, &name, is_type)),
         Question::LabelUses { file } => json(&index.label_uses(&file, text)),
-        Question::FilesMentioning { name } => json(&index.files_mentioning(&name)),
+        Question::FilesMentioning { name, after, limit } => match limit {
+            None => json(&index.files_mentioning(&name)),
+            Some(limit) => json(&index.files_mentioning_page(
+                &name,
+                after.as_deref(),
+                usize::try_from(limit).unwrap_or(usize::MAX),
+            )),
+        },
         Question::Relations { members } => json(
             &index.relations(
                 members
@@ -190,7 +210,17 @@ pub fn answer(
             callee,
             family,
             platform_types,
-        } => json(&index.incoming_calls_in(schema, &file, text, &callee, &family, &platform_types)),
+            from,
+            limit,
+        } => json(&index.incoming_calls_in_window(
+            schema,
+            &file,
+            text,
+            &callee,
+            &family,
+            &platform_types,
+            limit.map(|limit| Window { from, limit }),
+        )),
         Question::Supertypes { key } => json(&index.supertypes(&key)),
         Question::Subtypes { key } => json(&index.subtypes(&key)),
         Question::ImplementationsAt { file, offset } => {

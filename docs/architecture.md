@@ -517,9 +517,9 @@ asking file may not be shown (`canSeeApexDeclaration`) give none.
 by the key the item carries in `data: { v: 1, key }`, checked by
 `readSymbolKey` before the engine sees it; `data` the server did not write
 answers null, and a key that names no declaration any more, or whose file
-changed on disk, answers `ContentModified`; the file is then indexed again. Incoming
-calls are not answered yet, so no `callHierarchy/incomingCalls` handler is
-registered.
+changed on disk, answers `ContentModified`; the file is then indexed again.
+`callHierarchy/incomingCalls` lists who calls it, from the host's search
+(`HostWorkspace.incomingCalls`), by the same key.
 
 The engine answers only from the caller's text it indexed, so the server
 reads the item's own file first and asks with it. Offsets are converted as
@@ -548,6 +548,66 @@ callee is a dispatch edge, as a subtype is, so it is judged from its own
 file against the target it goes through: a package that depends on the
 caller's package may override a method the caller calls, though the caller's
 package does not see it.
+
+Incoming calls give each caller one row, in the order found: a caller whose
+calls resolve to the item is a plain row, one whose calls may dispatch to it
+says `possible: via Greeter.greet` and lists those calls, and one with both
+lists its confirmed calls with `+1 possible via Greeter.greet` after its
+container, counting the declarations the possible calls go through.
+Ambiguous calls and incomplete ones, to an unfinished callee or in a type
+with a syntax error, are left out: a row that has other calls counts them,
+`1 unsettled call not listed`, and the server logs every call left out
+with the engine's reason. There is no cap: a list cut short would look
+whole.
+
+Each call is routed before it is listed or counted. A confirmed call is
+kept as a reference to the item would be (`shouldReturnReference`, the item
+as the declaration). A possible call through a declaration is a dispatch
+edge, judged as outgoing calls judge one: kept when both the caller's file
+and the item's file may see the declaration it goes through
+(`canSeeApexDeclaration`), so outgoing and incoming calls show the same
+pairs. A possible call through a platform member (`Database.Batchable`)
+goes through no declaration either file can see, so it is kept as a
+reference would be, or with `crossProjectApex`. An ambiguous or incomplete
+call goes through no known declaration: it is counted when a reference
+would be kept, or when both files see a declaration in the item's family
+that a call may reach it through (`relations`, `mayDispatch`). A call
+routing hides is neither listed nor counted.
+
+Two limits are accepted. The notes for a possible call through a platform
+interface name only the platform member, not which declaration of the
+interface the caller's code resolves. A file found incomplete as a whole
+(code outside every type) makes the search incomplete without routing:
+the marker row may then appear for a file the asker would not be shown,
+which errs toward saying callers may be missing.
+
+The search reads files through one snapshot, as references do, and
+converts offsets only in texts the engine holds: a caller whose file
+changed on disk is left out and its file indexed again, and a search that
+read files edited meanwhile runs once more, after which their callers are
+left out. Before the search, the prepared item's `detail` says `callers may
+be missing` when the files leave the method's override family open
+(`relations`), asked only while the engine holds the text the item was read
+from. When the search left out anything routing shows, the answer has one
+more row, named `Callers may be missing`, whose `detail` says what (`1
+ambiguous call · 1 call in types with syntax errors`), at the item's own
+range, with kind `Null`, no calls and no `data`, so it expands to nothing.
+VS Code sorts the rows by file and range, so it appears among the callers,
+not at the end. LSP gives an
+incoming answer no field for incompleteness, and VS Code shows neither an
+error's text nor anything but "No callers" for an empty list or a
+`ContentModified` or `RequestCancelled` answer; a row is what it shows. A
+complete search with no caller answers an empty list.
+
+The token aborts the search's `AbortSignal`, so a cancelled request stops at
+the next engine question without waiting for the reads in flight, and
+answers `RequestCancelled`; the token is read before the search and after
+the reads too. Every question the search asks is bounded, so that the event
+loop turns at least every 4 ms plus one question: the files that mention
+the name come in pages of 256 (`filesMentioningPage`), and a file's
+occurrences of the name are read in windows of 64 (`incomingCallsIn` with
+`from` and `limit`), whose calls are added once the last window is read. A
+window that finds the file stale leaves all of its calls out.
 
 Salesforce's pinned Apex server advertises no call hierarchy and fails the
 request (the `salesforce-coverage` suite), so there is no routing around it
