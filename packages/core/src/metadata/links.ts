@@ -313,7 +313,11 @@ const fieldsOf =
 			update: XmlElement;
 		}> = [];
 		const areTagsBalanced = leaves(text, (tag, value, offset, parents) => {
-			if (/^(?:field|fields|columns|valueField|masterLabelField)$/.test(tag)) {
+			if (
+				/^(?:field|fields|columns|picklist|valueField|masterLabelField)$/.test(
+					tag,
+				)
+			) {
 				if (!/^[\w%]+$/.test(value)) {
 					return;
 				}
@@ -652,6 +656,71 @@ const formulaOf: Reader = (text, path, emit) => {
 	});
 };
 
+/** A report's elements whose value is a column of it. */
+const REPORT_COLUMNS =
+	/^(?:field|column|dateColumn|sortColumn|sortByName|groupingColumn|secondaryGroupingColumn|sourceColumnName|columnName)$/;
+/**
+ * A column that names its object and custom field: `Case__c.Key__c`. Before
+ * the dot, `__r` is a relationship, which names no object.
+ */
+const QUALIFIED_FIELD = /^(?!\w*__r\.)\w+\.\w+__c$/i;
+
+/**
+ * Reports. A column written as `Object.Field__c` is that field; in any other
+ * form, as through a relationship or in a formula, a custom field name may
+ * be any object's. `reportType` can name the lookup the report joins on.
+ */
+const report: Reader = (text, _path, emit) =>
+	leaves(text, (tag, value, offset, parents) => {
+		if (tag === "reportType") {
+			const lookup = value.slice(value.indexOf("@") + 1);
+			if (value.includes("@") && QUALIFIED_FIELD.test(lookup)) {
+				emit("field", lookup, offset + value.length - lookup.length, true);
+			}
+			return;
+		}
+		// A filter compares with a column, not a value, when it says so.
+		const isColumn =
+			REPORT_COLUMNS.test(tag) ||
+			(tag === "value" &&
+				parents.at(-1)?.values.get("columnToColumn") === "true");
+		if (isColumn && QUALIFIED_FIELD.test(value)) {
+			emit("field", value, offset, true);
+		} else if (isColumn || /formula/i.test(tag)) {
+			possibleFields(blankEntities(value), offset, undefined, emit);
+		}
+	});
+
+/**
+ * Report types: a column's `field` is on its `table`. A `table` that is a
+ * relationship path names no object here, and neither does a field reached
+ * through the column's own lookup (`Parent__c.Name`).
+ */
+const reportType: Reader = (text, _path, emit) => {
+	// `table` follows `field`, so links wait until the file is read.
+	const columns: Array<{ value: string; offset: number; column: XmlElement }> =
+		[];
+	const areTagsBalanced = leaves(text, (tag, value, offset, parents) => {
+		const parent = parents.at(-1);
+		if (tag === "baseObject") {
+			emit("object", value, offset, true);
+		} else if (tag === "field" && parent?.tag === "columns") {
+			columns.push({ value, offset, column: parent });
+		}
+	});
+
+	for (const { value, offset, column } of columns) {
+		const table = areTagsBalanced ? onlyValue(column, "table") : undefined;
+		const object = table && /^\w+$/.test(table) ? table : undefined;
+		const [first, ...through] = value.split(".");
+		emit("field", `${object ?? "*"}.${first}`, offset, object !== undefined);
+		if (through.length > 0) {
+			const after = first.length + 1;
+			possibleFields(value.slice(after), offset + after, undefined, emit);
+		}
+	}
+};
+
 /** Values of custom metadata records are often names used dynamically. */
 const record: Reader = (text, path, emit) => {
 	// `customMetadata/Type.Record.md-meta.xml` is a record of `Type__mdt`.
@@ -694,6 +763,8 @@ const READERS: Record<string, Reader> = {
 	fieldSet: inObject,
 	listView: inObject,
 	recordType: inObject,
+	report,
+	reportType,
 	validationRule: inObject,
 	webLink: inObject,
 	workflow: fieldsOf((path) => /\/([^/]+)\.workflow/.exec(path)?.[1]),

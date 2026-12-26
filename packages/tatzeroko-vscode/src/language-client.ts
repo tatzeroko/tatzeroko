@@ -45,7 +45,7 @@ const DOCUMENT_SELECTOR: LanguageClientOptions["documentSelector"] = [
 	{
 		scheme: "file",
 		pattern:
-			"**/*.{object-meta.xml,md-meta.xml,md,layout-meta.xml,flexipage-meta.xml,permissionset-meta.xml,permissionsetgroup-meta.xml,mutingpermissionset-meta.xml,profile-meta.xml,quickAction-meta.xml,compactLayout-meta.xml,fieldSet-meta.xml,listView-meta.xml,recordType-meta.xml,validationRule-meta.xml,webLink-meta.xml,workflow-meta.xml}",
+			"**/*.{object-meta.xml,md-meta.xml,md,layout-meta.xml,flexipage-meta.xml,permissionset-meta.xml,permissionsetgroup-meta.xml,mutingpermissionset-meta.xml,profile-meta.xml,quickAction-meta.xml,compactLayout-meta.xml,fieldSet-meta.xml,listView-meta.xml,recordType-meta.xml,report-meta.xml,reportType-meta.xml,validationRule-meta.xml,webLink-meta.xml,workflow-meta.xml}",
 	},
 	{ scheme: "file", pattern: "**/aura/*/*.{cmp,app}" },
 	{ scheme: "file", pattern: "**/*.{page,component}" },
