@@ -9,7 +9,7 @@
 		"language-server-protocol",
 		"sfdx"
 	],
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"author": "Tatzeroko Contributors",
 	"license": "Apache-2.0",
 	"repository": {
