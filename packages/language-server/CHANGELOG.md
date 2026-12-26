@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+### Patch Changes
+
+- 735a0b6: Improve published package metadata and usage guidance for discovery and installation.
+
 ## 0.4.0
 
 ### Minor Changes
