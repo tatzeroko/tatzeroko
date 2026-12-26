@@ -4,6 +4,7 @@ use super::super::TypeId;
 use super::super::platform::{is_platform_class, is_sobject_name, platform_member};
 use super::super::source::{IDENT, NUMBER, QueryResult, STRING};
 use super::super::{MemberKind, declarations::Declarations};
+use super::calls::Argument;
 use super::{Reference, Resolver, TypeUse};
 
 /// Nested receivers, arguments and parentheses are followed this deep.
@@ -239,7 +240,7 @@ impl<'a> Resolver<'a> {
         &self,
         of: &TypeUse<'a>,
         name: &str,
-        arguments: Option<&[Option<TypeUse<'a>>]>,
+        arguments: Option<&[Option<Argument<'a>>]>,
         at: isize,
     ) -> Option<Value<'a>> {
         let mut types: Vec<TypeUse<'a>> = Vec::new();
@@ -307,7 +308,7 @@ impl<'a> Resolver<'a> {
             && (is_platform_class(&of.written) || self.is_sobject(of))
     }
 
-    fn is_sobject(&self, of: &TypeUse<'a>) -> bool {
+    pub(super) fn is_sobject(&self, of: &TypeUse<'a>) -> bool {
         is_sobject_name(&of.written) || self.schema.is_object(of)
     }
 

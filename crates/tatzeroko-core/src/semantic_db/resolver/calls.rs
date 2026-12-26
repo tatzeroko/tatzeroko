@@ -1,12 +1,21 @@
 //! Calls: the types of their arguments, and the declarations they may mean.
 
 use super::super::declarations::{MemberRef, has};
-use super::super::source::IDENT;
+use super::super::source::{IDENT, QueryResult};
 use super::super::{MemberKind, TypeId};
 use super::{KEYWORDS_BEFORE_PAREN, Resolver, TypeUse};
 
 /// Argument types of a call; `None` for each one that is not known.
-pub(super) type Arguments<'a> = Vec<Option<TypeUse<'a>>>;
+pub(super) type Arguments<'a> = Vec<Option<Argument<'a>>>;
+
+/// The type of one argument.
+#[derive(Debug)]
+pub(in super::super) struct Argument<'a> {
+    of: TypeUse<'a>,
+    /// For an argument that is an inline query of records: the type of one.
+    /// Apex passes such a query to a parameter that takes a single record.
+    row: Option<TypeUse<'a>>,
+}
 
 /// How well an argument fits a parameter. `No` only when it certainly cannot
 /// be passed.
@@ -106,11 +115,12 @@ impl<'a> Resolver<'a> {
             .resolve_one(&self.type_chain(name)?, self.file)?;
         let candidates = self.call_targets(name, true)?;
         let arguments = self.arguments(name)?;
-        Some((owner, self.select_overloads(candidates, &arguments)))
+        Some((owner, self.select_overloads(&candidates, &arguments)))
     }
 
     /// Overloads a call can mean: one is dropped only when an argument
-    /// certainly does not fit it. When exactly one of the rest matches every
+    /// certainly does not fit it. An inline query is passed as one record
+    /// only when no overload takes it as the list it otherwise is. When exactly one of the rest matches every
     /// argument exactly, that one alone is meant; otherwise all remain, since
     /// Apex's own choice depends on conversions that are not modelled.
     ///
@@ -118,27 +128,37 @@ impl<'a> Resolver<'a> {
     /// and while one remains no other is chosen alone.
     pub(super) fn select_overloads(
         &self,
-        candidates: Vec<MemberRef>,
-        arguments: &[Option<TypeUse<'a>>],
+        candidates: &[MemberRef],
+        arguments: &[Option<Argument<'a>>],
     ) -> Vec<MemberRef> {
-        let fits: Vec<(MemberRef, Fit)> = candidates
-            .into_iter()
-            .filter_map(|member| {
-                let item = self.declarations.member(member);
-                if item.incomplete {
-                    return Some((member, Fit::Maybe));
-                }
-                if item.params.len() != arguments.len() {
-                    return None;
-                }
-                let fit = (0..arguments.len())
-                    .map(|index| self.fit(arguments[index].as_ref(), member, index))
-                    .min()
-                    .unwrap_or(Fit::Exact);
-                Some((member, fit))
-            })
-            .filter(|&(_, fit)| fit != Fit::No)
-            .collect();
+        let fitting = |as_record: bool| -> Vec<(MemberRef, Fit)> {
+            candidates
+                .iter()
+                .filter_map(|&member| {
+                    let item = self.declarations.member(member);
+                    if item.incomplete {
+                        return Some((member, Fit::Maybe));
+                    }
+                    if item.params.len() != arguments.len() {
+                        return None;
+                    }
+                    let fit = (0..arguments.len())
+                        .map(|index| self.fit(arguments[index].as_ref(), member, index, as_record))
+                        .min()
+                        .unwrap_or(Fit::Exact);
+                    Some((member, fit))
+                })
+                .filter(|&(_, fit)| fit != Fit::No)
+                .collect()
+        };
+        let mut fits = fitting(false);
+        // An unfinished member says nothing of whether the list is taken.
+        if fits
+            .iter()
+            .all(|&(member, _)| self.declarations.member(member).incomplete)
+        {
+            fits = fitting(true);
+        }
         let is_decidable = fits
             .iter()
             .all(|&(member, _)| !self.declarations.member(member).incomplete);
@@ -152,7 +172,7 @@ impl<'a> Resolver<'a> {
     /// Whether the arguments written so far may be passed to a member's first
     /// parameters: `Exact` when every known one matches exactly. A member
     /// whose parameter list is unfinished may take any.
-    pub fn fits_arguments(&self, member: MemberRef, arguments: &[Option<TypeUse<'a>>]) -> Fit {
+    pub fn fits_arguments(&self, member: MemberRef, arguments: &[Option<Argument<'a>>]) -> Fit {
         let item = self.declarations.member(member);
         if item.incomplete {
             return Fit::Maybe;
@@ -164,13 +184,19 @@ impl<'a> Resolver<'a> {
             .iter()
             .enumerate()
             .filter(|(_, argument)| argument.is_some())
-            .map(|(index, argument)| self.fit(argument.as_ref(), member, index))
+            .map(|(index, argument)| self.fit(argument.as_ref(), member, index, true))
             .min()
             .unwrap_or(Fit::Exact)
     }
 
     /// How an argument fits one of a member's parameters.
-    fn fit(&self, argument: Option<&TypeUse<'a>>, member: MemberRef, parameter: usize) -> Fit {
+    fn fit(
+        &self,
+        argument: Option<&Argument<'a>>,
+        member: MemberRef,
+        parameter: usize,
+        as_record: bool,
+    ) -> Fit {
         let Some(argument) = argument else {
             return Fit::Maybe;
         };
@@ -181,12 +207,23 @@ impl<'a> Resolver<'a> {
                 .clone(),
             file: self.declarations.file(member.owner),
         };
+        let fit = self.fit_type(&argument.of, &parameter);
+        match &argument.row {
+            // Never `Exact`: Apex converts the query to get there.
+            Some(row) if as_record && fit == Fit::No => {
+                self.fit_type(row, &parameter).min(Fit::Maybe)
+            }
+            _ => fit,
+        }
+    }
+
+    /// How a value of one type fits a parameter of another.
+    fn fit_type(&self, argument: &TypeUse<'a>, parameter: &TypeUse<'a>) -> Fit {
         let canonical = |of: &TypeUse| self.declarations.canonical_type(&of.written, of.file);
-        if canonical(argument) == canonical(&parameter) {
+        if canonical(argument) == canonical(parameter) {
             return Fit::Exact;
         }
-        let (Some(argument), Some(parameter)) =
-            (self.classify(argument), self.classify(&parameter))
+        let (Some(argument), Some(parameter)) = (self.classify(argument), self.classify(parameter))
         else {
             return Fit::Maybe;
         };
@@ -268,7 +305,7 @@ impl<'a> Resolver<'a> {
         let mut at = start;
         while at <= close {
             if at == close || source.is(at, b',') {
-                arguments.push(self.argument_type(start, at - 1));
+                arguments.push(self.argument(start, at - 1));
                 start = at + 1;
             } else if matches!(source.kind(at), b'(' | b'[' | b'{') {
                 match source.close(at) {
@@ -302,6 +339,31 @@ impl<'a> Resolver<'a> {
         let source = &self.source;
         source.is(less_than - 1, IDENT)
             && source.is_word(source.chain_start(less_than - 1) - 1, "new")
+    }
+
+    /// One argument spanning `first` to `last`; `None` as for
+    /// [`Self::argument_type`].
+    fn argument(&self, first: isize, last: isize) -> Option<Argument<'a>> {
+        let of = self.argument_type(first, last)?;
+        let is_query = self.source.pair(last) == Some(first) && self.source.is_query_open(first);
+        let row = is_query.then(|| self.query_record(first)).flatten();
+        Some(Argument { of, row })
+    }
+
+    /// The type of one record of the query opening at a token. `FROM` names
+    /// an SObject, so a name the workspace gives only an Apex class is not
+    /// one; a standard object needs no metadata to be named there.
+    fn query_record(&self, open: isize) -> Option<TypeUse<'a>> {
+        let QueryResult::Records(object) = self.source.query_result(open)? else {
+            return None;
+        };
+        let record = self.written_here(self.source.raw(object as isize));
+        let is_sobject = self.is_sobject(&record)
+            || self
+                .declarations
+                .resolve(&record.written, record.file)
+                .is_empty();
+        is_sobject.then_some(record)
     }
 
     /// Type of one argument spanning `first` to `last`. `None` unless it is a

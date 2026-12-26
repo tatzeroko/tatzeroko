@@ -24,6 +24,7 @@ use super::questions::QuestionText;
 use super::schema::SchemaView;
 use super::source::{EOF, IDENT, STRING, Source};
 use super::{MemberKind, TypeId};
+use calls::Argument;
 pub(super) use calls::Fit;
 pub(super) use values::element_type;
 
@@ -374,7 +375,7 @@ impl<'a> Resolver<'a> {
         &self,
         token: isize,
         name: &str,
-        arguments: Option<&[Option<TypeUse<'a>>]>,
+        arguments: Option<&[Option<Argument<'a>>]>,
     ) -> Option<Resolved<'a>> {
         self.enclosing(self.source.start(token))
             .into_iter()
@@ -484,7 +485,7 @@ impl<'a> Resolver<'a> {
         &self,
         of: &TypeUse<'a>,
         name: &str,
-        arguments: Option<&[Option<TypeUse<'a>>]>,
+        arguments: Option<&[Option<Argument<'a>>]>,
         at: isize,
     ) -> Resolved<'a> {
         let &[target] = self.targets(of).as_slice() else {
@@ -514,7 +515,7 @@ impl<'a> Resolver<'a> {
             });
         }
         match arguments {
-            Some(arguments) => candidates = self.select_overloads(candidates, arguments),
+            Some(arguments) => candidates = self.select_overloads(&candidates, arguments),
             None => candidates.truncate(1),
         }
         Resolved {

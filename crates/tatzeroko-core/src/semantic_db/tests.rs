@@ -655,6 +655,58 @@ fn importable_methods_come_from_reachable_packages() {
 }
 
 #[test]
+fn a_query_argument_may_be_passed_as_one_record() {
+    let util = "public class Util {
+        public Util() {}
+        public static void one(Account x) {}
+        public static void both(Account x) {}
+        public static void both(List<Account> x) {}
+        public static void many(List<Account> x) {}
+        public static void text(String x) {}
+        public static void count(Integer x) {}
+        public static void any(SObject x) {}
+        public static void any(List<SObject> x) {}
+        public static void thing(Object x) {}
+        public static void thing(Account x) {}
+        public static void standard(Opportunity x) {}
+    }";
+    // The line of each declaration a call may mean.
+    let lines = |call: &str| {
+        let (source, offset) = take(
+            &format!("class C {{ void m(List<Account> rows) {{ Util.^{call}; }} }}"),
+            '^',
+        );
+        let files = [("/consumer/app/Util.cls", util), (CLIENT, source.as_str())];
+        index(&files)
+            .names_at(&Accounts, CLIENT, &source, offset)
+            .names
+            .iter()
+            .map(|name| match name {
+                ApexName::Declared(declared) => {
+                    util[..declared.offset as usize].lines().count() - 1
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines("one([SELECT Id FROM Account])"), [2]);
+    assert_eq!(lines("one([SELECT Id FROM Account LIMIT 1])"), [2]);
+    // The list overload still wins, and a list of records fits it.
+    assert_eq!(lines("both([SELECT Id FROM Account])"), [4]);
+    assert_eq!(lines("many([SELECT Id FROM Account])"), [5]);
+    // An overload that takes the list, however loosely, is the one.
+    assert_eq!(lines("any([SELECT Id FROM Account])"), [9]);
+    assert_eq!(lines("thing([SELECT Id FROM Account])"), [10]);
+    // A standard object needs no metadata to be named after `FROM`.
+    assert_eq!(lines("standard([SELECT Id FROM Opportunity])"), [12]);
+    // Only the query itself: a list variable is not one record.
+    assert_eq!(lines("one(rows)"), [0_usize; 0]);
+    // A record is no text, and a count is no record.
+    assert_eq!(lines("text([SELECT Id FROM Account])"), [0_usize; 0]);
+    assert_eq!(lines("one([SELECT COUNT() FROM Account])"), [0_usize; 0]);
+}
+
+#[test]
 fn importable_methods_say_when_their_parameters_are_unfinished() {
     let source = "global class Ctrl { @AuraEnabled global static String hello(Integer value, ; }";
     let index = index(&[("/provider/core/Ctrl.cls", source)]);
