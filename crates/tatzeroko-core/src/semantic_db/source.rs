@@ -374,6 +374,29 @@ impl<'t> Source<'t> {
                 .is_some_and(|open| token > open as isize)
     }
 
+    /// The text of the closed query around a token, brackets included, and
+    /// its UTF-16 offset, so that the query can be read without the rest of
+    /// the file. `None` outside a query and after one left unclosed, where
+    /// only the whole text says where a query is.
+    pub fn closed_query_at(&self, token: isize) -> Option<(u32, &'t str)> {
+        let queries = self.queries();
+        if queries
+            .first_unclosed
+            .is_some_and(|open| token > open as isize)
+        {
+            return None;
+        }
+        let found = queries
+            .closed
+            .partition_point(|&(_, close)| (close as isize) <= token);
+        let &(open, close) = queries.closed.get(found)?;
+        if token <= open as isize {
+            return None;
+        }
+        let start = self.start(open as isize);
+        Some((start, self.slice(start, self.end(close as isize))))
+    }
+
     fn queries(&self) -> &Queries {
         self.lexed().queries.get_or_init(|| {
             let mut queries = Queries::default();

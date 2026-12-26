@@ -1785,3 +1785,17 @@ fn past_an_undescribed_relationship_the_apex_rules_still_read_an_object_and_fiel
         ["Account.Name"]
     );
 }
+
+#[test]
+fn each_query_of_a_file_is_read_as_the_whole_file_reads_it() {
+    // Text before and inside the queries takes more bytes than UTF-16 units.
+    let body = "String s = 'æ😀';
+        Object a = [SELECT Name FROM Account WHERE Name != 'ø😀' AND Name != null];
+        Object b = [SELECT Parent__r.Name, (SELECT Name FROM Contacts) FROM Contact];";
+    let found = query_uses(body, "Name")[1..].to_vec();
+    assert_eq!(found.len(), 5);
+    assert_eq!(found[..4], ["Account.Name"; 4]);
+    // A query left unclosed reads the whole file, with the same answers.
+    let unclosed = format!("{body}\n        Object d = [SELECT Name FROM Account WHERE ");
+    assert_eq!(query_uses(&unclosed, "Name")[1..][..5], found);
+}
