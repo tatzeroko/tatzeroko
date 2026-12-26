@@ -176,6 +176,21 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 		});
 	});
 
+	it("keeps a lone surrogate in a question path from stopping the engine", () => {
+		withWorkspace((workspace) => {
+			for (const segment of ["Caller\uD800", "Caller\uDC00", "Caller\\uD800"]) {
+				const file = `/w/app/classes/${segment}.cls`;
+				expect(workspace.typesNamed("Desk", file)).toMatchObject([
+					{ file: FILE, name: "Desk" },
+				]);
+			}
+
+			expect(workspace.typesNamed("Desk", FILE)).toMatchObject([
+				{ file: FILE, name: "Desk" },
+			]);
+		});
+	});
+
 	it("says what an update changed, and forgets a removed file", () => {
 		withWorkspace((workspace) => {
 			const changedTypes = [{ file: FILE, qualifiedName: ["desk"] }];
