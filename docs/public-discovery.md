@@ -120,11 +120,11 @@ automated submission or promotional posting is part of this change.
 ## Owner checklist
 
 - [ ] Confirm Marketplace publisher profile details and request domain verification.
-- [ ] Capture two or three screenshots from the released extension in a clean,
-  non-personal Salesforce fixture, with meaningful accessible alt text, then
-  add them to the Marketplace README. The attempted isolated capture for this
-  audit did not finish rendering, so no synthetic or private-workspace image
-  was added.
+- [x] Prepare two screenshots and a short GIF of the released 0.4.0 extension on
+  a synthetic project (`docs/images/`) and add them to the READMEs.
+- [ ] Publish them to the Marketplace listing with the next extension release,
+  then check there that they display. The 0.4.0 listing does not have them. It
+  will load them from `main`, so keep their paths, or update the listing first.
 - [ ] Decide whether a provisional typographic icon is acceptable; keep the
   graphical logo deferred otherwise.
 - [ ] Decide whether Open VSX is worth the maintenance cost and sign its
