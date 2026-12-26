@@ -61,8 +61,10 @@ compares them ([docs/benchmarking.md](docs/benchmarking.md)).
 `pnpm benchmark` measures the server's latency and memory against its budgets.
 `scripts/navigation-measure.mjs` measures the engine questions navigation
 builds on, on public, synthetic and (with `--private`, aggregates only)
-private projects. There are no other benchmarks; measure with reproducible commands on public
-projects.
+private projects. `scripts/reference-benchmark.mjs` times Find All References
+on the names with the most to read, and compares answers between two builds
+([docs/benchmarking.md](docs/benchmarking.md)). There are no other benchmarks;
+measure with reproducible commands on public projects.
 
 Tests of core, the language server and the plugin load the engine built in
 `packages/native/artifacts`: run `build:rust` after changing a crate.

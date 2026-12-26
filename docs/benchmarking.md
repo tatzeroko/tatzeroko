@@ -539,3 +539,22 @@ limits again with 30 sessions and 90 starts.
 - **References asked the first time on apex-recipes,** WebAssembly, gave 1.39 (1.17–1.60) in one 10-session run and
   0.99 (0.96–1.01) with 30 sessions, as on earlier commits (0.96 to 1.02): a noisy row, not a change.
 - Answers are identical to 25628aa's on every corpus.
+
+## Heavy reference searches
+
+`scripts/reference-benchmark.mjs` times Find All References where a search has
+the most to read: a field and a method written many times in a generated
+workspace with small and large files, and NPSP's five method names and five
+custom fields written in the most Apex files. Run it for any change to how a
+search reads files or queries:
+
+```sh
+node scripts/reference-benchmark.mjs --checkout <before> --out before.json
+node scripts/reference-benchmark.mjs --checkout <after> --out after.json
+node scripts/reference-benchmark.mjs --compare before.json after.json
+```
+
+It needs both checkouts built and the pinned NPSP that `pnpm baseline:compare`
+clones. `--compare` fails when an answer differs, so a change that only speeds a
+search up must leave it passing. It has no budget; time the builds alternately
+on an idle machine.

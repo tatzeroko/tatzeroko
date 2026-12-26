@@ -375,18 +375,38 @@ impl WorkspaceIndex {
             file,
             text,
             |resolver, schema| {
-                // Parsed only for a name a query may hold.
+                // Parsed only for a name a query may hold: the query alone
+                // where it can be, as a file may be searched in many windows.
                 let parsed = OnceCell::new();
-                let query_name = |token: isize| {
+                let mut last_query: Option<(u32, Document)> = None;
+                let mut query_name = |token: isize| {
                     if !resolver.source.may_be_soql(token) {
                         return None;
                     }
-                    let document = match text.kept {
-                        Some(kept) => kept.document,
-                        None => parsed.get_or_init(|| Document::open(text.text.to_owned())),
+                    let alone = match text.kept {
+                        Some(_) => None,
+                        None => resolver.source.closed_query_at(token),
+                    };
+                    let (document, start) = match alone {
+                        Some((start, query)) => {
+                            // Places come in text order, so one query is enough.
+                            if last_query.as_ref().is_none_or(|(at, _)| *at != start) {
+                                last_query = Some((start, Document::open(query.to_owned())));
+                            }
+                            (&last_query.as_ref()?.1, start)
+                        }
+                        None => match text.kept {
+                            Some(kept) => (kept.document, 0),
+                            None => (
+                                parsed.get_or_init(|| Document::open(text.text.to_owned())),
+                                0,
+                            ),
+                        },
                     };
                     // Just inside the name, where its place is not in doubt.
-                    let offset = document.utf16.to_byte(resolver.source.start(token) + 1);
+                    let offset = document
+                        .utf16
+                        .to_byte(resolver.source.start(token) - start + 1);
                     let place = soql_place(document, offset)?;
                     Some(name_in_query(schema, resolver.file, place))
                 };
