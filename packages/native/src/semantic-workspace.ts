@@ -151,6 +151,23 @@ type Question =
 	| { kind: "implementationsAt"; file: string; offset: number }
 	| { kind: "memory" };
 
+/** A lone surrogate that JSON.stringify would encode as a rejected escape. */
+const LONE_SURROGATE = /\p{Cs}/u;
+const LONE_SURROGATES = /\p{Cs}/gu;
+
+const toWellFormed = (value: string): string =>
+	LONE_SURROGATE.test(value) ? value.replace(LONE_SURROGATES, "\ufffd") : value;
+
+const stringifyQuestion = (question: Question): string => {
+	const json = JSON.stringify(question, (_key, value: unknown) =>
+		typeof value === "string" ? toWellFormed(value) : value,
+	);
+	if (json === undefined) {
+		throw new TypeError("an Apex question must be serializable");
+	}
+	return json;
+};
+
 /** Either build's `describeObjects` answer, with `null` read as undefined. */
 export const parseDescribed = (
 	json: string,
@@ -189,7 +206,7 @@ export const wrapSemanticWorkspace = (
 		{ name: string; documents: ApexDocuments; generation: number; text: string }
 	>();
 	const ask = <Answer>(question: Question, text = ""): Answer => {
-		const asked = JSON.stringify(question);
+		const asked = stringifyQuestion(question);
 		const kept =
 			"file" in question ? updatedFromDocument.get(question.file) : undefined;
 		const store =
