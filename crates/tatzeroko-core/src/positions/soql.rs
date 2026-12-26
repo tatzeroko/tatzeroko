@@ -705,19 +705,26 @@ fn field_at(
         return SoqlPlace::Other;
     }
 
-    // `a.Owner.Name` with alias `a` is the path `Owner.Name` of the object.
+    // `a.Owner.Name` with alias `a` is the path `Owner.Name` of the object,
+    // and so is `Contact.Owner.Name` in a query of `Contact`.
     let alias_text = alias.map(|index| text_of(view, lexemes[index]));
-    let path: Vec<String> = if alias_text
-        .is_some_and(|alias| parts.len() > 1 && parts[0].eq_ignore_ascii_case(alias))
-    {
-        parts[1..].iter().map(|part| (*part).to_string()).collect()
-    } else {
-        parts.iter().map(|part| (*part).to_string()).collect()
-    };
-    // Parts after the token count back from the last; on an alias it is -1.
+    let is_qualified = parts.len() > 1
+        && (alias_text.is_some_and(|alias| parts[0].eq_ignore_ascii_case(alias))
+            || parts[0].eq_ignore_ascii_case(&object));
+    let path: Vec<String> = parts[usize::from(is_qualified)..]
+        .iter()
+        .map(|part| (*part).to_string())
+        .collect();
+    // Parts after the token count back from the last; on a qualifier it is -1.
     let after = (last - token) / 2;
     let Some(segment) = path.len().checked_sub(after + 1) else {
-        return SoqlPlace::Other;
+        // An alias names nothing; the object's own name does, unless it is a
+        // subquery's relationship.
+        return if parent.is_none() && text_of(view, lexemes[token]).eq_ignore_ascii_case(&object) {
+            SoqlPlace::Object { object }
+        } else {
+            SoqlPlace::Other
+        };
     };
     SoqlPlace::Field {
         object,

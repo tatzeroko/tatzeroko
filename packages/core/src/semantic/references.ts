@@ -364,7 +364,10 @@ export async function referencesAt(
 
 			if (uses.length === 0) {
 				// A call through a platform interface that the class implements.
-				if (found.receiver && platformTypes.has(found.receiver)) {
+				if (found.isUnfollowed && mayRead(indexes, symbols, candidate)) {
+					// A query reads it through a step nothing describes.
+					references.push({ ...span, certain: false, relation: "direct" });
+				} else if (found.receiver && platformTypes.has(found.receiver)) {
 					references.push({
 						...span,
 						certain: false,
@@ -391,7 +394,10 @@ export async function referencesAt(
 
 			references.push({
 				...span,
-				certain: related.length === uses.length && !found.isIncomplete,
+				certain:
+					related.length === uses.length &&
+					!found.isIncomplete &&
+					!found.isUnfollowed,
 				relation: related.includes("direct") ? "direct" : related[0],
 				...(found.isIncomplete ? { incomplete: true } : {}),
 			});
@@ -407,6 +413,25 @@ export async function referencesAt(
 		complete,
 		...(stale.length > 0 ? { stale } : {}),
 	};
+}
+
+/**
+ * Whether a file can name one of the fields among the symbols without a
+ * namespace prefix: its project reaches the field's, in the same namespace.
+ */
+function mayRead(
+	{ model }: WorkspaceIndexes,
+	symbols: ReadonlyArray<SemanticSymbol>,
+	file: string,
+): boolean {
+	const project = model.projectOf(file);
+	return symbols.some(
+		(symbol) =>
+			symbol.kind === "field" &&
+			project !== undefined &&
+			project.namespace === model.projectOf(symbol.span.file)?.namespace &&
+			model.reaches(project, symbol.span.file),
+	);
 }
 
 /** Answers `HostWorkspace.componentUses` for a normalised path. */

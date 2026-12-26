@@ -432,6 +432,8 @@ describe("cross-language navigation", () => {
 				"Total__c",
 			),
 		).toEqual([
+			// The query's field, then the access on its row.
+			"Use.cls:11 Total__c",
 			"Use.cls:11 Total__c",
 			"parent.js:2 @salesforce/schema/Order__c.Total__c",
 		]);
@@ -753,5 +755,51 @@ export { c } from 'c/two'; import "c/three"; const d = import("c/four");`;
 				"<!-- <c-no></c-no> --><lightning-card><c-a-b-item></c-a-b-item></lightning-card>",
 			).map((t) => t.module),
 		).toEqual(["c/aBItem"]);
+	});
+});
+
+describe("certainty of a field's uses in inline SOQL", () => {
+	const QUERIES = "/w/app/classes/Queries.cls";
+	const OTHER = "/w/app/objects/Other__c/fields/Total__c.field-meta.xml";
+	const source = `public class Queries {
+	void go() {
+		Object a = [SELECT Total__c FROM Order__c];
+		Object b = [SELECT Parent__r.Total__c FROM Order__c];
+		Object c = [SELECT Missing__r.Total__c FROM Order__c];
+		Object d = [SELECT Id, (SELECT Total__c FROM Unknown__r) FROM Order__c];
+		Object e = [SELECT Order__c.Total__c FROM Account];
+		Object f = [SELECT Total__c FROM Unknown__c];
+	}
+}`;
+	const { report } = workspace({
+		[QUERIES]: source,
+		[OTHER]: field("Total__c", "Currency"),
+		// Another namespace, whose unprefixed names are its own.
+		"/w/ns/src/classes/Far.cls":
+			"public class Far { void go() { Object o = [SELECT Missing__r.Total__c FROM Thing__c]; } }",
+	});
+	/** Lines of the queries that use a field, by certainty. */
+	const uses = async (file: string) => {
+		const { references } = await report(file, "Total__c</");
+		const lines = (certain: boolean) =>
+			references
+				.filter((use) => use.file === QUERIES && use.certain === certain)
+				.map((use) => source.slice(0, use.offset).split("\n").length)
+				.sort((first, second) => first - second);
+		expect(references.map((use) => use.file)).not.toContain(
+			"/w/ns/src/classes/Far.cls",
+		);
+		return { certain: lines(true), uncertain: lines(false) };
+	};
+
+	it("is certain only where the schema follows the whole path", async () => {
+		expect(
+			await uses("/w/app/objects/Order__c/fields/Total__c.field-meta.xml"),
+		).toEqual({ certain: [3, 4], uncertain: [5, 6, 7] });
+	});
+
+	it("is uncertain for every field a step nothing describes may reach", async () => {
+		// Line 7 spells an object, which keeps it from the other field.
+		expect(await uses(OTHER)).toEqual({ certain: [], uncertain: [5, 6] });
 	});
 });

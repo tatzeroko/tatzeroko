@@ -391,6 +391,26 @@ fn a_from_alias_is_not_a_field() {
 }
 
 #[test]
+fn a_field_may_be_qualified_by_the_queried_object() {
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Account.Na|me FROM Account]; } }"),
+        Some(field("Account", &["Name"], 0, None))
+    );
+    assert_eq!(
+        place(
+            "class C { void m() { r = [SELECT Id FROM Contact WHERE Contact.Account.Na|me = 'x']; } }"
+        ),
+        Some(field("Contact", &["Account", "Name"], 1, None))
+    );
+    assert_eq!(
+        place("class C { void m() { r = [SELECT Acco|unt.Name FROM Account]; } }"),
+        Some(SoqlPlace::Object {
+            object: "Account".into()
+        })
+    );
+}
+
+#[test]
 fn keywords_numbers_and_typeof_hold_no_name() {
     for marked in [
         "class C { void m() { r = [SELECT Id FROM Account WH|ERE Name = 'x']; } }",
