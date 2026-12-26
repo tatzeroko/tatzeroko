@@ -177,6 +177,12 @@ export const isSObjectFile = (path: string) =>
 const tagValue = (xml: string, name: string) =>
 	new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(xml)?.[1];
 
+/**
+ * The objects that have the fields declared on `Activity`, which has no
+ * records of its own.
+ */
+export const ACTIVITY_OBJECTS = ["Task", "Event"] as const;
+
 /** Whether two optional names are equal, ignoring case as Salesforce does. */
 const sameName = (a: string | undefined, b: string | undefined) =>
 	a?.toLowerCase() === b?.toLowerCase();
@@ -587,6 +593,20 @@ export class SObjectIndex {
 		}
 		for (const key of conflicts) {
 			fields.delete(key);
+		}
+
+		// `Task` and `Event` have `Activity`'s fields too; their own come first.
+		const activityObject = ACTIVITY_OBJECTS.find(
+			(object) => object.toLowerCase() === wanted,
+		);
+		if (activityObject) {
+			const shared = this.buildView("activity", from)?.fields ?? new Map();
+			for (const [key, field] of shared) {
+				if (!fields.has(key) && !conflicts.has(key)) {
+					fields.set(key, field);
+					displayName ??= activityObject;
+				}
+			}
 		}
 
 		// Describes belong to a project; a file outside all has none. An org

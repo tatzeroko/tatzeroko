@@ -4,6 +4,7 @@ import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
 import type { LinkTarget } from "../metadata/link-target";
 import { type NamedUse, namedModule } from "../metadata/named";
+import { ACTIVITY_OBJECTS } from "../metadata/sobject-index";
 import { SCHEMA_MODULE } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
 import {
@@ -520,7 +521,7 @@ function linkUses(
 	indexes: WorkspaceIndexes,
 	symbols: ReadonlyArray<SemanticSymbol>,
 ): Reference[] {
-	const { model, links } = indexes;
+	const { model, links, sobjects } = indexes;
 	const usesByPosition = new Map<string, Reference>();
 	const componentsOf = componentsByProject(indexes.lwc);
 	const addUsesOf = (
@@ -613,12 +614,27 @@ function linkUses(
 				/([^/]+)\.cls$/.exec(file)?.[1];
 			// Only a file of a known object can be named with that object.
 			if (object) {
+				const declared = symbol.name.slice(-symbol.span.length);
+				// An `Activity` field is also a field of `Task` and of `Event`,
+				// unless that object declares its own of the name.
+				const objects =
+					object.toLowerCase() === "activity"
+						? [
+								object,
+								...ACTIVITY_OBJECTS.filter(
+									(shared) =>
+										sobjects.field(shared, declared, file)?.file === file,
+								),
+							]
+						: [object];
 				for (const prefix of prefixes) {
 					for (const objectPrefix of prefixes) {
-						addUsesOf(
-							`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
-							project,
-						);
+						for (const named of objects) {
+							addUsesOf(
+								`field:${objectPrefix}${named}.${prefix}${symbol.name}`,
+								project,
+							);
+						}
 					}
 				}
 			}
