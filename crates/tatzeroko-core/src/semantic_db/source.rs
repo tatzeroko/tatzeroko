@@ -62,8 +62,17 @@ pub(crate) struct Lexed {
     /// Byte offsets, for a text that is not ASCII throughout.
     utf16: Option<Utf16Map>,
     pairs: Vec<Option<usize>>,
-    /// `[` and `]` of each closed SOQL query outside others, read once.
-    queries: OnceLock<Vec<(usize, usize)>>,
+    /// Where the SOQL queries are, read once.
+    queries: OnceLock<Queries>,
+}
+
+/// The SOQL queries of a text, outside others.
+#[derive(Default)]
+struct Queries {
+    /// `[` and `]` of each closed one.
+    closed: Vec<(usize, usize)>,
+    /// `[` of the first left unclosed, as while typing.
+    first_unclosed: Option<usize>,
 }
 
 impl Lexed {
@@ -92,7 +101,7 @@ impl Lexed {
             + self.pairs.capacity() * size_of::<Option<usize>>()
             + self.utf16.as_ref().map_or(0, Utf16Map::heap_bytes)
             + self.queries.get().map_or(0, |queries| {
-                queries.capacity() * size_of::<(usize, usize)>()
+                queries.closed.capacity() * size_of::<(usize, usize)>()
             })
     }
 }
@@ -347,25 +356,41 @@ impl<'t> Source<'t> {
     /// Whether a token is SOQL rather than Apex: in a closed inline query, and
     /// not in one of its binds. SOSL is left to the Apex rules.
     pub fn is_soql_outside_binds(&self, token: isize) -> bool {
-        let queries = self.lexed().queries.get_or_init(|| {
-            let mut queries = Vec::new();
+        let queries = &self.queries().closed;
+        let found = queries.partition_point(|&(_, close)| (close as isize) <= token);
+        queries.get(found).is_some_and(|&(open, close)| {
+            token > open as isize && self.is_soql_in(open as isize, close as isize, token)
+        })
+    }
+
+    /// Whether a token may be SOQL rather than Apex: as
+    /// [`Self::is_soql_outside_binds`] says, or after a query left unclosed,
+    /// whose end only the parser can tell.
+    pub fn may_be_soql(&self, token: isize) -> bool {
+        self.is_soql_outside_binds(token)
+            || self
+                .queries()
+                .first_unclosed
+                .is_some_and(|open| token > open as isize)
+    }
+
+    fn queries(&self) -> &Queries {
+        self.lexed().queries.get_or_init(|| {
+            let mut queries = Queries::default();
             let mut at = 0;
             while at < self.len() {
                 let open = at as isize;
-                if self.is(open, b'[')
-                    && self.is_word(open + 1, "select")
-                    && let Some(close) = self.close(open)
-                {
-                    queries.push((at, close as usize));
-                    at = close as usize;
+                if self.is(open, b'[') && self.is_word(open + 1, "select") {
+                    if let Some(close) = self.close(open) {
+                        queries.closed.push((at, close as usize));
+                        at = close as usize;
+                    } else {
+                        queries.first_unclosed.get_or_insert(at);
+                    }
                 }
                 at += 1;
             }
             queries
-        });
-        let found = queries.partition_point(|&(_, close)| (close as isize) <= token);
-        queries.get(found).is_some_and(|&(open, close)| {
-            token > open as isize && self.is_soql_in(open as isize, close as isize, token)
         })
     }
 

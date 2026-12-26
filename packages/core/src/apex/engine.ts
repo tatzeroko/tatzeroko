@@ -83,6 +83,11 @@ export type ApexOccurrence = {
 	 * unfinished, so the files do not decide that it is meant.
 	 */
 	readonly isIncomplete?: true;
+	/**
+	 * In a query, after a step the schema does not lead through: `names` holds
+	 * what the Apex rules read there, which the files do not decide.
+	 */
+	readonly isUnfollowed?: true;
 };
 
 export type ApexRelations = {

@@ -1686,3 +1686,102 @@ fn a_window_of_no_places_reads_one_so_that_windows_advance() {
     assert_eq!(window.occurrences.len(), 1);
     assert_eq!(window.next, Some(1));
 }
+
+/// What each place that spells `name` in a query stands for: the object and
+/// field, `?` where a path cannot be followed, `-` for nothing.
+fn query_uses(body: &str, name: &str) -> Vec<String> {
+    let source = format!("class C {{ void m(String Name) {{ {body} }} }}");
+    index(&[(CLIENT, &source)])
+        .occurrences(&Accounts, CLIENT, &source, name, false)
+        .expect("the indexed text")
+        .iter()
+        .map(|found| match &found.names[..] {
+            [ApexName::Field { object, field, .. }] => format!("{object}.{field}"),
+            [ApexName::Object { name }] => name.clone(),
+            _ if found.is_undecided => "?".into(),
+            _ => "-".into(),
+        })
+        .collect()
+}
+
+#[test]
+fn a_search_reads_the_fields_that_queries_name() {
+    assert_eq!(
+        query_uses(
+            "Object o = [SELECT Name FROM Account WHERE Name != null ORDER BY name];",
+            "Name"
+        ),
+        // The parameter, then the query's three.
+        ["-", "Account.Name", "Account.Name", "Account.name"]
+    );
+    assert_eq!(
+        query_uses(
+            "Object o = [SELECT Id, (SELECT Parent__c FROM Contacts) FROM Account];",
+            "Parent__c"
+        ),
+        ["Contact.Parent__c"]
+    );
+    assert_eq!(
+        query_uses(
+            "Object o = [SELECT Id FROM Account WHERE Id IN (SELECT Parent__c FROM Contact)];",
+            "Parent__c"
+        ),
+        ["Contact.Parent__c"]
+    );
+    assert_eq!(
+        query_uses("Object o = [SELECT Parent__r.Name FROM Contact];", "Name")[1..],
+        ["Account.Name"]
+    );
+    // While typing.
+    assert_eq!(
+        query_uses("Object o = [SELECT Name FROM Account WHERE ", "Name")[1..],
+        ["Account.Name"]
+    );
+}
+
+#[test]
+fn a_query_name_the_schema_does_not_lead_to_is_undecided() {
+    assert_eq!(
+        query_uses("Object o = [SELECT Missing__r.Name FROM Contact];", "Name")[1..],
+        ["?"]
+    );
+    // An object without the name has no such field.
+    assert_eq!(
+        query_uses("Object o = [SELECT Name FROM Unknown__c];", "Name")[1..],
+        ["-"]
+    );
+}
+
+#[test]
+fn a_bind_in_a_query_stays_apex() {
+    assert_eq!(
+        query_uses(
+            "Object o = [SELECT Id FROM Account WHERE Name = :Name];",
+            "Name"
+        ),
+        ["-", "Account.Name", "-"]
+    );
+}
+
+#[test]
+fn a_query_name_is_not_an_apex_member_of_the_same_name() {
+    // `Account.Missing` is no field of the schema, so the class's own
+    // property is not used by the query.
+    let source =
+        "class C { String Missing; void m() { Object o = [SELECT Missing FROM Account]; } }";
+    let found = index(&[(CLIENT, source)])
+        .occurrences(&Accounts, CLIENT, source, "Missing", false)
+        .expect("the indexed text");
+    assert!(
+        found[1].names.is_empty() && !found[1].is_undecided,
+        "{found:?}"
+    );
+}
+
+#[test]
+fn past_an_undescribed_relationship_the_apex_rules_still_read_an_object_and_field() {
+    assert_eq!(
+        query_uses("Object o = [SELECT Account.Name FROM Undescribed];", "Name")[1..],
+        ["Account.Name"]
+    );
+}

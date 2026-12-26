@@ -6,6 +6,7 @@
 //! by file and offset. What Salesforce metadata declares is named by object
 //! and field, for the host to place.
 
+use std::cell::OnceCell;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -113,6 +114,11 @@ pub struct Occurrence {
     /// unfinished: listed in `names`, but not decided by the files.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_incomplete: bool,
+    /// Whether it is in a query, after a step the schema does not lead
+    /// through, so that the files do not decide what it stands for. `names`
+    /// holds what the Apex rules read there.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_unfollowed: bool,
 }
 
 /// How a use of another declaration reaches the one asked about.
@@ -306,6 +312,8 @@ impl WorkspaceIndex {
             if let Some(place) = query_place(text, offset) {
                 return NamesAt {
                     names: name_in_query(schema, resolver.file, place)
+                        .ok()
+                        .flatten()
                         .into_iter()
                         .collect(),
                     is_soql: true,
@@ -361,15 +369,51 @@ impl WorkspaceIndex {
         if !self.holds_text(file, text.text) {
             return None;
         }
-        Some(with_resolver(self, schema, file, text, |resolver, _| {
-            let tokens: Vec<isize> = resolver.occurrences(name).collect();
-            let (from, to) = window.map_or((0, tokens.len()), |window| window.range(tokens.len()));
-            let occurrences = tokens[from..to]
+        Some(with_resolver(
+            self,
+            schema,
+            file,
+            text,
+            |resolver, schema| {
+                // Parsed only for a name a query may hold.
+                let parsed = OnceCell::new();
+                let query_name = |token: isize| {
+                    if !resolver.source.may_be_soql(token) {
+                        return None;
+                    }
+                    let document = match text.kept {
+                        Some(kept) => kept.document,
+                        None => parsed.get_or_init(|| Document::open(text.text.to_owned())),
+                    };
+                    // Just inside the name, where its place is not in doubt.
+                    let offset = document.utf16.to_byte(resolver.source.start(token) + 1);
+                    let place = soql_place(document, offset)?;
+                    Some(name_in_query(schema, resolver.file, place))
+                };
+                let tokens: Vec<isize> = resolver.occurrences(name).collect();
+                let (from, to) =
+                    window.map_or((0, tokens.len()), |window| window.range(tokens.len()));
+                let occurrences = tokens[from..to]
                 .iter()
                 .map(|&token| {
+                    // A query's words mean what they do to go-to-definition.
+                    // Past a relationship the schema does not describe, the
+                    // Apex rules still read `Object.Field`, undecided.
+                    let found = query_name(token);
+                    if let Some(Ok(name)) = found {
+                        return Occurrence {
+                            offset: resolver.source.start(token),
+                            names: name.into_iter().collect(),
+                            receiver: None,
+                            is_undecided: false,
+                            is_incomplete: false,
+                            is_unfollowed: false,
+                        };
+                    }
+                    let is_unfollowed = found.is_some();
                     let resolved = resolver.resolve(token);
-                    let is_undecided =
-                        resolved.references.is_empty() && resolver.is_undecided(token, is_type);
+                    let is_undecided = resolved.references.is_empty()
+                        && (is_unfollowed || resolver.is_undecided(token, is_type));
                     // One candidate that is unfinished is not decided either.
                     let is_incomplete = matches!(
                         resolved.references.as_slice(),
@@ -383,14 +427,16 @@ impl WorkspaceIndex {
                             .map(|receiver| platform_name(&receiver.written)),
                         is_undecided,
                         is_incomplete,
+                        is_unfollowed,
                     }
                 })
                 .collect();
-            let next = (window.is_some() && to < tokens.len())
-                .then(|| u32::try_from(to).ok())
-                .flatten();
-            OccurrencesWindow { occurrences, next }
-        }))
+                let next = (window.is_some() && to < tokens.len())
+                    .then(|| u32::try_from(to).ok())
+                    .flatten();
+                OccurrencesWindow { occurrences, next }
+            },
+        ))
     }
 
     /// The custom labels a file's text reads; none where the workspace
@@ -624,17 +670,27 @@ fn byte_bound(text: &str, offset: u32) -> u32 {
     text.len() as u32
 }
 
-fn name_in_query(schema: &SchemaView, file: &str, place: SoqlPlace) -> Option<ApexName> {
-    match place {
-        SoqlPlace::Other => None,
-        SoqlPlace::Object { object } => Some(ApexName::Object { name: object }),
+/// A relationship step of a query that the schema does not lead through,
+/// so that what the names after it stand for is not decided.
+struct UnknownPath;
+
+/// What a place in a query names, or `None` when the schema has no such
+/// name there.
+fn name_in_query(
+    schema: &SchemaView,
+    file: &str,
+    place: SoqlPlace,
+) -> Result<Option<ApexName>, UnknownPath> {
+    let name = match place {
+        SoqlPlace::Other => return Ok(None),
+        SoqlPlace::Object { object } => ApexName::Object { name: object },
         SoqlPlace::Relationship {
             parent,
             relationship,
-        } => Some(ApexName::Relationship {
+        } => ApexName::Relationship {
             parent,
             relationship,
-        }),
+        },
         SoqlPlace::Field {
             object,
             path,
@@ -643,23 +699,37 @@ fn name_in_query(schema: &SchemaView, file: &str, place: SoqlPlace) -> Option<Ap
         } => {
             // In a subquery, the path starts from the relationship's object.
             let mut current = match parent {
-                Some(parent) => schema.host.child_relationship(&parent, &object, file)?,
+                Some(parent) => schema
+                    .host
+                    .child_relationship(&parent, &object, file)
+                    .ok_or(UnknownPath)?,
                 None => object,
             };
-            let (last, steps) = path.get(..=segment as usize)?.split_last()?;
+            let Some((last, steps)) = path
+                .get(..=segment as usize)
+                .and_then(<[String]>::split_last)
+            else {
+                return Ok(None);
+            };
             for step in steps {
-                let view = schema.object(&current, file)?;
-                current.clone_from(&schema.target(view.field(step)?, file)?.name);
+                let view = schema.object(&current, file).ok_or(UnknownPath)?;
+                let field = view.field(step).ok_or(UnknownPath)?;
+                current.clone_from(&schema.target(field, file).ok_or(UnknownPath)?.name);
             }
-            let view = schema.object(&current, file)?;
-            view.field(last)?;
-            Some(ApexName::Field {
+            if schema
+                .object(&current, file)
+                .is_none_or(|view| view.field(last).is_none())
+            {
+                return Ok(None);
+            }
+            ApexName::Field {
                 object: current,
                 file: file.to_owned(),
                 field: last.clone(),
-            })
+            }
         }
-    }
+    };
+    Ok(Some(name))
 }
 
 /// Whether a member is reached through its type: static ones and enum values.
