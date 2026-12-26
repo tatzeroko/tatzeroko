@@ -275,3 +275,93 @@ describe("metadataLinks of workflow field updates", () => {
 		).toEqual(["field:*.status__c Status__c ?"]);
 	});
 });
+
+// Issue #334: a field's uses in reports, report types and record types.
+describe("metadataLinks of reports", () => {
+	const report = "/w/reports/F/R.report-meta.xml";
+	const reportType = "/w/reportTypes/Cases.reportType-meta.xml";
+	const column = (field: string, table: string) =>
+		`<columns><field>${field}</field><table>${table}</table></columns>`;
+
+	it("reads a column that names its object as that object's field", () => {
+		expect(
+			links(
+				report,
+				"<Report><columns><field>Case__c.Key__c</field></columns><groupingsDown><field>Account.Code__c</field></groupingsDown><filter><criteriaItems><column>Case__c.Key__c</column><columnToColumn>true</columnToColumn><value>Case__c.Other__c</value></criteriaItems></filter><timeFrameFilter><dateColumn>Case__c.Due__c</dateColumn></timeFrameFilter></Report>",
+			),
+		).toEqual([
+			"field:case__c.key__c Case__c.Key__c",
+			"field:account.code__c Account.Code__c",
+			"field:case__c.key__c Case__c.Key__c",
+			"field:case__c.other__c Case__c.Other__c",
+			"field:case__c.due__c Case__c.Due__c",
+		]);
+	});
+
+	it("leaves a field's object open where the column does not name it", () => {
+		expect(
+			links(
+				report,
+				"<Report><columns><field>Case__c.Parent__c.Key__c</field></columns><columns><field>Case__c$Key__c</field></columns><columns><field>Parent__r.Key__c</field></columns><aggregates><calculatedFormula>Case__c.Key__c:SUM * 2</calculatedFormula></aggregates></Report>",
+			),
+		).toEqual([
+			"field:*.key__c Key__c ?",
+			// An object's name is a custom name too.
+			"field:*.case__c Case__c ?",
+			"field:*.key__c Key__c ?",
+			"field:*.key__c Key__c ?",
+			"field:*.key__c Key__c ?",
+		]);
+	});
+
+	it("reads no field from a filter's value or a standard column", () => {
+		expect(
+			links(
+				report,
+				"<Report><columns><field>ACCOUNT.NAME</field></columns><filter><criteriaItems><column>CREATED_DATE</column><value>Case__c.Key__c</value></criteriaItems></filter></Report>",
+			),
+		).toEqual([]);
+	});
+
+	it("reads the lookup a report's type joins on", () => {
+		expect(
+			links(
+				report,
+				"<Report><reportType>CustomEntity$Case__c@Case__c.Parent__c</reportType></Report>",
+			),
+		).toEqual(["field:case__c.parent__c Case__c.Parent__c"]);
+	});
+
+	it("puts a report type's column on its table", () => {
+		expect(
+			links(
+				reportType,
+				`<ReportType><baseObject>Case__c</baseObject><sections>${column("Key__c", "Case__c")}${column("Key__c", "Case__c.Lines__r")}${column("Parent__c.Code__c", "Case__c")}</sections></ReportType>`,
+			),
+		).toEqual([
+			"object:case__c Case__c",
+			"field:case__c.key__c Key__c",
+			"field:*.key__c Key__c ?",
+			"field:case__c.parent__c Parent__c",
+			"field:*.code__c Code__c ?",
+		]);
+	});
+
+	it("leaves a report type column's object open in an unbalanced file", () => {
+		expect(
+			links(
+				reportType,
+				"<ReportType><sections><columns><field>Key__c</field><table>Case__c</table></sections></ReportType>",
+			),
+		).toEqual(["field:*.key__c Key__c ?"]);
+	});
+
+	it("reads the picklists a record type restricts", () => {
+		expect(
+			links(
+				"/w/objects/Case__c/recordTypes/A.recordType-meta.xml",
+				"<RecordType><picklistValues><picklist>Key__c</picklist></picklistValues></RecordType>",
+			),
+		).toEqual(["field:case__c.key__c Key__c"]);
+	});
+});
