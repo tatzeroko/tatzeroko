@@ -28,7 +28,7 @@ Status is relative to this cycle. “Queued” does not mean the issue is confir
 | #334 | Field references omit report types, reports and record type picklists | queued | Audit supported metadata XML forms and certainty; measure index memory and references |
 | #333 | Activity custom fields are not recognised through Task and Event | ongoing outside this worktree | Two staged worktrees contain the same implementation; inspect, validate and reconcile |
 | #331 | Apex outline appears twice beside Salesforce Extension Pack 68.20.0 | queued | Reproduce with isolated VS Code profile and pinned extension versions |
-| #302 | Engine questions stop Apex when a path holds a lone UTF-16 surrogate | in progress | Sanitize JSON question escapes at native boundary; native/WASM regression added |
+| #302 | Engine questions stop Apex when a path holds a lone UTF-16 surrogate | PR #337 open; checks pending | Implementation commit `38568ef`; native/WASM regression added |
 | #321 | References of a field miss its SOQL uses and still report complete | ongoing outside this worktree | Existing staged issue worktree; do not duplicate |
 | #315 | Parser accepts a local declaration with an empty initializer | queued | Reproduce Rust diagnostic and certainty behavior |
 | #312 | Member implementations list unresolved interfaces among outside supertypes | ongoing Rust engine branch | Compare current branch and unfinished Rust semantic work |
@@ -68,4 +68,4 @@ Every issue gets a current-main reproduction or a documented reason it is obsole
 - Change: the TypeScript binding sanitizes string values in each question before JSON serialization. Only unpaired UTF-16 surrogates become U+FFFD; valid surrogate pairs and literal backslash text remain unchanged.
 - Regression: a `typesNamed` question with a lone surrogate in its caller path, followed by a normal question, runs on native and WebAssembly.
 - Verification: native/WASM conformance passed (62 files, 1,101 passed, 2 TODO); full workspace build, tests, typecheck and lint pass; Rust formatting, Clippy and tests pass. `baseline:compare --base origin/main` reports 0 differences over all 77,070 records. A representative serializer loop measured 74–75 ms for 300,000 sanitized serializations versus 12 ms for plain serialization in three local runs, about 0.21 microseconds extra per question. This is a microbenchmark, not an end-to-end request result.
-- PR and merge: pending.
+- PR: [#337](https://github.com/tatzeroko/tatzeroko/pull/337), implementation commit `38568ef`; checks are pending. Merge commit: pending.
