@@ -1,8 +1,10 @@
 # Tatzeroko
 
 Tatzeroko builds open-source developer tools for Salesforce. **Tatzeroko Language Tools**
-is a VS Code extension for typed Apex imports, cross-language navigation and
-package-aware workspace intelligence across Apex, Lightning web components and metadata.
+is a VS Code extension with typed Apex imports in Lightning web components, metadata references
+and Apex code intelligence, read from your project's files.
+
+![Completing the members of an Apex method's result in a Lightning web component, then going from the import to the Apex method](docs/images/lwc-to-apex.gif)
 
 [Website](https://tatzeroko.dev) · [Documentation](https://tatzeroko.dev/docs/) ·
 [Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=tatzeroko.tatzeroko-vscode)
@@ -24,24 +26,29 @@ packages to install for VS Code.
 
 ## What you can do
 
-- **Check LWC imports.** Get types for `@AuraEnabled` methods, labels, schema fields, static resources,
-  message channels and custom permissions. Generated declarations stay in memory.
-- **Follow references across files.** Jump from a template tag to its component, a flow action to its Apex
-  class, or an inline SOQL field to its metadata. Navigate labels in Aura and Visualforce.
-- **Read Apex with a Rust engine.** One engine answers Apex questions, as a native build where the extension has
-  one for your platform and as WebAssembly elsewhere.
-- **Navigate Apex.** Document symbols for the outline, workspace symbols, type hierarchy, go to implementation
-  (types, methods and properties) and call hierarchy (incoming and outgoing calls).
-- **Work across projects.** Keep each project's namespace and package directories separate and
-  follow declared package dependencies.
+- **Type LWC imports.** `@AuraEnabled` methods, labels, schema fields and other `@salesforce/…` imports get
+  types. Generated declarations stay in memory.
+- **Find where metadata is used.** **Find All References** on a custom field, label, class or method covers
+  Apex, components and metadata such as flows, layouts and permission sets.
+- **Understand Apex.** Outline, workspace symbols, type and call hierarchy, implementations, completion and
+  signature help, from an engine written in Rust.
+- **Work across projects.** Projects in one workspace stay separate, and declared package dependencies are
+  followed.
 
-Tatzeroko is designed to complement the Salesforce Extension Pack. Salesforce continues to provide
-template expression support and Apex type hovers; Tatzeroko adds the navigation and declarations it
-can determine from the workspace. Both extensions may contribute results for the same component tag.
+![The References view listing 11 files that use one custom field](docs/images/field-references.png)
+
+References to a custom field. Inline SOQL uses are [not listed](https://github.com/tatzeroko/tatzeroko/issues/321).
+
+![Call hierarchy showing paths into a pricing method from a scheduled job and a trigger](docs/images/call-hierarchy.png)
+
+Images captured with 0.4.0 beside the Salesforce Extension Pack 68.20.0, on a synthetic project.
+
+Tatzeroko is designed to complement the Salesforce Extension Pack, which continues to provide template
+expression support and Apex type hovers. Both extensions may contribute results for the same feature.
 
 [Language tools](https://tatzeroko.dev/docs/language-tools/) ·
 [Beside Salesforce's extensions](https://tatzeroko.dev/docs/guides/alongside-salesforce/) ·
-[Limits](https://tatzeroko.dev/docs/references/limits/)
+[Known limits](https://tatzeroko.dev/docs/references/limits/)
 
 ## Compatibility and trust
 
