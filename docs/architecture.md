@@ -23,7 +23,13 @@ dependencies into the files it is loaded from (`dist/index.js`,
 where tsserver finds it by name), and no other package is installed.
 `ThirdPartyNotices.txt` holds the licence texts of the packages inside those
 bundles and the extension's, generated from esbuild's record of what went in;
-packaging fails for one that ships none. The bundles of the server and plugin
+packaging fails for one that ships none. The same file holds the licence texts
+of the Rust crates linked into the VSIX's addon and WebAssembly module, taken
+from Cargo's dependency graph for those targets
+(`scripts/rust-notices.mjs`), and `ThirdPartyNotices-rust-std.html` is the
+pinned toolchain's notices for the standard library. The language server's npm
+package carries both beside its WebAssembly build, in `artifacts/wasm/`. The
+bundles of the server and plugin
 are not minified and there are no source maps, so a stack trace in a log names
 its functions.
 

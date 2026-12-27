@@ -13,6 +13,10 @@
 // build is reported missing and the WebAssembly build, which every VSIX has,
 // reads Apex. Build the artifacts first; this script does not.
 //
+// Every VSIX carries the notices of its third-party code: what esbuild
+// bundled, and the Rust crates and standard library in its binaries
+// (scripts/rust-notices.mjs, which needs the pinned Rust toolchain).
+//
 // Steps:
 //  1. pnpm build, then the extension's production bundle (unless --skip-build;
 //     run `pnpm install --frozen-lockfile` first).
@@ -43,6 +47,14 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
+	addonBuild,
+	crateNotices,
+	linkedCrates,
+	STD_NOTICES_FILE,
+	stdNotices,
+	WASM_BUILD,
+} from "./rust-notices.mjs";
+import {
 	bundledPackageFolders,
 	bundleRuntime,
 	missingFiles,
@@ -61,21 +73,31 @@ const { values } = parseArgs({
 	},
 });
 
-/** vsce's targets this script packages, and the addon each one carries. */
+/**
+ * vsce's targets this script packages, and for each the Rust target of the
+ * addon it carries and that addon's file.
+ */
 const TARGETS = {
-	"darwin-arm64": "tatzeroko.darwin-arm64.node",
-	"darwin-x64": "tatzeroko.darwin-x64.node",
-	"linux-x64": "tatzeroko.linux-x64-gnu.node",
-	"linux-arm64": "tatzeroko.linux-arm64-gnu.node",
-	"alpine-x64": "tatzeroko.linux-x64-musl.node",
-	"alpine-arm64": "tatzeroko.linux-arm64-musl.node",
-	"win32-x64": "tatzeroko.win32-x64.node",
-	"win32-arm64": "tatzeroko.win32-arm64.node",
+	"darwin-arm64": ["aarch64-apple-darwin", "tatzeroko.darwin-arm64.node"],
+	"darwin-x64": ["x86_64-apple-darwin", "tatzeroko.darwin-x64.node"],
+	"linux-x64": ["x86_64-unknown-linux-gnu", "tatzeroko.linux-x64-gnu.node"],
+	"linux-arm64": [
+		"aarch64-unknown-linux-gnu",
+		"tatzeroko.linux-arm64-gnu.node",
+	],
+	"alpine-x64": ["x86_64-unknown-linux-musl", "tatzeroko.linux-x64-musl.node"],
+	"alpine-arm64": [
+		"aarch64-unknown-linux-musl",
+		"tatzeroko.linux-arm64-musl.node",
+	],
+	"win32-x64": ["x86_64-pc-windows-msvc", "tatzeroko.win32-x64.node"],
+	"win32-arm64": ["aarch64-pc-windows-msvc", "tatzeroko.win32-arm64.node"],
 };
 const target = values.target;
 if (target !== undefined && !(target in TARGETS)) {
 	throw new Error(`--target must be one of ${Object.keys(TARGETS).join(", ")}`);
 }
+const [rustTarget, addon] = target ? TARGETS[target] : [];
 /** The WebAssembly build's files, which every VSIX carries. */
 const WASM_FILES = ["tatzeroko_wasm.js", "tatzeroko_wasm_bg.wasm"];
 const version = values.version;
@@ -162,7 +184,11 @@ try {
 			...runtime.folders,
 		]),
 	]);
-	writeFileSync(path.join(copy, NOTICES_FILE), notices.text);
+	const rust = crateNotices(
+		linkedCrates([WASM_BUILD, ...(target ? [addonBuild(rustTarget)] : [])]),
+	);
+	writeFileSync(path.join(copy, NOTICES_FILE), `${notices.text}\n${rust.text}`);
+	writeFileSync(path.join(copy, STD_NOTICES_FILE), stdNotices());
 	runtime.remove();
 
 	// 3. The copy's manifest: version, exact versions of what was installed.
@@ -200,15 +226,10 @@ try {
 	for (const file of WASM_FILES) {
 		cpSync(path.join(built, "wasm", file), path.join(shipped, "wasm", file));
 	}
-	if (target) {
-		cpSync(
-			path.join(built, TARGETS[target]),
-			path.join(shipped, TARGETS[target]),
-		);
-	}
+	if (addon) cpSync(path.join(built, addon), path.join(shipped, addon));
 	const shippedArtifacts = [
 		...WASM_FILES.map((file) => `wasm/${file}`),
-		...(target ? [TARGETS[target]] : []),
+		...(addon ? [addon] : []),
 	];
 
 	// 4. Package with the workspace's pinned vsce.
@@ -262,6 +283,7 @@ try {
 		dirty,
 		dependencies: installed,
 		bundled: notices.names,
+		crates: rust.names,
 		files: listing.length,
 		node: process.version,
 		builtAt: new Date().toISOString(),
