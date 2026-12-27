@@ -41,6 +41,8 @@ const decorateStatus = ({ connection, state }: ServerContext) => {
 				completion: options.apexCompletion ?? "auto",
 				signatureHelp: options.apexSignatureHelp ?? "auto",
 				salesforceApex: options.salesforceApex ?? "unknown",
+				salesforceApexLanguageServer:
+					options.salesforceApexLanguageServer ?? "unknown",
 				documentSymbols: options.apexDocumentSymbols ?? "auto",
 				salesforceDocumentSymbols:
 					options.salesforceDocumentSymbols ?? "unknown",

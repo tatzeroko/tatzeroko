@@ -386,13 +386,17 @@ declines.
 Salesforce's Apex server computes an outline always, but its client passes
 it on only when `salesforcedx-vscode-apex.advanced.capabilities.documentSymbols`
 is `enabled`; the default is `disabled` (the `salesforce-coverage-symbols`
+suite). The Salesforce Extension Pack also installs
+`apex-language-server-extension`, whose server registers an outline
+unconditionally: that setting does not affect it, and neither does its own
+`apex.enable` (measured with 0.12.0 by the `salesforce-language-server`
 suite). `tatzeroko.apex.documentSymbols` is `auto`, `always` or `off`. `auto`
-answers unless VS Code lists Salesforce's Apex extension and that setting is
-exactly `enabled` (`shouldAnswerApexDocumentSymbols` in `routing.ts`). Any
-other value, or no such setting, leaves the outline to Tatzeroko, so a
-setting Tatzeroko misreads, or one Salesforce renames, gives two outlines
-rather than none. VS Code merges every provider's outline and shows each by
-its label.
+answers unless VS Code lists that extension, or lists Salesforce's Apex
+extension with its setting exactly `enabled`
+(`shouldAnswerApexDocumentSymbols` in `routing.ts`). Any other value of the
+setting, or no such setting, leaves the outline to Tatzeroko, so a setting
+Tatzeroko misreads, or one Salesforce renames, gives two outlines rather than
+none. VS Code merges every provider's outline and shows each by its label.
 
 Salesforce applies a change of its setting only when its Apex language
 server restarts: a change offers a restart that can be dismissed. Tatzeroko
@@ -677,7 +681,8 @@ tests, which run on 7.0.2.
   LWC extensions); `native` (TypeScript 7 at a pinned version);
   `salesforce-native` (both, as users run them, at pinned versions);
   `salesforce-disabled` (Salesforce's Apex extension
-  installed and disabled at launch); `salesforce-coverage`, a measurement run
+  installed and disabled at launch); `salesforce-language-server` (with the
+  Apex language server the Extension Pack also installs); `salesforce-coverage`, a measurement run
   only by name, of what Salesforce's pinned Apex server completes, signs and
   navigates, and `salesforce-coverage-symbols`, the same with its document
   symbols enabled; `provider-merge`, a measurement run only by name, of how
@@ -693,7 +698,7 @@ tests, which run on 7.0.2.
   runs. `verify.yml`, by hand before a release: four systems,
   `default` on macOS and Windows, `coexistence`, `native` pinned and with the
   current TypeScript 7, `salesforce-native` pinned on three systems and with
-  current releases. See
+  current releases, `salesforce-language-server` likewise on Linux. See
   [releasing](releasing.md).
 - Accuracy on public projects: `scripts/accuracy.mjs`, run by CI on every pull
   request; its floors may only be tightened. The

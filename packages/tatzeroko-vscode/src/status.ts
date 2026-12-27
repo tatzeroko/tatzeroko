@@ -67,6 +67,7 @@ type ServerStatus = IndexState & {
 		readonly completion: string;
 		readonly signatureHelp: string;
 		readonly salesforceApex: string;
+		readonly salesforceApexLanguageServer?: string;
 		readonly documentSymbols?: string;
 		readonly salesforceDocumentSymbols?: string;
 		readonly documentSymbolsRegistration?: string;
@@ -83,6 +84,7 @@ const STATUS_ITEM_PRIORITY = -100;
 const SALESFORCE_EXTENSION_IDS = [
 	"salesforce.salesforcedx-vscode-core",
 	"salesforce.salesforcedx-vscode-apex",
+	"salesforce.apex-language-server-extension",
 	"salesforce.salesforcedx-vscode-lwc",
 	"salesforce.salesforcedx-vscode-lightning",
 	"salesforce.salesforcedx-vscode-visualforce",
@@ -221,7 +223,7 @@ const formatStatusReport = (
 		`  Labels and the like: ${formatCounts(status.named)}`,
 		`  Modules declared for scripts: ${status.modules ?? 0}`,
 		`  Options: ${enabledOptions.join(", ") || "defaults"}`,
-		`  Apex: completion ${status.apex?.completion ?? "?"}, signature help ${status.apex?.signatureHelp ?? "?"}; Salesforce's Apex extension ${status.apex?.salesforceApex ?? "?"}`,
+		`  Apex: completion ${status.apex?.completion ?? "?"}, signature help ${status.apex?.signatureHelp ?? "?"}; Salesforce's Apex extension ${status.apex?.salesforceApex ?? "?"}, language server ${status.apex?.salesforceApexLanguageServer ?? "?"}`,
 		`  Apex document symbols: ${status.apex?.documentSymbols ?? "?"}; Salesforce's outline setting ${status.apex?.salesforceDocumentSymbols ?? "?"}; ${status.apex?.documentSymbolsRegistration ?? "?"}, ${status.apex?.documentSymbolRequests ?? "?"} requests`,
 		`  Projects: ${status.projects}`,
 	);
