@@ -313,6 +313,8 @@ export async function referencesAt(
 	// Which spellings each file mentions, so that no file is asked for one it
 	// does not hold.
 	const mentioned = new Map<string, Spelling[]>();
+	const isConstructor =
+		symbol.kind === "apex" && symbol.declared.member?.kind === "constructor";
 	for (const spelling of spellingsOf(indexes.model, symbols)) {
 		const files = await filesMentioningPaced(apex, spelling.name, pace);
 		if (!files) {
@@ -325,6 +327,16 @@ export async function referencesAt(
 			} else {
 				mentioned.set(candidate, [spelling]);
 			}
+		}
+	}
+	// A constructor is also run by a chain, which spells no class name; a file
+	// that chains to it mentions the class all the same.
+	if (isConstructor) {
+		for (const spellings of mentioned.values()) {
+			spellings.push(
+				{ name: "this", isPrefixed: false, isChain: true },
+				{ name: "super", isPrefixed: false, isChain: true },
+			);
 		}
 	}
 	for await (const [candidate, source] of textsInOrder(
@@ -387,13 +399,18 @@ export async function referencesAt(
 				offset: found.offset,
 				length: found.spelling.name.length,
 			};
-			const uses = found.names.flatMap((use) =>
-				apexNameSymbols(sobjects, use, candidate),
-			);
+			// Where `new T(` names the type, only the constructor it runs counts.
+			const uses = (
+				isConstructor ? (found.constructors ?? []) : found.names
+			).flatMap((use) => apexNameSymbols(sobjects, use, candidate));
 			if (uses.some((use) => isDeclaration(use, candidate, found.offset))) {
 				continue;
 			}
 
+			// `this.name` and `super.name` are no chains.
+			if (uses.length === 0 && isConstructor && found.spelling.isChain) {
+				continue;
+			}
 			if (uses.length === 0) {
 				// A call through a platform interface that the class implements.
 				if (
@@ -455,6 +472,8 @@ interface Spelling {
 	readonly name: string;
 	/** Whether it carries the namespace prefix of the declaring project. */
 	readonly isPrefixed: boolean;
+	/** Whether it is `this` or `super`, which chain to a constructor. */
+	readonly isChain?: boolean;
 }
 
 /**
