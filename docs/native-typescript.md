@@ -406,15 +406,15 @@ listed so a maintainer can decide, and each would become its own issue.
 
 ## Tests and probes
 
-The `default` suite's `overlayDiagnostics.test.ts`
-(`packages/tatzeroko-vscode/src/test/default/`) checks the merge without
-TypeScript 7; its test names carry the identifiers below.
+The `default` suite's `overlayDiagnostics.test.ts` and `nativeActivation.test.ts`
+(`packages/tatzeroko-vscode/src/test/default/`) check the merge and the
+activation without TypeScript 7; their test names carry the identifiers below.
 
 | Rule | Evidence |
 |---|---|
-| N1, N2 | The `native` suite runs with the setting on and the preview's API present. The fallbacks (deprecated setting name, activation timeout, missing function) have no test. |
+| N1, N2 | `nativeActivation.test.ts` (`default` suite): the two setting names, an API without middleware, no preview, a failed activation and the timeout. The `native` suite runs with the preview's API present and follows a switch in its status. |
 | N3 | `overlayDiagnostics.test.ts`. |
-| N4 | Not a behaviour to assert: the middleware only answers requests. See #123. |
+| N4 | `overlayDiagnostics.test.ts`: registering sends the server nothing. That TypeScript 7 asks is its own behaviour (#123). |
 | B1–B3, T1, M1–M6, U1–U4, V1–V4, P1–P5, I1 | `overlayDiagnostics.test.ts`. The `native` suite's "hides only the import errors of modules that exist" (M), `assertTypedProbe` (U) and disk-helper test (P) check them with TypeScript 7; `docs/manual-testing.md` check 2. |
 | T2 | `helper-requests.test.ts` (failures become `null`) and `overlayDiagnostics.test.ts` (M5: what a `null` report leaves). |
 | A1–A3 | `overlayDiagnostics.test.ts`, `native-overlay.test.ts` and the `native` suite's "keeps only the implicit any errors that the types leave". |
