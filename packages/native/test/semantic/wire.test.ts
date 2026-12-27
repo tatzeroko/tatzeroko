@@ -33,13 +33,30 @@ const REAL_LWC = path.join(
 );
 
 /**
+ * The `wire` declarations Salesforce's extension installs in
+ * `.sfdx/typings/lwc/engine.d.ts`, as `@salesforce/lightning-lsp-common`
+ * 4.12.13 ships them.
+ */
+const SALESFORCE_LWC = `
+declare module "lwc" {
+	export class LightningElement {}
+	export function wire(adapter: WireAdapterConstructor | LegacyWireAdapterConstructor, config?: Record<string, any>): PropertyDecorator;
+	type LegacyWireAdapterConstructor = (config?: any) => any;
+	interface WireAdapter { update(config: Record<string, any>, context?: Record<string, any>): void; connect(): void; disconnect(): void }
+	interface WireAdapterConstructor { new (callback: (value: any) => void): WireAdapter }
+}
+`;
+
+/**
  * Compiler errors as "line code" for a script using generated declarations.
  * `lwc` is the text of `lwc` types, or the path of real ones; older types
  * take legacy decorators.
  */
 function errors(
 	script: string,
-	lwc: { text: string } | { file: string } = { text: LWC },
+	lwc: { text: string } | { file: string } | { ambient: string } = {
+		text: LWC,
+	},
 	experimentalDecorators = true,
 ): string[] {
 	const ws = createWorkspace();
@@ -71,6 +88,7 @@ function errors(
 	const files = new Map<string, string>([
 		...Object.entries(typings.files),
 		...("text" in lwc ? [["/w/lwc.d.ts", lwc.text] as const] : []),
+		...("ambient" in lwc ? [["/w/ambient.d.ts", lwc.ambient] as const] : []),
 		["/w/main.ts", script],
 	]);
 	const options: ts.CompilerOptions = {
@@ -84,7 +102,9 @@ function errors(
 		skipLibCheck: false,
 		types: [],
 		paths: {
-			lwc: ["text" in lwc ? "/w/lwc.d.ts" : lwc.file],
+			...("ambient" in lwc
+				? {}
+				: { lwc: ["text" in lwc ? "/w/lwc.d.ts" : lwc.file] }),
 			...Object.fromEntries(
 				Object.entries(typings.modules).map(([name, file]) => [name, [file]]),
 			),
@@ -105,7 +125,9 @@ function errors(
 			? getSourceFile(f, ...rest)
 			: ts.createSourceFile(f, text, ts.ScriptTarget.ES2022, true);
 	};
-	const program = ts.createProgram(["/w/main.ts"], options, host);
+	const roots =
+		"ambient" in lwc ? ["/w/main.ts", "/w/ambient.d.ts"] : ["/w/main.ts"];
+	const program = ts.createProgram(roots, options, host);
 	return ts.getPreEmitDiagnostics(program).map((d) => {
 		const line = d.file?.getLineAndCharacterOfPosition(d.start ?? 0).line;
 		return `${d.file?.fileName.replace(/^.*\//, "")}:${(line ?? -1) + 1} ${d.code}`;
@@ -206,6 +228,72 @@ export default class V extends LightningElement {
 }`,
 				{ file: REAL_LWC },
 				false,
+			),
+		).toEqual([]);
+	});
+
+	// A decorator cannot give the member it decorates a type, so a wired value
+	// is typed only by an annotation. These need nothing from `lwc`.
+	const ANNOTATIONS = `type Imperative = { data?: Awaited<ReturnType<typeof find>>; error?: unknown };
+type Delivered = Parameters<ConstructorParameters<typeof find>[0]>[0];
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+export const same: [
+	Same<Delivered["data"], Awaited<ReturnType<typeof find>> | undefined>,
+	Same<Delivered["error"], unknown>,
+] = [true, true];
+declare function refreshApex(value: any): Promise<any>;
+`;
+
+	it("accept both wire annotations, refreshApex and the adapter's methods, with the real lwc types", () => {
+		expect(
+			errors(
+				`${HEADER}${ANNOTATIONS}import type { WireAdapterConstructor } from "lwc";
+// Either shape \`wire\` accepts, as issue 48's contributor extracts it.
+type WireResult<V> = V extends WireAdapterConstructor<any, infer T, any> ? T
+	: V extends { adapter: WireAdapterConstructor<any, infer T, any> } ? T : never;
+export const utility: Same<WireResult<typeof find>, Delivered> = true;
+export default class V extends LightningElement {
+	@wire(find) property?: Imperative;
+	@wire(find) delivered?: Delivered;
+	@wire(find) handler({ data, error }: Imperative) { return data?.[0].name ?? error; }
+	@wire({ adapter: find }) wrapped?: Delivered;
+	f() {
+		const adapter = new find(() => {});
+		adapter.update({ q: "$x" }); adapter.connect(); adapter.disconnect();
+		return refreshApex(this.property);
+	}
+}`,
+				{ file: REAL_LWC },
+				false,
+			),
+		).toEqual([]);
+	});
+
+	it("leave an unannotated wired property or handler implicitly any", () => {
+		expect(
+			errors(
+				`${HEADER}export default class V extends LightningElement {
+	@wire(find) property;
+	@wire(find) handler(value) { return value; }
+}`,
+				{ file: REAL_LWC },
+				false,
+			),
+		).toEqual(["main.ts:8 7008", "main.ts:9 7006"]);
+	});
+
+	it("accept the same annotations with the types Salesforce installs, which check none", () => {
+		expect(
+			errors(
+				`${HEADER}${ANNOTATIONS}export default class V extends LightningElement {
+	@wire(find, { q: "$x" }) property?: Imperative;
+	@wire(find) delivered?: Delivered;
+	@wire(find) handler({ data, error }: Imperative) { return data?.[0].name ?? error; }
+	// Not reported: these types declare the callback as \`(value: any)\`.
+	@wire(find) unchecked?: number;
+	f() { return refreshApex(this.property); }
+}`,
+				{ ambient: SALESFORCE_LWC },
 			),
 		).toEqual([]);
 	});

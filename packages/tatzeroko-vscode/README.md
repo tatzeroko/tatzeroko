@@ -26,6 +26,16 @@ from the Command Palette to confirm which projects were found.
 enums and records. Labels, schema fields, static resources, message channels and custom permissions are typed too.
 Generated declarations stay in memory; nothing is written to your workspace.
 
+A decorator cannot give a member its type, so annotate a wired property or function:
+
+```js
+/** @type {{ data?: Awaited<ReturnType<typeof search>>, error?: unknown }} */
+@wire(search, { query: "$query" }) contacts;
+```
+
+With the `lwc` package's types, version 8 or later, an annotation that does not match is an error. The types
+Salesforce's extension installs do not check it.
+
 [Typed Apex imports](https://tatzeroko.dev/docs/guides/typed-apex-imports/) · [Every import type](https://tatzeroko.dev/docs/references/typed-imports/)
 
 ## Metadata references

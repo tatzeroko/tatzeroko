@@ -20,5 +20,22 @@ export async function probe() {
 	return name;
 }
 
+// What `@wire(rows)` delivers, to a property or to a function. A decorator
+// cannot give its member a type, so both are annotated, with the method's
+// result: that also holds beside Salesforce's stubs, where `rows` is a plain
+// function.
+/** @typedef {{ data?: Awaited<ReturnType<typeof rows>>, error?: unknown }} Wired */
+
+/** @param {Wired} wired */
+export function probeWired({ data, error }) {
+	/** @type {string | undefined} */
+	const name = data?.[0].children[0].name;
+	// @ts-expect-error
+	data?.[0].gone;
+	// @ts-expect-error
+	error.message;
+	return name;
+}
+
 // The control: proves that diagnostics run in this file.
 export const control = probe.doesNotExist;
