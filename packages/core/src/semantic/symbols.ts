@@ -30,7 +30,13 @@ export type SemanticSymbol =
 			/** The component's script. */
 			readonly component: string;
 	  }
-	| { readonly kind: "field"; readonly span: Span; readonly name: string };
+	| {
+			readonly kind: "field";
+			readonly span: Span;
+			readonly name: string;
+			/** Whether it names the object it refers to, as a lookup does. */
+			readonly isLookup: boolean;
+	  };
 
 export const namedSymbol = (definition: IndexedNamed): SemanticSymbol => ({
 	kind: "named",
@@ -47,9 +53,11 @@ export const fieldSymbol = (field: {
 	offset: number;
 	name: string;
 	nameLength?: number;
+	referenceTo?: string;
 }): SemanticSymbol => ({
 	kind: "field",
 	name: field.name,
+	isLookup: field.referenceTo !== undefined,
 	span: {
 		file: field.file,
 		offset: field.offset,
