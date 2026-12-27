@@ -164,7 +164,7 @@ aggregate numbers under the label. The script's header lists every measure.
 pnpm benchmark --reference <checkout of rust-dual-engine-c15a5e9, built> --accept
 pnpm benchmark --reference <c15a5e9> --checkout <another built checkout> NPSP
 pnpm benchmark --reference <c15a5e9> --engine v0.3.2=typescript@<checkout> --engine pre-native=native@<checkout>
-pnpm benchmark --mode soak --cycles 200 --reference <c15a5e9> fflib-apex-common
+pnpm benchmark --mode soak --cycles 240 --node-flags=--max-semi-space-size=4 --reference <c15a5e9> fflib-apex-common
 pnpm benchmark --mode heavy --runs 3 --reference <c15a5e9>
 node scripts/language-server-benchmark.mjs --check <recording.json>... [--baseline v0.3.2]
 ```
@@ -293,6 +293,11 @@ How the script reads what the requirements leave open, the stricter reading deci
   above that of its first by more than 2% and 0.5 MiB (1 MiB for RSS), and a quarter of that rise came after the middle
   third. Climbing in a run, and again in a rerun, fails. RSS, the JavaScript heap, external memory, the engine's own
   count (`memory()`) and WebAssembly's linear memory are sampled.
+- **Soaks run as the extension runs the server,** with `--node-flags=--max-semi-space-size=4` (its
+  `SERVER_EXEC_ARGV`, [decision 1](decisions/0001-core-index.md)). Under V8's default flags, which the npm server runs
+  with, the young generation doubles several times over hundreds of cycles and resident memory steps with it; the
+  rule reads a step that falls late as growth. Each sample records `youngMiB`, so that such a step can be told from a
+  leak: a leak shows in the other metrics, or in resident memory while `youngMiB` stays.
 
 ### Results of 2026-12-21
 
@@ -590,3 +595,28 @@ It needs both checkouts built and the pinned NPSP that `pnpm baseline:compare`
 clones. `--compare` fails when an answer differs, so a change that only speeds a
 search up must leave it passing. It has no budget; time the builds alternately
 on an idle machine.
+
+### Young generation and resident memory, 2026-12-27
+
+Apple M5 Pro, macOS, Node 24. 240 cycles without a rescan, then 120 with one each, on apex-recipes and
+fflib-apex-common, native and WebAssembly, at 5311d358 and 46836a93.
+
+- **As the extension runs the server:** every memory row of both builds passes. The young generation stays at 8 MiB
+  and resident memory rises by at most 7 MiB, for example native on apex-recipes from 83 to 88 MiB, then 90 to 95
+  with rescans.
+- **Under default flags:** seven resident-memory rows fail, spread over both commits. Every step in resident memory
+  comes with a doubling of the young generation (8 to 16, 32, 64 and at most 128 MiB), while the heap, external memory
+  and the engine's memory stay level. Which commit fails depends on where its steps land: 46836a93 allocates less and
+  so grows the young generation later, and at 60 cycles 5311d358 passed where 46836a93 failed. Once a run's young
+  generation is at its size, resident memory is level.
+- **Speed and memory budgets on 46836a93 as the extension runs the server,** 10 sessions and 30 starts per engine:
+  every row passes but WebAssembly's cold initialization on fflib, 18.1 against 14.8 ms, 1.22 (1.21–1.23), limit 1.2.
+  Default flags gave the same row, 18.0 against 15.0 ms.
+
+### WebAssembly's cold initialization on fflib, 2026-12-27
+
+This is the row accepted at 1.20 on 2026-12-22. In one session of 150 fresh processes each, loading and indexing took
+18.33 ms on e5c5a6b, the commit accepted then, 18.61 ms on 46836a93, and 15.05 ms in the TypeScript engine. The
+WebAssembly module grew from 926 kB to 1.1 MB between them. None of these closes the gap: compiling eagerly moves
+about 4 ms from indexing into loading without lowering the sum; dropping the name section changes nothing; building
+for size (`opt-level = "s"`) saves 0.3 ms and was not measured warm. The row fails, and the limit is unchanged.
