@@ -194,6 +194,45 @@ fn this_and_super_start_from_the_enclosing_type() {
 }
 
 #[test]
+fn a_bare_name_in_an_inner_class_reaches_only_statics_of_its_outer_class() {
+    // Navigation: the outer's instance field and method are not in scope.
+    assert_resolves("class Outer { Integer kept; class Inner { void run() { kep^t = 1; } } }");
+    assert_resolves("class Outer { void work() {} class Inner { void run() { wor^k(); } } }");
+    assert_resolves(
+        "class Outer { static void $work() {} class Inner { void run() { wor^k(); } } }",
+    );
+    // A static overload is chosen over an instance one that is out of scope.
+    assert_resolves(
+        "class Outer { void work(Object o) {} static void $work(String s) {} \
+         class Inner { void run() { wor^k('x'); } } }",
+    );
+    // A receiver spelled like an outer instance field is the class of that
+    // name, so its static is reached and the field's type is not.
+    assert_resolves(
+        "class Outer { Other helper; class Helper { static void $work() {} } \
+         class Other { void work() {} } class Inner { void run() { helper.wo^rk(); } } }",
+    );
+    // Signature help lists the statics alone.
+    assert_eq!(
+        signatures(
+            "class Outer { void work(Integer i) {} static void work(String s) {} \
+             class Inner { void run() { work(^); } } }"
+        ),
+        ["void work(String s)"]
+    );
+}
+
+#[test]
+fn an_inner_class_header_names_the_interface_not_the_outer_property() {
+    // Apex names ignore case, so `Gateway` also spells the property, which an
+    // inner class cannot reach.
+    assert_resolves(
+        "class Outer { public interface $Gateway {} Gateway gateway { get; set; } \
+         public class Impl implements Gate^way {} }",
+    );
+}
+
+#[test]
 fn local_variables_hide_members_only_inside_their_block() {
     let (source, inner) = take(
         "class C { Integer item; void run() { { Integer item = 1; use(^item); } use(item); } }",

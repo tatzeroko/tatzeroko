@@ -826,6 +826,38 @@ fn a_constructed_generic_type_is_listed_like_any_platform_type() {
 }
 
 #[test]
+fn a_bare_call_from_an_inner_class_reaches_only_statics_of_its_outer_class() {
+    let outer = "public virtual class Outer {
+    public virtual void instanceWork() {}
+    public static void staticWork() {}
+    public class Inner {
+        void run() { instanceWork(); staticWork(); }
+    }
+    public class Child extends Outer {
+        void run() { instanceWork(); }
+    }
+    void own() { instanceWork(); }
+}";
+    let files = [("/w/Outer.cls", outer)];
+    let (lines, _) = calls(&files, "/w/Outer.cls", "run", 0);
+    assert_eq!(
+        lines,
+        [
+            "Confirmed outer.staticWork from staticWork@172",
+            "Unresolved instanceWork at instanceWork@156",
+        ]
+    );
+    // Inherited, or called in the class itself, it is a member.
+    for (name, nth) in [("run", 1), ("own", 0)] {
+        let (lines, _) = calls(&files, "/w/Outer.cls", name, nth);
+        assert!(
+            lines[0].starts_with("Confirmed outer.instanceWork"),
+            "{name}: {lines:?}"
+        );
+    }
+}
+
+#[test]
 fn a_cut_implements_list_leaves_dispatch_on_a_class_complete() {
     let base = "public virtual class Base { public virtual void go() {} }";
     let user = "public class User { void run(Base base) { base.go(); } }";

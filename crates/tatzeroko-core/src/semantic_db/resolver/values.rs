@@ -5,7 +5,7 @@ use super::super::platform::{is_platform_class, is_sobject_name, platform_member
 use super::super::source::{IDENT, NUMBER, QueryResult, STRING};
 use super::super::{MemberKind, declarations::Declarations};
 use super::calls::Argument;
-use super::{Reference, Resolver, TypeUse};
+use super::{Reach, Reference, Resolver, TypeUse};
 
 /// Nested receivers, arguments and parentheses are followed this deep.
 const MAX_DEPTH: u32 = 25;
@@ -92,9 +92,8 @@ impl<'a> Resolver<'a> {
         if let Some(variable) = self.variable(name, token) {
             return Some(self.instance(variable.written));
         }
-        around
-            .into_iter()
-            .find_map(|id| self.member_type(&self.type_use(id), name, None, token))
+        self.scopes_around(token)
+            .find_map(|(id, reach)| self.member_type(&self.type_use(id), name, None, token, reach))
             .or_else(|| self.named_type(name))
     }
 
@@ -136,8 +135,8 @@ impl<'a> Resolver<'a> {
                 return Some(self.type_value(inner));
             }
         }
-        self.member_type(&receiver.of, name, None, token)
-            .or_else(|| self.member_type(&self.query_row(before)?, name, None, token))
+        self.member_type(&receiver.of, name, None, token, Reach::All)
+            .or_else(|| self.member_type(&self.query_row(before)?, name, None, token, Reach::All))
     }
 
     /// A name as a type: one workspace type, or else a platform class or a
@@ -225,12 +224,15 @@ impl<'a> Resolver<'a> {
                 .is_type
                 .then(|| self.sobject_static(&receiver.of, word))
                 .flatten();
-            return accessor
-                .or_else(|| self.member_type(&receiver.of, word, arguments.as_deref(), name));
+            return accessor.or_else(|| {
+                self.member_type(&receiver.of, word, arguments.as_deref(), name, Reach::All)
+            });
         }
-        self.enclosing(source.start(name))
+        self.scopes_around(name)
             .into_iter()
-            .find_map(|id| self.member_type(&self.type_use(id), word, arguments.as_deref(), name))
+            .find_map(|(id, reach)| {
+                self.member_type(&self.type_use(id), word, arguments.as_deref(), name, reach)
+            })
     }
 
     /// Type of a member, from the workspace or metadata, and from the
@@ -242,9 +244,13 @@ impl<'a> Resolver<'a> {
         name: &str,
         arguments: Option<&[Option<Argument<'a>>]>,
         at: isize,
+        reach: Reach,
     ) -> Option<Value<'a>> {
         let mut types: Vec<TypeUse<'a>> = Vec::new();
-        for reference in self.members_named(of, name, arguments, at).references {
+        for reference in self
+            .members_named(of, name, arguments, at, reach)
+            .references
+        {
             let found = match reference {
                 Reference::Member(member) => {
                     let item = self.declarations.member(member);
