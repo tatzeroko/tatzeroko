@@ -141,6 +141,28 @@ fn bare_names(resolver: &Resolver) -> usize {
         .count()
 }
 
+/// Counts names in `extends` and `implements` clauses resolved to anything but
+/// a type. Only types can stand there.
+fn supertype_members(resolver: &Resolver) -> usize {
+    let source = &resolver.source;
+    let (mut in_clause, mut found) = (false, 0);
+    for token in 0..source.len().cast_signed() {
+        if source.is(token, b'{') {
+            in_clause = false;
+        } else if source.is_any_word(token, &["extends", "implements"]) {
+            in_clause = true;
+        } else if in_clause && source.is(token, IDENT) {
+            let references = resolver.resolve(token).references;
+            found += usize::from(
+                references
+                    .iter()
+                    .any(|reference| !matches!(reference, Reference::Type(_))),
+            );
+        }
+    }
+    found
+}
+
 #[test]
 #[ignore = "measures the workspace TATZEROKO_ACCURACY names; run by scripts/accuracy.mjs"]
 fn accuracy() {
@@ -160,7 +182,7 @@ fn accuracy() {
         texts.iter().map(|(file, text)| (*file, text.as_str())),
     );
 
-    let (mut resolved, mut contradictions, mut bare) = (0, 0, 0);
+    let (mut resolved, mut contradictions, mut bare, mut supertypes) = (0, 0, 0, 0);
     for (file, text) in &texts {
         // Members are counted from Apex alone.
         let (members, wrong) =
@@ -172,6 +194,9 @@ fn accuracy() {
         bare += with_resolver(&index, &scanned, file, text.into(), |resolver, _| {
             bare_names(resolver)
         });
+        supertypes += with_resolver(&index, &scanned, file, text.into(), |resolver, _| {
+            supertype_members(resolver)
+        });
     }
     println!(
         "ACCURACY {}",
@@ -179,6 +204,7 @@ fn accuracy() {
             "contradictions": contradictions,
             "resolved": resolved,
             "bareNames": bare,
+            "supertypeMembers": supertypes,
         })
     );
 }

@@ -1870,3 +1870,40 @@ fn each_query_of_a_file_is_read_as_the_whole_file_reads_it() {
     let unclosed = format!("{body}\n        Object d = [SELECT Name FROM Account WHERE ");
     assert_eq!(query_uses(&unclosed, "Name")[1..][..5], found);
 }
+
+#[test]
+fn a_supertype_clause_names_types_whatever_members_are_spelled_alike() {
+    // Apex names ignore case. A static of the outer class, and a member of
+    // the class itself, spell the interface.
+    assert_resolves(
+        "class Outer { public interface $Gateway {} static Gateway gateway; \
+         public class Impl implements Gate^way {} }",
+    );
+    assert_resolves("interface $Gateway {} class C implements Gate^way { Integer gateway; }");
+    assert_resolves("virtual class $Base {} class C extends Ba^se { static Integer base; }");
+    assert_resolves(
+        "interface Runs {} interface $Gateway {} \
+         class C implements Runs, Gate^way { Integer gateway; }",
+    );
+    // A qualified name is one type, from its first part on.
+    assert_resolves(
+        "class $Outer { public interface Gateway {} } \
+         class C implements Out^er.Gateway { Integer outer; }",
+    );
+    assert_resolves(
+        "class Outer { public interface $Gateway {} } \
+         class C implements Outer.Gate^way { Outer outer; static Integer gateway; }",
+    );
+    // An interface may extend several.
+    assert_resolves(
+        "interface Runs {} interface $Gateway {} \
+         interface Both extends Runs, Gate^way {}",
+    );
+    // A platform type that a member spells is not that member.
+    assert_resolves("class C implements Database.Batch^able<SObject> { Integer batchable; }");
+    // Past the header, a name is read as before.
+    assert_resolves(
+        "interface Gateway {} class C implements Gateway { Integer $gateway; \
+         void run() { gate^way = 1; } }",
+    );
+}
