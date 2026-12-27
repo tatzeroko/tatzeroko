@@ -44,7 +44,7 @@ loses only that method's correction; the others and activation stay.
 
 **N4. The correction is pull-based.** It runs only when TypeScript 7 requests
 `textDocument/diagnostic`. Tatzeroko does not ask TypeScript 7 to re-check a
-document. On Linux TypeScript 7 has been observed not to ask after an imported
+document. On Linux, preview 1.0.2 has been observed not to ask after an imported
 file was deleted or re-created, leaving earlier diagnostics in place
 (`docs/architecture.md`, #123).
 
@@ -425,6 +425,6 @@ TypeScript 7; its test names carry the identifiers below.
 | X6–X8, X10, X11 | Limits with no test of their own: they are what the code leaves out. |
 
 The `native` suite needs the `TypeScriptTeam.native-preview` extension and runs
-only through `packages/tatzeroko-vscode/scripts/vscode-test.mjs native`. On
-Linux, its disk-change diagnostic checks can fail for the preview's own reason
-(#123), not for a rule here.
+only through `packages/tatzeroko-vscode/scripts/vscode-test.mjs native`. With
+preview 1.0.2 on Linux, its disk-change diagnostic checks could fail for the
+preview's own reason (#123), not for a rule here.
