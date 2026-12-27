@@ -1894,6 +1894,13 @@ fn a_supertype_clause_names_types_whatever_members_are_spelled_alike() {
         "class Outer { public interface $Gateway {} } \
          class C implements Outer.Gate^way { Outer outer; static Integer gateway; }",
     );
+    // An interface may extend several.
+    assert_resolves(
+        "interface Runs {} interface $Gateway {} \
+         interface Both extends Runs, Gate^way {}",
+    );
+    // A platform type that a member spells is not that member.
+    assert_resolves("class C implements Database.Batch^able<SObject> { Integer batchable; }");
     // Past the header, a name is read as before.
     assert_resolves(
         "interface Gateway {} class C implements Gateway { Integer $gateway; \

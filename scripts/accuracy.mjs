@@ -36,13 +36,15 @@ const CORPORA = [
 		// (`GiftBatch(GiftBatchId giftBatchId)`) read as same-named variables.
 		// 43933 until #173: it counted `Id` in `WHERE Id = :id`, a field, as the
 		// class's member `id`.
-		bareNames: 43932,
+		// 43932 until #363: it counted `extends ElevateBatchService` and
+		// `implements Gateway` as properties spelled like the supertype.
+		bareNames: 43930,
 	},
 	{
 		name: "NebulaLogger",
 		repository: "jongpie/NebulaLogger",
 		commit: "b792ac8",
-		contradictions: 98,
+		contradictions: 95,
 		resolved: 15228,
 		bareNames: 7189,
 	},
@@ -186,6 +188,9 @@ for (const corpus of CORPORA) {
 		problems.push(`resolved ${found.resolved} < ${corpus.resolved}`);
 	if (found.bareNames < corpus.bareNames)
 		problems.push(`bareNames ${found.bareNames} < ${corpus.bareNames}`);
+	// A supertype clause names types only, so any other answer is wrong.
+	if (found.supertypeMembers !== 0)
+		problems.push(`supertypeMembers ${found.supertypeMembers} > 0`);
 	if (problems.length) failed = true;
 	console.log(
 		problems.length ? "FAIL" : "ok  ",
