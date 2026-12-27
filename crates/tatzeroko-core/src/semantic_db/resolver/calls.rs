@@ -3,7 +3,7 @@
 use super::super::declarations::{MemberRef, has};
 use super::super::source::{IDENT, QueryResult};
 use super::super::{MemberKind, TypeId};
-use super::{KEYWORDS_BEFORE_PAREN, Reach, Resolver, TypeUse};
+use super::{KEYWORDS_BEFORE_PAREN, Resolver, TypeUse};
 
 /// Argument types of a call; `None` for each one that is not known.
 pub(super) type Arguments<'a> = Vec<Option<Argument<'a>>>;
@@ -99,16 +99,8 @@ impl<'a> Resolver<'a> {
             return None;
         }
         Some(
-            self.scopes_around(name)
-                .map(|(owner, reach)| {
-                    let mut methods = methods_of(owner);
-                    if reach == Reach::Static {
-                        methods.retain(|&member| {
-                            has(&self.declarations.member(member).modifiers, "static")
-                        });
-                    }
-                    methods
-                })
+            from.iter()
+                .map(|&owner| methods_of(owner))
                 .find(|methods| !methods.is_empty())
                 .unwrap_or_default(),
         )

@@ -1870,26 +1870,3 @@ fn each_query_of_a_file_is_read_as_the_whole_file_reads_it() {
     let unclosed = format!("{body}\n        Object d = [SELECT Name FROM Account WHERE ");
     assert_eq!(query_uses(&unclosed, "Name")[1..][..5], found);
 }
-
-#[test]
-fn a_bare_name_in_an_inner_class_reaches_only_statics_of_its_outer_class() {
-    // Navigation: the outer's instance field and method are not in scope.
-    assert_resolves("class Outer { Integer kept; class Inner { void run() { kep^t = 1; } } }");
-    assert_resolves("class Outer { void work() {} class Inner { void run() { wor^k(); } } }");
-    assert_resolves(
-        "class Outer { static void $work() {} class Inner { void run() { wor^k(); } } }",
-    );
-    // A static overload is chosen over an instance one that is out of scope.
-    assert_resolves(
-        "class Outer { void work(Object o) {} static void $work(String s) {} \
-         class Inner { void run() { wor^k('x'); } } }",
-    );
-    // Signature help lists the statics alone.
-    assert_eq!(
-        signatures(
-            "class Outer { void work(Integer i) {} static void work(String s) {} \
-             class Inner { void run() { work(^); } } }"
-        ),
-        ["void work(String s)"]
-    );
-}

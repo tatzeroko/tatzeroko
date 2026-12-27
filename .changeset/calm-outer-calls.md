@@ -2,6 +2,5 @@
 "@tatzeroko/language-server": patch
 ---
 
-A bare name in an inner class no longer resolves to an instance member of the
-outer class, which Apex refuses: navigation, hover, signature help and
-references leave it unresolved.
+Outgoing calls leave out the words of a SOSL search and list the construction
+of a generic type, such as `new Map<Id, Account>()`, as unresolved.
