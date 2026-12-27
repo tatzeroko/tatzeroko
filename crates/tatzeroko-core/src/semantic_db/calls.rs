@@ -177,8 +177,6 @@ struct Calls<'i, 'r, 'a> {
     answer: CallsFrom,
     /// Each callee's place in `answer.items`, by target, class and `via`.
     listed: HashMap<(MemberRef, CallClass, Option<MemberRef>), usize>,
-    /// The brackets of the last inline SOSL search read.
-    search: Option<(isize, isize)>,
 }
 
 impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
@@ -191,7 +189,6 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
                 ..CallsFrom::default()
             },
             listed: HashMap::new(),
-            search: None,
         }
     }
 
@@ -199,9 +196,6 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
     fn read(&mut self, token: isize) {
         let resolver = self.resolver;
         let source = &resolver.source;
-        if source.is(token, b'[') && source.is_word(token + 1, "find") {
-            self.search = source.close(token).map(|close| (token, close));
-        }
         // `new Map<Id, Account>(…)`: the name is before its type arguments.
         if source.is(token + 1, b'<')
             && source.is_word(source.chain_start(token) - 1, "new")
@@ -212,7 +206,7 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
             self.read_generic_construction(token, end - 1);
             return;
         }
-        if !resolver.is_call_site(token) || self.is_search_word(token) {
+        if !resolver.is_call_site(token) {
             return;
         }
         let site = source.start(token);
@@ -251,14 +245,6 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
             }
             _ => self.ambiguous(site, &targets),
         }
-    }
-
-    /// Whether a token is a word of an inline SOSL search, such as an object
-    /// named after `RETURNING`, rather than one of a bind's.
-    fn is_search_word(&self, token: isize) -> bool {
-        self.search.is_some_and(|(open, close)| {
-            open < token && token < close && self.resolver.source.is_soql_in(open, close, token)
-        })
     }
 
     /// Records a `new` of a type with arguments, which only platform types

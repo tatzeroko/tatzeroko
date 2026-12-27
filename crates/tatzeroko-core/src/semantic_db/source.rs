@@ -428,7 +428,7 @@ impl<'t> Source<'t> {
 
     /// Whether a token between the brackets of a query is that query's or one
     /// of its subqueries' own, rather than a bind's.
-    pub fn is_soql_in(&self, open: isize, close: isize, token: isize) -> bool {
+    fn is_soql_in(&self, open: isize, close: isize, token: isize) -> bool {
         let mut at = open + 1;
         while at < close && at <= token {
             if self.is(at, b':') && matches!(self.kind(at + 1), IDENT | b'(' | b'[') {
