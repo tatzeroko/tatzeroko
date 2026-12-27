@@ -153,14 +153,13 @@ suite("TypeScript 7", () => {
 	// error, so the editor shows it only while the overlay sees the helper as
 	// it is on disk.
 	//
-	// TypeScript 7 asks for diagnostics when it sees a reason to. After the
-	// helper is deleted or created again it sometimes does not ask, on Linux,
-	// though it was told of the file (#123; why is not known). The diagnostics
-	// then stay as they were, whatever Tatzeroko would answer. Re-creation is
-	// therefore checked by asking: a definition only Tatzeroko gives, and a
-	// hover showing contents only the re-created helper has. A deleted helper
-	// leaves nothing to ask that only Tatzeroko answers, so the change and
-	// deletion steps check diagnostics, and can fail on Linux this way.
+	// TypeScript 7 asks for diagnostics when it sees a reason to. Extension
+	// 1.0.2 on Linux sometimes did not ask after the helper was deleted or
+	// created again (#123), and users may still have it, so re-creation is
+	// checked by asking: a definition only Tatzeroko gives, and a hover showing
+	// contents only the re-created helper has. A deleted helper leaves nothing
+	// to ask that only Tatzeroko answers, so the change and deletion steps
+	// check diagnostics.
 	test("follows a module changed, deleted and created outside the editor", async () => {
 		const probe = await vscode.workspace.openTextDocument(
 			path.join(path.dirname(path.dirname(file)), "diskProbe/diskProbe.js"),
