@@ -62,11 +62,11 @@ pub(crate) struct Lexed {
     /// Byte offsets, for a text that is not ASCII throughout.
     utf16: Option<Utf16Map>,
     pairs: Vec<Option<usize>>,
-    /// Where the SOQL queries are, read once.
+    /// Where the inline queries are, read once.
     queries: OnceLock<Queries>,
 }
 
-/// The SOQL queries of a text, outside others.
+/// The SOQL queries and SOSL searches of a text, outside others.
 #[derive(Default)]
 struct Queries {
     /// `[` and `]` of each closed one.
@@ -353,8 +353,17 @@ impl<'t> Source<'t> {
         self.is_word(open + 1, "select") || self.is_word(open + 1, "find")
     }
 
-    /// Whether a token is SOQL rather than Apex: in a closed inline query, and
-    /// not in one of its binds. SOSL is left to the Apex rules.
+    /// Whether a `[` surely opens a query or search: `find` alone may be an
+    /// index's name, so its term or bind must follow.
+    fn is_query_start(&self, open: isize) -> bool {
+        self.is(open, b'[')
+            && (self.is_word(open + 1, "select")
+                || self.is_word(open + 1, "find")
+                    && (self.is(open + 2, STRING) || self.is(open + 2, b':')))
+    }
+
+    /// Whether a token is SOQL or SOSL rather than Apex: in a closed inline
+    /// query or search, and not in one of its binds.
     pub fn is_soql_outside_binds(&self, token: isize) -> bool {
         let queries = &self.queries().closed;
         let found = queries.partition_point(|&(_, close)| (close as isize) <= token);
@@ -403,7 +412,7 @@ impl<'t> Source<'t> {
             let mut at = 0;
             while at < self.len() {
                 let open = at as isize;
-                if self.is(open, b'[') && self.is_word(open + 1, "select") {
+                if self.is_query_start(open) {
                     if let Some(close) = self.close(open) {
                         queries.closed.push((at, close as usize));
                         at = close as usize;
@@ -427,7 +436,7 @@ impl<'t> Source<'t> {
                 if token < end {
                     // A query inside the bind is SOQL again.
                     return (at..end)
-                        .filter(|&inner| self.is(inner, b'[') && self.is_word(inner + 1, "select"))
+                        .filter(|&inner| self.is_query_start(inner))
                         .find_map(|inner| {
                             let inner_close = self.close(inner)?;
                             (inner <= token && token <= inner_close)
@@ -669,6 +678,20 @@ mod tests {
         assert!(!is_soql("get"));
         assert!(is_soql("x"));
         assert!(is_soql("name"));
+    }
+
+    #[test]
+    fn a_search_is_not_apex_and_an_index_named_find_is() {
+        let source = Source::new("[FIND 'x' RETURNING Account(Id)]; l[find]; l[find + one];");
+        let is_query = |word: &str| {
+            let token = (0..source.len() as isize)
+                .find(|&token| source.is_word(token, word))
+                .unwrap();
+            source.is_soql_outside_binds(token)
+        };
+        assert!(is_query("account"));
+        assert!(!is_query("one"));
+        assert!(!is_query("l"));
     }
 
     #[test]

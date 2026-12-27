@@ -308,15 +308,39 @@ export async function referencesAt(
 	// read with other text than the engine indexed.
 	let complete = isFamilyComplete;
 	const stale: string[] = [];
-	const name = nameOf(symbol);
 	const isType = symbol.kind === "apex" && symbol.declared.member === undefined;
 	const pace = createPacer(signal);
-	const candidates = await filesMentioningPaced(apex, name, pace);
-	if (!candidates) {
-		return CANCELLED_REFERENCES;
+	// Which spellings each file mentions, so that no file is asked for one it
+	// does not hold.
+	const mentioned = new Map<string, Spelling[]>();
+	const isConstructor =
+		symbol.kind === "apex" && symbol.declared.member?.kind === "constructor";
+	for (const spelling of spellingsOf(indexes.model, symbols)) {
+		const files = await filesMentioningPaced(apex, spelling.name, pace);
+		if (!files) {
+			return CANCELLED_REFERENCES;
+		}
+		for (const candidate of files) {
+			const known = mentioned.get(candidate);
+			if (known) {
+				known.push(spelling);
+			} else {
+				mentioned.set(candidate, [spelling]);
+			}
+		}
+	}
+	// A constructor is also run by a chain, which spells no class name; a file
+	// that chains to it mentions the class all the same.
+	if (isConstructor) {
+		for (const spellings of mentioned.values()) {
+			spellings.push(
+				{ name: "this", isPrefixed: false, isChain: true },
+				{ name: "super", isPrefixed: false, isChain: true },
+			);
+		}
 	}
 	for await (const [candidate, source] of textsInOrder(
-		candidates,
+		[...mentioned.keys()].sort(),
 		file,
 		text,
 		readText,
@@ -332,39 +356,67 @@ export async function referencesAt(
 			continue;
 		}
 
-		const occurrences = await occurrencesPaced(
-			apex,
-			candidate,
-			source,
-			name,
-			isType,
-			pace,
-		);
-		if (occurrences === CANCELLED) {
-			return CANCELLED_REFERENCES;
+		const occurrences: (ApexOccurrence & { readonly spelling: Spelling })[] =
+			[];
+		let isStale = false;
+		for (const spelling of mentioned.get(candidate) ?? []) {
+			// A prefixed name reaches the field from any project that writes it;
+			// the search follows only declared dependencies.
+			if (
+				spelling.isPrefixed &&
+				candidate !== file &&
+				!reachesSymbols(indexes, symbols, candidate)
+			) {
+				continue;
+			}
+			const found = await occurrencesPaced(
+				apex,
+				candidate,
+				source,
+				spelling.name,
+				isType,
+				pace,
+			);
+			if (found === CANCELLED) {
+				return CANCELLED_REFERENCES;
+			}
+			if (!found) {
+				isStale = true;
+				break;
+			}
+			occurrences.push(...found.map((use) => ({ ...use, spelling })));
 		}
-		if (!occurrences) {
+		if (isStale) {
 			stale.push(candidate);
 			complete = false;
 			continue;
 		}
 
+		occurrences.sort((a, b) => a.offset - b.offset);
 		for (const found of occurrences) {
 			const span = {
 				file: candidate,
 				offset: found.offset,
-				length: name.length,
+				length: found.spelling.name.length,
 			};
-			const uses = found.names.flatMap((use) =>
-				apexNameSymbols(sobjects, use, candidate),
-			);
+			// Where `new T(` names the type, only the constructor it runs counts.
+			const uses = (
+				isConstructor ? (found.constructors ?? []) : found.names
+			).flatMap((use) => apexNameSymbols(sobjects, use, candidate));
 			if (uses.some((use) => isDeclaration(use, candidate, found.offset))) {
 				continue;
 			}
 
+			// `this.name` and `super.name` are no chains.
+			if (uses.length === 0 && isConstructor && found.spelling.isChain) {
+				continue;
+			}
 			if (uses.length === 0) {
 				// A call through a platform interface that the class implements.
-				if (found.isUnfollowed && mayRead(indexes, symbols, candidate)) {
+				if (
+					found.isUnfollowed &&
+					mayRead(indexes, symbols, candidate, found.spelling)
+				) {
 					// A query reads it through a step nothing describes.
 					references.push({ ...span, certain: false, relation: "direct" });
 				} else if (found.receiver && platformTypes.has(found.receiver)) {
@@ -415,11 +467,58 @@ export async function referencesAt(
 	};
 }
 
+/** One way Apex writes the name of what is searched for. */
+interface Spelling {
+	readonly name: string;
+	/** Whether it carries the namespace prefix of the declaring project. */
+	readonly isPrefixed: boolean;
+	/** Whether it is `this` or `super`, which chain to a constructor. */
+	readonly isChain?: boolean;
+}
+
 /**
- * Whether a file can name one of the fields among the symbols without a
- * namespace prefix: its project reaches the field's, in the same namespace.
+ * The names Apex may write the symbols with. A custom field is also written
+ * with its project's namespace prefix, and a custom lookup by its
+ * relationship, `Parent__r` for `Parent__c`. Anything else has its own name
+ * only. What each spelling stands for is still decided where it is written.
  */
-function mayRead(
+function spellingsOf(
+	model: WorkspaceIndexes["model"],
+	symbols: ReadonlyArray<SemanticSymbol>,
+): Spelling[] {
+	const spellings = new Map<string, Spelling>();
+	const add = (name: string, isPrefixed: boolean) => {
+		spellings.set(name.toLowerCase(), { name, isPrefixed });
+	};
+	for (const symbol of symbols) {
+		if (symbol.kind !== "field") {
+			add(nameOf(symbol), false);
+			continue;
+		}
+
+		// A view from outside the namespace names the field with its prefix.
+		const declared = symbol.name.slice(-symbol.span.length);
+		if (!/__c$/i.test(declared)) {
+			add(symbol.name, false);
+			continue;
+		}
+
+		const namespace = model.projectOf(symbol.span.file)?.namespace;
+		const names = symbol.isLookup
+			? [declared, `${declared.slice(0, -1)}r`]
+			: [declared];
+		for (const name of names) {
+			add(name, false);
+			if (namespace) {
+				add(`${namespace}__${name}`, true);
+			}
+		}
+	}
+	return [...spellings.values()];
+}
+
+/** Whether a file's project reaches one of the symbols' declarations. */
+function reachesSymbols(
 	{ model }: WorkspaceIndexes,
 	symbols: ReadonlyArray<SemanticSymbol>,
 	file: string,
@@ -427,9 +526,28 @@ function mayRead(
 	const project = model.projectOf(file);
 	return symbols.some(
 		(symbol) =>
+			project !== undefined && model.reaches(project, spanOf(symbol).file),
+	);
+}
+
+/**
+ * Whether a file can name one of the fields among the symbols so spelled:
+ * its project reaches the field's, in the same namespace unless the spelling
+ * carries the prefix.
+ */
+function mayRead(
+	{ model }: WorkspaceIndexes,
+	symbols: ReadonlyArray<SemanticSymbol>,
+	file: string,
+	{ isPrefixed }: Spelling,
+): boolean {
+	const project = model.projectOf(file);
+	return symbols.some(
+		(symbol) =>
 			symbol.kind === "field" &&
 			project !== undefined &&
-			project.namespace === model.projectOf(symbol.span.file)?.namespace &&
+			(isPrefixed ||
+				project.namespace === model.projectOf(symbol.span.file)?.namespace) &&
 			model.reaches(project, symbol.span.file),
 	);
 }

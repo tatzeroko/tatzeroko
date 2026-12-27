@@ -1,5 +1,5 @@
-//! What a name in an inline SOQL query stands for, read from the document's
-//! tree. Strings are the text as written; offsets are UTF-8 bytes, which
+//! What a name in an inline SOQL query or SOSL search stands for, read from
+//! the document's tree. Strings are the text as written; offsets are UTF-8 bytes, which
 //! [`crate::documents`] turns from UTF-16. Like the module above, it reads
 //! `Lexeme`s: punctuation by character, without comments.
 
@@ -11,7 +11,7 @@ use crate::syntax::kinds::SyntaxKind::{
 };
 use crate::syntax::tree::{NO_NODE, NodeId};
 
-/// What a name in an inline SOQL query stands for.
+/// What a name in an inline query stands for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SoqlPlace {
     /// A field path of the queried object.
@@ -102,9 +102,10 @@ const KEYWORDS: &[&str] = &[
 ];
 
 /// The place at a UTF-8 byte offset of `doc`, or `None` where no name can
-/// be placed: outside an inline query, in one of its binds, in SOSL,
-/// and in a subquery left unclosed. A query left unclosed while typing is read
-/// up to the end of its statement.
+/// be placed: outside an inline query or search, in one of its binds, and in
+/// a subquery left unclosed. A query left unclosed while typing is read up to
+/// the end of its statement. In a SOSL search only its `RETURNING` clause
+/// names objects and fields.
 #[must_use]
 pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
     let view = View {
@@ -112,7 +113,9 @@ pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
         tree: &doc.tree,
     };
     // The outermost query holding the offset, then the innermost node in it.
-    let (root, inner) = queries_at(&view, offset)?;
+    let Some((root, inner)) = queries_at(&view, offset) else {
+        return search_place(&view, offset);
+    };
     // Without a `select` word up to the offset there is no answer, as callers
     // that skip parsing on [`has_select_before`] give none. The root's own
     // `select` usually shows one; only an offset before it scans the text.
@@ -132,6 +135,85 @@ pub fn soql_place(doc: &Document, offset: u32) -> Option<SoqlPlace> {
     }
     let lexemes = lexemes_of(&view, inner);
     Some(place_in(&view, root, inner, offset, &lexemes))
+}
+
+/// The place in the SOSL search holding an offset, or `None` where there is
+/// no search or the offset is in one of its binds.
+fn search_place(view: &View, offset: u32) -> Option<SoqlPlace> {
+    let holds = |node: NodeId| {
+        extent(view, node).is_some_and(|(first, last)| {
+            view.range(first).0 < offset && offset <= view.range(last).1
+        })
+    };
+    let nodes = nodes_touching(view, offset);
+    let search = nodes
+        .iter()
+        .copied()
+        .find(|&node| view.node_kind(node) == SOSL_EXPR && holds(node))?;
+    let is_in_bind = nodes.iter().any(|&node| {
+        view.node_kind(node) == BIND
+            && first_token(view, node).is_some_and(|first| view.range(first).0 < offset)
+            && bind_end(view, node).is_some_and(|end| offset <= end)
+    });
+    if is_in_bind {
+        return None;
+    }
+    let lexemes = lexemes_of(view, search);
+    let Some(token) = name_at(&lexemes, offset) else {
+        return Some(SoqlPlace::Other);
+    };
+    Some(returned_at(view, &lexemes, token))
+}
+
+/// What a word of a search stands for: in `RETURNING Object(fields …), …`, an
+/// object or a field of the one whose parentheses hold it. The search terms
+/// and the other clauses name neither.
+fn returned_at(view: &View, lexemes: &[Lexeme], token: usize) -> SoqlPlace {
+    let is_word = |index: usize, word: &str| view.is_word(lexemes.get(index).copied(), word);
+    let is_kind = |index: usize, kind: u8| lexemes.get(index).is_some_and(|at| at.kind == kind);
+    let Some(returning) = (0..lexemes.len()).find(|&index| is_word(index, "returning")) else {
+        return SoqlPlace::Other;
+    };
+    let mut object = returning + 1;
+    while is_kind(object, WORD) {
+        let name = text_of(view, lexemes[object]);
+        if token == object {
+            return SoqlPlace::Object {
+                object: name.to_string(),
+            };
+        }
+        let mut next = object + 1;
+        if is_kind(next, LPAREN) {
+            let mut depth = 0u32;
+            while next < lexemes.len() {
+                if is_kind(next, LPAREN) {
+                    depth += 1;
+                } else if is_kind(next, RPAREN) {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                next += 1;
+            }
+            if token > object && token < next {
+                // `USING ListView=Name` names a list view.
+                let is_list_view = is_word(token - 1, "using")
+                    || (is_kind(token - 1, b'=') && is_word(token - 2, "listview"));
+                return if is_list_view {
+                    SoqlPlace::Other
+                } else {
+                    field_at(view, lexemes, token, None, name.to_string(), None)
+                };
+            }
+            next += 1;
+        }
+        if !is_kind(next, b',') {
+            break;
+        }
+        object = next + 1;
+    }
+    SoqlPlace::Other
 }
 
 /// The outermost query holding an offset and the innermost node holding it,
@@ -218,14 +300,16 @@ fn queries_among(
 /// offset: a scan of the text for `select`, then of every node.
 #[cfg(test)]
 pub(super) fn soql_place_by_scan(doc: &Document, offset: u32) -> Option<SoqlPlace> {
-    if !has_select_before(&doc.text, offset) {
-        return None;
-    }
     let view = View {
         text: &doc.text,
         tree: &doc.tree,
     };
-    let (root, inner) = queries_among(&view, offset, 0..view.tree.node_count() as u32)?;
+    let Some((root, inner)) = queries_among(&view, offset, 0..view.tree.node_count() as u32) else {
+        return search_place(&view, offset);
+    };
+    if !has_select_before(&doc.text, offset) {
+        return None;
+    }
     if inner != root && !view.is_closed_query(inner) {
         return None;
     }

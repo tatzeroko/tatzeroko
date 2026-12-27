@@ -61,7 +61,7 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 Everything read from Apex source is computed in Rust, in
 `crates/tatzeroko-core`, and nowhere else
 ([decision 9](decisions/0009-rust-first-engine.md)): syntax, facts, types and
-their visibility, name and overload resolution, inline SOQL, completion,
+their visibility, name and overload resolution, inline SOQL, SOSL `RETURNING` clauses, completion,
 signature help, references, and the declarations typings are made from.
 
 | Rust module | Role |
@@ -660,13 +660,14 @@ even when deleted on disk. A change to the session's own `jsconfig.json` or
 The answers can only
 be as current as the watcher's events: on macOS, VS Code's watcher has been
 seen to report nothing for an occasional change, to every extension alike.
-Diagnostics are also only as current as TypeScript 7's requests for them: on
-Linux, after an imported file was deleted or created again, it has been seen
-not to ask again, though told of the file, so the editor kept its earlier
-diagnostics while definitions and hovers were current. Why it does not ask is
-not known (#123). The `native` suite's diagnostic checks after a change on disk
-can fail on Linux for this reason: in 3 of 10 and 1 of 10 runs measured on two
-commits, with more coming close to the limit.
+Diagnostics are also only as current as TypeScript 7's requests for them: with
+the TypeScript 7 extension 1.0.2 on Linux, after an imported file was deleted
+or created again, it has been seen not to ask again, though told of the file,
+so the editor kept its earlier diagnostics while definitions and hovers were
+current. The same happens without Tatzeroko installed, and was not seen with
+1.1.0, which the `native` suite pins (#123); what changed between them is not
+known. 1.0.2 is still used, and its TypeScript 7.0 stays covered by the server's
+tests, which run on 7.0.2.
 
 ## Tests
 

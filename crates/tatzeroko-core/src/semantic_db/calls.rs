@@ -196,6 +196,16 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
     fn read(&mut self, token: isize) {
         let resolver = self.resolver;
         let source = &resolver.source;
+        // `new Map<Id, Account>(…)`: the name is before its type arguments.
+        if source.is(token + 1, b'<')
+            && source.is_word(source.chain_start(token) - 1, "new")
+            && let Some(end) = source.type_end(token)
+            && source.is(end - 1, b'>')
+            && source.is(end, b'(')
+        {
+            self.read_generic_construction(token, end - 1);
+            return;
+        }
         if !resolver.is_call_site(token) {
             return;
         }
@@ -235,6 +245,15 @@ impl<'i, 'r, 'a> Calls<'i, 'r, 'a> {
             }
             _ => self.ambiguous(site, &targets),
         }
+    }
+
+    /// Records a `new` of a type with arguments, which only platform types
+    /// take, so no workspace constructor runs.
+    fn read_generic_construction(&mut self, token: isize, close: isize) {
+        let source = &self.resolver.source;
+        let written = source.join(source.chain_start(token), close);
+        self.unresolved(source.start(token), &written);
+        self.answer.outside.push(written);
     }
 
     /// Records `new T(…)`: its constructor, unless `T` declares none and is

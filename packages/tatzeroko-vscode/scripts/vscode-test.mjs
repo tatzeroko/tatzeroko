@@ -47,7 +47,7 @@ const packageRoot = path.resolve(
 const cacheRoot = path.join(packageRoot, ".vscode-test");
 
 const SALESFORCE_VERSION = "68.16.0";
-const NATIVE_PREVIEW_VERSION = "1.0.2";
+const NATIVE_PREVIEW_VERSION = "1.1.0";
 const APEX_LANGUAGE_SERVER_VERSION = "0.12.0";
 
 /** Launch arguments a suite adds to the isolation's own. */

@@ -948,6 +948,23 @@ mod tests {
             flags("class A { class B { void m() { x = ; } } class C {} }"),
             named(&[("A", true), ("B", true), ("C", false)])
         );
+        // A declarator with `=` and nothing after it.
+        for empty in [
+            "void m() { Integer x = ; }",
+            "void m() { Integer a = 1, b = ; }",
+            "void m() { for (Integer i = ; i < 1; i++) {} }",
+            "Integer x = ;",
+        ] {
+            assert_eq!(
+                flags(&format!("class A {{ {empty} }}")),
+                named(&[("A", true)]),
+                "{empty}"
+            );
+        }
+        assert_eq!(
+            flags("class A { Integer a, b = 1; void m() { Integer x = 1, y; } }"),
+            named(&[("A", false)])
+        );
         // Left unclosed at the end of the text.
         assert_eq!(flags("class A { void m() {"), named(&[("A", true)]));
         // Not serialized when false, so earlier recordings stay the same.
