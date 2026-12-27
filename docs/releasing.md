@@ -81,6 +81,15 @@ run **Release extensions** by hand as above, adding `install-tested-by-hand` (`<
 Only that job is excused, and only if it was cancelled without ever getting a runner. Every other job must have
 passed, and the VSIX must be the one listed in `SHA256SUMS`.
 
+The checks of such a run are `scripts/release-tested-run.sh` (the run itself: from `main`, a release tag run of this
+workflow, every job passed but the excused one, the tag unmoved and on `main`) and `scripts/release-tested-files.sh`
+(the nine files, their `SHA256SUMS` and build records); `scripts/release-publish-platforms.sh` refuses other than eight
+platform VSIXs. `scripts/test/release-recovery.test.mjs` shows each one refusing its bad input, on synthetic answers and
+files. Before dispatching, the first script can be run locally, since it only reads the API: set `GITHUB_REF` to
+`refs/heads/main`, `GITHUB_REPOSITORY` to `tatzeroko/tatzeroko`, `GITHUB_OUTPUT` to an empty file and `TESTED_RUN`,
+`TESTED_SHA256` and `BY_HAND` to the three inputs, and run `bash scripts/release-tested-run.sh` with `gh` signed in.
+The second runs from the repository's root against a `vsix/` downloaded from the run.
+
 ### A partial publication
 
 Each VSIX is a separate upload, so a version can reach the Marketplace with only some of its nine. After publishing,
