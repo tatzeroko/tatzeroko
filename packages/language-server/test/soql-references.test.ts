@@ -25,6 +25,12 @@ const PARENT = "app/objects/Line__c/fields/Case__c.field-meta.xml";
 const SHARED = "app/objects/Activity/fields/Shared__c.field-meta.xml";
 
 const CLASSES: Record<string, string> = {
+	Search:
+		"void f() { Object o = [FIND 'x' IN ALL FIELDS RETURNING Other__c(Key__c), Case__c(Id, Key__c, toLabel(Key__c) WHERE Key__c != null ORDER BY Key__c LIMIT 1), Line__c(Case__r.Key__c)]; }",
+	SearchTerm:
+		"void f(String Key__c) { Object o = [FIND :Key__c IN ALL FIELDS RETURNING Case__c(Id WHERE Id = :Key__c)]; }",
+	// Not a search: an index that happens to be named `find`.
+	Index: "void f(List<String> l, Integer find) { String s = l[find]; }",
 	Select: "void f() { Object o = [SELECT Key__c FROM Case__c]; }",
 	Where:
 		"void f(String k) { Object o = [SELECT Id FROM Case__c WHERE Key__c = :k ORDER BY Key__c]; }",
@@ -122,6 +128,15 @@ describe("references of a field in inline SOQL", () => {
 	// The one after THEN is the `WHEN` object's field, not this object's.
 	it("lists the uses around a TYPEOF clause, none within it", async () => {
 		expect(uses(await referencesOf(KEY, "Key__c"), "Typeof")).toBe(2);
+	});
+
+	it("lists the uses in a search's RETURNING clause", async () => {
+		const found = await referencesOf(KEY, "Key__c");
+
+		// Not the one inside `Other__c(…)`.
+		expect(uses(found, "Search")).toBe(5);
+		// A bind is Apex: here a variable of the field's name.
+		expect(uses(found, "SearchTerm")).toBe(0);
 	});
 
 	it("lists a lookup that a query selects by its own name", async () => {
