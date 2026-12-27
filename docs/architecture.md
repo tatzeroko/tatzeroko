@@ -17,7 +17,15 @@ This describes the source branch. For the released extension, see the
 
 The extension's VSIX carries the server and the plugin from the workspace, not
 from npm (`scripts/package-vsix.mjs`), so the extension and the npm packages of
-one release hold the same code.
+one release hold the same code. In the VSIX each of the two is bundled with its
+dependencies into the files it is loaded from (`dist/index.js`,
+`dist/org-sync.js`, and the plugin's `dist/index.js` in its package folder,
+where tsserver finds it by name), and no other package is installed.
+`ThirdPartyNotices.txt` holds the licence texts of the packages inside those
+bundles and the extension's, generated from esbuild's record of what went in;
+packaging fails for one that ships none. The bundles of the server and plugin
+are not minified and there are no source maps, so a stack trace in a log names
+its functions.
 
 ## Flow
 
