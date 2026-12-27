@@ -125,9 +125,9 @@ export class ApexTypeMapper {
 			return primitive;
 		}
 
-		const mapMatch = /^(?:system\.)?map<[^,]+,(.+)>$/i.exec(type);
-		if (mapMatch) {
-			return `Record<string, ${this.map(mapMatch[1], fromFile)}>`;
+		const value = mapValueType(type);
+		if (value !== undefined) {
+			return `Record<string, ${this.map(value, fromFile)}>`;
 		}
 
 		const element = elementType(type);
@@ -343,6 +343,28 @@ function describedType(apexType: string): string {
 		return simple;
 	}
 	return elementType(apexType) === undefined ? "any" : "any[]";
+}
+
+/** The value type of a map written without spaces; undefined for other types. */
+function mapValueType(type: string): string | undefined {
+	const typeArguments = /^(?:system\.)?map<(.+)>$/i.exec(type)?.[1];
+	if (typeArguments === undefined) {
+		return undefined;
+	}
+
+	// The comma after the key: a key may hold commas of its own.
+	let depth = 0;
+	for (let at = 0; at < typeArguments.length; at++) {
+		const character = typeArguments[at];
+		if (character === "<") {
+			depth++;
+		} else if (character === ">") {
+			depth--;
+		} else if (character === "," && depth === 0) {
+			return typeArguments.slice(at + 1) || undefined;
+		}
+	}
+	return undefined;
 }
 
 /** An array type, parenthesising a union element. */

@@ -4,7 +4,9 @@ out/**
 src/**
 .gitignore
 .npmrc
-esbuild.js
+esbuild.mjs
+biome.json
+tsconfig.test.json
 **/tsconfig.json
 **/eslint.config.mjs
 **/*.map

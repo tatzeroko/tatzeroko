@@ -164,26 +164,29 @@ set, so no reported unused directive is confirmed.
 TypeScript 7 reported it.** This is the conservative choice: TypeScript 7 can
 make the directive look unused when the import is `any`.
 
-## Removal: implicit `any` parameters
+## Removal: implicit `any` parameters and bindings
 
-**A1. TS7006 is dropped only for a parameter the types give a type.** The
-middleware sends the starts of TypeScript 7's TS7006 items in
-`tatzeroko/typedParameters`; the server answers, for each, whether the typed
-program gives the parameter there a type other than `any`
-(`queryTypedAt()`). A TS7006 that is legitimate with the declarations in place
-has a parameter typed `any`, so it is kept. The typed report's lacking the
-error is not used: its program's configuration may differ from TypeScript 7's.
+**A1. TS7006, TS7019 and TS7031 are dropped only where the types give a type.**
+The middleware sends the position of the name in each of TypeScript 7's items
+with these codes in `tatzeroko/typedParameters` (a rest parameter's last
+character, its range starting at `...`); the server answers, for each, whether
+the typed program gives it a type (`queryTypedAt()`). A type naming `any` or
+`never` (`any[]`, what an untyped rest parameter or `x = []` reads as), one
+that is only `null` or `undefined`, and one TypeScript shortened do not count,
+so an error that is legitimate with the declarations in place is kept. The
+typed report's lacking the error is not used: its program's configuration may
+differ from TypeScript 7's.
 
 **A2. Only a report with a declared module's import error is asked about.**
 Without one (M2), nothing shows that TypeScript 7 lacks a declaration in this
-file, and every TS7006 is kept.
+file, and each of these errors is kept.
 
-**A3. Without an answer for the same version, TS7006 is kept.** A missing
-typed report, a `null` answer or an edit meanwhile keeps every one.
+**A3. Without an answer for the same version, they are kept.** A missing typed
+report, a `null` answer or an edit meanwhile keeps every one.
 
-A parameter the declarations type as `any` keeps its error, though TypeScript 7
-would not report it with them. So does one in a script that reaches a declared
-module only through another script (A2). TS7031 and TS7019 are not examined.
+A parameter or binding whose type holds `any` anywhere keeps its error, though
+TypeScript 7 might not report it with the declarations. So does one in a script
+that reaches a declared module only through another script (A2).
 
 ## Additions
 
@@ -317,7 +320,7 @@ conservatism, some are consequences of the design; the code does not label
 which is which.
 
 **X1. TypeScript 7 errors that the typed program would not report are kept.**
-The exceptions are TS2578 (U1) and TS7006 (A1). An error caused by an `any`
+The exceptions are TS2578 (U1) and TS7006, TS7019 and TS7031 (A1). An error caused by an `any`
 from an unresolved module — one that would disappear or change once the import
 has its real type — is otherwise not matched against the typed report. There is
 no rule that removes an error merely because the typed program lacks it.

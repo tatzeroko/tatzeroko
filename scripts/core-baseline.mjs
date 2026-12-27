@@ -3,7 +3,7 @@
 //
 //   node scripts/core-baseline.mjs record <checkout> <out folder> [corpora folder]
 //   node scripts/core-baseline.mjs compare <out folder A> <out folder B> [--expect <section>,...]
-//   node scripts/core-baseline.mjs time <checkout> <runs> [corpora folder]
+//   node scripts/core-baseline.mjs time <checkout> <runs> [corpora folder] [--json <file>]
 //
 // <checkout> is a worktree of this repository with packages/core built, and
 // from the Rust engine on packages/native too (`build:rust`, then `build`).
@@ -32,9 +32,13 @@
 // any record that differs, except in the sections named by `--expect`, which
 // a change means to alter; those are listed as expected.
 //
-// `time` reports the median of each phase over the runs (loading, names,
-// typings and the sampled reference questions). Run two builds alternately on
-// an idle machine.
+// `time` reports, per corpus, the median of each phase over the runs
+// (loading, names, typings and the sampled reference questions); the median
+// and 95th percentile of single requests (definition, hover, references, a
+// keystroke in the largest class and a rewritten field file, each with the
+// question that follows); and, from a process of its own, the memory retained
+// after loading and after resolving every name of every Apex file. `--json` also writes the
+// numbers to a file. `pnpm baseline:time` runs it on two builds alternately.
 //
 // The corpora are the test fixture of the VS Code extension and public
 // projects pinned like those of accuracy.mjs, cloned into the corpora folder
@@ -103,6 +107,8 @@ function openCore(checkout) {
 			new core.HostWorkspace((schema) =>
 				runtime.createSemanticWorkspace(schema),
 			),
+		createDocuments: () => backend.createDocuments(),
+		extractFacts: (text) => backend.extractFacts(text),
 		apexFacts: (text) =>
 			backend
 				.extractFacts(text)
@@ -1217,11 +1223,25 @@ function recordDescribed({ core, createWorkspace }) {
 	return lines;
 }
 
-async function time(checkout, runs, corporaFolder) {
+/** Identifiers, spread over every Apex file, asked one at a time. */
+const TIMED_QUESTIONS = 3000;
+/** Typed into a method of the largest class, one character per keystroke. */
+const TYPED_STATEMENT = "\n\t\tInteger typedByBaseline = 1;";
+const SOBJECT_EDITS = 20;
+
+async function time(checkout, runs, corporaFolder, jsonFile) {
 	const opened = openCore(checkout);
 	const { core, apexFacts } = opened;
+	const results = {};
 	for (const corpus of corpora(corporaFolder)) {
 		const phases = { load: [], names: [], typings: [], references: [] };
+		const requests = {
+			definition: [],
+			hover: [],
+			"one reference search": [],
+			keystroke: [],
+			"sobject edit": [],
+		};
 		for (let run = 0; run < runs; run++) {
 			let started = performance.now();
 			const { scan, workspace, texts } = await load(opened, corpus.folder);
@@ -1254,15 +1274,228 @@ async function time(checkout, runs, corporaFolder) {
 			const readText = async (file) =>
 				texts.get(file) ?? readFileSync(file, "utf8");
 			for (const [file, nameOffset] of queries) {
+				const asked = performance.now();
 				await workspace.references(file, texts.get(file), nameOffset, readText);
+				requests["one reference search"].push(performance.now() - asked);
 			}
 			phases.references.push(performance.now() - started);
+
+			timeQuestions(workspace, scan, texts, requests);
+			timeKeystrokes(opened, workspace, scan, texts, requests.keystroke);
+			timeSobjectEdits(workspace, scan, texts, requests["sobject edit"]);
 		}
+
+		const metrics = {};
+		for (const [phase, samples] of Object.entries(phases)) {
+			metrics[`${phase} ms`] = median(samples);
+		}
+		for (const [request, samples] of Object.entries(requests)) {
+			// A corpus without field files or a method to type in has none.
+			if (samples.length > 0) {
+				metrics[`${request} p50 ms`] = median(samples);
+				metrics[`${request} p95 ms`] = percentile(samples, 0.95);
+			}
+		}
+		Object.assign(metrics, retainedMemory(checkout, corpus.folder));
+		results[corpus.name] = metrics;
+
 		const medians = Object.entries(phases).map(
 			([phase, samples]) => `${phase} ${median(samples).toFixed(0)} ms`,
 		);
 		console.log(`${corpus.name}: ${medians.join(", ")}`);
+		for (const [name, value] of Object.entries(metrics)) {
+			if (!Object.hasOwn(phases, name.replace(/ ms$/, ""))) {
+				console.log(`  ${name}: ${value.toFixed(3)}`);
+			}
+		}
 	}
+	if (jsonFile) {
+		writeFileSync(jsonFile, `${JSON.stringify(results, null, 2)}\n`);
+	}
+}
+
+/** Definition and hover at identifiers spread over every Apex file. */
+function timeQuestions(workspace, scan, texts, requests) {
+	const places = sorted(scan.apexFiles).flatMap((file) =>
+		apexNames(blankLiterals(texts.get(file))).map(({ start }) => [file, start]),
+	);
+	for (const [file, start] of spread(places, TIMED_QUESTIONS)) {
+		for (const [request, question] of [
+			["definition", "definitions"],
+			["hover", "apexHover"],
+		]) {
+			const asked = performance.now();
+			workspace[question](file, texts.get(file), start);
+			requests[request].push(performance.now() - asked);
+		}
+	}
+}
+
+/**
+ * A statement typed at the end of a method of the largest class, each
+ * character applied to a document store and indexed from it, as the server
+ * does for an open document, and then one question there. A checkout without
+ * the Rust engine has no store to time.
+ */
+function timeKeystrokes(opened, workspace, scan, texts, samples) {
+	if (!opened.createDocuments) {
+		return;
+	}
+	const classes = scan.apexFiles
+		.filter((file) => file.endsWith(".cls"))
+		.sort(
+			(first, second) => texts.get(second).length - texts.get(first).length,
+		);
+	for (const file of classes) {
+		const text = texts.get(file);
+		const method = opened
+			.extractFacts(text)
+			.types.flatMap((type) => type.members)
+			.find(
+				(member) => member.kind === "method" && text[member.end - 1] === "}",
+			);
+		if (!method) {
+			continue;
+		}
+		const insertAt = method.end - 1;
+		const questionAt = apexNames(blankLiterals(text.slice(0, insertAt))).at(
+			-1,
+		).start;
+		const documents = opened.createDocuments();
+		documents.open(file, 1, text);
+		for (let length = 1; length <= TYPED_STATEMENT.length; length++) {
+			const offset = insertAt + length - 1;
+			const typed = `${text.slice(0, insertAt)}${TYPED_STATEMENT.slice(0, length)}${text.slice(insertAt)}`;
+			const started = performance.now();
+			documents.change(file, length + 1, [
+				{ range: [offset, offset], text: TYPED_STATEMENT[length - 1] },
+			]);
+			workspace.update(file, typed, (indexed) =>
+				workspace.apex.updateFileFromDocument(file, documents, {
+					file: indexed,
+					text: typed,
+				}),
+			);
+			workspace.definitions(file, typed, questionAt);
+			samples.push(performance.now() - started);
+		}
+		documents.dispose();
+		workspace.update(file, text);
+		return;
+	}
+}
+
+/**
+ * A field file of the object Apex names most, rewritten, then the sampled
+ * names of the class that names it most resolved.
+ */
+function timeSobjectEdits(workspace, scan, texts, samples) {
+	const fields = new Map();
+	for (const file of sorted(scan.sobjectFiles)) {
+		const object = /\/objects\/([^/]+)\/fields\/[^/]+\.field-meta\.xml$/.exec(
+			file,
+		)?.[1];
+		if (object && !fields.has(object)) {
+			fields.set(object, file);
+		}
+	}
+	const mentions = new Map();
+	for (const file of sorted(scan.apexFiles)) {
+		for (const [word] of blankLiterals(texts.get(file)).matchAll(/\w+/g)) {
+			if (fields.has(word)) {
+				const uses = mentions.get(word) ?? new Map();
+				uses.set(file, (uses.get(file) ?? 0) + 1);
+				mentions.set(word, uses);
+			}
+		}
+	}
+	const total = (uses) => [...uses.values()].reduce((sum, n) => sum + n, 0);
+	const [busiest] = [...mentions].sort(
+		([, first], [, second]) => total(second) - total(first),
+	);
+	if (!busiest) {
+		return;
+	}
+	const [object, uses] = busiest;
+	const field = fields.get(object);
+	const [[user]] = [...uses].sort(([, first], [, second]) => second - first);
+	const names = spread(
+		apexNames(blankLiterals(texts.get(user))),
+		DEFINITIONS_PER_APEX_FILE,
+	);
+	for (let edit = 1; edit <= SOBJECT_EDITS; edit++) {
+		const written = `${texts.get(field)}${"\n".repeat(edit % 2)}`;
+		const started = performance.now();
+		workspace.update(field, written);
+		for (const { start } of names) {
+			workspace.definitions(user, texts.get(user), start);
+		}
+		samples.push(performance.now() - started);
+	}
+	workspace.update(field, texts.get(field));
+}
+
+/** The memory a corpus keeps, measured in a process of its own. */
+function retainedMemory(checkout, root) {
+	const output = execFileSync(
+		process.execPath,
+		["--expose-gc", fileURLToPath(import.meta.url), "heap", checkout, root],
+		{ encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+	);
+	return JSON.parse(output);
+}
+
+/**
+ * Loads a corpus with its declarations, then resolves every name of each file, and
+ * prints what the process retains after each: JavaScript's heap and buffers,
+ * the Rust engine's own count, and the resident size.
+ */
+async function measureHeap(checkout, root) {
+	const opened = openCore(checkout);
+	const { scan, workspace, texts } = await load(opened, root);
+	const typings = scan.model.projects.map((project) => {
+		const { model, apex, lwc, sobjects, named } = workspace;
+		return opened.core.generateTypings(
+			{ model, index: apex, apex, lwc, sobjects, named },
+			project,
+		);
+	});
+	const metrics = {};
+	const sample = async (when) => {
+		for (let pass = 0; pass < 3; pass++) {
+			await new Promise((resolve) => setImmediate(resolve));
+			globalThis.gc();
+		}
+		const { heapUsed, external, rss } = process.memoryUsage();
+		const engine = Object.values(workspace.apex?.memory?.() ?? {}).reduce(
+			(sum, bytes) => sum + bytes,
+			0,
+		);
+		metrics[`${when} js MiB`] = (heapUsed + external) / 1048576;
+		metrics[`${when} engine MiB`] = engine / 1048576;
+		metrics[`${when} rss MiB`] = rss / 1048576;
+	};
+
+	await sample("loaded");
+	for (const file of sorted(scan.apexFiles)) {
+		const text = texts.get(file);
+		// Each name once per file: asking at every use of it takes minutes on
+		// a large test class and retains nothing more.
+		const asked = new Set();
+		for (const { start, end } of apexNames(blankLiterals(text))) {
+			const name = text.slice(start, end).toLowerCase();
+			if (!asked.has(name)) {
+				asked.add(name);
+				workspace.definitions(file, text, start);
+			}
+		}
+	}
+	await sample("resolved");
+	// The declarations are part of what is retained, so keep them till here.
+	if (typings.length !== scan.model.projects.length) {
+		throw new Error("declarations were not kept");
+	}
+	process.stdout.write(JSON.stringify(metrics));
 }
 
 /**
@@ -1467,8 +1700,14 @@ const hash = (text) =>
 	`sha256:${createHash("sha256").update(text).digest("hex").slice(0, 24)}`;
 
 function median(samples) {
+	return percentile(samples, 0.5);
+}
+
+function percentile(samples, share) {
 	const ordered = [...samples].sort((first, second) => first - second);
-	return ordered[Math.floor(ordered.length / 2)];
+	return ordered[
+		Math.min(ordered.length - 1, Math.floor(ordered.length * share))
+	];
 }
 
 const [command, ...args] = process.argv.slice(2);
@@ -1487,10 +1726,20 @@ if (command === "record") {
 	);
 	process.exit(compare(folders[0], folders[1], new Set(expected)) ? 0 : 1);
 } else if (command === "time") {
-	await time(args[0], Number(args[1] ?? 5), args[2] ?? ".corpora");
+	const jsonAt = args.indexOf("--json");
+	const jsonFile = jsonAt === -1 ? undefined : args[jsonAt + 1];
+	const positional = jsonAt === -1 ? args : args.slice(0, jsonAt);
+	await time(
+		positional[0],
+		Number(positional[1] ?? 5),
+		positional[2] ?? ".corpora",
+		jsonFile,
+	);
+} else if (command === "heap") {
+	await measureHeap(args[0], args[1]);
 } else {
 	console.error(
-		"usage: record <checkout> <out> [corpora] | compare <a> <b> [--expect <section>,...] | time <checkout> <runs> [corpora]",
+		"usage: record <checkout> <out> [corpora] | compare <a> <b> [--expect <section>,...] | time <checkout> <runs> [corpora] [--json <file>]",
 	);
 	process.exit(2);
 }
