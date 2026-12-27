@@ -4,7 +4,7 @@ import {
 	type ProjectTypings,
 } from "@tatzeroko/core";
 import { recordDocumentOpened, recordFileChanges } from "./file-changes";
-import { queryDiagnostics, queryHover } from "./queries";
+import { queryDiagnostics, queryHover, queryTypedAt } from "./queries";
 import { closeAllSessions } from "./session";
 import type {
 	NativeOverlay,
@@ -80,6 +80,7 @@ export const createNativeOverlay = (
 
 		diagnostics: (file) => queryDiagnostics(context, file),
 		hover: (file, offset) => queryHover(context, file, offset),
+		typedAt: (file, offsets) => queryTypedAt(context, file, offsets),
 
 		dispose: () => {
 			state.isDisposed = true;

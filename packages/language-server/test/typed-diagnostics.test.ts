@@ -38,6 +38,8 @@ describe("tatzeroko/diagnostics", () => {
 		session = await startProtocolSession({ workspaceFolders: [] });
 		session.context.state.overlay = {
 			diagnostics: () => report(),
+			typedAt: async (_file: string, offsets: number[]) =>
+				offsets.map((offset) => offset === 3),
 			dispose: () => {},
 		} as unknown as NativeOverlay;
 	});
@@ -63,6 +65,20 @@ describe("tatzeroko/diagnostics", () => {
 				},
 			},
 		]);
+	});
+
+	it("says for each position whether the parameter there has a type", async () => {
+		const typed = () =>
+			session.client.sendRequest("tatzeroko/typedParameters", {
+				uri: URI,
+				positions: [
+					{ line: 1, character: 0 },
+					{ line: 0, character: 0 },
+				],
+			});
+		expect(await typed()).toBeNull();
+		await open();
+		expect(await typed()).toEqual([true, false]);
 	});
 
 	it("answers null when the overlay cannot answer", async () => {

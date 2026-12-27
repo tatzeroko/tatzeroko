@@ -44,7 +44,7 @@ loses only that method's correction; the others and activation stay.
 
 **N4. The correction is pull-based.** It runs only when TypeScript 7 requests
 `textDocument/diagnostic`. Tatzeroko does not ask TypeScript 7 to re-check a
-document. On Linux TypeScript 7 has been observed not to ask after an imported
+document. On Linux, preview 1.0.2 has been observed not to ask after an imported
 file was deleted or re-created, leaving earlier diagnostics in place
 (`docs/architecture.md`, #123).
 
@@ -163,6 +163,27 @@ set, so no reported unused directive is confirmed.
 **U4. Without a typed report for the same version, TS2578 is kept as
 TypeScript 7 reported it.** This is the conservative choice: TypeScript 7 can
 make the directive look unused when the import is `any`.
+
+## Removal: implicit `any` parameters
+
+**A1. TS7006 is dropped only for a parameter the types give a type.** The
+middleware sends the starts of TypeScript 7's TS7006 items in
+`tatzeroko/typedParameters`; the server answers, for each, whether the typed
+program gives the parameter there a type other than `any`
+(`queryTypedAt()`). A TS7006 that is legitimate with the declarations in place
+has a parameter typed `any`, so it is kept. The typed report's lacking the
+error is not used: its program's configuration may differ from TypeScript 7's.
+
+**A2. Only a report with a declared module's import error is asked about.**
+Without one (M2), nothing shows that TypeScript 7 lacks a declaration in this
+file, and every TS7006 is kept.
+
+**A3. Without an answer for the same version, TS7006 is kept.** A missing
+typed report, a `null` answer or an edit meanwhile keeps every one.
+
+A parameter the declarations type as `any` keeps its error, though TypeScript 7
+would not report it with them. So does one in a script that reaches a declared
+module only through another script (A2). TS7031 and TS7019 are not examined.
 
 ## Additions
 
@@ -296,14 +317,10 @@ conservatism, some are consequences of the design; the code does not label
 which is which.
 
 **X1. TypeScript 7 errors that the typed program would not report are kept.**
-The only such error removed is TS2578. An error caused by an `any` from an
-unresolved module — one that would disappear or change once the import has its
-real type — is not matched against the typed report. There is no rule that
-removes an error merely because the typed program lacks it. One case is
-known: with `checkJs` and `noImplicitAny`, TypeScript 7.0.2 reports TS7006
-for a callback parameter of a call on an unresolved import, as in
-`find().then((rows) => rows)`, and reports nothing once the module is
-declared. The correction removes the TS2307 and keeps the TS7006.
+The exceptions are TS2578 (U1) and TS7006 (A1). An error caused by an `any`
+from an unresolved module — one that would disappear or change once the import
+has its real type — is otherwise not matched against the typed report. There is
+no rule that removes an error merely because the typed program lacks it.
 
 **X2. Related information and tags are not reconciled.** TypeScript 7's items
 keep whatever they carried. Added items carry none (T5, P3). Nothing merges,
@@ -400,6 +417,7 @@ TypeScript 7; its test names carry the identifiers below.
 | N4 | Not a behaviour to assert: the middleware only answers requests. See #123. |
 | B1–B3, T1, M1–M6, U1–U4, V1–V4, P1–P5, I1 | `overlayDiagnostics.test.ts`. The `native` suite's "hides only the import errors of modules that exist" (M), `assertTypedProbe` (U) and disk-helper test (P) check them with TypeScript 7; `docs/manual-testing.md` check 2. |
 | T2 | `helper-requests.test.ts` (failures become `null`) and `overlayDiagnostics.test.ts` (M5: what a `null` report leaves). |
+| A1–A3 | `overlayDiagnostics.test.ts`, `native-overlay.test.ts` and the `native` suite's "keeps only the implicit any errors that the types leave". |
 | T3, T5 | `packages/language-server/test/typed-diagnostics.test.ts`. |
 | T4 | `packages/language-server/test/native-overlay.test.ts`, "checks scripts against Apex types, over sfdx stubs, without writing", expects the semantic TS2339 at `gone`. |
 | O1–O13 | `packages/language-server/test/native-overlay.test.ts` (config, user `paths`, unsaved text, declarations, created/changed/deleted files, folders, open files of deleted folders, config restart, no config/project/API) and `overlay-snapshots.test.ts` (snapshot order, release, idle close, failure counting, deliberate closes). |
@@ -407,6 +425,6 @@ TypeScript 7; its test names carry the identifiers below.
 | X6–X8, X10, X11 | Limits with no test of their own: they are what the code leaves out. |
 
 The `native` suite needs the `TypeScriptTeam.native-preview` extension and runs
-only through `packages/tatzeroko-vscode/scripts/vscode-test.mjs native`. On
-Linux, its disk-change diagnostic checks can fail for the preview's own reason
-(#123), not for a rule here.
+only through `packages/tatzeroko-vscode/scripts/vscode-test.mjs native`. With
+preview 1.0.2 on Linux, its disk-change diagnostic checks could fail for the
+preview's own reason (#123), not for a rule here.

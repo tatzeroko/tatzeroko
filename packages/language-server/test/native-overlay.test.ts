@@ -100,6 +100,21 @@ describe("NativeOverlay", () => {
 		expect(listing()).toEqual(before);
 	}, 30000);
 
+	it("tells a parameter the types give a type from one they do not", async () => {
+		const script = `import find from "@salesforce/apex/Ctl.find";
+find({ q: "" }).then((list) => list);
+export const control = (value) => value;
+`;
+		const file = write("app/lwc/c/c.js", script);
+		expect(
+			await overlay.typedAt(file, [
+				script.indexOf("list)"),
+				script.indexOf("value)"),
+			]),
+		).toEqual([true, false]);
+		expect(await codes(file)).toEqual([7006]);
+	});
+
 	it("knows the type and Apex declaration of a member", async () => {
 		const file = write("app/lwc/main/main.js", SCRIPT);
 		const hover = await overlay.hover(file, SCRIPT.indexOf("name;") + 1);

@@ -17,6 +17,9 @@ type DiagnosticReport = { readonly items?: ReadonlyArray<Diagnostic> };
 /** "Cannot find module" in its variants. */
 const UNRESOLVED_MODULE_CODES = new Set([2307, 2792, 7016]);
 
+/** "Parameter 'x' implicitly has an 'any' type." */
+const IMPLICIT_ANY_PARAMETER_CODE = 7006;
+
 /** "Unused '@ts-expect-error' directive." */
 const UNUSED_DIRECTIVE_CODE = 2578;
 
@@ -35,9 +38,11 @@ const ERROR_SEVERITY = 1;
  * errors go. When the server answers for the same version of the document,
  * the diagnostics it finds with Tatzeroko's types that TypeScript 7 did not
  * report are added, and it decides whether a `@ts-expect-error` is unused.
- * TypeScript 7's own diagnostics are otherwise kept: a missing type can hide
- * an error, and the unused directive is the one error it makes appear. An
- * unchanged report is returned as the same object.
+ * Where a declared module's import error was removed, a parameter that
+ * TypeScript 7 calls implicitly `any` loses that error if the server's types
+ * give it another type. TypeScript 7's own diagnostics are otherwise kept: a
+ * missing type can hide an error, and these two are errors it makes appear.
+ * An unchanged report is returned as the same object.
  */
 export const correctDiagnostics = async (
 	helpers: HelperRequests,
@@ -56,19 +61,26 @@ export const correctDiagnostics = async (
 		"tatzeroko/diagnostics",
 		{ uri },
 	);
+	const reportedItems = report.items;
+	const moduleErrors = new Set(
+		reportedItems.filter((item) => isDeclaredModuleError(uri, item, projects)),
+	);
+	const falseImplicitAny = typedItems
+		? await findTypedParameters(helpers, uri, moduleErrors, reportedItems)
+		: new Set<Diagnostic>();
 	// The document moved on meanwhile: the two reports may not describe the
 	// same text, so nothing is added.
 	const isSameVersion =
 		versionBefore !== undefined && documentVersion(uri) === versionBefore;
 
-	const reportedItems = report.items;
 	// Where TypeScript 7 sees `any`, the line under a `@ts-expect-error` has
 	// no error, so the directive looks unused; only the typed report can tell.
 	const typedKeys =
 		isSameVersion && typedItems ? new Set(typedItems.map(diagnosticKey)) : null;
 	const remainingItems = reportedItems.filter(
 		(item) =>
-			!isDeclaredModuleError(uri, item, projects) &&
+			!moduleErrors.has(item) &&
+			!(isSameVersion && falseImplicitAny.has(item)) &&
 			!(
 				typedKeys &&
 				Number(item.code) === UNUSED_DIRECTIVE_CODE &&
@@ -84,6 +96,33 @@ export const correctDiagnostics = async (
 		items.every((item, index) => item === reportedItems[index]);
 
 	return isUnchanged ? result : { ...report, items };
+};
+
+/**
+ * The implicit `any` parameter errors that only a declared module's missing
+ * declarations explain: those whose parameter the server's types give a type.
+ * The typed report lacking one would not show that, as its program's
+ * configuration may differ from TypeScript 7's.
+ */
+const findTypedParameters = async (
+	helpers: HelperRequests,
+	uri: string,
+	moduleErrors: ReadonlySet<Diagnostic>,
+	reportedItems: ReadonlyArray<Diagnostic>,
+): Promise<ReadonlySet<Diagnostic>> => {
+	const candidates = reportedItems.filter(
+		(item) => Number(item.code) === IMPLICIT_ANY_PARAMETER_CODE,
+	);
+	if (moduleErrors.size === 0 || candidates.length === 0) {
+		return new Set();
+	}
+
+	const isTyped = await helpers.send<ReadonlyArray<boolean>>(
+		"tatzeroko/typedParameters",
+		{ uri, positions: candidates.map(({ range }) => range.start) },
+	);
+
+	return new Set(candidates.filter((_, index) => isTyped?.[index] === true));
 };
 
 /** Whether a diagnostic says that a module the project declares is missing. */

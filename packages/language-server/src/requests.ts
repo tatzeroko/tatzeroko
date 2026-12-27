@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import type {
 	Location,
+	Position,
 	TextDocumentPositionParams,
 } from "vscode-languageserver/node";
 import {
@@ -23,6 +24,7 @@ export const decorateRequests = (context: ServerContext): void => {
 	decorateOrgDocuments(context);
 	decorateScript(context);
 	decorateDiagnostics(context);
+	decorateTypedParameters(context);
 };
 
 const decorateStatus = ({ connection, state }: ServerContext) => {
@@ -167,6 +169,38 @@ const decorateDiagnostics = ({
 					end: document.positionAt(end),
 				},
 			}));
+		},
+	);
+};
+
+/**
+ * Registers `tatzeroko/typedParameters`: for each position, whether the
+ * parameter there has a type with Tatzeroko's declarations, or null when that
+ * is not known. An implicit `any` that TypeScript 7 reports for one that has
+ * is false.
+ */
+const decorateTypedParameters = ({
+	connection,
+	documents,
+	state,
+}: ServerContext) => {
+	connection.onRequest(
+		"tatzeroko/typedParameters",
+		async ({ uri, positions }: { uri: string; positions: Position[] }) => {
+			const { overlay } = state;
+			const document = documents.get(uri);
+			const file = toPath(uri);
+			if (!overlay || !document || !file) {
+				return null;
+			}
+
+			const { version } = document;
+			const typed = await overlay.typedAt(
+				file,
+				positions.map((position) => document.offsetAt(position)),
+			);
+
+			return typed && documents.get(uri)?.version === version ? typed : null;
 		},
 	);
 };
