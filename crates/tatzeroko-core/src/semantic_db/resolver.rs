@@ -64,6 +64,15 @@ const KEYWORDS_BEFORE_PAREN: &[&str] = &[
     "instanceof",
 ];
 
+/// Which members of a type a name may reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reach {
+    All,
+    /// A bare name in an inner class reaching an outer one, which it has no
+    /// instance of.
+    Static,
+}
+
 /// A type as written in `file`, whose names resolve from there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TypeUse<'a> {
@@ -311,12 +320,13 @@ impl<'a> Resolver<'a> {
             }
         }
         let arguments = self.arguments(token);
-        let found = self.members_named(&receiver.of, name, arguments.as_deref(), token);
+        let arguments = arguments.as_deref();
+        let found = self.members_named(&receiver.of, name, arguments, token, Reach::All);
         // `[SELECT …].Field` reads a field of one row, which Apex allows.
         if found.references.is_empty()
             && let Some(row) = self.query_row(before)
         {
-            return self.members_named(&row, name, arguments.as_deref(), token);
+            return self.members_named(&row, name, arguments, token, Reach::All);
         }
         found
     }
@@ -377,10 +387,25 @@ impl<'a> Resolver<'a> {
         name: &str,
         arguments: Option<&[Option<Argument<'a>>]>,
     ) -> Option<Resolved<'a>> {
-        self.enclosing(self.source.start(token))
-            .into_iter()
-            .map(|id| self.members_named(&self.type_use(id), name, arguments, token))
+        self.scopes_around(token)
+            .map(|(id, reach)| {
+                self.members_named(&self.type_use(id), name, arguments, token, reach)
+            })
             .find(|found| !found.references.is_empty())
+    }
+
+    /// The types around a token, innermost first, and which members of each a
+    /// bare name there may reach.
+    pub(super) fn scopes_around(&self, token: isize) -> impl Iterator<Item = (TypeId, Reach)> {
+        let around = self.enclosing(self.source.start(token));
+        around.into_iter().enumerate().map(|(depth, id)| {
+            let reach = if depth == 0 {
+                Reach::All
+            } else {
+                Reach::Static
+            };
+            (id, reach)
+        })
     }
 
     /// Whether a bare name stands where only a type can: a type argument,
@@ -433,7 +458,7 @@ impl<'a> Resolver<'a> {
     fn is_obscured_by_field(&self, receiver: &TypeUse<'a>, name: &str, token: isize) -> bool {
         !self.is_qualified_type_position(token)
             && self
-                .members_named(receiver, name, None, token)
+                .members_named(receiver, name, None, token, Reach::All)
                 .references
                 .iter()
                 .any(|reference| match reference {
@@ -487,6 +512,7 @@ impl<'a> Resolver<'a> {
         name: &str,
         arguments: Option<&[Option<Argument<'a>>]>,
         at: isize,
+        reach: Reach,
     ) -> Resolved<'a> {
         let &[target] = self.targets(of).as_slice() else {
             let is_field = arguments.is_none() && self.schema.field_type(of, name).is_some();
@@ -505,7 +531,11 @@ impl<'a> Resolver<'a> {
         if !candidates.is_empty() {
             let from = self.enclosing(self.source.start(at));
             candidates.retain(|&member| {
-                let kind = self.declarations.member(member).key.kind;
+                let item = self.declarations.member(member);
+                let kind = item.key.kind;
+                if reach == Reach::Static && !has(&item.modifiers, "static") {
+                    return false;
+                }
                 let is_wanted = if arguments.is_some() {
                     kind == MemberKind::Method
                 } else {

@@ -657,10 +657,15 @@ fn annotations_statement_keywords_and_constructor_chaining_are_not_calls() {
     public Integer field;
     @marker(2)
     public class Inner {}
+    @marker(3)
+    public void tagged() {}
 }";
     let (lines, complete) = calls(&[("/w/Marked.cls", marked)], "/w/Marked.cls", "Marked", 0);
     assert_eq!(lines, Vec::<String>::new());
     assert!(complete);
+    // Nor is one with arguments on a member a call that member makes.
+    let (lines, _) = calls(&[("/w/Marked.cls", marked)], "/w/Marked.cls", "tagged", 0);
+    assert_eq!(lines, Vec::<String>::new());
     let (lines, _) = calls(&files, "/w/Shapes.cls", "Shapes", 1);
     assert_eq!(lines, Vec::<String>::new());
     let (lines, _) = calls(&files, "/w/Sub.cls", "Sub", 1);
@@ -776,4 +781,95 @@ fn a_cut_list_beyond_the_project_boundary_does_not_leave_dispatch_incomplete() {
     };
     assert!(calls_in(&build("/b/src/Cut.cls"), "/a/src/User.cls", user, "run").1);
     assert!(!calls_in(&build("/a/src/Cut.cls"), "/a/src/User.cls", user, "run").1);
+}
+
+#[test]
+fn sosl_words_are_no_calls_while_calls_in_its_binds_are() {
+    let finder = "public class Finder {
+    public static String term() { return 'x'; }
+    public void run() {
+        List<List<SObject>> found = [FIND :term() IN ALL FIELDS RETURNING Account(Id WHERE Name = :term()), Contact(Name)];
+        term();
+    }
+}";
+    let (lines, complete) = calls(&[("/w/Finder.cls", finder)], "/w/Finder.cls", "run", 0);
+    assert_eq!(
+        lines,
+        [
+            "Confirmed finder.term from term@137",
+            "Confirmed finder.term from term@193",
+            "Confirmed finder.term from term@226",
+        ]
+    );
+    assert!(complete);
+}
+
+#[test]
+fn a_constructed_generic_type_is_listed_like_any_platform_type() {
+    let maker = "public class Maker {
+    public void run(List<Account> accounts) {
+        Object byId = new Map<Id, Account>(accounts);
+        Object nested = new System.Set<List<Id>>();
+        Object literal = new List<String>{ 'a' };
+    }
+}";
+    let (lines, _) = calls(&[("/w/Maker.cls", maker)], "/w/Maker.cls", "run", 0);
+    assert_eq!(
+        lines,
+        [
+            "Unresolved Map<Id,Account> at Map@93",
+            "Unresolved System.Set<List<Id>> at Set@156",
+            "Outside Map<Id,Account>",
+            "Outside System.Set<List<Id>>",
+        ]
+    );
+}
+
+#[test]
+fn a_bare_call_from_an_inner_class_reaches_only_statics_of_its_outer_class() {
+    let outer = "public virtual class Outer {
+    public virtual void instanceWork() {}
+    public static void staticWork() {}
+    public class Inner {
+        void run() { instanceWork(); staticWork(); }
+    }
+    public class Child extends Outer {
+        void run() { instanceWork(); }
+    }
+    void own() { instanceWork(); }
+}";
+    let files = [("/w/Outer.cls", outer)];
+    let (lines, _) = calls(&files, "/w/Outer.cls", "run", 0);
+    assert_eq!(
+        lines,
+        [
+            "Confirmed outer.staticWork from staticWork@172",
+            "Unresolved instanceWork at instanceWork@156",
+        ]
+    );
+    // Inherited, or called in the class itself, it is a member.
+    for (name, nth) in [("run", 1), ("own", 0)] {
+        let (lines, _) = calls(&files, "/w/Outer.cls", name, nth);
+        assert!(
+            lines[0].starts_with("Confirmed outer.instanceWork"),
+            "{name}: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_implements_list_leaves_dispatch_on_a_class_complete() {
+    let base = "public virtual class Base { public virtual void go() {} }";
+    let user = "public class User { void run(Base base) { base.go(); } }";
+    let cut = |clause: &str| format!("public class Cut {clause} {{}}");
+    for (clause, is_complete) in [("implements Other,", true), ("extends", false)] {
+        let cut = cut(clause);
+        let files = [
+            ("/w/Base.cls", base),
+            ("/w/User.cls", user),
+            ("/w/Cut.cls", cut.as_str()),
+        ];
+        let (_, complete) = calls(&files, "/w/User.cls", "run", 0);
+        assert_eq!(complete, is_complete, "{clause}");
+    }
 }
