@@ -448,6 +448,7 @@ fn same_interface(a: &Facts, b: &Facts) -> bool {
             && x.modifiers == y.modifiers
             && x.annotations == y.annotations
             && x.super_types == y.super_types
+            && x.extends_count == y.extends_count
             && x.members.len() == y.members.len()
             && x.members
                 .iter()

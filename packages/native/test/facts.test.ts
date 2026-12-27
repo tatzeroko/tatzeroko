@@ -26,6 +26,7 @@ global with sharing class Foo extends Base implements A, Batchable<Map<Id, B>> {
 }`;
 		const type = only(text);
 		expect(type.superTypes).toEqual(["Base", "A", "Batchable<Map<Id,B>>"]);
+		expect(type.extendsCount).toBe(1);
 		expect(type.modifiers).toEqual(["global", "with sharing"]);
 		const [method] = type.members;
 		expect(method.type).toBe("List<Map<String,Id>>");
