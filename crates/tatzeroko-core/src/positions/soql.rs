@@ -2,11 +2,17 @@
 //! the document's tree. Strings are the text as written; offsets are UTF-8 bytes, which
 //! [`crate::documents`] turns from UTF-16. Like the module above, it reads
 //! `Lexeme`s: punctuation by character, without comments.
+//!
+//! `semantic_db::source` reads queries too, from the flat token stream: where
+//! they are, what is a bind and what one yields. Type inference and reference
+//! search ask that without parsing the file, while a name's place needs the
+//! tree's clauses, subqueries and recovery. Both say where a bind ends, so a
+//! test there holds them to the same answer.
 
 use super::{Lexeme, View, WORD};
 use crate::syntax::Document;
 use crate::syntax::kinds::SyntaxKind::{
-    self, BIND, COLON, COMMA, DOT as TOKEN_DOT, GT, IDENT, L_BRACE, L_BRACK, L_PAREN, LT, QUESTION,
+    self, BIND, COLON, COMMA, DOT as TOKEN_DOT, GT, IDENT, L_BRACE, L_BRACK, L_PAREN, LT, QDOT,
     R_BRACE, R_BRACK, R_PAREN, SOQL_EXPR, SOQL_SUBQUERY, SOSL_EXPR,
 };
 use crate::syntax::tree::{NO_NODE, NodeId};
@@ -99,6 +105,25 @@ const KEYWORDS: &[&str] = &[
     "null",
     "true",
     "false",
+];
+
+/// Words before `(` in a query's bind that do not make it a call.
+pub(crate) const NOT_CALLED: &[&str] = &[
+    "if",
+    "while",
+    "for",
+    "catch",
+    "switch",
+    "return",
+    "throw",
+    "else",
+    "instanceof",
+    "on",
+    "when",
+    "and",
+    "or",
+    "not",
+    "in",
 ];
 
 /// The place at a UTF-8 byte offset of `doc`, or `None` where no name can
@@ -418,12 +443,12 @@ fn bind_end(view: &View, node: NodeId) -> Option<u32> {
     // The suffixes: members, their calls, and index groups.
     while let Some(&token) = tokens.get(index) {
         match view.kind(token) {
-            TOKEN_DOT => {
+            TOKEN_DOT | QDOT => {
                 let Some(&name) = tokens
                     .get(index + 1)
                     .filter(|&&token| view.kind(token) == IDENT)
                 else {
-                    // `obj.` with nothing after it yet.
+                    // `obj.` or `obj?.` with nothing after it yet.
                     end = view.range(token).1;
                     break;
                 };
@@ -432,28 +457,6 @@ fn bind_end(view: &View, node: NodeId) -> Option<u32> {
                 if let Some(after) = called(view, &tokens, index) {
                     end = view.range(tokens[after - 1]).1;
                     index = after;
-                }
-            }
-            QUESTION
-                if tokens
-                    .get(index + 1)
-                    .is_some_and(|&next| view.kind(next) == TOKEN_DOT) =>
-            {
-                let dot = index + 1;
-                if let Some(&name) = tokens
-                    .get(dot + 1)
-                    .filter(|&&token| view.kind(token) == IDENT)
-                {
-                    end = view.range(name).1;
-                    index = dot + 2;
-                    if let Some(after) = called(view, &tokens, index) {
-                        end = view.range(tokens[after - 1]).1;
-                        index = after;
-                    }
-                } else {
-                    // `obj?.` with nothing after it yet.
-                    end = view.range(tokens[dot]).1;
-                    break;
                 }
             }
             L_BRACK if !is_query_start(view, &tokens, index) => {
@@ -472,25 +475,6 @@ fn bind_end(view: &View, node: NodeId) -> Option<u32> {
 fn called(view: &View, tokens: &[u32], index: usize) -> Option<usize> {
     (view.kind(*tokens.get(index)?) == L_PAREN).then(|| group_end(view, tokens, index))
 }
-
-/// Words after which core does not read a `(` as a call.
-const NOT_CALLED: &[&str] = &[
-    "if",
-    "while",
-    "for",
-    "catch",
-    "switch",
-    "return",
-    "throw",
-    "else",
-    "instanceof",
-    "on",
-    "when",
-    "and",
-    "or",
-    "not",
-    "in",
-];
 
 /// The index after the group whose brackets pair with the one at `open`,
 /// or the end of the tokens when it has no closer yet.

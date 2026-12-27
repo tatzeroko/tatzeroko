@@ -9,6 +9,7 @@
 use std::sync::OnceLock;
 
 use crate::lexer::{Tokens, kind, tokenize};
+use crate::positions::soql::NOT_CALLED;
 use crate::syntax::Utf16Map;
 
 pub(super) const IDENT: u8 = kind::IDENT;
@@ -21,25 +22,6 @@ const MAX_TYPE_DEPTH: u32 = 16;
 
 /// How many tokens an argument is followed for.
 const MAX_ARGUMENT_SCAN: isize = 1024;
-
-/// Words before `(` in a query's bind that do not make it a call.
-const NOT_CALLED: &[&str] = &[
-    "if",
-    "while",
-    "for",
-    "catch",
-    "switch",
-    "return",
-    "throw",
-    "else",
-    "instanceof",
-    "on",
-    "when",
-    "and",
-    "or",
-    "not",
-    "in",
-];
 
 const AGGREGATE_FUNCTIONS: &[&str] = &["avg", "count", "count_distinct", "max", "min", "sum"];
 
@@ -623,7 +605,9 @@ fn match_brackets(tokens: &Tokens) -> Vec<Option<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{QueryResult, Source};
+    use super::{IDENT, QueryResult, Source};
+    use crate::positions::soql::soql_place;
+    use crate::syntax::Document;
 
     #[test]
     fn a_closing_brace_discards_unclosed_groups_in_its_block() {
@@ -678,6 +662,37 @@ mod tests {
         assert!(!is_soql("get"));
         assert!(is_soql("x"));
         assert!(is_soql("name"));
+    }
+
+    #[test]
+    fn navigation_reads_binds_where_this_reader_does() {
+        let queries = [
+            "SELECT Id FROM A WHERE x = :a.b AND y = :c?.d?.e AND z = :f",
+            "SELECT Id FROM A WHERE x = :a?.b() AND y = :c()?.d AND z = :e[0]?.f",
+            "SELECT Id FROM A WHERE x = :(a)?.b AND y = :new C()?.d AND z = :e /*.*/ ?. f",
+            "SELECT Id FROM A WHERE x = :get(a).b[c].d AND y > :e + f LIMIT :g",
+            "SELECT Id FROM A WHERE x IN :new List<Id>{a} AND y IN :new Set<Id>(b) ORDER BY z",
+            "SELECT Id FROM A WHERE x IN :new Map<Id, B>([SELECT Id FROM B WHERE y = :c]).keySet()",
+            "SELECT Id, (SELECT Id FROM Cs WHERE x = :a?.b) FROM A WHERE y = :[SELECT z FROM B].z",
+        ];
+        for query in queries {
+            let text = format!("class C {{ Object o = [{query}]; }}");
+            let source = Source::new(&text);
+            let document = Document::open(text.clone());
+            let open = (0..source.len() as isize)
+                .find(|&token| source.is(token, b'['))
+                .unwrap();
+            let close = source.close(open).unwrap();
+            for token in (open..close).filter(|&token| source.kind(token) == IDENT) {
+                let start = source.start(token);
+                assert_eq!(
+                    soql_place(&document, start + 1).is_some(),
+                    source.is_soql_outside_binds(token),
+                    "`{}` at {start} of {query}",
+                    source.raw(token),
+                );
+            }
+        }
     }
 
     #[test]
