@@ -6,7 +6,7 @@ Two kinds of comparison, and they answer different questions:
   record. It is the check for any change to core or the Rust crates meant to preserve behaviour, and for changes meant to alter answers,
   to list what they alter.
 - **Speed and memory:** `pnpm benchmark` measures the language server's workspace service, and
-  `node scripts/core-baseline.mjs time` a median per phase. Timings vary between runs and machines; they never decide
+  `pnpm baseline:time` core's requests and memory, and the TypeScript 7 overlay, on two builds. Timings vary between runs and machines; they never decide
   whether answers are right.
 
 ## Comparing answers
@@ -95,8 +95,40 @@ denser found five records that differ, each looked at (the last is answered alik
 - **Hot paths:** a change to a hot loop in core can change the generated code. Measure it before and after, and keep
   or revert it on the measurement.
 
-`node scripts/core-baseline.mjs time <checkout> <runs> [corpora]` reports the median of each phase: loading, names,
-typings and sampled references. The TypeScript 7 overlay is not covered yet (#67).
+### Core requests, memory and the TypeScript 7 overlay
+
+```sh
+pnpm baseline:time                                    # main against the working tree
+pnpm baseline:time --base extension-0.4.0 --rounds 3  # a release as the base
+```
+
+It builds the base as `baseline:compare` does, then runs both builds alternately, the base first in one round and the
+working tree first in the next. The first round is discarded. Run it for a change made for speed or memory, for a change
+to the native overlay's lifecycle, and for every release candidate. `--runs` (3) is the number of loads per round and
+`--requests` (5,000) the length of the overlay workload.
+
+It prints the range of every number over the counted rounds, the base and then the working tree, with the machine and
+the load average at start and end, and keeps the numbers in the `run.json` it names. A difference smaller than the
+range of either side is noise. It never fails on a number; only `baseline:compare` decides whether answers are right.
+
+Per corpus, from `node scripts/core-baseline.mjs time <checkout> <runs> [corpora]`:
+
+- **Phases:** median of loading, sampled names, typings and sampled references.
+- **Requests,** median and 95th percentile: a definition and a hover at 3,000 identifiers spread over every Apex file;
+  one reference search; a keystroke, typed into a method of the largest class as the server indexes an open document,
+  with one question after it; and a field file of the most named object rewritten, with the sampled names of the class
+  that names it most resolved after it. A corpus without field files has no number for the last.
+- **Memory,** in a process of its own: JavaScript heap and buffers, the Rust engine's count and resident size, after
+  loading with declarations and again after resolving each name of each Apex file once.
+
+`node scripts/overlay-memory.mjs <checkout> <requests> [corpora]` runs the overlay on NPSP, the one pinned corpus with a
+`lwc/jsconfig.json`: hovers, diagnostics every 5th request, an unsaved edit every 10th and new declarations every
+500th. It reports the median and 95th percentile of hovers and diagnostics, the heap, resident size and TypeScript 7's
+resident size at ten points (not on Windows for the last), and a digest of the answers, which two builds that answer
+alike share. `answered` counts the requests that got an answer; most hovers at keywords get none.
+
+The corpora have no `.sfdx` describe files: they are generated from a Salesforce org, and no public source with a
+licence that allows recording them is known. Core's baseline writes a small set in memory instead.
 
 ### Engine primitives for navigation
 
