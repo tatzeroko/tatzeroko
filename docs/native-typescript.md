@@ -299,7 +299,11 @@ which is which.
 The only such error removed is TS2578. An error caused by an `any` from an
 unresolved module — one that would disappear or change once the import has its
 real type — is not matched against the typed report. There is no rule that
-removes an error merely because the typed program lacks it.
+removes an error merely because the typed program lacks it. One case is
+known: with `checkJs` and `noImplicitAny`, TypeScript 7.0.2 reports TS7006
+for a callback parameter of a call on an unresolved import, as in
+`find().then((rows) => rows)`, and reports nothing once the module is
+declared. The correction removes the TS2307 and keeps the TS7006.
 
 **X2. Related information and tags are not reconciled.** TypeScript 7's items
 keep whatever they carried. Added items carry none (T5, P3). Nothing merges,
@@ -385,15 +389,22 @@ listed so a maintainer can decide, and each would become its own issue.
 
 ## Tests and probes
 
+The `default` suite's `overlayDiagnostics.test.ts`
+(`packages/tatzeroko-vscode/src/test/default/`) checks the merge without
+TypeScript 7; its test names carry the identifiers below.
+
 | Rule | Evidence |
 |---|---|
-| M1–M6 (TS2307 case) | `native` suite, "hides only the import errors of modules that exist" (`packages/tatzeroko-vscode/src/test/native/native.test.ts`), with `doesNotExist` as the control; `docs/manual-testing.md` check 2. No probe for TS2792 or TS7016. |
-| U1–U2 | `native` suite, "has exact types, none of them silently any" (`assertTypedProbe`, `src/test/typed-probe.ts`) over the four `@ts-expect-error` lines in `test-fixtures/apex-workspace/.../typedProbe/typedProbe.js`; manual check 2. |
-| P1–P3 | The `native` suite's disk-helper test: the typed-only `Property 'gone' does not exist` appears and disappears with the helper's types. |
-| T2 | `packages/tatzeroko-vscode/src/test/default/helper-requests.test.ts` (failures become `null`, expected errors are silent, each unexpected failure logged once). |
+| N1, N2 | The `native` suite runs with the setting on and the preview's API present. The fallbacks (deprecated setting name, activation timeout, missing function) have no test. |
+| N3 | `overlayDiagnostics.test.ts`. |
+| N4 | Not a behaviour to assert: the middleware only answers requests. See #123. |
+| B1–B3, T1, M1–M6, U1–U4, V1–V4, P1–P5, I1 | `overlayDiagnostics.test.ts`. The `native` suite's "hides only the import errors of modules that exist" (M), `assertTypedProbe` (U) and disk-helper test (P) check them with TypeScript 7; `docs/manual-testing.md` check 2. |
+| T2 | `helper-requests.test.ts` (failures become `null`) and `overlayDiagnostics.test.ts` (M5: what a `null` report leaves). |
+| T3, T5 | `packages/language-server/test/typed-diagnostics.test.ts`. |
 | T4 | `packages/language-server/test/native-overlay.test.ts`, "checks scripts against Apex types, over sfdx stubs, without writing", expects the semantic TS2339 at `gone`. |
 | O1–O13 | `packages/language-server/test/native-overlay.test.ts` (config, user `paths`, unsaved text, declarations, created/changed/deleted files, folders, open files of deleted folders, config restart, no config/project/API) and `overlay-snapshots.test.ts` (snapshot order, release, idle close, failure counting, deliberate closes). |
-| B1, B3, V1–V4, U3–U4, T5, P4, P5, I1, X1–X12 | No unit test or `native` probe found; these are stated from the code only. |
+| X1–X5, X9, X12 | These limits are pinned by `overlayDiagnostics.test.ts`, so changing one is deliberate. |
+| X6–X8, X10, X11 | Limits with no test of their own: they are what the code leaves out. |
 
 The `native` suite needs the `TypeScriptTeam.native-preview` extension and runs
 only through `packages/tatzeroko-vscode/scripts/vscode-test.mjs native`. On
