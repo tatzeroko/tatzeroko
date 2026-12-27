@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::callers::Window;
 use super::outline::document_symbols;
+use super::questions::Sought;
 use super::schema::{Schema, SchemaObject};
 use super::{QuestionText, Related, SymbolKey, WorkspaceIndex};
 
@@ -25,6 +26,7 @@ enum Question {
         file: String,
         name: String,
         is_type: bool,
+        is_call: bool,
         from: u32,
         limit: Option<u32>,
     },
@@ -185,6 +187,7 @@ fn read_question(json: &str) -> serde_json::Result<Question> {
                 file,
                 name,
                 is_type,
+                is_call,
                 from,
                 limit,
             } = read(json)?;
@@ -192,6 +195,7 @@ fn read_question(json: &str) -> serde_json::Result<Question> {
                 file,
                 name,
                 is_type,
+                is_call,
                 from,
                 limit,
             }
@@ -400,6 +404,8 @@ mod shapes {
         pub name: String,
         pub is_type: bool,
         #[serde(default)]
+        pub is_call: bool,
+        #[serde(default)]
         pub from: u32,
         #[serde(default)]
         pub limit: Option<u32>,
@@ -460,6 +466,15 @@ mod shapes {
     }
 }
 
+/// The two flags an occurrences question states its search with.
+fn sought(is_type: bool, is_call: bool) -> Sought {
+    if is_call {
+        Sought::Call
+    } else {
+        is_type.into()
+    }
+}
+
 /// Answers a question as JSON; `null` where there is no answer. `text` is the
 /// text of the file a question at a place is about.
 ///
@@ -483,16 +498,17 @@ pub fn answer(
             file,
             name,
             is_type,
+            is_call,
             from,
             limit,
         } => match limit {
-            None => json(&index.occurrences(schema, &file, text, &name, is_type)),
+            None => json(&index.occurrences(schema, &file, text, &name, sought(is_type, is_call))),
             Some(limit) => json(&index.occurrences_in_window(
                 schema,
                 &file,
                 text,
                 &name,
-                is_type,
+                sought(is_type, is_call),
                 Some(Window { from, limit }),
             )),
         },

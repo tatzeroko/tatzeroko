@@ -1799,6 +1799,24 @@ fn a_window_of_no_places_reads_one_so_that_windows_advance() {
 
 /// What each place that spells `name` in a query stands for: the object and
 /// field, `?` where a path cannot be followed, `-` for nothing.
+#[test]
+fn a_search_for_a_call_reads_no_query_but_its_binds() {
+    let source = "class C { String id() { Object a = [SELECT Id FROM Account WHERE Id = :id()]; return id(); } }";
+    let offsets = |sought: Sought| -> Vec<u32> {
+        index(&[(CLIENT, source)])
+            .occurrences(&Accounts, CLIENT, source, "id", sought)
+            .expect("the indexed text")
+            .iter()
+            .map(|found| found.offset)
+            .collect()
+    };
+    let at = |text: &str| u32::try_from(source.find(text).expect("written")).unwrap();
+    let calls = [at("id() {"), at("id()];"), at("id(); }")];
+    assert_eq!(offsets(Sought::Call), calls);
+    // Other searches list the query's own two words too.
+    assert_eq!(offsets(Sought::Member).len(), 5);
+}
+
 fn query_uses(body: &str, name: &str) -> Vec<String> {
     let source = format!("class C {{ void m(String Name) {{ {body} }} }}");
     index(&[(CLIENT, &source)])

@@ -56,7 +56,7 @@ pub use outline::{DocumentSymbol, DocumentSymbols, SymbolKind, document_symbols}
 use questions::declared_member;
 pub use questions::{
     ApexName, Declared, DeclaredMember, FilesPage, NamesAt, Occurrence, OccurrencesWindow,
-    QuestionText, Related, Relation, Relations,
+    QuestionText, Related, Relation, Relations, Sought,
 };
 pub use schema::{NoSchema, Schema, SchemaField, SchemaObject};
 pub use symbols::{MemberSymbolKey, SymbolKey, WorkspaceSymbol, WorkspaceSymbols};

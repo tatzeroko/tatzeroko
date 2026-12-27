@@ -617,13 +617,19 @@ export type ApexEngine = {
 	 * `occurrences` over `limit` of the places from the `from`th, so that the
 	 * engine's work is bounded by `limit`; `next` says where the next window
 	 * starts. The windows from 0 list together what `occurrences` lists.
+	 * With `isCall`, for a method or constructor, a query's own words are
+	 * left out: they call nothing, and reading them parses their query.
 	 */
 	readonly occurrencesWindow: (
 		file: string,
 		text: string,
 		name: string,
 		isType: boolean,
-		window: { readonly from: number; readonly limit: number },
+		window: {
+			readonly from: number;
+			readonly limit: number;
+			readonly isCall?: boolean;
+		},
 	) =>
 		| {
 				readonly occurrences: ReadonlyArray<ApexOccurrence>;
