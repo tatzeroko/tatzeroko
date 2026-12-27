@@ -136,6 +136,11 @@ pub struct Member {
     pub doc: Option<(u32, u32)>,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde's signature")]
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 /// A class, interface, enum or trigger, inner types included.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,6 +158,10 @@ pub struct Type {
     pub annotations: Vec<Annotation>,
     /// `extends` and `implements` types; a trigger's object.
     pub super_types: Vec<String>,
+    /// How many of `super_types`, from the first, the `extends` clause named;
+    /// the rest are `implements` types or a trigger's object.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub extends_count: u32,
     /// Whether a class's `extends` clause was cut off: it ends in its
     /// keyword or holds a type that could not be read. A superclass not yet
     /// written may follow, and with it anything it inherits.
@@ -450,6 +459,7 @@ impl Reader<'_> {
             modifiers: Vec::new(),
             annotations: Vec::new(),
             super_types: target.map_or_default(|token| vec![self.token_text(token).to_string()]),
+            extends_count: 0,
             incomplete_superclass: false,
             incomplete_interfaces: false,
             members: Vec::new(),
@@ -476,6 +486,7 @@ impl Reader<'_> {
         let (modifiers, annotations) = self.head(node);
 
         let mut super_types = Vec::new();
+        let mut extends_count = 0;
         let mut incomplete_superclass = false;
         let mut incomplete_interfaces = false;
         for clause in self.tree.children(node) {
@@ -493,6 +504,10 @@ impl Reader<'_> {
                         break;
                     };
                     super_types.push(text);
+                    // The parser reads `extends` only before `implements`.
+                    if clause_kind == EXTENDS_CLAUSE {
+                        extends_count += 1;
+                    }
                     last_read = Some(child);
                 }
                 let is_cut = !last_read.is_some_and(|last| self.ends(clause, last));
@@ -514,6 +529,7 @@ impl Reader<'_> {
             modifiers,
             annotations,
             super_types,
+            extends_count,
             incomplete_superclass,
             incomplete_interfaces,
             members: Vec::new(),

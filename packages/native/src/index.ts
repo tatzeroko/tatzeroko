@@ -70,6 +70,11 @@ export type NativeType = {
 	readonly annotations: ReadonlyArray<NativeAnnotation>;
 	readonly superTypes: ReadonlyArray<string>;
 	/**
+	 * How many of `superTypes`, from the first, the `extends` clause named;
+	 * absent when it named none.
+	 */
+	readonly extendsCount?: number;
+	/**
 	 * A class's `extends` clause was cut off: it ends in its keyword or holds
 	 * a type that could not be read, so a superclass may still follow.
 	 */

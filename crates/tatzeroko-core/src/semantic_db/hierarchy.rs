@@ -14,7 +14,9 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::declarations::{Declarations, MemberRef, has, is_overridable, is_private};
+use super::declarations::{
+    Declarations, MemberRef, has, is_overridable, is_private, superclass_names,
+};
 use super::items::{Certainty, ClassifiedItem, Item};
 use super::questions::{QuestionText, query_place, with_resolver};
 use super::resolver::Reference;
@@ -203,8 +205,8 @@ impl WorkspaceIndex {
     /// type ([`Declarations::is_below_complete`]), when a member of its name
     /// with an unfinished parameter list is below it or inherited by a class
     /// below it, or when a class below that is not abstract finds no body
-    /// among the superclasses the files decide. The names of such a class's
-    /// supertypes that resolve to no workspace type are `outside`. What lies
+    /// among the superclasses the files decide. The superclasses named above
+    /// such a class that resolve to no workspace type are `outside`. What lies
     /// above the type itself does not matter: the member overrides any
     /// implementation there.
     fn member_implementations(
@@ -244,7 +246,7 @@ impl WorkspaceIndex {
                     let ancestors = declarations.ancestors(class);
                     if !ancestors.are_superclasses_complete() {
                         superclasses_open = true;
-                        outside.extend(unresolved_supertypes(declarations, class));
+                        outside.extend(unresolved_superclasses(declarations, class));
                     }
                 }
                 None => {}
@@ -415,18 +417,15 @@ fn runs_for(declarations: &Declarations, class: TypeId, wanted: &str) -> Option<
         .filter(|&runs| has_body(declarations, runs))
 }
 
-/// The supertypes a class or its superclasses write that resolve to no
+/// The superclasses a class or its superclasses name that resolve to no
 /// workspace type, as written.
-fn unresolved_supertypes(declarations: &Declarations, class: TypeId) -> Vec<String> {
+fn unresolved_superclasses(declarations: &Declarations, class: TypeId) -> Vec<String> {
     let ancestors = declarations.ancestors(class);
     std::iter::once(class)
         .chain(ancestors.types.iter().copied())
-        .filter(|&id| declarations.item(id).kind == TypeKind::Class)
         .flat_map(|id| {
             let file = declarations.file(id);
-            declarations
-                .item(id)
-                .super_types
+            superclass_names(declarations.item(id))
                 .iter()
                 .filter(move |written| declarations.resolve(&written.written, file).is_empty())
                 .map(|written| written.written.clone())

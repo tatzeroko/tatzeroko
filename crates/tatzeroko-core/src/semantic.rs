@@ -107,6 +107,9 @@ pub struct TypeItem {
     pub kind: TypeKind,
     /// Supertype names as written, without resolution.
     pub super_types: Vec<TypeRef>,
+    /// How many of `super_types` the `extends` clause named: see
+    /// [`crate::facts::Type::extends_count`].
+    pub extends_count: u32,
     /// Whether the `extends` clause of a class was cut off: see
     /// [`crate::facts::Type::incomplete_superclass`].
     pub incomplete_superclass: bool,
@@ -375,6 +378,7 @@ pub fn lower_declarations_with_text(
                     written: written.clone(),
                 })
                 .collect(),
+            extends_count: fact_type.extends_count,
             incomplete_superclass: fact_type.incomplete_superclass,
             incomplete_interfaces: fact_type.incomplete_interfaces,
             modifiers: fact_type.modifiers.clone(),

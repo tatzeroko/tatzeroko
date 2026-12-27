@@ -417,3 +417,26 @@ fn a_private_method_of_a_superclass_is_not_what_a_class_runs() {
     assert_eq!(lines(&found), Vec::<String>::new());
     assert!(found.complete);
 }
+
+#[test]
+fn only_an_unresolved_superclass_may_hold_the_missing_body() {
+    let files = [
+        ("/w/Runs.cls", "public interface Runs {\n\tvoid run();\n}"),
+        (
+            "/w/Car.cls",
+            "public class Car extends ns.ManagedBase implements Runs, Database.Batchable<SObject> {}",
+        ),
+        // Nothing but interfaces: the workspace decides it holds no body.
+        (
+            "/w/Bike.cls",
+            "public class Bike implements Runs, Schedulable {}",
+        ),
+    ];
+    let found = at(&files, "/w/Runs.cls", "run");
+    assert_eq!(found.outside, ["ns.ManagedBase"]);
+    assert!(!found.complete);
+    let bike = [files[0], files[2]];
+    let found = at(&bike, "/w/Runs.cls", "run");
+    assert_eq!(found.outside, Vec::<String>::new());
+    assert!(found.complete);
+}

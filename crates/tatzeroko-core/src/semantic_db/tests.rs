@@ -420,6 +420,25 @@ fn only_a_cut_superclass_hides_no_protected_member() {
     // An interface still to be typed never makes `Cut` a subclass.
     assert_eq!(offered("implements Runner"), Vec::<String>::new());
     assert_eq!(offered("implements Runner,"), Vec::<String>::new());
+    // Nor one outside the workspace; a superclass outside it may be below
+    // `Other`.
+    assert_eq!(offered("implements Missing"), Vec::<String>::new());
+    assert_eq!(offered("implements Missing, Runner"), Vec::<String>::new());
+    assert_eq!(offered("extends Missing"), ["kept"]);
+    assert_eq!(offered("extends Missing implements Runner"), ["kept"]);
+}
+
+#[test]
+fn moving_a_supertype_between_clauses_changes_what_it_means() {
+    let extends = "public class C extends Missing {}";
+    let implements = "public class C implements Missing {}";
+    let mut index = index(&[(CLIENT, extends)]);
+    for text in [implements, extends] {
+        assert_eq!(
+            index.update_file(CLIENT, text).kind,
+            UpdateKind::SemanticChange
+        );
+    }
 }
 
 #[test]

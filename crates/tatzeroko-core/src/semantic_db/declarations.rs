@@ -11,6 +11,8 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
+use crate::semantic::TypeRef;
+
 use super::{
     IndexedType, MemberItem, MemberKind, MemberPlace, PackageUnit, Span, TypeId, TypeItem,
     TypeKind, Visibility, WorkspaceIndex, WorkspaceLayout, dependency_matches, is_inside,
@@ -42,6 +44,9 @@ pub(super) struct Ancestors {
     /// Supertypes that did not resolve to one workspace type, ambiguous ones
     /// included, as [`platform_name`] spells them.
     pub outside: HashSet<String>,
+    /// Whether one of those may be a superclass: a class's `extends` clause
+    /// named it. An interface cannot add a superclass.
+    pub outside_superclass: bool,
     /// Whether the type or one of `types` has an `extends` clause of a class
     /// that was cut off, so that a superclass not yet written may follow.
     pub truncated_superclass: bool,
@@ -57,12 +62,21 @@ impl Ancestors {
         self.outside.is_empty() && !self.truncated_superclass && !self.truncated_interfaces
     }
 
-    /// Whether the known classes are all the type's superclasses: no list was
-    /// cut where a superclass may follow. An interface not yet written
-    /// cannot add a superclass. A supertype outside the workspace may be a
-    /// class, as `outside` does not say which clause named it.
+    /// Whether the known classes are all the type's superclasses: no class
+    /// named one that did not resolve, or has a list cut where one may
+    /// follow. An interface, written or still to be, adds none.
     pub fn are_superclasses_complete(&self) -> bool {
-        self.outside.is_empty() && !self.truncated_superclass
+        !self.outside_superclass && !self.truncated_superclass
+    }
+}
+
+/// The supertypes of a type that may be its superclass: what a class's
+/// `extends` clause names.
+pub(super) fn superclass_names(item: &TypeItem) -> &[TypeRef] {
+    if item.kind == TypeKind::Class {
+        &item.super_types[..item.extends_count as usize]
+    } else {
+        &[]
     }
 }
 
@@ -537,16 +551,15 @@ impl<'a> Declarations<'a> {
                 let item = self.item(current);
                 found.truncated_superclass |= item.incomplete_superclass;
                 found.truncated_interfaces |= item.incomplete_interfaces;
-                for super_type in &self.item(current).super_types {
-                    match self.resolve_one(&super_type.written, self.file(current)) {
-                        Some(id) => {
-                            if seen.insert(id) {
-                                next.push(id);
-                            }
+                let superclasses = superclass_names(item).len();
+                for (index, super_type) in item.super_types.iter().enumerate() {
+                    if let Some(id) = self.resolve_one(&super_type.written, self.file(current)) {
+                        if seen.insert(id) {
+                            next.push(id);
                         }
-                        None => {
-                            found.outside.insert(platform_name(&super_type.written));
-                        }
+                    } else {
+                        found.outside_superclass |= index < superclasses;
+                        found.outside.insert(platform_name(&super_type.written));
                     }
                 }
             }
