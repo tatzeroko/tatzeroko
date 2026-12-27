@@ -1,4 +1,4 @@
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import esbuild from "esbuild";
 
 /**
@@ -47,6 +47,8 @@ async function main() {
 		minify: production,
 		sourcemap: !production,
 		sourcesContent: false,
+		// scripts/package-vsix.mjs reads which packages went in.
+		metafile: true,
 		platform: "node",
 		outfile: "dist/extension.js",
 		external: ["vscode"],
@@ -59,7 +61,8 @@ async function main() {
 	if (watch) {
 		await ctx.watch();
 	} else {
-		await ctx.rebuild();
+		const { metafile } = await ctx.rebuild();
+		writeFileSync("dist/extension.meta.json", JSON.stringify(metafile));
 		await ctx.dispose();
 	}
 }

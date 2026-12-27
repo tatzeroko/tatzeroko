@@ -42,6 +42,14 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import {
+	bundledPackageFolders,
+	bundleRuntime,
+	missingFiles,
+	NOTICES_FILE,
+	thirdPartyNotices,
+	unwantedFiles,
+} from "./vsix-contents.mjs";
 
 const { values } = parseArgs({
 	options: {
@@ -121,7 +129,11 @@ if (!values["skip-build"]) {
 	run("pnpm", ["--filter", "tatzeroko-vscode", "run", "package"], repo);
 }
 const bundle = path.join(extension, "dist", "extension.js");
-if (!existsSync(bundle)) throw new Error(`missing ${bundle}: build first`);
+// What esbuild put into it, for the notices.
+const bundleInputs = path.join(extension, "dist", "extension.meta.json");
+for (const file of [bundle, bundleInputs]) {
+	if (!existsSync(file)) throw new Error(`missing ${file}: build first`);
+}
 
 // 2. Deploy. A folder without UUID-like names: npm masks those in
 // `npm list --parseable`, which vsce reads, and then packages nothing.
@@ -142,10 +154,21 @@ try {
 		repo,
 	);
 
+	// 2a. Bundle what the extension loads from node_modules.
+	const runtime = await bundleRuntime(copy);
+	const notices = thirdPartyNotices([
+		...new Set([
+			...bundledPackageFolders(readJson(bundleInputs), extension),
+			...runtime.folders,
+		]),
+	]);
+	writeFileSync(path.join(copy, NOTICES_FILE), notices.text);
+	runtime.remove();
+
 	// 3. The copy's manifest: version, exact versions of what was installed.
 	cpSync(path.join(extension, "dist"), path.join(copy, "dist"), {
 		recursive: true,
-		filter: (file) => !file.endsWith(".map"),
+		filter: (file) => !/\.(map|meta\.json)$/.test(file),
 	});
 	rmSync(path.join(copy, "pnpm-lock.yaml"), { force: true });
 	const manifest = readJson(path.join(copy, "package.json"));
@@ -205,33 +228,12 @@ try {
 		.split(/\r?\n/)
 		.map((line) => line.trim().replace(/\\/g, "/"))
 		.filter(Boolean);
-	const required = [
-		"package.json",
-		"dist/extension.js",
-		"node_modules/@tatzeroko/language-server/package.json",
-		"node_modules/@tatzeroko/language-server/bin/server.js",
-		"node_modules/@tatzeroko/language-server/dist/index.js",
-		"node_modules/@tatzeroko/language-server/bin/org-sync.js",
-		"node_modules/@tatzeroko/language-server/dist/org-sync.js",
-		"node_modules/vscode-languageserver/package.json",
-		"node_modules/vscode-languageserver-textdocument/package.json",
-		"node_modules/@tatzeroko/typescript-plugin/package.json",
-		"node_modules/@tatzeroko/typescript-plugin/dist/index.js",
-		...WASM_FILES.map((file) => `artifacts/wasm/${file}`),
-		...(target ? [`artifacts/${TARGETS[target]}`] : []),
-	];
-	const missing = required.filter((file) => !listing.includes(file));
+	const missing = missingFiles(listing, shippedArtifacts);
 	if (missing.length > 0)
 		throw new Error(`the VSIX lacks runtime files: ${missing.join(", ")}`);
 	// Another platform's addon would only add size; one at all in a
 	// universal VSIX would be loaded where it may not belong.
-	const forbidden = listing.filter(
-		(file) =>
-			/^(src|test-fixtures|scripts|out)\/|\.map$|\.ts$/.test(file) ||
-			// The extension's own build, lint and test configuration.
-			/^(esbuild\.mjs|biome\.json|tsconfig[^/]*\.json)$/.test(file) ||
-			(file.endsWith(".node") && file !== `artifacts/${TARGETS[target]}`),
-	);
+	const forbidden = unwantedFiles(listing, shippedArtifacts);
 	if (forbidden.length > 0)
 		throw new Error(
 			`the VSIX contains files it should not: ${forbidden.join(", ")}`,
@@ -259,6 +261,7 @@ try {
 		revision,
 		dirty,
 		dependencies: installed,
+		bundled: notices.names,
 		files: listing.length,
 		node: process.version,
 		builtAt: new Date().toISOString(),
