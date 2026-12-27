@@ -32,6 +32,21 @@ export type ProjectTypings = {
 	readonly declarations: Readonly<Record<string, ScriptDeclaration>>;
 };
 
+/** One method's declaration file, and everything it was written from. */
+type RenderedMethod = {
+	readonly inputs: ReadonlyArray<string | number | undefined>;
+	readonly text: string;
+	readonly map: string;
+	readonly signature: string;
+};
+
+/**
+ * Method declarations of earlier generations, by project root and then by
+ * declaration file. Its owner passes it to every generation, so that a method
+ * whose inputs are unchanged is not written again.
+ */
+export type TypingsCache = Map<string, ReadonlyMap<string, RenderedMethod>>;
+
 /** The indexes declarations are generated from. */
 export type TypingInput = {
 	readonly model: WorkspaceModel;
@@ -57,20 +72,29 @@ export const APEX_MODULE = "@salesforce/apex/";
 export function generateTypings(
 	input: TypingInput,
 	project: SalesforceProject,
+	cache?: TypingsCache,
 ): ProjectTypings {
 	const virtualFolder = `${project.root}${VIRTUAL_FOLDER}`;
 	const mapper = new ApexTypeMapper(input.apex, input.sobjects);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
 	const declarations: Record<string, ScriptDeclaration> = {};
+	const previous = cache?.get(project.root);
+	// Only this generation's methods are kept, so removed ones are dropped.
+	const rendered = new Map<string, RenderedMethod>();
 	for (const method of input.apex?.importableMethods(project.root) ?? []) {
 		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
+		const declaration = renderMethod(file, method, mapper, previous?.get(file));
+		rendered.set(file, declaration);
+		files[file] = declaration.text;
+		files[`${file}.map`] = declaration.map;
 		declarations[method.module] = {
 			kind: "method",
-			signature: renderMethod(file, method, mapper, files),
+			signature: declaration.signature,
 		};
 	}
+	cache?.set(project.root, rendered);
 
 	// Shapes are collected while methods render, so they are written after.
 	if (Object.keys(modules).length > 0) {
@@ -220,8 +244,8 @@ class Writer {
 		this.lines.push(line);
 	}
 
-	/** Adds the file and its map to `files`, under the writer's path. */
-	finish(files: Record<string, string>) {
+	/** The file's text and its declaration map. */
+	finish(): { readonly text: string; readonly map: string } {
 		const base = path.posix.basename(this.file);
 		// `also` columns can follow the primary name's end, so order the lot.
 		this.mappings.sort(
@@ -229,9 +253,17 @@ class Writer {
 				left.generated.line - right.generated.line ||
 				left.generated.column - right.generated.column,
 		);
-		files[this.file] =
-			`${this.lines.join("\n")}\n//# sourceMappingURL=${base}.map\n`;
-		files[`${this.file}.map`] = sourceMap(base, this.mappings);
+		return {
+			text: `${this.lines.join("\n")}\n//# sourceMappingURL=${base}.map\n`,
+			map: sourceMap(base, this.mappings),
+		};
+	}
+
+	/** Adds the file and its map to `files`, under the writer's path. */
+	addTo(files: Record<string, string>) {
+		const { text, map } = this.finish();
+		files[this.file] = text;
+		files[`${this.file}.map`] = map;
 	}
 }
 
@@ -251,9 +283,8 @@ function renderMethod(
 	declarationFile: string,
 	{ declared: { file }, method }: ImportableApexMethod,
 	mapper: ApexTypeMapper,
-	files: Record<string, string>,
-): string {
-	const writer = new Writer(declarationFile);
+	previous: RenderedMethod | undefined,
+): RenderedMethod {
 	const parameters = method.params.map(
 		(param) => [param.name, mapper.parameter(param.type, file)] as const,
 	);
@@ -266,14 +297,7 @@ function renderMethod(
 		type === "string" ? "string | null" : `${type} | string | null`,
 	);
 
-	writer.line('import type * as _ from "../shapes";');
 	const { exposed } = method;
-	if (exposed?.docText) {
-		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
-	}
-	const name = RESERVED_WORDS.has(method.name)
-		? `${method.name}_`
-		: method.name;
 	let callParameterList = "params?: {}";
 	if (method.incomplete) {
 		callParameterList = `params?: ${UNKNOWN_PARAMETERS}`;
@@ -281,13 +305,37 @@ function renderMethod(
 		callParameterList = `params: { ${callParameters} }`;
 	}
 	const result = mapper.map(method.type, file);
+	const wireConfig = method.incomplete
+		? UNKNOWN_PARAMETERS
+		: `{ ${wireParameters} }`;
+	// Everything the file is written from. Types are mapped before the
+	// comparison, because mapping is what collects the shapes they need.
+	const inputs = [
+		file,
+		exposed?.line,
+		exposed?.column,
+		exposed?.docText,
+		method.name,
+		callParameterList,
+		wireConfig,
+		result,
+	];
+	if (previous && inputs.every((input, at) => input === previous.inputs[at])) {
+		return previous;
+	}
+
+	const writer = new Writer(declarationFile);
+	writer.line('import type * as _ from "../shapes";');
+	if (exposed?.docText) {
+		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
+	}
+	const name = RESERVED_WORDS.has(method.name)
+		? `${method.name}_`
+		: method.name;
 	const call = `(${callParameterList}): Promise<${result}>`;
 	// Callable, and constructable because that is what `@wire` accepts. The
 	// decorator takes the value the adapter delivers from the callback, so it
 	// must be the wrapper a wired property or handler receives, not the result.
-	const wireConfig = method.incomplete
-		? UNKNOWN_PARAMETERS
-		: `{ ${wireParameters} }`;
 	const signatures = `: { ${call}; new (callback: (value: _.ApexWireResult<${result}>) => void, context?: any): _.ApexWire<${wireConfig}> };`;
 	writer.mapped(
 		"declare const ",
@@ -303,9 +351,8 @@ function renderMethod(
 		[signatures.indexOf("("), signatures.indexOf("new (")],
 	);
 	writer.line(`export default ${name};`);
-	writer.finish(files);
 
-	return `${name}${call}`;
+	return { inputs, ...writer.finish(), signature: `${name}${call}` };
 }
 
 /** What each kind of named metadata is at run time. */
@@ -443,7 +490,7 @@ function renderNamed(
 			entry.source,
 		);
 	}
-	writer.finish(files);
+	writer.addTo(files);
 }
 
 /**
@@ -483,5 +530,5 @@ function renderShapes(
 		}
 		writer.line("}");
 	}
-	writer.finish(files);
+	writer.addTo(files);
 }

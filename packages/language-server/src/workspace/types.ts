@@ -17,6 +17,7 @@ import type {
 	SignatureHelp,
 	Span,
 	TemplateCompletion,
+	TypingsCache,
 } from "@tatzeroko/core";
 import type {
 	ApexDocuments,
@@ -367,8 +368,10 @@ export type WorkspaceState = {
 	 * so only files still unreadable since their failure stay.
 	 */
 	readonly unreadableFiles: Set<string>;
-	/** Declarations last published, serialized to detect real changes. */
-	publishedJson: string;
+	/** Whether `typings` has been published; the first publish always is. */
+	hasPublished: boolean;
+	/** Method declarations of the last generation, reused while unchanged. */
+	readonly typingsCache: TypingsCache;
 	typings: ReadonlyArray<ProjectTypings>;
 	publishTimer?: ReturnType<typeof setTimeout>;
 	/** Tail of the serialized task queue. */

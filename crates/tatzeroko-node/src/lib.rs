@@ -285,6 +285,16 @@ impl ApexDocuments {
         })
     }
 
+    /// Whether the document is open with exactly this text.
+    ///
+    /// # Errors
+    ///
+    /// When the store refuses calls.
+    #[napi]
+    pub fn holds(&self, name: String, text: String) -> Result<bool> {
+        contain([&self.calls], || Ok(self.documents.holds(&name, &text)))
+    }
+
     /// The document's syntax errors, in order, when it is open.
     ///
     /// # Errors

@@ -169,6 +169,12 @@ impl ApexDocuments {
         self.documents.text(name).map(str::to_string)
     }
 
+    /// Whether the document is open with exactly this text.
+    #[must_use]
+    pub fn holds(&self, name: &str, text: &str) -> bool {
+        self.documents.holds(name, text)
+    }
+
     /// The document's syntax errors as JSON, in order, when it is open.
     ///
     /// # Panics
