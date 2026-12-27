@@ -4,6 +4,10 @@
 // while types are exact.
 
 import rows from "@salesforce/apex/TypedController.rows";
+// The fixture installs no `lwc` types: `wire` is `any` here, and the adapter,
+// its configuration and the annotations are what is checked.
+// @ts-ignore
+import { LightningElement, wire } from "lwc";
 
 export async function probe() {
 	const list = await rows({ size: 1 });
@@ -35,6 +39,23 @@ export function probeWired({ data, error }) {
 	// @ts-expect-error
 	error.message;
 	return name;
+}
+
+export default class TypedProbe extends LightningElement {
+	/** @type {Wired | undefined} */
+	@wire(rows, { size: 1 }) property;
+
+	/** @param {Wired} wired */
+	@wire(rows) handler({ data }) {
+		// @ts-expect-error
+		data?.[0].gone;
+	}
+
+	read() {
+		// @ts-expect-error
+		this.property?.data?.[0].gone;
+		return this.property?.data?.[0].children[0].name;
+	}
 }
 
 // The control: proves that diagnostics run in this file.
