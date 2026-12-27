@@ -32,8 +32,16 @@ export const queryDiagnostics = (
 	});
 
 /**
- * Whether the value named at each offset has a type other than `any`. An
- * offset with no type, or one TypeScript could not resolve, is false.
+ * What a type can read as where an implicit `any` error is legitimate: one
+ * naming `any` or `never`, such as `any[]`, or nothing but `null` or
+ * `undefined`. A type TypeScript shortened may hide one of these.
+ */
+const UNTYPED_PATTERN =
+	/\b(any|never)\b|^(null|undefined)(\[\])*$|\.\.\. \d+ more/;
+
+/**
+ * Whether the value named at each offset has a type, one with no `any` in it
+ * (`UNTYPED_PATTERN`). An offset with no type is false.
  */
 export const queryTypedAt = (
 	context: OverlayContext,
@@ -47,7 +55,8 @@ export const queryTypedAt = (
 			offsets.map(async (offset) => {
 				const type = await checker.getTypeAtPosition(scriptFile, offset);
 				return (
-					type !== undefined && (await checker.typeToString(type)) !== "any"
+					type !== undefined &&
+					!UNTYPED_PATTERN.test(await checker.typeToString(type))
 				);
 			}),
 		);

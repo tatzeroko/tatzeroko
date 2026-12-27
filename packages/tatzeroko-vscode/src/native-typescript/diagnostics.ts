@@ -17,8 +17,11 @@ type DiagnosticReport = { readonly items?: ReadonlyArray<Diagnostic> };
 /** "Cannot find module" in its variants. */
 const UNRESOLVED_MODULE_CODES = new Set([2307, 2792, 7016]);
 
-/** "Parameter 'x' implicitly has an 'any' type." */
-const IMPLICIT_ANY_PARAMETER_CODE = 7006;
+/** "Rest parameter 'x' implicitly has an 'any[]' type." */
+const IMPLICIT_ANY_REST_CODE = 7019;
+
+/** The implicit `any` of a parameter, a rest parameter and a binding element. */
+const IMPLICIT_ANY_CODES = new Set([7006, IMPLICIT_ANY_REST_CODE, 7031]);
 
 /** "Unused '@ts-expect-error' directive." */
 const UNUSED_DIRECTIVE_CODE = 2578;
@@ -38,9 +41,9 @@ const ERROR_SEVERITY = 1;
  * errors go. When the server answers for the same version of the document,
  * the diagnostics it finds with Tatzeroko's types that TypeScript 7 did not
  * report are added, and it decides whether a `@ts-expect-error` is unused.
- * Where a declared module's import error was removed, a parameter that
- * TypeScript 7 calls implicitly `any` loses that error if the server's types
- * give it another type. TypeScript 7's own diagnostics are otherwise kept: a
+ * Where a declared module's import error was removed, a parameter or binding
+ * that TypeScript 7 calls implicitly `any` loses that error if the server's
+ * types give it a type. TypeScript 7's own diagnostics are otherwise kept: a
  * missing type can hide an error, and these two are errors it makes appear.
  * An unchanged report is returned as the same object.
  */
@@ -99,10 +102,10 @@ export const correctDiagnostics = async (
 };
 
 /**
- * The implicit `any` parameter errors that only a declared module's missing
- * declarations explain: those whose parameter the server's types give a type.
- * The typed report lacking one would not show that, as its program's
- * configuration may differ from TypeScript 7's.
+ * The implicit `any` errors that only a declared module's missing
+ * declarations explain: those whose parameter or binding the server's types
+ * give a type. The typed report lacking one would not show that, as its
+ * program's configuration may differ from TypeScript 7's.
  */
 const findTypedParameters = async (
 	helpers: HelperRequests,
@@ -110,8 +113,8 @@ const findTypedParameters = async (
 	moduleErrors: ReadonlySet<Diagnostic>,
 	reportedItems: ReadonlyArray<Diagnostic>,
 ): Promise<ReadonlySet<Diagnostic>> => {
-	const candidates = reportedItems.filter(
-		(item) => Number(item.code) === IMPLICIT_ANY_PARAMETER_CODE,
+	const candidates = reportedItems.filter((item) =>
+		IMPLICIT_ANY_CODES.has(Number(item.code)),
 	);
 	if (moduleErrors.size === 0 || candidates.length === 0) {
 		return new Set();
@@ -119,11 +122,20 @@ const findTypedParameters = async (
 
 	const isTyped = await helpers.send<ReadonlyArray<boolean>>(
 		"tatzeroko/typedParameters",
-		{ uri, positions: candidates.map(({ range }) => range.start) },
+		{ uri, positions: candidates.map(namePosition) },
 	);
 
 	return new Set(candidates.filter((_, index) => isTyped?.[index] === true));
 };
+
+/**
+ * A position in the name an implicit `any` error is about. A rest parameter's
+ * range starts at its `...`, so there it is the name's last character.
+ */
+const namePosition = ({ code, range: { start, end } }: Diagnostic) =>
+	Number(code) === IMPLICIT_ANY_REST_CODE
+		? { line: end.line, character: end.character - 1 }
+		: start;
 
 /** Whether a diagnostic says that a module the project declares is missing. */
 const isDeclaredModuleError = (

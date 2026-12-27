@@ -115,6 +115,74 @@ export const control = (value) => value;
 		expect(await codes(file)).toEqual([7006]);
 	});
 
+	/**
+	 * Each implicit `any` error of a script's typed report, and whether its
+	 * place reads as typed, asked where the extension asks.
+	 */
+	const implicitAny = async (script: string) => {
+		const file = write("app/lwc/c/c.js", script);
+		overlay.documentOpened(file);
+		const found = ((await overlay.diagnostics(file)) ?? []).filter(({ code }) =>
+			[7006, 7019, 7031].includes(code),
+		);
+		const typed = await overlay.typedAt(
+			file,
+			found.map(({ code, start, end }) => (code === 7019 ? end - 1 : start)),
+		);
+		return found.map(({ code, start, end }, index) => [
+			code,
+			script.slice(start, end),
+			typed?.[index],
+		]);
+	};
+
+	// What a legitimate error's place reads as must never count as a type.
+	it("reads no legitimately implicit any as typed", async () => {
+		const found = await implicitAny(`
+export const a = (x) => x;
+export const b = ({ p }) => p;
+export const c = ({ p: q }) => q;
+export const d = ([p]) => p;
+export const e = (...r) => r;
+export const f = (... spaced) => spaced;
+export const g = ({ p: { q } }) => q;
+export const h = ([p, ...r]) => [p, r];
+export const i = (...[p, q]) => [p, q];
+export const j = ({ p = [] }) => p;
+export const k = (x = []) => x;
+export const l = (x = [[]]) => x;
+export const m = (x = [null]) => x;
+export const n = ([p = []]) => p;
+export function o(...args) { return args; }
+export const q = (x = null) => x;
+export const r = (...{ length }) => length;
+`);
+
+		expect(found).toHaveLength(16);
+		expect(found.filter(([, , isTyped]) => isTyped !== false)).toEqual([]);
+	});
+
+	it("reads callback parameters, bindings and rest the types give as typed", async () => {
+		const script = `import find from "@salesforce/apex/Ctl.find";
+find({ q: "" }).then(([first]) => first);
+find({ q: "" }).then(([{ name }]) => name);
+find({ q: "" }).then((...rest) => rest);
+find({ q: "" }).then((... spaced) => spaced);
+`;
+		const file = write("app/lwc/c/c.js", script);
+
+		// The control: none is an error with the types.
+		expect(await codes(file)).toEqual([]);
+		expect(
+			await overlay.typedAt(
+				file,
+				["first]", "name }", "rest)", "spaced)"].map((at) =>
+					script.indexOf(at),
+				),
+			),
+		).toEqual([true, true, true, true]);
+	});
+
 	it("knows the type and Apex declaration of a member", async () => {
 		const file = write("app/lwc/main/main.js", SCRIPT);
 		const hover = await overlay.hover(file, SCRIPT.indexOf("name;") + 1);

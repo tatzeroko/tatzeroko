@@ -74,7 +74,7 @@ export type NativeOverlay = {
 	) => Promise<ReadonlyArray<OverlayDiagnostic> | undefined>;
 	/**
 	 * For each offset of a script, whether the value named there has a type
-	 * other than `any`; undefined when not known.
+	 * with no `any` in it; undefined when not known.
 	 */
 	readonly typedAt: (
 		file: string,
