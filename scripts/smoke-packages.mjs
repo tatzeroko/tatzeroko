@@ -14,6 +14,7 @@
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import {
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -82,6 +83,15 @@ execFileSync(node, [
 	"-e",
 	`require(${JSON.stringify(path.join(installed, "typescript-plugin"))})`,
 ]);
+
+// The package carries the notices of the Rust code in its WebAssembly build.
+for (const file of [
+	"ThirdPartyNotices.txt",
+	"ThirdPartyNotices-rust-std.html",
+]) {
+	if (!existsSync(path.join(installed, "language-server/artifacts/wasm", file)))
+		throw new Error(`the package lacks artifacts/wasm/${file}`);
+}
 
 // The org sync process loads, and without arguments only prints its usage.
 const sync = spawnSync(node, [

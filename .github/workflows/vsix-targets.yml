@@ -170,6 +170,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Packaging reads the crates in the binaries from Cargo, and the standard
+      # library's notices from the toolchain that built them.
+      - run: rustup toolchain install
       - uses: actions/download-artifact@v4
         with:
           pattern: addon-*

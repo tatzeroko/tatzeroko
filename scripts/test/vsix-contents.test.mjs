@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { STD_NOTICES_FILE } from "../rust-notices.mjs";
 import {
 	bundledPackageFolders,
 	bundleRuntime,
@@ -172,6 +173,7 @@ describe("the VSIX's file list", () => {
 		"package.json",
 		"dist/extension.js",
 		NOTICES_FILE,
+		STD_NOTICES_FILE,
 		`${SERVER}/package.json`,
 		`${SERVER}/bin/server.js`,
 		`${SERVER}/bin/org-sync.js`,

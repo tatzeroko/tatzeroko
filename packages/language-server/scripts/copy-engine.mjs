@@ -5,11 +5,27 @@
 //
 //   node scripts/copy-engine.mjs [--required]
 //
+// --required also writes beside the build the notices of the Rust code in it
+// (scripts/rust-notices.mjs), so that no package is made without them.
+//
 // `build:rust` in packages/native makes the build. Without it a server
 // started from here answers nothing about Apex and says so; packing the
 // package passes --required, so such a package is never made.
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import {
+	crateNotices,
+	linkedCrates,
+	STD_NOTICES_FILE,
+	stdNotices,
+	WASM_BUILD,
+} from "../../../scripts/rust-notices.mjs";
 
 const FILES = ["tatzeroko_wasm.js", "tatzeroko_wasm_bg.wasm"];
 
@@ -22,6 +38,13 @@ if (FILES.every((file) => existsSync(path.join(built, file)))) {
 	mkdirSync(target, { recursive: true });
 	for (const file of FILES) {
 		copyFileSync(path.join(built, file), path.join(target, file));
+	}
+	if (process.argv.includes("--required")) {
+		writeFileSync(
+			path.join(target, "ThirdPartyNotices.txt"),
+			crateNotices(linkedCrates([WASM_BUILD])).text,
+		);
+		writeFileSync(path.join(target, STD_NOTICES_FILE), stdNotices());
 	}
 } else {
 	const problem = `no Apex engine in ${built}: run pnpm -C packages/native build:rust`;

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { STD_NOTICES_FILE } from "./rust-notices.mjs";
 
 // esbuild is the extension's development dependency; the root has none.
 const esbuild = createRequire(
@@ -212,6 +213,7 @@ export const missingFiles = (listing, artifacts) =>
 		"package.json",
 		"dist/extension.js",
 		NOTICES_FILE,
+		STD_NOTICES_FILE,
 		"node_modules/@tatzeroko/language-server/bin/server.js",
 		"node_modules/@tatzeroko/language-server/bin/org-sync.js",
 		...Object.entries(BUNDLED_PACKAGES).flatMap(([name, entries]) =>
