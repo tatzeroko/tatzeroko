@@ -18,6 +18,9 @@
 //                            soak repeats a loop and samples memory, heavy
 //                            asks many questions in the largest file
 //   --cycles 60              soak: cycles of 20 iterations before the rescans
+//   --node-flags=<flags>     run every sample's Node with these flags too, to
+//                            measure a server as a host starts it; none by
+//                            default (docs/benchmarking.md, memory growth)
 //   --corpora .corpora       folder of the corpora
 //   --out <file>             default artifacts/language-server-benchmark.json
 //   --accept                 judge the run by the budgets, exit 1 on a failure
@@ -1288,6 +1291,14 @@ async function measureCallHierarchy({ engine, service, corpus, texts }, plan) {
 
 /** Memory after forced collections. */
 async function memoryNow(engine) {
+	const { getHeapSpaceStatistics } = await import("node:v8");
+	// V8 sizes the young generation by the allocation rate, and resident memory
+	// steps with it. Read before the forced collections.
+	const youngBytes = sum(
+		getHeapSpaceStatistics()
+			.filter(({ space_name }) => space_name.startsWith("new"))
+			.map(({ space_size }) => space_size),
+	);
 	for (let turn = 0; turn < 3; turn++) {
 		global.gc();
 		// Finalizers, which free the addon's objects, run between turns.
@@ -1299,6 +1310,7 @@ async function memoryNow(engine) {
 		rssMiB: inMiB(rss),
 		heapMiB: inMiB(heapUsed),
 		externalMiB: inMiB(external),
+		youngMiB: inMiB(youngBytes),
 	};
 	// Only the consolidated engine reports its own memory.
 	if (typeof engine.workspace?.memory === "function") {
@@ -1499,6 +1511,7 @@ const runJob = (job) => {
 		process.execPath,
 		[
 			"--expose-gc",
+			...job.nodeFlags,
 			fileURLToPath(import.meta.url),
 			"--sample",
 			JSON.stringify(job),
@@ -1528,6 +1541,7 @@ function runAll({
 	runs,
 	starts,
 	cycles,
+	nodeFlags,
 	corporaFolder,
 	corpora,
 }) {
@@ -1536,6 +1550,7 @@ function runAll({
 		platform: `${process.platform}-${process.arch}`,
 		cpu: `${os.cpus()[0]?.model}, ${os.cpus().length} cores`,
 		node: process.version,
+		nodeFlags,
 		mode,
 		engines: Object.fromEntries(
 			engines.map(({ label, build, checkout }) => [
@@ -1551,13 +1566,23 @@ function runAll({
 		const planFile = path.join(temporary, "plan.json");
 		try {
 			// The first engine plans: the TypeScript one when there is a reference.
-			const plan = runJob({ ...engines[0], corpus, kind: "plan" });
+			const plan = runJob({
+				...engines[0],
+				corpus,
+				kind: "plan",
+				nodeFlags,
+			});
 			// The TypeScript reference has no Apex items, so the places for
 			// call hierarchy and member implementations come from a Rust engine;
 			// a run without one plans none.
 			const rust = engines.find(({ build }) => build !== "typescript");
 			if (engines[0].build === "typescript" && rust) {
-				const rustPlan = runJob({ ...rust, corpus, kind: "plan" });
+				const rustPlan = runJob({
+					...rust,
+					corpus,
+					kind: "plan",
+					nodeFlags,
+				});
 				plan.heavyCallPlaces = rustPlan.heavyCallPlaces;
 				plan.memberPlaces = rustPlan.memberPlaces;
 			}
@@ -1572,7 +1597,14 @@ function runAll({
 					for (let turn = 0; turn < engines.length; turn++) {
 						const engine = engines[(run + turn) % engines.length];
 						results[section][engine.label].push(
-							runJob({ ...engine, corpus, kind, planFile, cycles }),
+							runJob({
+								...engine,
+								corpus,
+								kind,
+								planFile,
+								cycles,
+								nodeFlags,
+							}),
 						);
 					}
 				}
@@ -1620,7 +1652,10 @@ const keepFirstDigests = (sessions) => {
 /** Reads several recordings as one; see the top of the file. */
 function mergeReports(reports) {
 	const merged = { ...reports[0], corpora: {}, engines: {} };
-	for (const { corpora, engines } of reports) {
+	for (const { corpora, engines, nodeFlags = [] } of reports) {
+		if (nodeFlags.join(" ") !== (merged.nodeFlags ?? []).join(" ")) {
+			throw new Error("recordings made with different --node-flags");
+		}
 		Object.assign(merged.engines, engines);
 		for (const [name, results] of Object.entries(corpora)) {
 			merged.corpora[name] ??= {};
@@ -2590,6 +2625,7 @@ const { values: options, positionals } = parseArgs({
 		runs: { type: "string", default: "10" },
 		starts: { type: "string", default: "30" },
 		cycles: { type: "string", default: "60" },
+		"node-flags": { type: "string", default: "" },
 		mode: { type: "string", default: "session" },
 		corpora: { type: "string", default: path.join(repositoryRoot, ".corpora") },
 		reference: { type: "string" },
@@ -2666,6 +2702,7 @@ if (options.sample) {
 		runs: Number(options.runs),
 		starts: Number(options.starts),
 		cycles: Number(options.cycles),
+		nodeFlags: options["node-flags"].split(" ").filter(Boolean),
 		corporaFolder: options.corpora,
 		corpora: positionals.length > 0 ? positionals : CORPORA,
 	});
