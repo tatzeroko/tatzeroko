@@ -240,7 +240,11 @@ suite("TypeScript 7 diagnostic correction rules", () => {
 	});
 
 	test("A1, A2, A3: an implicit any goes only for a typed parameter beside a declared import", async () => {
-		const implicit = [item(7006, at(2, 0, 1)), item(7006, at(2, 2, 3))];
+		const implicit = [
+			item(7006, at(2, 0, 1)),
+			item(7031, at(2, 2, 3)),
+			item(7019, at(2, 0, 3)),
+		];
 		const items = [item(2307, DECLARED), ...implicit];
 		const corrected = async (
 			reported: unknown[],
@@ -268,15 +272,18 @@ suite("TypeScript 7 diagnostic correction rules", () => {
 		};
 
 		const asked: unknown[] = [];
-		assert.deepStrictEqual(await corrected(items, [true, false], asked), [
+		assert.deepStrictEqual(await corrected(items, [true, false, true], asked), [
 			implicit[1],
 		]);
-		assert.deepStrictEqual(asked, [implicit.map(({ range }) => range.start)]);
+		// A rest parameter is asked about inside its name, past the `...`.
+		assert.deepStrictEqual(asked, [
+			[implicit[0].range.start, implicit[1].range.start, at(2, 2, 3).start],
+		]);
 		// Unknown, or no declared module's error: kept, the latter unasked.
 		assert.deepStrictEqual(await corrected(items, null), implicit);
 		asked.length = 0;
 		assert.deepStrictEqual(
-			await corrected(implicit, [true, true], asked),
+			await corrected(implicit, [true, true, true], asked),
 			implicit,
 		);
 		assert.deepStrictEqual(asked, []);
@@ -287,7 +294,7 @@ suite("TypeScript 7 diagnostic correction rules", () => {
 			return vscode.workspace.applyEdit(change);
 		};
 		assert.deepStrictEqual(
-			await corrected(items, [true, true], [], edit),
+			await corrected(items, [true, true, true], [], edit),
 			implicit,
 		);
 		await vscode.commands.executeCommand("workbench.action.files.revert");

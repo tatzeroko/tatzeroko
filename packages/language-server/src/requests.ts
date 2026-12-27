@@ -175,9 +175,9 @@ const decorateDiagnostics = ({
 
 /**
  * Registers `tatzeroko/typedParameters`: for each position, whether the
- * parameter there has a type with Tatzeroko's declarations, or null when that
- * is not known. An implicit `any` that TypeScript 7 reports for one that has
- * is false.
+ * parameter or binding named there has a type with Tatzeroko's declarations,
+ * or null when that is not known. An implicit `any` that TypeScript 7 reports
+ * for one that has is false.
  */
 const decorateTypedParameters = ({
 	connection,
