@@ -228,6 +228,8 @@ try {
 	const forbidden = listing.filter(
 		(file) =>
 			/^(src|test-fixtures|scripts|out)\/|\.map$|\.ts$/.test(file) ||
+			// The extension's own build, lint and test configuration.
+			/^(esbuild\.mjs|biome\.json|tsconfig[^/]*\.json)$/.test(file) ||
 			(file.endsWith(".node") && file !== `artifacts/${TARGETS[target]}`),
 	);
 	if (forbidden.length > 0)
