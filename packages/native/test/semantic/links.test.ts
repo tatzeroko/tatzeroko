@@ -222,3 +222,71 @@ describe("references from metadata", () => {
 		expect(find()).toEqual([]);
 	});
 });
+
+// `@salesforce/apex/ns.Class.method` names another namespace's method, as a
+// component's import of that module does.
+describe("namespaced Apex modules in Jest tests", () => {
+	const METHODS = `global class Svc {
+	@AuraEnabled global static String find() { return ''; }
+	@AuraEnabled public static String hidden() { return ''; }
+}`;
+	const test = `import find from "@salesforce/apex/Svc.find";
+jest.mock("@salesforce/apex/ns.Svc.find", () => ({}));
+jest.mock("@salesforce/apex/ns.Svc.hidden", () => ({}));
+jest.mock("@salesforce/apex/other.Svc.find", () => ({}));
+`;
+	const files: Record<string, string> = {
+		"/w/app/force/classes/Svc.cls":
+			"public class Svc { @AuraEnabled public static String find() { return ''; } }",
+		"/w/app/force/lwc/a/__tests__/a.test.js": test,
+		"/w/ns/src/classes/Svc.cls": METHODS,
+	};
+	const ws = createWorkspace();
+	ws.setModel(
+		new WorkspaceModel([
+			parseProject(
+				"/w/app/sfdx-project.json",
+				'{"packageDirectories":[{"path":"force"}]}',
+			),
+			parseProject(
+				"/w/ns/sfdx-project.json",
+				'{"namespace":"ns","packageDirectories":[{"path":"src"}]}',
+			),
+		]),
+	);
+	for (const [file, text] of Object.entries(files)) ws.update(file, text);
+	const TEST_FILE = "/w/app/force/lwc/a/__tests__/a.test.js";
+	const uses = async (file: string, needle: string) =>
+		(
+			await ws.references(
+				file,
+				files[file],
+				files[file].indexOf(needle),
+				async (f) => files[f],
+			)
+		).references
+			.filter((reference) => reference.file === TEST_FILE)
+			.map(({ offset, length }) => test.slice(offset, offset + length));
+
+	it("gives each method only the form that names it", async () => {
+		expect(await uses("/w/ns/src/classes/Svc.cls", "find")).toEqual([
+			"ns.Svc.find",
+		]);
+		expect(await uses("/w/app/force/classes/Svc.cls", "find")).toEqual([
+			"Svc.find",
+		]);
+		expect(await uses("/w/ns/src/classes/Svc.cls", "hidden")).toEqual([]);
+	});
+
+	it("goes from the module name to that method", () => {
+		const define = (needle: string) =>
+			ws
+				.definitions(TEST_FILE, test, test.indexOf(needle) + 1)
+				.map(({ file }) => file);
+
+		expect(define('Svc.find"')).toEqual(["/w/app/force/classes/Svc.cls"]);
+		expect(define("ns.Svc.find")).toEqual(["/w/ns/src/classes/Svc.cls"]);
+		expect(define("ns.Svc.hidden")).toEqual([]);
+		expect(define("other.Svc.find")).toEqual([]);
+	});
+});

@@ -625,9 +625,9 @@ const jest: Reader = (text, _path, emit) => {
 				true,
 			);
 		}
-		// `ns.Class.method` names another namespace's class, which a method
-		// target cannot tell from the test's own: left out.
-		const apex = /^@salesforce\/apex\/(\w+\.\w+)$/.exec(module);
+		// `ns.Class.method` names another namespace's method; the target keeps
+		// the namespace, so that it cannot pass for the test's own class.
+		const apex = /^@salesforce\/apex\/((?:\w+\.)?\w+\.\w+)$/.exec(module);
 		const schema = /^@salesforce\/schema\/(\w+\.\w+)$/.exec(module);
 		if (apex) {
 			emit("method", apex[1], offset + module.length - apex[1].length, true);
