@@ -602,7 +602,6 @@ export const cases: readonly SoqlCase[] = [
 		code: "List<Task> r = [SELECT |Subject, TYPEOF What WHEN Account THEN Name END FROM Task];",
 		expect: ["Task.Subject"],
 		note: "plain field beside TYPEOF",
-		known: "documented limitation: TYPEOF",
 	},
 	{
 		id: "T2",

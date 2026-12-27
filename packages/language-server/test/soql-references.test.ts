@@ -37,6 +37,8 @@ const CLASSES: Record<string, string> = {
 	Bind: "void f(Other__c Key__c) { Object o = [SELECT Id FROM Case__c WHERE Id = :Key__c.Id]; }",
 	Unfollowed: "void f() { Object o = [SELECT Account.Key__c FROM Contact]; }",
 	Activities: "void f() { Object o = [SELECT Shared__c FROM Task]; }",
+	Typeof:
+		"void f() { Object o = [SELECT Key__c, TYPEOF What WHEN Account THEN Key__c END, Name FROM Case__c WHERE Key__c != null]; }",
 };
 
 const FILES: Record<string, string> = {
@@ -115,6 +117,11 @@ describe("references of a field in inline SOQL", () => {
 		// The schema does not lead from Contact through Account, so the use may
 		// be this field: listed, as the answer has no way to say it is uncertain.
 		expect(uses(found, "Unfollowed")).toBe(1);
+	});
+
+	// The one after THEN is the `WHEN` object's field, not this object's.
+	it("lists the uses around a TYPEOF clause, none within it", async () => {
+		expect(uses(await referencesOf(KEY, "Key__c"), "Typeof")).toBe(2);
 	});
 
 	it("lists a lookup that a query selects by its own name", async () => {
