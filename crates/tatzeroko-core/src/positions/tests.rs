@@ -422,6 +422,21 @@ fn keywords_numbers_and_typeof_hold_no_name() {
 }
 
 #[test]
+fn names_around_a_typeof_clause_are_read() {
+    for marked in [
+        "class C { void m() { r = [SELECT Na|me, TYPEOF What WHEN Account THEN Phone END FROM Event]; } }",
+        "class C { void m() { r = [SELECT TYPEOF What WHEN Account THEN Phone END, Na|me FROM Event]; } }",
+        "class C { void m() { r = [SELECT TYPEOF What WHEN Account THEN Phone END FROM Event WHERE Na|me = 'x']; } }",
+    ] {
+        assert_eq!(
+            place(marked),
+            Some(field("Event", &["Name"], 0, None)),
+            "{marked}"
+        );
+    }
+}
+
+#[test]
 fn a_query_left_unclosed_is_read_to_the_end_of_its_statement() {
     assert_eq!(
         place("class C { void m() { r = [SELECT Id FROM Account|"),

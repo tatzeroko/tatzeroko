@@ -536,7 +536,9 @@ fn place_in(
     let (Some(token), Some(object)) = (name_at(lexemes, offset), object) else {
         return SoqlPlace::Other;
     };
-    if reading.has_typeof {
+    // A `TYPEOF` clause names fields of the objects its `WHEN`s list, not of
+    // the queried one; they are left unanswered.
+    if reading.has_typeof && is_in_typeof(view, &lexemes[..=token]) {
         return SoqlPlace::Other;
     }
     // `FROM Account.` while typing: the object is not known yet.
@@ -617,6 +619,23 @@ fn place_in(
     }
 
     field_at(view, lexemes, token, alias, object_text.to_string(), parent)
+}
+
+/// Whether the last of a query's lexemes is inside a `TYPEOF … END`.
+fn is_in_typeof(view: &View, lexemes: &[Lexeme]) -> bool {
+    let is_word = |lexeme: &Lexeme, word: &str| view.is_word(Some(*lexeme), word);
+    lexemes
+        .iter()
+        .rev()
+        .find_map(|lexeme| {
+            if is_word(lexeme, "typeof") {
+                Some(true)
+            } else {
+                // The `END` itself is a keyword, which names nothing.
+                is_word(lexeme, "end").then_some(false)
+            }
+        })
+        .unwrap_or(false)
 }
 
 /// The outermost query holding `query`, stopping at a bind: a query in a bind

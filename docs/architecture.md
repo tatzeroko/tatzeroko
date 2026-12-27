@@ -53,7 +53,7 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
   projects may have changed.
 - **Never guess** ([decision 4](decisions/0004-resolution-and-references.md)):
   where the files do not decide an answer (standard objects without metadata,
-  `TYPEOF`, dynamic SOQL, a class name declared by two dependencies), there is
+  inside `TYPEOF … END`, dynamic SOQL, a class name declared by two dependencies), there is
   none rather than a likely one.
 
 ## The Apex engine
