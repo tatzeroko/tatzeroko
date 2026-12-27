@@ -76,6 +76,10 @@ jobs:
           - { os: macos-latest, suite: salesforce-native }
           - { os: windows-latest, suite: salesforce-native }
           - { os: ubuntu-latest, suite: salesforce-native, extensions: latest }
+          # The Apex language server the Extension Pack adds, which changes
+          # who gives the outline.
+          - { os: ubuntu-latest, suite: salesforce-language-server }
+          - { os: ubuntu-latest, suite: salesforce-language-server, extensions: latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -86,7 +90,7 @@ jobs:
           node-version: 24
           cache: pnpm
       # Salesforce's Apex extension needs a JDK.
-      - if: matrix.suite == 'coexistence' || matrix.suite == 'salesforce-native'
+      - if: matrix.suite == 'coexistence' || startsWith(matrix.suite, 'salesforce-')
         uses: actions/setup-java@v5
         with:
           distribution: temurin

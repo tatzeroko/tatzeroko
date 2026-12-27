@@ -457,10 +457,15 @@ const readFeatureSettings = (
 	| "apexDocumentSymbols"
 	| "salesforceApex"
 	| "salesforceDocumentSymbols"
+	| "salesforceApexLanguageServer"
 > => {
 	const mode = (name: string) =>
 		FEATURE_MODES.find((candidate) => candidate === options[name]);
-	const { salesforceApex, salesforceDocumentSymbols } = options;
+	const {
+		salesforceApex,
+		salesforceApexLanguageServer,
+		salesforceDocumentSymbols,
+	} = options;
 	return {
 		apexCompletion: mode("apexCompletion"),
 		apexSignatureHelp: mode("apexSignatureHelp"),
@@ -470,6 +475,9 @@ const readFeatureSettings = (
 		),
 		salesforceDocumentSymbols: SALESFORCE_CAPABILITY_STATES.find(
 			(candidate) => candidate === salesforceDocumentSymbols,
+		),
+		salesforceApexLanguageServer: SALESFORCE_STATES.find(
+			(candidate) => candidate === salesforceApexLanguageServer,
 		),
 	};
 };

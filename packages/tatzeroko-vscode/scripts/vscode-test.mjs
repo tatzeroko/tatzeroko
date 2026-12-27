@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|rust-native|rust-wasm|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-coverage|salesforce-coverage-symbols|provider-merge> [--vsix <file>]
+//   node scripts/vscode-test.mjs <default|rust-native|rust-wasm|rust-fallback|native|coexistence|salesforce-native|salesforce-disabled|salesforce-language-server|salesforce-coverage|salesforce-coverage-symbols|provider-merge> [--vsix <file>]
 //
 // With --vsix, the tests run against that packaged extension instead of this
 // folder: it is installed into the run's own extensions folder, as a user
@@ -48,6 +48,7 @@ const cacheRoot = path.join(packageRoot, ".vscode-test");
 
 const SALESFORCE_VERSION = "68.16.0";
 const NATIVE_PREVIEW_VERSION = "1.0.2";
+const APEX_LANGUAGE_SERVER_VERSION = "0.12.0";
 
 /** Launch arguments a suite adds to the isolation's own. */
 const SUITE_ARGUMENTS = {
@@ -94,6 +95,14 @@ const SUITES = {
 		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
 		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
+	],
+	// The server the Salesforce Extension Pack adds beside its Apex extension,
+	// which gives an outline whatever that extension's setting says.
+	"salesforce-language-server": [
+		`salesforce.salesforcedx-vscode-services@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-core@${SALESFORCE_VERSION}`,
+		`salesforce.salesforcedx-vscode-apex@${SALESFORCE_VERSION}`,
+		`salesforce.apex-language-server-extension@${APEX_LANGUAGE_SERVER_VERSION}`,
 	],
 	// A measurement, not a check, run only by name: which completions,
 	// signatures and navigation Salesforce's pinned Apex server offers

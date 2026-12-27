@@ -105,6 +105,7 @@ checks 4, 7 and 8 and:
 | 28 | Settings | set Salesforce's `advanced.capabilities.documentSymbols` to `enabled`; choose **Restart Only** in Salesforce's prompt ("Clean Apex DB and Restart? Or Restart Only?") | No outline until Salesforce's server has restarted, then one outline, Salesforce's (methods named `measure(NavigationProbe.Shape) : Integer`) |
 | 29 | Settings | set `tatzeroko.apex.documentSymbols` to `always`, then back to `auto` | Two outlines, one labelled Tatzeroko, while `always`; one after |
 | 30 | Settings | set Salesforce's setting back to `disabled`, and dismiss its restart prompt | Two outlines (Salesforce's stays until its server restarts); **SFDX: Restart Apex Language Server** leaves one, Tatzeroko's |
+| 46 | Extensions | install Salesforce's `apex-language-server-extension` too (the Extension Pack does), then check 27 | One outline, Salesforce's (`start() : Integer`); **Tatzeroko: Show Status** shows `language server present` |
 | 34 | Any file | check 31 again | The same two symbols, each once: Salesforce's server gives no workspace symbols |
 | 38 | `classes/NavigationProbe.cls` | checks 35, 37 and 39 again | The same answers, once each: Salesforce's server gives no type hierarchy and no implementations |
 | 42 | `classes/NavigationProbe.cls` | check 41 again | The same three calls, each once: Salesforce's server gives no call hierarchy |

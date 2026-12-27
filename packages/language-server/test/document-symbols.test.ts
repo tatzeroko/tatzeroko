@@ -114,6 +114,31 @@ describe("whether Tatzeroko answers Apex document symbols", () => {
 		).toBe(false);
 	});
 
+	// Its server registers an outline whatever any setting says (the
+	// `salesforce-language-server` suite).
+	it("leaves the outline to Salesforce's Apex language server when it is there", () => {
+		for (const salesforceApex of ["present", "absent", undefined] as const) {
+			expect(
+				shouldAnswerApexDocumentSymbols({
+					salesforceApex,
+					salesforceDocumentSymbols: "disabled",
+					salesforceApexLanguageServer: "present",
+				}),
+			).toBe(false);
+		}
+		expect(
+			shouldAnswerApexDocumentSymbols({
+				apexDocumentSymbols: "always",
+				salesforceApexLanguageServer: "present",
+			}),
+		).toBe(true);
+		expect(
+			shouldAnswerApexDocumentSymbols({
+				salesforceApexLanguageServer: "absent",
+			}),
+		).toBe(true);
+	});
+
 	it("follows always and off whatever Salesforce's state", () => {
 		for (const salesforceApex of ["present", "absent", undefined] as const) {
 			for (const salesforceDocumentSymbols of [

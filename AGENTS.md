@@ -41,7 +41,7 @@ that npx refuses instead.
 
 Extension integration suites run only through
 `packages/tatzeroko-vscode/scripts/vscode-test.mjs` (`default`, `rust-native`,
-`rust-wasm`, `rust-fallback` (only with `--vsix` of a universal VSIX), `native`, `coexistence`, `salesforce-native`, `salesforce-disabled`), which isolates VS
+`rust-wasm`, `rust-fallback` (only with `--vsix` of a universal VSIX), `native`, `coexistence`, `salesforce-native`, `salesforce-disabled`, `salesforce-language-server`), which isolates VS
 Code in a throw-away profile. `native` and the `salesforce-*` suites install
 pinned extension versions; `TZ_EXTENSIONS=latest` installs current ones, in
 separate `verify.yml` entries for `native` and `salesforce-native`. `salesforce-coverage` is a measurement, run only

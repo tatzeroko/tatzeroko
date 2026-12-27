@@ -80,8 +80,6 @@ Tatzeroko answers only when the files in your workspace decide the answer.
 - **Templates:** `{property}` expressions are left to Salesforce's LWC extension.
 - **Apex:** no hover for classes and methods, which Salesforce's Apex extension provides, and no completion or signature
   help for platform members.
-- **Two outlines:** beside Salesforce Extension Pack 68.20.0, Apex files can get two outline entries
-  ([#331](https://github.com/tatzeroko/tatzeroko/issues/331)).
 
 The [full list of limits](https://tatzeroko.dev/docs/references/limits/) covers ambiguous declarations, workspace changes, TypeScript 7 and more.
 

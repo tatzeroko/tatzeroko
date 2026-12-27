@@ -35,6 +35,11 @@ export type RoutingOptions = {
 	 * client, as the client reports it. Undefined when it does not say.
 	 */
 	readonly salesforceApex?: "present" | "absent";
+	/**
+	 * Whether Salesforce's `apex-language-server-extension` is installed and
+	 * enabled in the client. Undefined when it does not say.
+	 */
+	readonly salesforceApexLanguageServer?: "present" | "absent";
 };
 
 /**
@@ -89,22 +94,34 @@ export const shouldAnswerApexFeature = (
 };
 
 /**
- * Whether Tatzeroko answers document symbols in Apex. Salesforce's Apex
- * server computes an outline always, but its client passes it on only when
- * its setting is `enabled` (the `salesforce-coverage-symbols` suite), so
- * `auto` answers unless that extension is present and the setting is
- * exactly `enabled`. Salesforce applies a change of its setting only when
- * its server restarts, and Tatzeroko follows it at once; `always` and `off`
- * hold whatever Salesforce's state.
+ * Whether Tatzeroko answers document symbols in Apex. Salesforce supplies an
+ * outline two ways, and `auto` yields to either. Its
+ * `apex-language-server-extension` registers one unconditionally (the
+ * `salesforce-language-server` suite), so its presence is enough. Its Apex
+ * extension computes one too, but its client passes it on only when its
+ * setting is exactly `enabled` (the `salesforce-coverage-symbols` suite).
+ * Salesforce applies a change of that setting only when its server restarts,
+ * and Tatzeroko follows it at once; `always` and `off` hold whatever
+ * Salesforce's state.
  */
 export const shouldAnswerApexDocumentSymbols = (
 	options: RoutingOptions,
-): boolean =>
-	shouldAnswerApexFeature(
-		options.apexDocumentSymbols,
-		options.salesforceDocumentSymbols === "enabled",
-		options.salesforceApex,
+): boolean => {
+	const {
+		apexDocumentSymbols: mode = "auto",
+		salesforceApex,
+		salesforceApexLanguageServer,
+		salesforceDocumentSymbols,
+	} = options;
+	if (mode === "auto" && salesforceApexLanguageServer === "present") {
+		return false;
+	}
+	return shouldAnswerApexFeature(
+		mode,
+		salesforceDocumentSymbols === "enabled",
+		salesforceApex,
 	);
+};
 
 /** Project ownership and dependency information for navigation routing. */
 export type ProjectLookup = {
