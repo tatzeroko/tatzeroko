@@ -1,6 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: the scripts under test hold template literals
 import { describe, expect, it } from "vitest";
-import { lwcApi, lwcImports, lwcTags } from "../src/lwc/facts";
+import { blankComments, lwcApi, lwcImports, lwcTags } from "../src/lwc/facts";
 
 const members = (body: string) =>
 	lwcApi(`class A {\n${body}\n  @api recordId;\n}`).map(({ name }) => name);
@@ -52,5 +52,19 @@ describe("comment marks in templates", () => {
 	it("still hides the tags of a comment, closed or not", () => {
 		expect(tags("<!-- <c-x></c-x> --><c-a></c-a><!-- <c-y>")).toEqual(["c/a"]);
 		expect(tags("<p><!--<c-x>--></p>")).toEqual([]);
+	});
+});
+
+describe("blankComments", () => {
+	it("keeps every other character, through braces that close no template", () => {
+		const script =
+			"f({ a: `x ${ {b: '//'}.b } /* y */` }); // z\n} /re}/ /*w*/";
+
+		expect(blankComments(script)).toBe(
+			"f({ a: `x ${ {b: '//'}.b } /* y */` });     \n} /re}/      ",
+		);
+		expect(blankComments(script, true)).toBe(
+			"f({ a: `  ${ {b: '  '}.b }        ` });     \n} /re}/      ",
+		);
 	});
 });
