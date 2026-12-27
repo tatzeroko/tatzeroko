@@ -74,6 +74,11 @@ export type ApexNamesAt = {
 export type ApexOccurrence = {
 	readonly offset: number;
 	readonly names: ReadonlyArray<ApexName>;
+	/**
+	 * The constructors a `new T(`, `this(` or `super(` here may run; absent
+	 * elsewhere.
+	 */
+	readonly constructors?: ReadonlyArray<ApexName>;
 	/** Its receiver's type as the platform names it, in lower case. */
 	readonly receiver?: string;
 	/** Whether an unresolved one could still be a declaration of that name. */

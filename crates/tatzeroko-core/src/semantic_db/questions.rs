@@ -104,6 +104,10 @@ pub struct Occurrence {
     pub offset: u32,
     /// What it stands for there.
     pub names: Vec<ApexName>,
+    /// The constructors a `new T(`, `this(` or `super(` here may run. Empty
+    /// for any other place, and when looking for uses of a type.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub constructors: Vec<ApexName>,
     /// When it stands for nothing known, its receiver's type as the platform
     /// names it, in lower case.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -414,43 +418,58 @@ impl WorkspaceIndex {
                 let (from, to) =
                     window.map_or((0, tokens.len()), |window| window.range(tokens.len()));
                 let occurrences = tokens[from..to]
-                .iter()
-                .map(|&token| {
-                    // A query's words mean what they do to go-to-definition.
-                    // Past a relationship the schema does not describe, the
-                    // Apex rules still read `Object.Field`, undecided.
-                    let found = query_name(token);
-                    if let Some(Ok(name)) = found {
-                        return Occurrence {
-                            offset: resolver.source.start(token),
-                            names: name.into_iter().collect(),
-                            receiver: None,
-                            is_undecided: false,
-                            is_incomplete: false,
-                            is_unfollowed: false,
+                    .iter()
+                    .map(|&token| {
+                        // A query's words mean what they do to go-to-definition.
+                        // Past a relationship the schema does not describe, the
+                        // Apex rules still read `Object.Field`, undecided.
+                        let found = query_name(token);
+                        if let Some(Ok(name)) = found {
+                            return Occurrence {
+                                offset: resolver.source.start(token),
+                                names: name.into_iter().collect(),
+                                constructors: Vec::new(),
+                                receiver: None,
+                                is_undecided: false,
+                                is_incomplete: false,
+                                is_unfollowed: false,
+                            };
+                        }
+                        let is_unfollowed = found.is_some();
+                        let resolved = resolver.resolve(token);
+                        let is_undecided = resolved.references.is_empty()
+                            && (is_unfollowed || resolver.is_undecided(token, is_type));
+                        let constructors = if is_type {
+                            Vec::new()
+                        } else {
+                            resolver.constructors_at(token)
                         };
-                    }
-                    let is_unfollowed = found.is_some();
-                    let resolved = resolver.resolve(token);
-                    let is_undecided = resolved.references.is_empty()
-                        && (is_unfollowed || resolver.is_undecided(token, is_type));
-                    // One candidate that is unfinished is not decided either.
-                    let is_incomplete = matches!(
-                        resolved.references.as_slice(),
-                        [Reference::Member(member)] if resolver.declarations.member(*member).incomplete
-                    );
-                    Occurrence {
-                        offset: resolver.source.start(token),
-                        names: apex_names(resolver, resolved.references),
-                        receiver: resolved
-                            .receiver
-                            .map(|receiver| platform_name(&receiver.written)),
-                        is_undecided,
-                        is_incomplete,
-                        is_unfollowed,
-                    }
-                })
-                .collect();
+                        // One candidate that is unfinished is not decided either.
+                        let is_unfinished =
+                            |member: &MemberRef| resolver.declarations.member(*member).incomplete;
+                        let is_incomplete = matches!(
+                            resolved.references.as_slice(),
+                            [Reference::Member(member)] if is_unfinished(member)
+                        ) || matches!(
+                            constructors.as_slice(),
+                            [member] if is_unfinished(member)
+                        );
+                        Occurrence {
+                            offset: resolver.source.start(token),
+                            names: apex_names(resolver, resolved.references),
+                            constructors: apex_names(
+                                resolver,
+                                constructors.into_iter().map(Reference::Member).collect(),
+                            ),
+                            receiver: resolved
+                                .receiver
+                                .map(|receiver| platform_name(&receiver.written)),
+                            is_undecided,
+                            is_incomplete,
+                            is_unfollowed,
+                        }
+                    })
+                    .collect();
                 let next = (window.is_some() && to < tokens.len())
                     .then(|| u32::try_from(to).ok())
                     .flatten();

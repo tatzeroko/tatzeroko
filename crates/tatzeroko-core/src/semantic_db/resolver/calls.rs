@@ -118,6 +118,41 @@ impl<'a> Resolver<'a> {
         Some((owner, self.select_overloads(&candidates, &arguments)))
     }
 
+    /// The constructors a call at `token` may run: of `new T(`, where the
+    /// token is `T`'s last, or of a `this(` or `super(` chain. Empty for any
+    /// other token, and where the class or an argument list is not decided.
+    pub fn constructors_at(&self, token: isize) -> Vec<MemberRef> {
+        let source = &self.source;
+        if !source.is(token + 1, b'(') {
+            return Vec::new();
+        }
+        if source.is_any_word(token, &["this", "super"]) && !source.is(token - 1, b'.') {
+            return self.chained_constructors(token).unwrap_or_default();
+        }
+        if !source.is_word(source.chain_start(token) - 1, "new") {
+            return Vec::new();
+        }
+        self.constructors_called(token)
+            .map_or_else(Vec::new, |(_, constructors)| constructors)
+    }
+
+    fn chained_constructors(&self, token: isize) -> Option<Vec<MemberRef>> {
+        let receiver = self.evaluate(token)?;
+        let &[owner] = self.targets(&receiver.of).as_slice() else {
+            return None;
+        };
+        let from = self.enclosing(self.source.start(token));
+        let candidates: Vec<MemberRef> = self
+            .declarations
+            .members(owner)
+            .filter(|&member| {
+                self.declarations.member(member).key.kind == MemberKind::Constructor
+                    && self.is_accessible(&from, member)
+            })
+            .collect();
+        Some(self.select_overloads(&candidates, &self.arguments(token)?))
+    }
+
     /// Overloads a call can mean: one is dropped only when an argument
     /// certainly does not fit it. An inline query is passed as one record
     /// only when no overload takes it as the list it otherwise is. When exactly one of the rest matches every
