@@ -669,12 +669,54 @@ impl<'a> Declarations<'a> {
 
     /// Every workspace type that extends or implements a type, at any depth.
     pub fn descendants(&self, owner: TypeId) -> Vec<TypeId> {
+        self.descendants_along(owner, |_, _| true)
+    }
+
+    /// Whether the supertype `parent` that `child` writes closes an
+    /// inheritance cycle: `parent` is `child` or inherits from it. Apex
+    /// refuses one, and the files do not say what either type extends.
+    pub fn closes_cycle(&self, child: TypeId, parent: TypeId) -> bool {
+        child == parent || self.ancestors(parent).types.contains(&child)
+    }
+
+    /// The direct subtypes whose edge closes no inheritance cycle, and
+    /// whether one that does was left out.
+    pub fn subtypes_outside_cycles(&self, owner: TypeId) -> (Vec<TypeId>, bool) {
+        let all = self.subtypes(owner);
+        let outside: Vec<TypeId> = all
+            .iter()
+            .copied()
+            .filter(|&child| !self.closes_cycle(child, owner))
+            .collect();
+        let was_left_out = outside.len() < all.len();
+        (outside, was_left_out)
+    }
+
+    /// `descendants` reached without an edge that closes an inheritance
+    /// cycle, and whether such an edge was left out.
+    pub fn descendants_outside_cycles(&self, owner: TypeId) -> (Vec<TypeId>, bool) {
+        let mut was_left_out = false;
+        let found = self.descendants_along(owner, |child, parent| {
+            let is_cycle = self.closes_cycle(child, parent);
+            was_left_out |= is_cycle;
+            !is_cycle
+        });
+        (found, was_left_out)
+    }
+
+    /// The types below a type along the edges, child then parent, that
+    /// `follows` accepts.
+    fn descendants_along(
+        &self,
+        owner: TypeId,
+        mut follows: impl FnMut(TypeId, TypeId) -> bool,
+    ) -> Vec<TypeId> {
         let mut seen = HashSet::from([owner]);
         let mut found = Vec::new();
         let mut pending = vec![owner];
         while let Some(current) = pending.pop() {
             for &child in self.subtypes(current) {
-                if seen.insert(child) {
+                if follows(child, current) && seen.insert(child) {
                     found.push(child);
                     pending.push(child);
                 }

@@ -468,6 +468,76 @@ fn a_type_that_extends_itself_is_not_its_own_sub_or_supertype() {
 }
 
 #[test]
+fn types_in_an_inheritance_cycle_confirm_neither_end_of_it() {
+    let files = [
+        ("/w/A.cls", "public virtual class A extends B {}"),
+        ("/w/B.cls", "public virtual class B extends C {}"),
+        ("/w/C.cls", "public virtual class C extends A {}"),
+        // Below the cycle, not in it: its own edge is as written.
+        ("/w/D.cls", "public class D extends A {}"),
+    ];
+    let index = WorkspaceIndex::from_files(WorkspaceLayout::default(), files);
+    for name in ["A", "B", "C"] {
+        let file = format!("/w/{name}.cls");
+        let path = [name.to_ascii_lowercase()];
+        let path = [path[0].as_str()];
+        let up = supertypes(&index, &file, &path);
+        assert_eq!(up.items, [], "{name}");
+        assert!(!up.complete, "{name}");
+        let down = subtypes(&index, &file, &path);
+        let expected: &[&str] = if name == "A" { &["D"] } else { &[] };
+        assert_eq!(names(&down.items), expected, "{name}");
+        assert!(!down.complete, "{name}");
+    }
+    let found = implementations(&index, "/w/B.cls", files[1].1, "B");
+    assert_eq!(found.items, []);
+    assert!(!found.complete);
+
+    let below = supertypes(&index, "/w/D.cls", &["d"]);
+    assert_eq!(names(&below.items), ["A"]);
+    assert!(below.complete);
+}
+
+#[test]
+fn interfaces_in_a_cycle_keep_their_edges_out_of_it() {
+    let files = [
+        ("/w/Top.cls", "public interface Top {}"),
+        ("/w/A.cls", "public interface A extends B, Top {}"),
+        ("/w/B.cls", "public interface B extends A {}"),
+    ];
+    let index = WorkspaceIndex::from_files(WorkspaceLayout::default(), files);
+    let up = supertypes(&index, "/w/A.cls", &["a"]);
+    assert_eq!(names(&up.items), ["Top"]);
+    assert!(!up.complete);
+    // B is below Top only through an edge in the cycle.
+    let down = subtypes(&index, "/w/Top.cls", &["top"]);
+    assert_eq!(names(&down.items), ["A"]);
+    assert!(down.complete);
+    let found = implementations(&index, "/w/Top.cls", files[0].1, "Top");
+    assert_eq!(found.items, []);
+    assert!(!found.complete);
+}
+
+#[test]
+fn a_method_in_a_cycle_lists_no_override_from_across_it() {
+    let text = "public virtual class A extends B { public virtual void run() {} }";
+    let index = WorkspaceIndex::from_files(
+        WorkspaceLayout::default(),
+        [
+            ("/w/A.cls", text),
+            (
+                "/w/B.cls",
+                "public virtual class B extends A { public override void run() {} }",
+            ),
+        ],
+    );
+    let found = implementations(&index, "/w/A.cls", text, "run");
+    assert_eq!(names(&found.items), ["A.run"]);
+    assert_eq!(found.items[0].item.file, "/w/A.cls");
+    assert!(!found.complete);
+}
+
+#[test]
 fn an_empty_extends_clause_leaves_the_supertypes_open() {
     let index = WorkspaceIndex::from_files(
         WorkspaceLayout::default(),
