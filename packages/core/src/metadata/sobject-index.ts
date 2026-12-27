@@ -688,6 +688,13 @@ export class SObjectIndex {
 			}
 		}
 
+		// `Activity` cannot be queried; its fields are those of `Task` and `Event`.
+		if (candidates.delete("activity")) {
+			for (const object of ACTIVITY_OBJECTS) {
+				candidates.add(object.toLowerCase());
+			}
+		}
+
 		const names = new Set<string>();
 		for (const candidate of candidates) {
 			const view = this.object(candidate, fromFile);
