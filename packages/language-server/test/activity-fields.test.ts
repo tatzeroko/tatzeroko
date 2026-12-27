@@ -60,6 +60,10 @@ const FILES: Record<string, string> = {
 		"void f(Case c) { Object o = c.Shared__c; }",
 	),
 	"app/src/classes/Typing.cls": apex("Typing", "void f(Task t) { t. }"),
+	"app/src/classes/From.cls": apex(
+		"From",
+		"void f() { Object o = [SELECT Id FROM T]; }",
+	),
 	"app/src/layouts/Task-Task Layout.layout-meta.xml": xml(
 		"Layout",
 		"<layoutSections><layoutColumns><layoutItems><field>Shared__c</field></layoutItems></layoutColumns></layoutSections>",
@@ -215,6 +219,17 @@ describe("Activity fields through Task and Event", () => {
 		);
 
 		expect(JSON.stringify(completion)).toContain("Shared__c");
+	});
+
+	it("offers Task and Event after FROM, never Activity", () => {
+		const file = "app/src/classes/From.cls";
+		const offset = FILES[file].indexOf("FROM T") + "FROM T".length;
+		const labels = service
+			.apexCompletion(at(file), FILES[file], offset)
+			?.items.map(({ label }) => label);
+
+		expect(labels).toEqual(expect.arrayContaining(["Task", "Event"]));
+		expect(labels).not.toContain("Activity");
 	});
 
 	it("types the schema imports", () => {
