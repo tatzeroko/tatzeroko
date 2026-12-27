@@ -203,12 +203,13 @@ export function apexNameSymbols(
  * operands, are not followed.
  */
 function linkSymbols(
-	{ model, apex, lwc, sobjects }: WorkspaceIndexes,
+	indexes: WorkspaceIndexes,
 	file: string,
 	text: string,
 	offset: number,
 	project: SalesforceProject,
 ): SemanticSymbol[] | undefined {
+	const { model, apex, lwc, sobjects } = indexes;
 	if (metadataKind(file) === undefined) {
 		return undefined;
 	}
@@ -231,6 +232,10 @@ function linkSymbols(
 				.filter((type) => !type.isInner)
 				.map(apexSymbol);
 		case "method":
+			// With a namespace, the name is a module's: resolved as an import of it.
+			if (name.indexOf(".") !== lastDot) {
+				return moduleSymbols(indexes, `${APEX_MODULE}${name}`, project);
+			}
 			return (
 				apex?.methodsNamed(
 					name.slice(0, lastDot),

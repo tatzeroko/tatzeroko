@@ -1,11 +1,11 @@
 import type { ApexEngine, ApexOccurrence, ApexRelations } from "../apex/engine";
 import { propertyOfAttribute } from "../lwc/facts";
 import type { LwcIndex } from "../lwc/lwc-index";
-import type { LinkIndex } from "../metadata/link-index";
+import type { LinkIndex, LinkUse } from "../metadata/link-index";
 import type { LinkTarget } from "../metadata/link-target";
 import { type NamedUse, namedModule } from "../metadata/named";
 import { ACTIVITY_OBJECTS } from "../metadata/sobject-index";
-import { SCHEMA_MODULE } from "../typings/generate";
+import { APEX_MODULE, SCHEMA_MODULE } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
 import {
 	apexNameSymbols,
@@ -538,6 +538,31 @@ function componentsByProject(lwc: LwcIndex) {
 }
 
 /**
+ * The Apex methods each project may import, by lower-case module name without
+ * the `@salesforce/apex/` prefix. Listed once per project and question.
+ */
+function apexModulesByProject({ apex }: WorkspaceIndexes) {
+	const cachedModules = new Map<
+		SalesforceProject,
+		ReadonlyMap<string, string>
+	>();
+	return (project: SalesforceProject) => {
+		const modules =
+			cachedModules.get(project) ??
+			new Map(
+				(apex?.importableMethods(project.root) ?? []).map(
+					({ module, declared }) => [
+						module.slice(APEX_MODULE.length).toLowerCase(),
+						keyOf(apexSymbol(declared)),
+					],
+				),
+			);
+		cachedModules.set(project, modules);
+		return modules;
+	};
+}
+
+/**
  * Uses in metadata, markup and tests, read from the link index by target.
  * A target without a namespace prefix is looked up with and without the
  * project's prefix. A certain use is never replaced by an uncertain one.
@@ -549,6 +574,21 @@ function linkUses(
 	const { model, links, sobjects } = indexes;
 	const usesByPosition = new Map<string, Reference>();
 	const componentsOf = componentsByProject(indexes.lwc);
+	const apexModulesOf = apexModulesByProject(indexes);
+	const addUse = (use: LinkUse, certain: boolean) => {
+		const key = `${use.file}\0${use.offset}`;
+		if (usesByPosition.get(key)?.certain) {
+			return;
+		}
+
+		usesByPosition.set(key, {
+			file: use.file,
+			offset: use.offset,
+			length: use.length,
+			certain: certain && use.certain,
+			relation: "direct",
+		});
+	};
 	const addUsesOf = (
 		target: LinkTarget,
 		owner: SalesforceProject | undefined,
@@ -562,19 +602,17 @@ function linkUses(
 				continue;
 			}
 
-			const key = `${use.file}\0${use.offset}`;
-			const existing = usesByPosition.get(key);
-			if (existing?.certain) {
-				continue;
+			addUse(use, certain);
+		}
+	};
+	// A test names another namespace's method with that namespace, and it is
+	// this method where the test's project may import that module.
+	const addNamespacedUsesOf = (module: string, key: string) => {
+		for (const use of links.usesOf(`method:${module}`)) {
+			const project = model.projectOf(use.file);
+			if (project && apexModulesOf(project).get(module.toLowerCase()) === key) {
+				addUse(use, true);
 			}
-
-			usesByPosition.set(key, {
-				file: use.file,
-				offset: use.offset,
-				length: use.length,
-				certain: certain && use.certain,
-				relation: "direct",
-			});
 		}
 	};
 	for (const symbol of symbols) {
@@ -617,6 +655,12 @@ function linkUses(
 			}
 
 			addUsesOf(`method:${owner}.${name}`, project);
+			if (project?.namespace) {
+				addNamespacedUsesOf(
+					`${project.namespace}.${owner}.${name}`,
+					keyOf(symbol),
+				);
+			}
 			const annotations = new Set(
 				member.annotations.map((annotation) => annotation.toLowerCase()),
 			);

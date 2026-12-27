@@ -17,6 +17,8 @@ export type LinkKind =
  * - `class:Name`, `object:Name` and `flow:Name`;
  * - `method:Class.name` and `field:Object.Field`, where `*` stands for an
  *   owner the text does not name;
+ * - `method:namespace.Class.name` where a test names another namespace's
+ *   method;
  * - `component:namespace/name`;
  * - `label:namespace.name` and the like for named metadata, with an empty
  *   namespace when none is written.
