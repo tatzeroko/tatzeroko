@@ -88,18 +88,21 @@ export function lwcImports(text: string): LwcImport[] {
  * to an HTML parser. A value whose quote is not closed yet runs to the next
  * quote of that kind, as its attribute does.
  */
-export function lwcTags(html: string): LwcTag[] {
+export function lwcTags(text: string): LwcTag[] {
 	const tags: LwcTag[] = [];
-	// Comments become spaces, so offsets stay valid.
-	const text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
-		" ".repeat(comment.length),
-	);
 
 	// Sticky, read at each `<`: a component's start tag (custom or base), or
 	// any other element's, whose attributes are skipped.
 	const componentTag = /<([a-z][a-z0-9]*)-([a-z][\w-]*)/y;
 	const elementTag = /<[A-Za-z][^\s/>]*/y;
 	for (let at = text.indexOf("<"); at >= 0; at = text.indexOf("<", at)) {
+		// Met here, outside any attribute value; an unclosed one runs to the end.
+		if (text.startsWith("<!--", at)) {
+			const close = text.indexOf("-->", at + 4);
+			at = close < 0 ? text.length : close + 3;
+			continue;
+		}
+
 		componentTag.lastIndex = at;
 		const component = componentTag.exec(text);
 		if (component) {
@@ -295,7 +298,7 @@ export const SPECIAL_ATTRIBUTES = new Map(
  * are ignored; whether the class is the component is not checked.
  */
 export function lwcApi(text: string): LwcApi[] {
-	const code = blankStrings(blankComments(text));
+	const code = blankComments(text, true);
 	const members: LwcApi[] = [];
 	for (const match of code.matchAll(
 		/@api\s+(?:(?:static|async)\s+)*(?:(?:get|set)\s+)?\*?\s*([A-Za-z_$][\w$]*)/g,
@@ -404,48 +407,15 @@ function closing(
 	return undefined;
 }
 
-/**
- * Replaces the contents of strings with spaces, keeping offsets and line
- * breaks. Quotes stay; a string left open ends at its line break, or at the
- * end of the text for a template literal.
- */
-function blankStrings(text: string): string {
-	let blanked = "";
-	let i = 0;
-	while (i < text.length) {
-		const quote = text[i];
-		if (quote !== '"' && quote !== "'" && quote !== "`") {
-			blanked += quote;
-			i++;
-			continue;
-		}
-
-		let j = i + 1;
-		while (j < text.length && text[j] !== quote) {
-			if (text[j] === "\\") {
-				j++;
-			} else if (text[j] === "\n" && quote !== "`") {
-				break;
-			}
-			j++;
-		}
-
-		const end = Math.min(j, text.length);
-		blanked += quote + text.slice(i + 1, end).replace(/[^\n]/g, " ");
-		if (j < text.length && text[j] === quote) {
-			blanked += quote;
-		}
-		i = j < text.length && text[j] === quote ? j + 1 : end;
-	}
-
-	return blanked;
-}
+/** What ends the text before the `(` of a condition or a loop's head. */
+const CONDITION_PATTERN = /(?<![.\w$])(?:if|while|for|for\s+await|with)\s*$/;
 
 /**
- * Replaces comments with spaces, keeping offsets and line breaks. Strings and
- * regular expression literals are stepped over, so a `//` inside them is not
- * taken for a comment; with `shouldBlankStrings`, the contents of strings are
- * replaced too, their quotes kept.
+ * Replaces comments with spaces, keeping offsets and line breaks. Strings,
+ * template literals and regular expression literals are stepped over, so a
+ * `//` inside them is not taken for a comment; with `shouldBlankStrings`, the
+ * contents of strings and templates are replaced too, their quotes kept. What
+ * a template substitutes is code.
  */
 export function blankComments(
 	text: string,
@@ -460,16 +430,42 @@ export function blankComments(
 		from = to;
 		i = to;
 	};
+	// Open braces: whether each is a template's `${`.
+	const braces: boolean[] = [];
+	// Open parentheses: whether each holds a condition.
+	const parentheses: boolean[] = [];
+	// After the `)` of a condition a `/` starts an expression, not a division.
+	let conditionEnd: number | undefined;
+	// Moves past template text, to after its closing quote or its next `${`.
+	const stepTemplate = () => {
+		let end = i;
+		while (
+			end < text.length &&
+			text[end] !== "`" &&
+			!text.startsWith("${", end)
+		) {
+			end += text[end] === "\\" ? 2 : 1;
+		}
+		end = Math.min(end, text.length);
+		if (shouldBlankStrings) {
+			blank(end);
+		}
+		const isSubstitution = text.startsWith("${", end);
+		if (isSubstitution) {
+			braces.push(true);
+		}
+		i = end + (isSubstitution ? 2 : 1);
+	};
 
 	while (i < text.length) {
 		const character = text[i];
-		if (character === '"' || character === "'" || character === "`") {
+		if (character === '"' || character === "'") {
 			// The closing quote, or the line break that ends an unclosed string.
 			let end = i + 1;
 			while (end < text.length && text[end] !== character) {
 				if (text[end] === "\\") {
 					end++;
-				} else if (text[end] === "\n" && character !== "`") {
+				} else if (text[end] === "\n") {
 					break;
 				}
 				end++;
@@ -479,6 +475,27 @@ export function blankComments(
 				blank(Math.min(end, text.length));
 			}
 			i = end + 1;
+		} else if (character === "`") {
+			i++;
+			stepTemplate();
+		} else if (character === "{") {
+			braces.push(false);
+			i++;
+		} else if (character === "}") {
+			i++;
+			if (braces.pop()) {
+				stepTemplate();
+			}
+		} else if (character === "(") {
+			parentheses.push(
+				CONDITION_PATTERN.test(text.slice(Math.max(0, i - 16), i)),
+			);
+			i++;
+		} else if (character === ")") {
+			if (parentheses.pop()) {
+				conditionEnd = i + 1;
+			}
+			i++;
 		} else if (character === "/" && text[i + 1] === "/") {
 			const end = text.indexOf("\n", i);
 			blank(end < 0 ? text.length : end);
@@ -486,7 +503,9 @@ export function blankComments(
 			const end = text.indexOf("*/", i + 2);
 			blank(end < 0 ? text.length : end + 2);
 		} else if (character === "/") {
-			i = skipRegex(text, i);
+			const isAfterCondition =
+				conditionEnd !== undefined && text.slice(conditionEnd, i).trim() === "";
+			i = skipRegex(text, i, isAfterCondition);
 		} else {
 			i++;
 		}
@@ -497,13 +516,14 @@ export function blankComments(
 
 /**
  * Moves past a regular expression literal, or past a division sign. A `/` is
- * taken to start a literal when the code before it ends in an operator, an
- * opening bracket, `return` or `typeof`, or nothing; a literal must close on
- * its own line.
+ * taken to start a literal after a condition's `)`, or when the code before it
+ * ends in an operator, an opening bracket, `return` or `typeof`, or nothing; a
+ * literal must close on its own line.
  */
-function skipRegex(text: string, at: number): number {
+function skipRegex(text: string, at: number, isAfterCondition = false): number {
 	const before = text.slice(Math.max(0, at - 80), at).trimEnd();
 	if (
+		!isAfterCondition &&
 		!/(?:[=(,:;!&|?{}[+*%~^<>-]|\breturn|\btypeof|^)$/.test(before.slice(-8))
 	) {
 		return at + 1;
