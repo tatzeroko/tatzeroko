@@ -172,6 +172,8 @@ function edit(
 				const current = document.getText();
 				expect(changed.mismatches, name).toBe(0);
 				expect(documents.text(name), name).toBe(current);
+				expect(documents.holds(name, current), name).toBe(true);
+				expect(documents.holds(name, `${current} `), name).toBe(false);
 				after(changed, current);
 			}
 		}
@@ -300,6 +302,7 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 				/version/,
 			);
 			expect(documents.text("A.cls")).toBeUndefined();
+			expect(documents.holds("A.cls", "'😀'")).toBe(false);
 			documents.open("A.cls", 2, "'😀'");
 			expect(() => documents.change("A.cls", 3, [insert(2)])).toThrow(
 				/surrogate/,

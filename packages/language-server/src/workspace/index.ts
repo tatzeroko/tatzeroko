@@ -56,7 +56,8 @@ export const createWorkspaceService = (
 			...(options.apex && "documents" in options.apex
 				? { documents: options.apex.documents }
 				: {}),
-			publishedJson: "",
+			hasPublished: false,
+			typingsCache: new Map(),
 			typings: [],
 			queue: Promise.resolve(),
 			isDisposed: false,

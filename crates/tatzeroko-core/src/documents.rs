@@ -248,6 +248,13 @@ impl Documents {
         self.open.get(name).map(|open| open.doc.text.as_str())
     }
 
+    /// Whether the document is open with exactly this text: asks what
+    /// comparing with `text` does, without a host copying the text out.
+    #[must_use]
+    pub fn holds(&self, name: &str, text: &str) -> bool {
+        self.text(name) == Some(text)
+    }
+
     /// The document's facts, when it is open.
     #[must_use]
     pub fn facts(&self, name: &str) -> Option<&Facts> {

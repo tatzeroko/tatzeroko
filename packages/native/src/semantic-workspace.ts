@@ -253,7 +253,7 @@ export const wrapSemanticWorkspace = (
 				// Checked once per update rather than once per question: a store
 				// that drifted from the caller's text must not answer for it.
 				const generation = documents.generation(file);
-				if (generation !== undefined && documents.text(file) === asked.text) {
+				if (generation !== undefined && documents.holds(file, asked.text)) {
 					updatedFromDocument.set(asked.file, {
 						name: file,
 						documents,

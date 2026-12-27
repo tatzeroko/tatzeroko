@@ -194,6 +194,8 @@ export type ApexDocuments = {
 	 */
 	generation(name: string): number | undefined;
 	text(name: string): string | undefined;
+	/** Whether the document is open with exactly this text, not copied out. */
+	holds(name: string, text: string): boolean;
 	/** Syntax errors in order of offset. */
 	diagnostics(name: string): SyntaxDiagnostic[] | undefined;
 	/** The declarations around an offset, innermost first. */
@@ -267,6 +269,7 @@ type AddonExports = {
 		version(name: string): number | null;
 		generation(name: string): number | null;
 		text(name: string): string | null;
+		holds(name: string, text: string): boolean;
 		diagnostics(name: string): SyntaxDiagnostic[] | null;
 		enclosing(name: string, offset: number): EnclosingDeclaration[] | null;
 		readonly size: number;
@@ -330,6 +333,7 @@ function loadAddon(artifacts: string): Backend {
 				version: (name) => documents.version(name) ?? undefined,
 				generation: (name) => documents.generation(name) ?? undefined,
 				text: (name) => documents.text(name) ?? undefined,
+				holds: (name, text) => documents.holds(name, text),
 				diagnostics: (name) => documents.diagnostics(name) ?? undefined,
 				enclosing: (name, offset) =>
 					documents.enclosing(name, offset) ?? undefined,

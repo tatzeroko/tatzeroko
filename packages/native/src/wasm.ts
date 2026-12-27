@@ -36,6 +36,7 @@ type WasmExports = {
 		version(name: string): number | undefined;
 		generation(name: string): number | undefined;
 		text(name: string): string | undefined;
+		holds(name: string, text: string): boolean;
 		diagnostics(name: string): string | undefined;
 		enclosing(name: string, offset: number): string | undefined;
 		readonly size: number;
@@ -162,6 +163,7 @@ export function loadWasm(
 				version: (name) => inOwner(() => documents.version(name)),
 				generation: (name) => inOwner(() => documents.generation(name)),
 				text: (name) => inOwner(() => documents.text(name)),
+				holds: (name, text) => inOwner(() => documents.holds(name, text)),
 				diagnostics: (name) =>
 					json<SyntaxDiagnostic[]>(inOwner(() => documents.diagnostics(name))),
 				enclosing: (name, offset) =>
