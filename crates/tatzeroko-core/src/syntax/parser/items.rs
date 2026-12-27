@@ -352,8 +352,8 @@ pub(super) fn declarator(p: &mut Parser) {
     } else {
         p.expect(IDENT, "expected name");
     }
-    if p.eat(EQ) {
-        exprs::expr(p);
+    if p.eat(EQ) && exprs::expr(p).is_none() {
+        p.error("expected expression");
     }
     m.complete(p, DECLARATOR);
 }
