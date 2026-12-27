@@ -421,71 +421,43 @@ export function blankComments(
 	text: string,
 	shouldBlankStrings = false,
 ): string {
-	let blanked = "";
-	// Start of the text not yet copied into `blanked`.
-	let from = 0;
-	let i = 0;
-	const blank = (to: number) => {
-		blanked += text.slice(from, i) + text.slice(i, to).replace(/[^\n]/g, " ");
-		from = to;
-		i = to;
-	};
+	// What to replace with spaces, as start and end offsets in order.
+	const blanks: number[] = [];
 	// Open braces: whether each is a template's `${`.
 	const braces: boolean[] = [];
 	// Open parentheses: whether each holds a condition.
 	const parentheses: boolean[] = [];
 	// After the `)` of a condition a `/` starts an expression, not a division.
 	let conditionEnd: number | undefined;
-	// Moves past template text, to after its closing quote or its next `${`.
-	const stepTemplate = () => {
-		let end = i;
-		while (
-			end < text.length &&
-			text[end] !== "`" &&
-			!text.startsWith("${", end)
-		) {
-			end += text[end] === "\\" ? 2 : 1;
-		}
-		end = Math.min(end, text.length);
-		if (shouldBlankStrings) {
-			blank(end);
-		}
-		const isSubstitution = text.startsWith("${", end);
-		if (isSubstitution) {
-			braces.push(true);
-		}
-		i = end + (isSubstitution ? 2 : 1);
-	};
+	// The only characters that matter here. Jumping between them keeps the loop
+	// short: a loop over every character is hot enough for V8 to compile with
+	// its optimising compiler while reading, which costs megabytes of memory.
+	const marks = /["'`{}()/]/g;
+	let i = 0;
 
-	while (i < text.length) {
-		const character = text[i];
+	for (let mark = marks.exec(text); mark; mark = marks.exec(text)) {
+		i = mark.index;
+		const character = mark[0];
 		if (character === '"' || character === "'") {
-			// The closing quote, or the line break that ends an unclosed string.
-			let end = i + 1;
-			while (end < text.length && text[end] !== character) {
-				if (text[end] === "\\") {
-					end++;
-				} else if (text[end] === "\n") {
-					break;
-				}
-				end++;
-			}
+			const end = stringEnd(text, i);
 			if (shouldBlankStrings) {
-				i++;
-				blank(Math.min(end, text.length));
+				blanks.push(i + 1, end);
 			}
 			i = end + 1;
-		} else if (character === "`") {
-			i++;
-			stepTemplate();
+		} else if (character === "`" || (character === "}" && braces.pop())) {
+			// Template text, to its closing quote or its next `${`.
+			const end = templateTextEnd(text, i + 1);
+			if (shouldBlankStrings) {
+				blanks.push(i + 1, end);
+			}
+			const isSubstitution = text.startsWith("${", end);
+			if (isSubstitution) {
+				braces.push(true);
+			}
+			i = end + (isSubstitution ? 2 : 1);
 		} else if (character === "{") {
 			braces.push(false);
 			i++;
-		} else if (character === "}") {
-			i++;
-			if (braces.pop()) {
-				stepTemplate();
-			}
 		} else if (character === "(") {
 			parentheses.push(
 				CONDITION_PATTERN.test(text.slice(Math.max(0, i - 16), i)),
@@ -497,11 +469,15 @@ export function blankComments(
 			}
 			i++;
 		} else if (character === "/" && text[i + 1] === "/") {
-			const end = text.indexOf("\n", i);
-			blank(end < 0 ? text.length : end);
+			const newline = text.indexOf("\n", i);
+			const end = newline < 0 ? text.length : newline;
+			blanks.push(i, end);
+			i = end;
 		} else if (character === "/" && text[i + 1] === "*") {
-			const end = text.indexOf("*/", i + 2);
-			blank(end < 0 ? text.length : end + 2);
+			const close = text.indexOf("*/", i + 2);
+			const end = close < 0 ? text.length : close + 2;
+			blanks.push(i, end);
+			i = end;
 		} else if (character === "/") {
 			const isAfterCondition =
 				conditionEnd !== undefined && text.slice(conditionEnd, i).trim() === "";
@@ -509,6 +485,47 @@ export function blankComments(
 		} else {
 			i++;
 		}
+		marks.lastIndex = i;
+	}
+
+	return blankRanges(text, blanks);
+}
+
+/** The closing quote of a string, or the line break that ends an unclosed one. */
+function stringEnd(text: string, at: number): number {
+	const quote = text[at];
+	let end = at + 1;
+	while (end < text.length && text[end] !== quote && text[end] !== "\n") {
+		end += text[end] === "\\" ? 2 : 1;
+	}
+
+	return Math.min(end, text.length);
+}
+
+/** Where template text ends: its closing quote, its next `${`, or the end. */
+function templateTextEnd(text: string, from: number): number {
+	let end = from;
+	while (
+		end < text.length &&
+		text[end] !== "`" &&
+		!text.startsWith("${", end)
+	) {
+		end += text[end] === "\\" ? 2 : 1;
+	}
+
+	return Math.min(end, text.length);
+}
+
+/** Replaces each range with spaces, keeping line breaks. */
+function blankRanges(text: string, ranges: readonly number[]): string {
+	let blanked = "";
+	let from = 0;
+	for (let at = 0; at < ranges.length; at += 2) {
+		const start = ranges[at];
+		const end = ranges[at + 1];
+		blanked +=
+			text.slice(from, start) + text.slice(start, end).replace(/[^\n]/g, " ");
+		from = end;
 	}
 
 	return blanked + text.slice(from);
