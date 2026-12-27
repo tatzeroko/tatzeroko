@@ -31,6 +31,10 @@ pub(super) use values::element_type;
 /// How far back a type argument looks for the `<` that opens its list.
 const TYPE_ARGUMENT_REACH: isize = 40;
 
+/// Tokens looked back over for the `extends` or `implements` whose clause a
+/// name is in.
+const SUPERTYPE_CLAUSE_REACH: isize = 64;
+
 /// Words that end in an expression, so they cannot be a declaration's type.
 const NOT_A_TYPE: &[&str] = &[
     "new",
@@ -160,6 +164,12 @@ impl<'a> Resolver<'a> {
                 references: vec![declared],
                 receiver: None,
             };
+        }
+        // Only a type stands there, whatever members are spelled alike.
+        if self.is_in_supertype_clause(token) {
+            return self
+                .type_chain(token)
+                .map_or_else(Resolved::default, |chain| self.type_reference(&chain));
         }
         if self.source.is(token - 1, b'.') {
             self.resolve_after_dot(token)
@@ -398,6 +408,20 @@ impl<'a> Resolver<'a> {
             || source.is_word(token - 1, "instanceof")
             || self.is_cast_type(token)
             || (source.is(token + 1, b'[') && source.is(token + 2, b']'))
+    }
+
+    /// Whether a name is part of a type that an `extends` or `implements`
+    /// clause names. Both words are reserved.
+    fn is_in_supertype_clause(&self, token: isize) -> bool {
+        let source = &self.source;
+        for before in ((token - SUPERTYPE_CLAUSE_REACH).max(0)..token).rev() {
+            match source.kind(before) {
+                IDENT if source.is_any_word(before, &["extends", "implements"]) => return true,
+                IDENT | b'.' | b',' | b'<' | b'>' | b'[' | b']' => {}
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// Whether a name is an argument of a generic type, as in `List<Name>`.
