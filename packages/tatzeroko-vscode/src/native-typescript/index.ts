@@ -90,16 +90,17 @@ export const findNativeTypeScriptPath = (): string | undefined => {
 /**
  * The API when TypeScript 7 runs and lets its answers be changed; undefined
  * otherwise, including when its extension fails to activate or does not
- * within {@link ACTIVATION_TIMEOUT_MS}. `preview` and `timeoutMs` are given
- * by tests only.
+ * within {@link ACTIVATION_TIMEOUT_MS}. `preview`, `timeoutMs` and
+ * `configurationOf` are given by tests only.
  */
 export const activateNativeTypeScript = async (
 	preview:
 		| Pick<vscode.Extension<unknown>, "activate">
 		| undefined = vscode.extensions.getExtension(NATIVE_EXTENSION_ID),
 	timeoutMs = ACTIVATION_TIMEOUT_MS,
+	configurationOf?: Parameters<typeof usesNativeTypeScript>[0],
 ): Promise<NativeTypeScriptApi | undefined> => {
-	if (!usesNativeTypeScript()) {
+	if (!usesNativeTypeScript(configurationOf)) {
 		return undefined;
 	}
 

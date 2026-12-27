@@ -1,5 +1,7 @@
-// N1 and N2 of docs/native-typescript.md, without TypeScript 7: the settings
-// are real, and the preview extension is stood in for.
+// N1 and N2 of docs/native-typescript.md, without TypeScript 7. The settings
+// and the preview extension are stood in for: VS Code before TypeScript 7
+// registers neither setting, so it cannot write them. The `native` suite
+// switches the real ones.
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
@@ -8,17 +10,33 @@ import {
 	usesNativeTypeScript,
 } from "../../native-typescript/index";
 
-const GLOBAL = vscode.ConfigurationTarget.Global;
-
-/** Sets the current and the deprecated setting; undefined removes one. */
-const choose = async (current?: boolean, deprecated?: boolean) => {
-	await vscode.workspace
-		.getConfiguration("js/ts")
-		.update("experimental.useTsgo", current, GLOBAL);
-	await vscode.workspace
-		.getConfiguration("typescript")
-		.update("experimental.useTsgo", deprecated, GLOBAL);
+/** A configuration with the current and the deprecated setting at these values. */
+const configured = (current?: boolean, deprecated?: boolean) => {
+	const settings: Record<string, boolean | undefined> = {
+		"js/ts.experimental.useTsgo": current,
+		"typescript.experimental.useTsgo": deprecated,
+	};
+	return (section: string) =>
+		({
+			inspect: (key: string) => ({
+				globalValue: settings[`${section}.${key}`],
+			}),
+			get: (key: string, fallback: boolean) =>
+				settings[`${section}.${key}`] ?? fallback,
+		}) as unknown as vscode.WorkspaceConfiguration;
 };
+
+/** Activation with the current setting at `current`. */
+const activate = (
+	current: boolean,
+	extension?: Parameters<typeof activateNativeTypeScript>[0],
+	timeoutMs?: number,
+) =>
+	activateNativeTypeScript(
+		extension,
+		timeoutMs,
+		configured(current, undefined),
+	);
 
 const api = { registerLspMiddleware: () => new vscode.Disposable(() => {}) };
 
@@ -35,19 +53,21 @@ const preview = (activation: () => Promise<unknown>) => {
 };
 
 suite("TypeScript 7 activation fallbacks", () => {
-	suiteTeardown(async () => {
-		await choose(undefined, undefined);
-	});
-
-	test("N1: the deprecated setting counts only while the current one has no value", async () => {
-		await choose(undefined, undefined);
+	test("N1: the deprecated setting counts only while the current one has no value", () => {
+		// The editor's own configuration, in the suite's empty profile.
 		assert.strictEqual(usesNativeTypeScript(), false);
-		await choose(undefined, true);
-		assert.strictEqual(usesNativeTypeScript(), true);
-		await choose(false, true);
-		assert.strictEqual(usesNativeTypeScript(), false);
-		await choose(true, false);
-		assert.strictEqual(usesNativeTypeScript(), true);
+		for (const [current, deprecated, expected] of [
+			[undefined, undefined, false],
+			[undefined, true, true],
+			[false, true, false],
+			[true, false, true],
+		] as const) {
+			assert.strictEqual(
+				usesNativeTypeScript(configured(current, deprecated)),
+				expected,
+				`current ${current}, deprecated ${deprecated}`,
+			);
+		}
 	});
 
 	// VS Code does not write this setting for a language, so the configuration
@@ -75,32 +95,36 @@ suite("TypeScript 7 activation fallbacks", () => {
 	});
 
 	test("N2: with the setting off the preview is not activated", async () => {
-		await choose(false);
 		const stub = preview(async () => api);
-		assert.strictEqual(await activateNativeTypeScript(stub), undefined);
+		assert.strictEqual(await activate(false, stub), undefined);
 		assert.strictEqual(stub.calls, 0);
 	});
 
 	test("N2: only an API that can register middleware is used", async () => {
-		await choose(true);
 		assert.strictEqual(
-			await activateNativeTypeScript(preview(async () => api)),
+			await activate(
+				true,
+				preview(async () => api),
+			),
 			api,
 		);
 		for (const without of [undefined, {}, { registerLspMiddleware: true }]) {
 			assert.strictEqual(
-				await activateNativeTypeScript(preview(async () => without)),
+				await activate(
+					true,
+					preview(async () => without),
+				),
 				undefined,
 			);
 		}
 	});
 
 	test("N2: no preview, a failed activation and one that never ends fall back", async () => {
-		await choose(true);
 		// The suite has no preview installed, so the default finds none.
-		assert.strictEqual(await activateNativeTypeScript(), undefined);
+		assert.strictEqual(await activate(true), undefined);
 		assert.strictEqual(
-			await activateNativeTypeScript(
+			await activate(
+				true,
 				preview(async () => {
 					throw new Error("activation failed");
 				}),
@@ -108,7 +132,8 @@ suite("TypeScript 7 activation fallbacks", () => {
 			undefined,
 		);
 		assert.strictEqual(
-			await activateNativeTypeScript(
+			await activate(
+				true,
 				preview(() => new Promise(() => {})),
 				50,
 			),
