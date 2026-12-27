@@ -331,7 +331,7 @@ suite("TypeScript 7 diagnostic correction rules", () => {
 		await vscode.commands.executeCommand("workbench.action.files.revert");
 	});
 
-	test("N3: a method the preview refuses is skipped, the others registered", () => {
+	test("N3, N4: a method the preview refuses is skipped, the others only answer requests", () => {
 		const registered: string[] = [];
 		const subscriptions: vscode.Disposable[] = [];
 		decorateNativeTypeScript(
@@ -344,7 +344,12 @@ suite("TypeScript 7 diagnostic correction rules", () => {
 					return new vscode.Disposable(() => {});
 				},
 			},
-			{} as LanguageClient,
+			// N4: registering sends the server nothing; a correction starts only
+			// when TypeScript 7 asks.
+			{
+				sendRequest: () => assert.fail("sent without a request"),
+				sendNotification: () => assert.fail("sent without a request"),
+			} as unknown as LanguageClient,
 			{ projects: [] } as unknown as TypingsState,
 			{ appendLine: () => {} } as unknown as vscode.OutputChannel,
 			subscriptions,

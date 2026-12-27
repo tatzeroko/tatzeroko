@@ -49,10 +49,14 @@ const DEPRECATED_NATIVE_SETTING = "typescript.experimental.useTsgo";
 /**
  * Whether the user has switched VS Code to TypeScript 7. Read at each call,
  * as VS Code's TypeScript extension reads it: the deprecated name counts only
- * while the current one has no value anywhere.
+ * while the current one has no value anywhere. `configurationOf` is given by
+ * tests only.
  */
-export const usesNativeTypeScript = (): boolean => {
-	const setting = vscode.workspace.getConfiguration("js/ts");
+export const usesNativeTypeScript = (
+	configurationOf = (section: string): vscode.WorkspaceConfiguration =>
+		vscode.workspace.getConfiguration(section),
+): boolean => {
+	const setting = configurationOf("js/ts");
 	const values = setting.inspect<boolean>("experimental.useTsgo");
 	const hasValue =
 		values !== undefined &&
@@ -66,9 +70,7 @@ export const usesNativeTypeScript = (): boolean => {
 
 	return hasValue
 		? setting.get<boolean>("experimental.useTsgo", false)
-		: vscode.workspace
-				.getConfiguration("typescript")
-				.get<boolean>("experimental.useTsgo", false);
+		: configurationOf("typescript").get<boolean>("experimental.useTsgo", false);
 };
 
 /** Folder of the TypeScript package inside the TypeScript 7 extension. */
@@ -88,24 +90,29 @@ export const findNativeTypeScriptPath = (): string | undefined => {
 /**
  * The API when TypeScript 7 runs and lets its answers be changed; undefined
  * otherwise, including when its extension fails to activate or does not
- * within {@link ACTIVATION_TIMEOUT_MS}.
+ * within {@link ACTIVATION_TIMEOUT_MS}. `preview`, `timeoutMs` and
+ * `configurationOf` are given by tests only.
  */
-export const activateNativeTypeScript = async (): Promise<
-	NativeTypeScriptApi | undefined
-> => {
-	if (!usesNativeTypeScript()) {
+export const activateNativeTypeScript = async (
+	preview:
+		| Pick<vscode.Extension<unknown>, "activate">
+		| undefined = vscode.extensions.getExtension(NATIVE_EXTENSION_ID),
+	timeoutMs = ACTIVATION_TIMEOUT_MS,
+	configurationOf?: Parameters<typeof usesNativeTypeScript>[0],
+): Promise<NativeTypeScriptApi | undefined> => {
+	if (!usesNativeTypeScript(configurationOf)) {
 		return undefined;
 	}
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
-		timer = setTimeout(() => resolve(undefined), ACTIVATION_TIMEOUT_MS);
+		timer = setTimeout(() => resolve(undefined), timeoutMs);
 	});
 
 	try {
-		const activation = vscode.extensions
-			.getExtension(NATIVE_EXTENSION_ID)
-			?.activate() as Promise<Partial<NativeTypeScriptApi>> | undefined;
+		const activation = preview?.activate() as
+			| Promise<Partial<NativeTypeScriptApi>>
+			| undefined;
 		const api = await Promise.race([activation, timeout]);
 
 		return typeof api?.registerLspMiddleware === "function"
