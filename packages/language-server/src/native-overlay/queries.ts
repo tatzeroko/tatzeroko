@@ -31,6 +31,28 @@ export const queryDiagnostics = (
 		);
 	});
 
+/**
+ * Whether the value named at each offset has a type other than `any`. An
+ * offset with no type, or one TypeScript could not resolve, is false.
+ */
+export const queryTypedAt = (
+	context: OverlayContext,
+	file: string,
+	offsets: ReadonlyArray<number>,
+): Promise<ReadonlyArray<boolean> | undefined> =>
+	runQuery(context, file, async (project, scriptFile) => {
+		const { checker } = project;
+
+		return Promise.all(
+			offsets.map(async (offset) => {
+				const type = await checker.getTypeAtPosition(scriptFile, offset);
+				return (
+					type !== undefined && (await checker.typeToString(type)) !== "any"
+				);
+			}),
+		);
+	});
+
 export const queryHover = (
 	context: OverlayContext,
 	file: string,

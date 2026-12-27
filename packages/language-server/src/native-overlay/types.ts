@@ -72,6 +72,14 @@ export type NativeOverlay = {
 	readonly diagnostics: (
 		file: string,
 	) => Promise<ReadonlyArray<OverlayDiagnostic> | undefined>;
+	/**
+	 * For each offset of a script, whether the value named there has a type
+	 * other than `any`; undefined when not known.
+	 */
+	readonly typedAt: (
+		file: string,
+		offsets: ReadonlyArray<number>,
+	) => Promise<ReadonlyArray<boolean> | undefined>;
 	/** Type at an offset, and the Apex or field declaration it comes from. */
 	readonly hover: (
 		file: string,

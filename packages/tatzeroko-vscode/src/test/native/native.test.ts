@@ -121,6 +121,21 @@ suite("TypeScript 7", () => {
 		await assertTypedProbe();
 	});
 
+	// TypeScript 7 alone also calls `list`, typed only by Apex, implicitly any.
+	test("keeps only the implicit any errors that the types leave", async () => {
+		const probe = await vscode.workspace.openTextDocument(
+			path.join(path.dirname(typedProbePath()), "implicitAny.js"),
+		);
+		await vscode.window.showTextDocument(probe);
+		const expected = ["Parameter 'value' implicitly has an 'any' type."];
+		const found = await poll(
+			() => vscode.languages.getDiagnostics(probe.uri).map((d) => d.message),
+			(list) => JSON.stringify(list) === JSON.stringify(expected),
+			STEP_MS,
+		);
+		assert.deepStrictEqual(found, expected);
+	});
+
 	test("knows the type and declaration of a member", async () => {
 		const probe = await vscode.workspace.openTextDocument(typedProbePath());
 		const at = probe.positionAt(probe.getText().indexOf("].name;") + 3);
