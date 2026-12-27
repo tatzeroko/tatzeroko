@@ -61,7 +61,7 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 Everything read from Apex source is computed in Rust, in
 `crates/tatzeroko-core`, and nowhere else
 ([decision 9](decisions/0009-rust-first-engine.md)): syntax, facts, types and
-their visibility, name and overload resolution, inline SOQL, completion,
+their visibility, name and overload resolution, inline SOQL, SOSL `RETURNING` clauses, completion,
 signature help, references, and the declarations typings are made from.
 
 | Rust module | Role |

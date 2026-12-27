@@ -669,12 +669,25 @@ fn apex_names(resolver: &Resolver, references: Vec<Reference>) -> Vec<ApexName> 
 
 /// The place in an inline query at an offset. The text is parsed only when a
 /// query may hold the offset: a `select` word starts at or before it, as
-/// [`soql_place`] requires.
+/// [`soql_place`] requires of a query, or the text may hold a search.
 pub(super) fn query_place(text: QuestionText, offset: u32) -> Option<SoqlPlace> {
-    if text.kept.is_none() && !has_select_before(text.text, byte_bound(text.text, offset)) {
+    if text.kept.is_none()
+        && !has_select_before(text.text, byte_bound(text.text, offset))
+        && !may_search(text.text)
+    {
         return None;
     }
     text.with_document(offset, soql_place).flatten()
+}
+
+/// Whether a text may hold a SOSL search: a `[` whose first word is `find`.
+fn may_search(text: &str) -> bool {
+    text.split('[').skip(1).any(|after| {
+        after
+            .trim_start()
+            .get(..4)
+            .is_some_and(|word| word.eq_ignore_ascii_case("find"))
+    })
 }
 
 /// The byte offset of a UTF-16 offset, or of the end of the character it is

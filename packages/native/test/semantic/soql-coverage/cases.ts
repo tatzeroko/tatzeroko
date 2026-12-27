@@ -1021,8 +1021,7 @@ export const cases: readonly SoqlCase[] = [
 		id: "X3",
 		dim: "dynamic SOQL / SOSL",
 		code: "List<List<SObject>> r = [FIND 'x' IN ALL FIELDS RETURNING Account(|Name)];",
-		expect: [],
-		outOfScope: "SOSL is not read",
+		expect: ["Account.Name"],
 	},
 	{
 		id: "X5",

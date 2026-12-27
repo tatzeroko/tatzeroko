@@ -289,9 +289,9 @@
 		"answer": { "kind": "other" }
 	},
 	{
-		"name": "leaves Apex to Apex, and answers nothing where the object is unclear",
+		"name": "reads the object a search returns",
 		"text": "class C { void m() { x = [FIND 'a' IN ALL FIELDS RETURNING Accou|nt(Name)] } }",
-		"answer": null
+		"answer": { "kind": "object", "object": "Account" }
 	},
 	{
 		"name": "ends a query at its own closing bracket",
