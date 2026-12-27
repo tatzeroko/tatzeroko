@@ -89,13 +89,12 @@ impl WorkspaceIndex {
         let file = declarations.file(owner);
         let mut found = Supertypes::default();
         let mut listed = HashSet::new();
-        let mut names_itself = false;
+        let mut is_in_cycle = false;
         for super_type in &item.super_types {
             match declarations.resolve(&super_type.written, file).as_slice() {
                 [] => found.outside.push(super_type.written.trim().to_owned()),
-                // `class S extends S`, which Apex refuses: no item, and the
-                // files do not say what S extends.
-                &[(id, _)] if id == owner => names_itself = true,
+                // `class S extends S`, or a longer cycle: no item.
+                &[(id, _)] if declarations.closes_cycle(owner, id) => is_in_cycle = true,
                 &[(id, _)] => {
                     if listed.insert(id) {
                         found.items.extend(self.confirmed(id));
@@ -112,7 +111,7 @@ impl WorkspaceIndex {
         }
         found.complete = found.ambiguous.is_empty()
             && found.outside.is_empty()
-            && !names_itself
+            && !is_in_cycle
             && !item.incomplete_superclass
             && !item.incomplete_interfaces;
         Some(found)
@@ -124,11 +123,11 @@ impl WorkspaceIndex {
     pub fn subtypes(&self, key: &SymbolKey) -> Option<Subtypes> {
         let owner = self.type_of(key)?;
         let declarations = Declarations::new(self);
-        let children = declarations.subtypes(owner);
+        let (children, was_left_out) = declarations.subtypes_outside_cycles(owner);
         let known: HashSet<TypeId> = children.iter().copied().collect();
         Some(Subtypes {
             items: self.confirmed_in_key_order(&declarations, children.iter().copied()),
-            complete: declarations.is_below_complete(&[owner], &known),
+            complete: !was_left_out && declarations.is_below_complete(&[owner], &known),
         })
     }
 
@@ -170,7 +169,7 @@ impl WorkspaceIndex {
             if declarations.item(owner).kind == TypeKind::Trigger {
                 return None;
             }
-            let descendants = declarations.descendants(owner);
+            let (descendants, was_left_out) = declarations.descendants_outside_cycles(owner);
             let known: HashSet<TypeId> = descendants.iter().copied().collect();
             let mut targets = vec![owner];
             targets.extend(&descendants);
@@ -180,7 +179,7 @@ impl WorkspaceIndex {
                 .filter(|&id| declarations.item(id).kind == TypeKind::Class);
             Some(Implementations {
                 items: self.confirmed_in_key_order(declarations, implementations),
-                complete: declarations.is_below_complete(&targets, &known),
+                complete: !was_left_out && declarations.is_below_complete(&targets, &known),
                 outside: Vec::new(),
             })
         })
@@ -229,7 +228,7 @@ impl WorkspaceIndex {
         };
 
         let owner = member.owner;
-        let descendants = declarations.descendants(owner);
+        let (descendants, was_left_out) = declarations.descendants_outside_cycles(owner);
         let below: HashSet<TypeId> = descendants.iter().copied().collect();
         // Each member of its override family below runs in a class below,
         // which finds it as the nearest of its signature.
@@ -318,6 +317,7 @@ impl WorkspaceIndex {
             items,
             complete: !has_unfinished
                 && !superclasses_open
+                && !was_left_out
                 && declarations.is_below_complete(&targets, &below),
             outside,
         }
