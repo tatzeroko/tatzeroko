@@ -28,6 +28,15 @@ Lessons the tests now hold:
 - tsserver records a new configuration *after* notifying plugins. A project reloaded meanwhile is
   given the old one, so a plugin may only use it to seed an empty store.
 
+## The one cache on disk: org schemas
+
+Declarations, overlays, indexes and in-memory caches are never written to disk. Org schemas are the exception: they
+come from a separate sync process (**Tatzeroko: Sync Org Schemas**) that the language server never waits for, so they
+are kept in the extension's global storage, outside every workspace, keyed by org and user ID. This is experimental,
+happens only for projects bound in `tatzeroko.experimental.orgBindings`, and only when the command is run. No
+credential is stored. Nothing removes the cache when a binding is removed; each sync keeps the two newest generations.
+The `tatzeroko-org-sync` command writes to whatever `--cache-root` it is given.
+
 ## TypeScript 7
 
 | | 7.0.2 | 7.1.0-beta |
