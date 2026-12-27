@@ -21,6 +21,8 @@ enum Question {
         name: String,
         is_type: bool,
         #[serde(default)]
+        is_call: bool,
+        #[serde(default)]
         from: u32,
         #[serde(default)]
         limit: Option<u32>,

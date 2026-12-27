@@ -118,6 +118,7 @@ type Question =
 			file: string;
 			name: string;
 			isType: boolean;
+			isCall?: boolean;
 			from?: number;
 			limit?: number;
 	  }

@@ -138,7 +138,7 @@ async function occurrencesPaced(
 	file: string,
 	text: string,
 	name: string,
-	isType: boolean,
+	{ isType, isCall }: { readonly isType: boolean; readonly isCall: boolean },
 	pace: () => Promise<boolean>,
 ): Promise<ApexOccurrence[] | undefined | typeof CANCELLED> {
 	const occurrences: ApexOccurrence[] = [];
@@ -147,6 +147,7 @@ async function occurrencesPaced(
 		const found = apex.occurrencesWindow(file, text, name, isType, {
 			from,
 			limit: OCCURRENCES_PER_WINDOW,
+			isCall,
 		});
 		if (!found) {
 			return undefined;
@@ -315,6 +316,12 @@ export async function referencesAt(
 	const mentioned = new Map<string, Spelling[]>();
 	const isConstructor =
 		symbol.kind === "apex" && symbol.declared.member?.kind === "constructor";
+	const sought = {
+		isType,
+		isCall:
+			isConstructor ||
+			(symbol.kind === "apex" && symbol.declared.member?.kind === "method"),
+	};
 	for (const spelling of spellingsOf(indexes.model, symbols)) {
 		const files = await filesMentioningPaced(apex, spelling.name, pace);
 		if (!files) {
@@ -374,7 +381,7 @@ export async function referencesAt(
 				candidate,
 				source,
 				spelling.name,
-				isType,
+				sought,
 				pace,
 			);
 			if (found === CANCELLED) {

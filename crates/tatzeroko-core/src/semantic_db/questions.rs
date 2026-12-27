@@ -301,6 +301,25 @@ pub struct FilesPage {
     pub has_more: bool,
 }
 
+/// What a search for a name is after, which decides the places worth reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sought {
+    /// A field, property or other member.
+    Member,
+    /// A type.
+    Type,
+    /// A method or constructor: only calls use one, so a query's own words
+    /// are not read.
+    Call,
+}
+
+impl From<bool> for Sought {
+    /// Whether uses of a type are looked for.
+    fn from(is_type: bool) -> Self {
+        if is_type { Self::Type } else { Self::Member }
+    }
+}
+
 impl WorkspaceIndex {
     /// What the name at an offset stands for.
     #[must_use]
@@ -338,7 +357,8 @@ impl WorkspaceIndex {
     }
 
     /// Every place in a file that spells a name, with what it stands for
-    /// there. `is_type` says that uses of a type are looked for. `None` when
+    /// there. `sought` says what is looked for; places that cannot be a use
+    /// of it may be left out. `None` when
     /// `text` is not the text last indexed for the file, such as a file read
     /// from disk after it changed and before it is indexed again: its
     /// declarations' offsets would be read against another text.
@@ -349,9 +369,9 @@ impl WorkspaceIndex {
         file: &str,
         text: impl Into<QuestionText<'t>>,
         name: &str,
-        is_type: bool,
+        sought: impl Into<Sought>,
     ) -> Option<Vec<Occurrence>> {
-        self.occurrences_in_window(schema, file, text, name, is_type, None)
+        self.occurrences_in_window(schema, file, text, name, sought, None)
             .map(|found| found.occurrences)
     }
 
@@ -366,13 +386,15 @@ impl WorkspaceIndex {
         file: &str,
         text: impl Into<QuestionText<'t>>,
         name: &str,
-        is_type: bool,
+        sought: impl Into<Sought>,
         window: Option<Window>,
     ) -> Option<OccurrencesWindow> {
         let text = text.into();
         if !self.holds_text(file, text.text) {
             return None;
         }
+        let sought = sought.into();
+        let is_type = sought == Sought::Type;
         Some(with_resolver(
             self,
             schema,
@@ -414,7 +436,14 @@ impl WorkspaceIndex {
                     let place = soql_place(document, offset)?;
                     Some(name_in_query(schema, resolver.file, place))
                 };
-                let tokens: Vec<isize> = resolver.occurrences(name).collect();
+                let tokens: Vec<isize> = resolver
+                    .occurrences(name)
+                    // Left out before anything is read: reading a query parses
+                    // it and asks the schema.
+                    .filter(|&token| {
+                        sought != Sought::Call || !resolver.source.is_soql_outside_binds(token)
+                    })
+                    .collect();
                 let (from, to) =
                     window.map_or((0, tokens.len()), |window| window.range(tokens.len()));
                 let occurrences = tokens[from..to]
@@ -435,39 +464,7 @@ impl WorkspaceIndex {
                                 is_unfollowed: false,
                             };
                         }
-                        let is_unfollowed = found.is_some();
-                        let resolved = resolver.resolve(token);
-                        let is_undecided = resolved.references.is_empty()
-                            && (is_unfollowed || resolver.is_undecided(token, is_type));
-                        let constructors = if is_type {
-                            Vec::new()
-                        } else {
-                            resolver.constructors_at(token)
-                        };
-                        // One candidate that is unfinished is not decided either.
-                        let is_unfinished =
-                            |member: &MemberRef| resolver.declarations.member(*member).incomplete;
-                        let is_incomplete = matches!(
-                            resolved.references.as_slice(),
-                            [Reference::Member(member)] if is_unfinished(member)
-                        ) || matches!(
-                            constructors.as_slice(),
-                            [member] if is_unfinished(member)
-                        );
-                        Occurrence {
-                            offset: resolver.source.start(token),
-                            names: apex_names(resolver, resolved.references),
-                            constructors: apex_names(
-                                resolver,
-                                constructors.into_iter().map(Reference::Member).collect(),
-                            ),
-                            receiver: resolved
-                                .receiver
-                                .map(|receiver| platform_name(&receiver.written)),
-                            is_undecided,
-                            is_incomplete,
-                            is_unfollowed,
-                        }
+                        resolved_occurrence(resolver, token, is_type, found.is_some())
                     })
                     .collect();
                 let next = (window.is_some() && to < tokens.len())
@@ -661,6 +658,47 @@ pub(super) fn declared_member(declarations: &Declarations, member: MemberRef) ->
                 .map(|(name, _)| name.clone())
                 .collect(),
         }),
+    }
+}
+
+/// What a place stands for under the Apex rules. `is_unfollowed` says a query
+/// was read there but not followed, which leaves an unresolved name open.
+fn resolved_occurrence(
+    resolver: &Resolver,
+    token: isize,
+    is_type: bool,
+    is_unfollowed: bool,
+) -> Occurrence {
+    let answer = resolver.resolve(token);
+    let is_undecided =
+        answer.references.is_empty() && (is_unfollowed || resolver.is_undecided(token, is_type));
+    let constructors = if is_type {
+        Vec::new()
+    } else {
+        resolver.constructors_at(token)
+    };
+    // One candidate that is unfinished is not decided either.
+    let is_unfinished = |member: &MemberRef| resolver.declarations.member(*member).incomplete;
+    let is_incomplete = matches!(
+        answer.references.as_slice(),
+        [Reference::Member(member)] if is_unfinished(member)
+    ) || matches!(
+        constructors.as_slice(),
+        [member] if is_unfinished(member)
+    );
+    Occurrence {
+        offset: resolver.source.start(token),
+        names: apex_names(resolver, answer.references),
+        constructors: apex_names(
+            resolver,
+            constructors.into_iter().map(Reference::Member).collect(),
+        ),
+        receiver: answer
+            .receiver
+            .map(|receiver| platform_name(&receiver.written)),
+        is_undecided,
+        is_incomplete,
+        is_unfollowed,
     }
 }
 
