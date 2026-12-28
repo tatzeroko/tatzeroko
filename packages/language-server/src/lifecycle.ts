@@ -182,7 +182,9 @@ const decorateInitialize = ({
 			onTypings: (projects) => {
 				state.overlay?.setTypings(projects);
 				state.typingsChannel?.publish(projects);
-				void connection.sendNotification("tatzeroko/typings", { projects });
+				if (options.typingsNotification !== false) {
+					void connection.sendNotification("tatzeroko/typings", { projects });
+				}
 			},
 			log: (message) => connection.console.error(message),
 			onState: (indexState) =>
@@ -449,6 +451,7 @@ const readServerOptions = (value: unknown): ServerOptions => {
 			(kind) => kind === options.apexBackend,
 		),
 		typingsChannel: readChannelOptions(options.typingsChannel),
+		typingsNotification: options.typingsNotification !== false,
 		...readFeatureSettings(options),
 	};
 };
@@ -460,13 +463,14 @@ const readChannelOptions = (
 	if (typeof value !== "object" || value === null) {
 		return undefined;
 	}
-	const { session, directory } = value as Record<string, unknown>;
+	const { session, directory, secret } = value as Record<string, unknown>;
 	if (typeof session !== "string" || session === "") {
 		return undefined;
 	}
 	return {
 		session,
 		...(typeof directory === "string" ? { directory } : {}),
+		...(typeof secret === "string" ? { secret } : {}),
 	};
 };
 

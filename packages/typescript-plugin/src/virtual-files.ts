@@ -67,6 +67,7 @@ export type VirtualFiles = {
 };
 
 type ProjectModules = {
+	/** The project's root, as `comparable` gives it. */
 	readonly root: string;
 	readonly modules: ReadonlyMap<string, string>;
 };
@@ -95,7 +96,7 @@ export const createVirtualFiles = (): VirtualFiles => {
 	let modifiedAt = new Date();
 
 	const projectOf = (file: string): ProjectModules | undefined => {
-		const path = file.replace(/\\/g, "/");
+		const path = comparable(file.replace(/\\/g, "/"));
 		return projects.find(({ root }) => path.startsWith(`${root}/`));
 	};
 
@@ -223,10 +224,17 @@ const toProjectModules = (
 ): ProjectModules[] =>
 	projects
 		.map(({ root, modules }) => ({
-			root,
+			root: comparable(root),
 			modules: new Map(Object.entries(modules)),
 		}))
 		.sort((first, second) => second.root.length - first.root.length);
+
+/**
+ * A Windows path, with a drive or a share, ignores case: the server and each
+ * editor may write the same folder differently. Other paths stay as written.
+ */
+export const comparable = (path: string): string =>
+	/^(?:[a-z]:|\/\/)/i.test(path) ? path.toLowerCase() : path;
 
 /** Every project's module names, in one string, to detect any change. */
 const moduleSignature = (projects: ReadonlyArray<ProjectModules>): string =>

@@ -26,6 +26,11 @@ export type ServerOptions = RoutingOptions & {
 	readonly apexBackend?: ApexBackendKind;
 	/** Folder of the Rust builds `apexBackend` loads, laid out as `build:rust` does. */
 	readonly nativeArtifacts?: string;
+	/**
+	 * `false` for a client that does not read `tatzeroko/typings`. Its editor
+	 * may log an unread notification, declarations and all, to disk.
+	 */
+	readonly typingsNotification?: boolean;
 	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
 	readonly nativeTypeScript?: string;
 	/**
