@@ -129,10 +129,15 @@ suite("with the official Salesforce extensions", () => {
 					document.uri,
 					at(name),
 				)) ?? [];
-			// Two hovers say that both servers have read the component.
+			// Only Salesforce's server answers these, so an answer means it is ready.
 			await poll(
-				() => hovers(expressions[0]),
-				(list) => list.length > 1,
+				async () =>
+					(await vscode.commands.executeCommand<Answer[]>(
+						"vscode.executeDefinitionProvider",
+						document.uri,
+						at(expressions[0]),
+					)) ?? [],
+				(list) => list.length > 0,
 				60000,
 			);
 			for (const name of expressions) {
