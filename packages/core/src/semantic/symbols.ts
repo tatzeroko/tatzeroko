@@ -1,4 +1,5 @@
 import type { ApexDeclaration } from "../apex/engine";
+import type { TemplateLocal } from "../lwc/template-locals";
 import type { IndexedNamed } from "../metadata/named-index";
 import type { Span } from "./types";
 
@@ -7,6 +8,11 @@ import type { Span } from "./types";
  * when `keyOf` gives them the same key.
  */
 export type SemanticSymbol =
+	| {
+			readonly kind: "loop";
+			readonly file: string;
+			readonly local: TemplateLocal;
+	  }
 	| { readonly kind: "named"; readonly definition: IndexedNamed }
 	/** A type or member of an Apex file. */
 	| { readonly kind: "apex"; readonly declared: ApexDeclaration }
@@ -101,6 +107,12 @@ export function spanOf(symbol: SemanticSymbol): Span {
 			const { file, offset, name } = symbol.declared;
 			return { file, offset, length: name.length };
 		}
+		case "loop":
+			return {
+				file: symbol.file,
+				offset: symbol.local.offset,
+				length: symbol.local.name.length,
+			};
 		case "component":
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "object":
@@ -124,6 +136,7 @@ export function spanOf(symbol: SemanticSymbol): Span {
 
 /** The name a symbol is written with; a component's is its script's path. */
 export const nameOf = (symbol: SemanticSymbol): string => {
+	if (symbol.kind === "loop") return symbol.local.name;
 	if (symbol.kind === "apex") {
 		return symbol.declared.name;
 	}

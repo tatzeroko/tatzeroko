@@ -27,6 +27,9 @@ export async function templateHoverAt(
 	}
 
 	const [symbol] = symbols;
+	if (symbol.kind === "loop") {
+		return `\`${symbol.local.name}\` — LWC \`${symbol.local.directive}\` binding`;
+	}
 	if (symbol.kind === "component") {
 		const module = [...lwc.components(project)].find(
 			([, script]) => script === symbol.file,

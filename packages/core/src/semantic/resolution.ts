@@ -1,6 +1,7 @@
 import type { ApexLabelUse, ApexName } from "../apex/engine";
 import { type LwcImport, propertyOfAttribute } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
+import { templateLocalAt } from "../lwc/template-locals";
 import { parseLinkTarget } from "../metadata/link-target";
 import { metadataKind, metadataLinks } from "../metadata/links";
 import {
@@ -143,6 +144,10 @@ export function symbolsAt(
 		];
 	}
 
+	if (file.endsWith(".html")) {
+		const local = templateLocalAt(text, offset);
+		return local ? [{ kind: "loop", file, local }] : [];
+	}
 	const found = importAt(imports, text, offset);
 	return found ? moduleSymbols(indexes, found.module, project) : [];
 }

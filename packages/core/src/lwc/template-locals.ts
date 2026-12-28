@@ -1,0 +1,131 @@
+import { startTagFrom } from "./facts";
+
+/** A template's own loop declaration and references, all in one revision. */
+export type TemplateLocal = {
+	readonly name: string;
+	readonly offset: number;
+	readonly directive: string;
+	readonly uses: number[];
+};
+
+/**
+ * Only the root of a simple binding is lexical. In {row.name}, name belongs
+ * to the value and says nothing about an enclosing loop named "name".
+ * The iterable of a nested loop is evaluated in the enclosing scope.
+ */
+export function templateLocalAt(
+	text: string,
+	offset: number,
+): TemplateLocal | undefined {
+	if (!text.includes("for:item") && !text.includes("iterator:"))
+		return undefined;
+
+	const scopes: TemplateLocal[][] = [];
+	const visible = new Map<string, TemplateLocal[]>();
+	let found: TemplateLocal | undefined;
+	const covers = (start: number, name: string) =>
+		start <= offset && offset <= start + name.length;
+	const use = (name: string, start: number) => {
+		const local = visible.get(name)?.at(-1);
+		if (!local) return;
+		local.uses.push(start);
+		if (covers(start, name)) found = local;
+	};
+
+	const tag = /<(\/?)([A-Za-z][^\s/>]*)/y;
+	let at = 0;
+	while (at < text.length) {
+		if (text.startsWith("<!--", at)) {
+			const close = text.indexOf("-->", at + 4);
+			if (close < 0) break;
+			at = close + 3;
+			continue;
+		}
+		if (text[at] !== "<") {
+			const next = text.indexOf("<", at);
+			const end = next < 0 ? text.length : next;
+			const expression = /\{([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\}/g;
+			for (const match of text.slice(at, end).matchAll(expression)) {
+				use(match[1], at + match.index + 1);
+			}
+			at = end;
+			continue;
+		}
+
+		tag.lastIndex = at;
+		const match = tag.exec(text);
+		if (!match) return undefined;
+		const template = match[2] === "template";
+		const { attributes, end } = startTagFrom(text, tag.lastIndex);
+		at = end;
+		while (at < text.length && /\s/.test(text[at])) at++;
+		const selfClosing = text.startsWith("/>", at);
+		if (!selfClosing && text[at] !== ">") break;
+		at += selfClosing ? 2 : 1;
+		if (match[1]) {
+			if (template) {
+				const locals = scopes.pop();
+				if (!locals) return undefined;
+				for (const local of locals) visible.get(local.name)?.pop();
+			}
+			continue;
+		}
+
+		const locals: TemplateLocal[] = [];
+		let each = false;
+		for (const [i, attribute] of attributes.entries()) {
+			const { name, offset: start } = attribute;
+			const raw = text
+				.slice(start + name.length, attributes[i + 1]?.offset ?? end)
+				.trimEnd();
+			const value =
+				/^\s*=\s*\{([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\}$/.exec(raw);
+			if (value) use(value[1], start + name.length + raw.indexOf("{") + 1);
+			// Unsupported binding scopes must never leak through to an outer loop.
+			if (name === "lwc:slot-data") return undefined;
+			if (name === "for:each") {
+				if (!template || !value || each) return undefined;
+				each = true;
+			}
+			if (name === "for:item" || name === "for:index") {
+				const binding = /^\s*=\s*(["'])([A-Za-z_$][\w$]*)\1$/.exec(raw);
+				if (!template || !binding) return undefined;
+				locals.push({
+					name: binding[2],
+					offset: start + name.length + raw.indexOf(binding[1]) + 1,
+					directive: name,
+					uses: [],
+				});
+			}
+			if (name.startsWith("iterator:")) {
+				const alias = name.slice("iterator:".length);
+				if (!template || !value || !/^[a-z_$][a-z0-9_$]*$/.test(alias))
+					return undefined;
+				locals.push({
+					name: alias,
+					offset: start + "iterator:".length,
+					directive: "iterator",
+					uses: [],
+				});
+			}
+		}
+		if (!template || selfClosing) continue;
+		const directives = new Set(locals.map((local) => local.directive));
+		if (
+			directives.size !== locals.length ||
+			new Set(locals.map((local) => local.name)).size !== locals.length ||
+			each !== directives.has("for:item") ||
+			(!each && directives.has("for:index")) ||
+			(each && directives.has("iterator"))
+		)
+			return undefined;
+		scopes.push(locals);
+		for (const local of locals) {
+			const stack = visible.get(local.name) ?? [];
+			stack.push(local);
+			visible.set(local.name, stack);
+			if (covers(local.offset, local.name)) found = local;
+		}
+	}
+	return found;
+}

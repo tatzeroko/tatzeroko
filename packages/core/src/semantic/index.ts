@@ -344,9 +344,8 @@ export class HostWorkspace implements WorkspaceIndexes {
 	}
 
 	/**
-	 * Markdown about a component's tag or an attribute that sets one of its
-	 * `@api` members, in a template. Undefined for built-in elements and
-	 * anything not certain.
+	 * Markdown for a component tag, an attribute setting an `@api` member,
+	 * or a template loop binding. Undefined where the files do not decide.
 	 */
 	templateHover(
 		path: string,

@@ -275,6 +275,20 @@ export async function referencesAt(
 		return namedReferences(indexes, symbols, file, text, readText, signal);
 	}
 
+	if (symbol.kind === "loop") {
+		const { name, uses } = symbol.local;
+		return {
+			references: uses.map((offset) => ({
+				file,
+				offset,
+				length: name.length,
+				certain: true,
+				relation: "direct",
+			})),
+			undecided: [],
+			complete: false,
+		};
+	}
 	if (symbol.kind === "api") {
 		return apiReferences(indexes, symbol);
 	}

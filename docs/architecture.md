@@ -343,6 +343,15 @@ VS Code merges the results: definitions and references that lead to the same
 file and range are shown once, which they do for Apex, as both servers point at
 the declared name. Completions and hovers in templates are shown from both.
 
+For [LWC lists](https://developer.salesforce.com/docs/platform/lwc/guide/create-lists.html),
+core reads the open template at the requested revision. Definitions, hover and
+references share a lexical lookup for `for:item`, `for:index` and `iterator:`
+bindings. Only the root of a simple dotted expression in text or an unquoted
+attribute is resolved. A nested loop's iterable sees the outer scope. A
+reference list is conservative because more complex expressions are skipped.
+Scoped slots and component-class members need separate resolution. There is
+no synthesized script, TypeScript dependency or additional file access.
+
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
 Apex server can also lead to a same-named class of the first folder's project.
 Hover on Apex types comes only from Salesforce's server, so nested projects

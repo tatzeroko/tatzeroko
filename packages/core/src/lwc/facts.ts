@@ -133,7 +133,7 @@ export function lwcTags(text: string): LwcTag[] {
  * Attributes of a start tag, from the end of its name to `>`, and where they
  * end: at the `>` or `/>`, or at the end of a tag still being typed.
  */
-function startTagFrom(
+export function startTagFrom(
 	text: string,
 	from: number,
 ): { attributes: LwcAttribute[]; end: number } {
