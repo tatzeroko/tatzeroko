@@ -351,6 +351,13 @@ impl<'a> Resolver<'a> {
             return Resolved::default();
         }
         let name = source.raw(token);
+        // Neither is declared anywhere in Apex, so a field of the same name
+        // must not answer for it.
+        if self.is_annotation_parameter(token)
+            || (name.eq_ignore_ascii_case("value") && self.is_in_setter(token))
+        {
+            return Resolved::default();
+        }
         if let Some(object) = self.constructed_object(token) {
             // A field of `new Object(Field = value)`, or nothing known.
             let is_field = self.schema.field_type(&object, name).is_some();
@@ -389,6 +396,38 @@ impl<'a> Resolver<'a> {
             }
         }
         self.type_reference(name)
+    }
+
+    /// Whether the token names a parameter in `@Annotation(name=…)`.
+    fn is_annotation_parameter(&self, token: isize) -> bool {
+        let source = &self.source;
+        if !source.is(token + 1, b'=') || source.is(token + 2, b'=') {
+            return false;
+        }
+        let mut at = token - 1;
+        while at > 0 && !b"(){};".contains(&source.kind(at)) {
+            at -= 1;
+        }
+        source.is(at, b'(') && source.is(at - 2, b'@')
+    }
+
+    /// Whether the token is inside the body of a property's `set`, where
+    /// `value` is the value being assigned.
+    fn is_in_setter(&self, token: isize) -> bool {
+        let source = &self.source;
+        let mut closed = 0_usize;
+        for at in (0..token).rev() {
+            if source.is(at, b'}') {
+                closed += 1;
+            } else if source.is(at, b'{') {
+                if closed > 0 {
+                    closed -= 1;
+                } else if source.is_word(at - 1, "set") {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn member_of_enclosing(

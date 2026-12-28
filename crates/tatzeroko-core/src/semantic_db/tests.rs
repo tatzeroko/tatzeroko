@@ -256,6 +256,18 @@ fn overloads_match_platform_types_with_and_without_their_namespace() {
 }
 
 #[test]
+fn a_setter_value_and_annotation_parameters_are_no_fields() {
+    assert_resolves(
+        "class C { Integer value; String name { get; set { if (true) { name = ^value.trim(); } } } }",
+    );
+    assert_resolves("class C { Integer $value; void run() { use(^value); } }");
+    assert_resolves(
+        "class C { Boolean required; @InvocableVariable(label='L' ^required=true) String x; }",
+    );
+    assert_resolves("class C { Boolean $done; void run() { use(^done == true); } }");
+}
+
+#[test]
 fn unknown_names_have_no_answer() {
     assert_resolves("class Use { void run() { Missing.^call(); } }");
     assert_resolves("class Use { void run(Missing value) { value.^call(); } }");
