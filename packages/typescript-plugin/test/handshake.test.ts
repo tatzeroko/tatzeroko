@@ -346,6 +346,26 @@ describe.runIf(process.platform === "win32")("named pipes", () => {
 		expect(next.connections).toBe(1);
 	});
 
+	it("are tried again when a server drops them before sending", async () => {
+		const path = pipeFolder(session, secret).socketOf(process.pid);
+		const handshake = createServerHandshake({ secret, endpoint: path });
+		let connections = 0;
+		await listen((socket) => {
+			// The first connection is cut off once the plugin has sent its proof.
+			const isFirst = ++connections === 1;
+			handshake(socket, () => {
+				if (isFirst) {
+					socket.destroy();
+				} else {
+					socket.write(encodeMessage([project]));
+				}
+			});
+		}, path);
+		const { seen } = subscribe();
+		await until(() => seen.length === 1, "typings");
+		expect(connections).toBe(2);
+	});
+
 	it("give no declarations from a server without the secret", async () => {
 		// A real name, taken over by a server that cannot prove anything.
 		const path = pipeFolder(session, secret).socketOf(process.pid);

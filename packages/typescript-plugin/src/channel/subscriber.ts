@@ -103,7 +103,6 @@ export const createSubscriber = (
 		const socket = net.connect(path);
 		connections.set(path, socket);
 		socket.unref();
-		let isProven = false;
 
 		const take = (line: string) => {
 			const message = decodeMessage(line);
@@ -155,7 +154,6 @@ export const createSubscriber = (
 				{ secret: folder.secret, endpoint: path },
 				{
 					onProven: () => {
-						isProven = true;
 						socket.on("data", read);
 					},
 					onImpostor: () => {
@@ -172,8 +170,9 @@ export const createSubscriber = (
 		});
 		socket.on("close", () => {
 			connections.delete(path);
-			// Every new server has a new name.
-			if (isProven) {
+			// Every new server has a new name. Only a server that sent something is
+			// given up: one may drop this end before accepting its proof.
+			if (folder.secret !== undefined && server.received > 0) {
 				refused.add(path);
 			}
 			server.isClosed = true;
