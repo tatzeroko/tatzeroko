@@ -268,6 +268,25 @@ fn a_setter_value_and_annotation_parameters_are_no_fields() {
 }
 
 #[test]
+fn a_setter_leaves_types_constructors_and_methods_named_value_alone() {
+    let cases = [
+        "class $Value {} class C { String p { set { ^Value x = null; } } }",
+        "class $Value {} class C { String p { set { Object x = new ^Value(); } } }",
+        "class $Value {} class C { String p { set { List<^Value> x; } } }",
+        "class $Value {} class C { String p { set { Object x = (^Value) value; } } }",
+        "class $Value {} class C { String p { set { Boolean b = value instanceof ^Value; } } }",
+        "class $Value {} class C { String p { set { Object x = new List<^Value>(); } } }",
+        "class $Value {} class C { String p { set { ^Value[] x; } } }",
+        "class $Value { public class Inner {} } class C { String p { set { ^Value.Inner x; } } }",
+        "class $Value {} class C { String p { set { Type t = ^Value.class; } } }",
+        "class C { void $value(String s) {} String p { set { ^value(value); } } }",
+    ];
+    for case in cases {
+        assert_resolves(case);
+    }
+}
+
+#[test]
 fn unknown_names_have_no_answer() {
     assert_resolves("class Use { void run() { Missing.^call(); } }");
     assert_resolves("class Use { void run(Missing value) { value.^call(); } }");
