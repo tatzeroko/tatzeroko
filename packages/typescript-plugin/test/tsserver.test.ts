@@ -577,6 +577,82 @@ describe("plugin in tsserver", () => {
 		expect(JSON.stringify(relocated.body)).not.toContain(".tatzeroko-virtual");
 	}, 30000);
 
+	// getPasteEdits builds TypeScript's list of exports, which completion then
+	// reads: a list that holds virtual files offers an import of one, and one
+	// that lacks them must not be read as if it held them.
+	it.each([
+		"before",
+		"after",
+	])("keeps virtual files out of auto-imports with a paste %s completion", async (order) => {
+		const w = at("w").replace(/\\/g, "/");
+		const virtual = `${w}/.tatzeroko-virtual`;
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: {
+				projects: [
+					{
+						root: w,
+						modules: {
+							"@salesforce/apex/Greeter.greet": `${virtual}/apex/Greeter.greet.d.ts`,
+							"@salesforce/label/c.Welcome": `${virtual}/named/label$c$$Welcome.d.ts`,
+						},
+						files: {
+							[`${virtual}/apex/Greeter.greet.d.ts`]:
+								"declare const greet: (name: string) => Promise<string>;\ndeclare namespace greet {}\nexport default greet;\n",
+							[`${virtual}/named.d.ts`]:
+								"export declare const label$c$$Welcome: string;\n",
+						},
+					},
+				],
+			},
+		});
+		const source = write(
+			"w/app/lwc/main/main.js",
+			'import greet from "@salesforce/apex/Greeter.greet";\nimport welcome from "@salesforce/label/c.Welcome";\ngreet(welcome);\n',
+		);
+		const target = write("w/app/lwc/other/other.js", "gree\n\n");
+		server.send("open", { file: source });
+		server.send("open", { file: target });
+		const offered = async () => {
+			const answer = await server.ask("completionInfo", {
+				file: target,
+				line: 1,
+				offset: 5,
+				includeExternalModuleExports: true,
+				includeInsertTextCompletions: true,
+			});
+			expect(answer.success).toBe(true);
+			return JSON.stringify(answer.body.entries);
+		};
+		const paste = async () => {
+			const end = { line: 2, offset: 1 };
+			const answer = await server.ask("getPasteEdits", {
+				file: target,
+				pastedText: ["greet(welcome)"],
+				pasteLocations: [{ start: end, end }],
+				copiedFrom: {
+					file: source,
+					spans: [
+						{
+							start: { line: 3, offset: 1 },
+							end: { line: 3, offset: 15 },
+						},
+					],
+				},
+			});
+			expect(answer.message).toBeUndefined();
+			expect(JSON.stringify(answer.body)).not.toContain(".tatzeroko-virtual");
+		};
+
+		if (order === "before") {
+			await paste();
+			expect(await offered()).not.toContain(".tatzeroko-virtual");
+		} else {
+			expect(await offered()).not.toContain(".tatzeroko-virtual");
+			await paste();
+		}
+	}, 30000);
+
 	it("uses a configuration sent before any project exists", async () => {
 		await push("string");
 		expect(await errors(open())).toEqual([2322]);

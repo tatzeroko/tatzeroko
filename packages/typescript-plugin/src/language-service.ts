@@ -269,6 +269,18 @@ const decorateAutoImportExclusion = (service: ts.LanguageService): void => {
 			format,
 			withVirtualFilesExcluded(preferences),
 		);
+
+	// A paste builds the same list of exports that completion reads afterwards.
+	// TypeScript before 5.7, which a workspace may bring, has no paste edits.
+	if (!service.getPasteEdits) {
+		return;
+	}
+	const getPasteEdits = service.getPasteEdits.bind(service);
+	service.getPasteEdits = (args, format) =>
+		getPasteEdits(
+			{ ...args, preferences: withVirtualFilesExcluded(args.preferences) },
+			format,
+		);
 };
 
 /**
