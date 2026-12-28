@@ -30,6 +30,25 @@ is connected only if it is one the user created. Any process of the same user ca
 workspace. Sessions keep windows and editors apart; they are not secrets. On Windows the channel stays off: a named
 pipe has no folder to keep other users out of, and Node cannot set its access list.
 
+Custom socket directories must be absolute, private and short enough for the full endpoint including a ten-digit
+process id. Cleanup checks the channel filename, socket type and owner before unlinking a dead server's endpoint.
+
+### Windows boundary
+
+[Node's IPC listener](https://nodejs.org/docs/latest-v24.x/api/net.html#serverlistenoptions-callback) exposes
+`readableAll` and `writableAll` to widen access.
+[libuv creates the pipe](https://github.com/libuv/libuv/blob/v1.x/src/win/pipe.c) with a null security descriptor.
+[The default DACL](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)
+can grant read access to Everyone and anonymous users. A session hash is discoverable and cannot authenticate
+a client or a server. Do not send a snapshot on that connection or depend on a later ACL change.
+
+A Windows implementation needs a transport that restricts access at creation, rejects remote clients and
+checks server identity before accepting data, including when another process reserves the name first.
+The standalone plugin currently ships JavaScript only and the server's portable engine runs as WebAssembly.
+Neither can directly invoke Win32 for those checks. A native binding would require distribution and testing
+for the Windows architectures of both endpoints. Keep protocol v1 and leave this transport disabled until
+cross-user denial, server identity, restart and concurrent workers are tested on Windows.
+
 ## What the plugin keeps out of edits and answers
 
 A declaration file exists only in the plugin's memory, so an edit of it, or a path to it written into a script, would

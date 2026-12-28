@@ -213,6 +213,9 @@ jobs:
       # The extension's build copies the Rust builds in; the suite then checks
       # that the language server, forked by VS Code, loads and indexes with them.
       - run: pnpm build
+      - name: Check that the standalone plugin declines Windows pipes
+        if: runner.os == 'Windows'
+        run: pnpm --filter @tatzeroko/typescript-plugin test test/channel.test.ts
       - run: pnpm --filter @tatzeroko/language-server test:faults
       - run: pnpm --filter tatzeroko-vscode test:compile
       - if: runner.os == 'Linux'

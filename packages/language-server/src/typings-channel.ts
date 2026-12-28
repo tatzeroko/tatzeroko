@@ -9,6 +9,7 @@ import type { ProjectTypings } from "@tatzeroko/core";
 import {
 	type ChannelOptions,
 	encodeMessage,
+	isOwnSocket,
 	MAX_MESSAGE_LENGTH,
 	openChannelFolder,
 	removeDeadSockets,
@@ -37,8 +38,23 @@ export const createTypingsChannel = (
 
 	removeDeadSockets(folder);
 	const path = folder.socketOf(process.pid);
-	// Left by an earlier process that had this id.
-	fs.rmSync(path, { force: true });
+	// A previous instance with this process id may have left a socket.
+	// Never unlink another kind of entry, including a dangling symlink.
+	const remove = () => {
+		if (isOwnSocket(path)) {
+			fs.rmSync(path, { force: true });
+		}
+	};
+	try {
+		remove();
+		if (fs.lstatSync(path, { throwIfNoEntry: false })) {
+			log("[tatzeroko] typings channel: occupied socket path; off");
+			return undefined;
+		}
+	} catch {
+		log("[tatzeroko] typings channel: inaccessible socket path; off");
+		return undefined;
+	}
 
 	const clients = new Set<net.Socket>();
 	let latest: string | undefined;
@@ -69,7 +85,6 @@ export const createTypingsChannel = (
 	server.listen(path, () => fs.chmodSync(path, 0o600));
 	server.unref();
 
-	const remove = () => fs.rmSync(path, { force: true });
 	process.once("exit", remove);
 
 	return {

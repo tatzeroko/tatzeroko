@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { openChannelFolder } from "@tatzeroko/typescript-plugin/channel";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
 	createMessageConnection,
@@ -11,6 +12,7 @@ import {
 	StreamMessageWriter,
 } from "vscode-languageserver/node";
 import { TsServer } from "../../typescript-plugin/test/tsserver-process";
+import { createTypingsChannel } from "../src/typings-channel";
 
 const SERVER = path.join(__dirname, "../bin/server.js");
 const PLUGIN = path.join(
@@ -433,3 +435,28 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 		await types(editor, /times\?: number/);
 	}, 60_000);
 });
+
+describe.skipIf(process.platform === "win32")(
+	"typings endpoint ownership",
+	() => {
+		it("leaves a non-socket occupying the current process path alone", () => {
+			const directory = fs.mkdtempSync("/tmp/tz ch ø-");
+			try {
+				const options = { session: "one", directory };
+				const socket = openChannelFolder(options)?.socketOf(process.pid);
+				if (!socket) {
+					throw new Error("missing socket path");
+				}
+				fs.writeFileSync(socket, "keep");
+				const messages: string[] = [];
+				expect(
+					createTypingsChannel(options, (message) => messages.push(message)),
+				).toBeUndefined();
+				expect(messages).toEqual([expect.stringContaining("occupied")]);
+				expect(fs.readFileSync(socket, "utf8")).toBe("keep");
+			} finally {
+				fs.rmSync(directory, { recursive: true, force: true });
+			}
+		});
+	},
+);

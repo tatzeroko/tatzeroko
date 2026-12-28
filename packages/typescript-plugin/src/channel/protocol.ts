@@ -17,6 +17,7 @@
  */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { isAbsolute } from "node:path";
 import type { ProjectTypings } from "../virtual-files";
 
 /** Changes when a message's meaning does; both sides refuse other versions. */
@@ -35,7 +36,7 @@ export type ChannelOptions = {
 	 * and workspaces of the same user are not connected to it.
 	 */
 	readonly session: string;
-	/** Folder of the sockets; a folder of the user's own under `/tmp` if absent. */
+	/** Absolute private socket directory outside the workspace. Defaults under `/tmp`. */
 	readonly directory?: string;
 };
 
@@ -48,7 +49,10 @@ export type ChannelFolder = {
 	readonly sockets: () => string[];
 };
 
-const SOCKET_PATTERN = /\.(\d+)\.sock$/;
+const SOCKET_PATTERN = /(?:^|\/)[a-f0-9]{16}\.([1-9]\d{0,9})\.sock$/;
+
+// Leave room for the terminating NUL on Darwin and Linux.
+const MAX_SOCKET_BYTES = process.platform === "linux" ? 107 : 103;
 
 /**
  * Creates the socket folder where it is missing. Undefined where the channel
@@ -65,7 +69,18 @@ export const openChannelFolder = ({
 		return undefined;
 	}
 	// Not os.tmpdir(): an editor may give each process a different TMPDIR.
-	const path = directory ?? `/tmp/tatzeroko-${user}`;
+	// A trailing slash makes lstat follow a link to a directory.
+	const path = directory?.replace(/\/+$/, "") ?? `/tmp/tatzeroko-${user}`;
+	// Check before creating anything. Older Node releases can silently truncate
+	// socket paths, losing the process id that distinguishes live endpoints.
+	const longest = `${path}/0000000000000000.2147483647.sock`;
+	if (
+		!isAbsolute(path) ||
+		path.includes("\0") ||
+		Buffer.byteLength(longest) > MAX_SOCKET_BYTES
+	) {
+		return undefined;
+	}
 	try {
 		fs.mkdirSync(path, { mode: 0o700 });
 	} catch {
@@ -118,14 +133,18 @@ export const isOwnSocket = (path: string): boolean => {
 /** Removes the socket of a server that was killed; a live one's stays. */
 export const removeIfDead = (socket: string): void => {
 	const processId = Number(SOCKET_PATTERN.exec(socket)?.[1]);
-	if (!processId) {
+	if (!processId || !isOwnSocket(socket)) {
 		return;
 	}
 	try {
 		process.kill(processId, 0);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ESRCH") {
-			fs.rmSync(socket, { force: true });
+			try {
+				fs.rmSync(socket, { force: true });
+			} catch {
+				// Best effort only. A stale endpoint must not stop the next server.
+			}
 		}
 	}
 };

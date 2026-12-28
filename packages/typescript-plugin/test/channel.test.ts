@@ -121,6 +121,9 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 		expect(openChannelFolder({ session: "s", directory: link })).toBe(
 			undefined,
 		);
+		expect(
+			openChannelFolder({ session: "s", directory: `${link}/` }),
+		).toBeUndefined();
 		expect(openChannelFolder({ session: "", directory })).toBe(undefined);
 	});
 
@@ -138,6 +141,33 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 			line.replace('"c/a":"/w/a.js"', '"c/a":{}'),
 		]) {
 			expect(decodeMessage(bad), bad).toBe(undefined);
+		}
+	});
+
+	it("never sweeps ordinary files, links or unrelated sockets", async () => {
+		const folder = folderOf("s");
+		const dead = 2147483647;
+		const file = folder.socketOf(dead);
+		const link = folder.socketOf(dead - 1);
+		const unrelated = path.join(directory, `other.${dead}.sock`);
+		fs.writeFileSync(file, "keep");
+		fs.symlinkSync(file, link);
+		const server = net.createServer();
+		servers.push(server);
+		await new Promise<void>((resolve) => server.listen(unrelated, resolve));
+
+		removeDeadSockets(folder);
+		expect(fs.readFileSync(file, "utf8")).toBe("keep");
+		expect(fs.readlinkSync(link)).toBe(file);
+		expect(fs.lstatSync(unrelated).isSocket()).toBe(true);
+	});
+
+	it("rejects relative paths and paths that cannot fit a Unix socket", () => {
+		for (const name of ["relative", path.join(directory, "ø".repeat(55))]) {
+			expect(
+				openChannelFolder({ session: "s", directory: name }),
+			).toBeUndefined();
+			expect(fs.existsSync(name)).toBe(false);
 		}
 	});
 
@@ -210,7 +240,9 @@ describe("the typings channel on Windows", () => {
 	// A named pipe cannot be kept to one user from Node, so there is no channel.
 	it("stays off", () => {
 		const platform = Object.getOwnPropertyDescriptor(process, "platform");
-		Object.defineProperty(process, "platform", { value: "win32" });
+		if (process.platform !== "win32") {
+			Object.defineProperty(process, "platform", { value: "win32" });
+		}
 		try {
 			expect(openChannelFolder({ session: "s" })).toBeUndefined();
 			expect(
