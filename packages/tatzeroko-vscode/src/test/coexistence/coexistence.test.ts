@@ -123,12 +123,16 @@ suite("with the official Salesforce extensions", () => {
 			const document = await open(`lwc/${component}/${component}.html`);
 			const at = (name: string) =>
 				document.positionAt(document.getText().indexOf(`{${name}}`) + 1);
-			const hovers = async (name: string) =>
-				(await vscode.commands.executeCommand<vscode.Hover[]>(
-					"vscode.executeHoverProvider",
-					document.uri,
-					at(name),
-				)) ?? [];
+			const hovers = async (position: vscode.Position) =>
+				(
+					(await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						document.uri,
+						position,
+					)) ?? []
+				)
+					.map((hover) => hoverText([hover]).trim())
+					.filter((value) => value !== "");
 			// Only Salesforce's server answers these, so an answer means it is ready.
 			await poll(
 				async () =>
@@ -151,11 +155,32 @@ suite("with the official Salesforce extensions", () => {
 					const range = "targetUri" in l ? l.targetRange : l.range;
 					return `${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`;
 				});
+				const hovered = await hovers(at(name));
 				console.log(
-					`template ${component} {${name}}: answers ${names(answers)} at ${ranges}; hovers ${(await hovers(name)).length}`,
+					`template ${component} {${name}}: answers ${names(answers)} at ${ranges}; hovers ${JSON.stringify(hovered)}`,
 				);
 				if (shown(answers).length !== 1) {
 					failures.push(`${component} {${name}}: ${shown(answers)}`);
+				}
+				// Tatzeroko is not asked for template names here, so at most
+				// Salesforce's server describes one.
+				if (hovered.length > 1) {
+					failures.push(`${component} {${name}}: ${hovered.length} hovers`);
+				}
+			}
+			// Both servers may describe a tag or an attribute; neither's text
+			// may show twice.
+			for (const needle of ["<c-contact-card", "contact-id="]) {
+				const offset = document.getText().indexOf(needle);
+				if (offset < 0) {
+					continue;
+				}
+				const hovered = await hovers(document.positionAt(offset + 1));
+				console.log(
+					`template ${component} ${needle}: hovers ${JSON.stringify(hovered)}`,
+				);
+				if (new Set(hovered).size !== hovered.length) {
+					failures.push(`${component} ${needle}: the same hover twice`);
 				}
 			}
 		}

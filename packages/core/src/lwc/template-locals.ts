@@ -29,6 +29,40 @@ export function templateNameAt(
 	text: string,
 	offset: number,
 ): { local: TemplateLocal } | { member: TemplateMember } | undefined {
+	const scan = scanTemplate(text, offset);
+	if (!scan) {
+		return undefined;
+	}
+	const { local, member, members } = scan;
+	if (local) {
+		return { local };
+	}
+	return member === undefined
+		? undefined
+		: { member: { name: member, uses: members.get(member) ?? [] } };
+}
+
+/**
+ * Where a template reads each name it takes from its component's class. Empty
+ * where its scopes cannot be told.
+ */
+export function templateMemberUses(
+	text: string,
+): ReadonlyMap<string, readonly number[]> {
+	return scanTemplate(text, -1)?.members ?? new Map();
+}
+
+/** Reads a template's scopes, and what is at `offset`. */
+function scanTemplate(
+	text: string,
+	offset: number,
+):
+	| {
+			local: TemplateLocal | undefined;
+			member: string | undefined;
+			members: Map<string, number[]>;
+	  }
+	| undefined {
 	// An element that declares a loop, and how many of the same name are open in it.
 	const scopes: { tag: string; nested: number; locals: TemplateLocal[] }[] = [];
 	const visible = new Map<string, TemplateLocal[]>();
@@ -175,8 +209,5 @@ export function templateNameAt(
 			if (open) open.nested++;
 		}
 	}
-	if (found) return { local: found };
-	return member === undefined
-		? undefined
-		: { member: { name: member, uses: members.get(member) ?? [] } };
+	return { local: found, member, members };
 }

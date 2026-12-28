@@ -294,8 +294,9 @@ export const SPECIAL_ATTRIBUTES = new Map(
 );
 
 /**
- * Members written in the body of the default-exported class: fields, methods
- * and accessors, at the first place each name is declared. A script whose
+ * Instance members written in the body of the default-exported class: fields,
+ * methods and accessors, at the first place each name is declared. A template
+ * reads the component instance, so `static` members are none. A script whose
  * brackets do not say where the body ends gives the members read so far.
  */
 export function lwcMembers(text: string): Array<{
@@ -310,7 +311,7 @@ export function lwcMembers(text: string): Array<{
 	}
 	// An identifier, a decorator's `@`, a bracket or a `/`.
 	// Where the decorators and modifiers before the next name began, and ended.
-	let chain: { start: number; end: number } | undefined;
+	let chain: { start: number; end: number; isStatic: boolean } | undefined;
 	const token = /@?[A-Za-z_$#][\w$]*|[()[\]{}/]/g;
 	token.lastIndex = body;
 	let depth = 0;
@@ -330,7 +331,10 @@ export function lwcMembers(text: string): Array<{
 				chain = undefined;
 			}
 			const start = chain?.start ?? match.index;
-			if (word.startsWith("@") || MODIFIERS.has(word)) {
+			if (
+				word.startsWith("@") ||
+				(MODIFIERS.has(word) && !namesMember(code, word, token.lastIndex))
+			) {
 				let end = token.lastIndex;
 				if (word.startsWith("@")) {
 					const open = end + code.slice(end).search(/\S|$/);
@@ -340,9 +344,14 @@ export function lwcMembers(text: string): Array<{
 						end = token.lastIndex = close + 1;
 					}
 				}
-				chain = { start, end };
+				chain = {
+					start,
+					end,
+					isStatic: chain?.isStatic === true || word === "static",
+				};
 				continue;
 			}
+			const isStatic = chain?.isStatic === true;
 			chain = undefined;
 			const after = /\S|\n|$/y;
 			after.lastIndex = token.lastIndex;
@@ -351,6 +360,7 @@ export function lwcMembers(text: string): Array<{
 			}
 			const next = code[after.lastIndex] ?? "}";
 			if (
+				!isStatic &&
 				startsMember(code, start, body) &&
 				/[=;(:?!}<\r\n]/.test(next) &&
 				!members.has(word)
@@ -398,6 +408,31 @@ function startsMember(code: string, at: number, body: number): boolean {
 		/[;}]$/.test(before) ||
 		(code.slice(before.length, at).includes("\n") &&
 			!/[=+\-*/&|?:,.<>!^%~]$/.test(before))
+	);
+}
+
+/**
+ * Whether a word that can be a modifier, ending at `end`, is itself the
+ * member's name: `get;`, `set = 1`, `async() {}`. A line break ends the name
+ * too, except after `static`, `get` and `set`, which go on to the next line
+ * where a name and its parameters follow.
+ */
+function namesMember(code: string, word: string, end: number): boolean {
+	const rest = code.slice(end);
+	const sameLine = rest.slice(rest.search(/[^ \t]|$/));
+	if (/^(?:[=;(}<:?!]|$)/.test(sameLine)) {
+		return true;
+	}
+	if (!/^[\r\n]/.test(sameLine)) {
+		return false;
+	}
+	if (word !== "static" && word !== "get" && word !== "set") {
+		return true;
+	}
+	const next = sameLine.trimStart();
+	return (
+		/^(?:[=;(}@]|$)/.test(next) ||
+		(word !== "static" && /^#?[A-Za-z_$][\w$]*(?![\w$])(?!\s*\()/.test(next))
 	);
 }
 

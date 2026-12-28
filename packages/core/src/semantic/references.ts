@@ -635,14 +635,20 @@ function apiReferences(
 	symbol: Extract<SemanticSymbol, { kind: "api" }>,
 ): ReferenceReport {
 	const { templateUses, name: member } = symbol;
-	const references: Reference[] = (templateUses?.offsets ?? []).map(
-		(offset) => ({
-			file: templateUses?.file ?? "",
+	// The component's own templates, so that asking from one and from the
+	// declaration lists the same; the text asked about may be newer.
+	const own = new Map(indexes.lwc.ownUses(symbol.component, member));
+	if (templateUses) {
+		own.set(templateUses.file, templateUses.offsets);
+	}
+	const references: Reference[] = [...own].flatMap(([file, offsets]) =>
+		offsets.map((offset) => ({
+			file,
 			offset,
 			length: member.length,
 			certain: true,
-			relation: "direct",
-		}),
+			relation: "direct" as const,
+		})),
 	);
 	const undecided: Span[] = [];
 	const componentsOf = componentsByProject(indexes.lwc);

@@ -353,11 +353,14 @@ references share a lexical lookup for `for:item`, `for:index` and `iterator:`
 bindings. Only the root of a simple dotted expression in text or an unquoted
 attribute is resolved. A nested loop's iterable sees the outer scope. A
 reference list is conservative because more complex expressions are skipped.
-Any other root name is looked up among the members written in the body of the
-bundle's `name.js` or `name.ts`: a public member is its `@api` declaration,
-whose references include the parents that set it. Inherited members and scoped
-slots are not resolved. There is no synthesized script, TypeScript dependency
-or additional file access.
+Any other root name is looked up among the instance members written in the body
+of the bundle's `name.js` or `name.ts`; a `static` member is not on the
+instance. A public member is its `@api` declaration, whose references include
+the parents that set it and the reads in the templates directly in the bundle,
+whether asked from a template or from the script. A template in a subfolder is
+not indexed, so its reads are listed only when asked from it. Inherited members
+and scoped slots are not resolved. There is no synthesized script, TypeScript
+dependency or additional file access.
 
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
 Apex server can also lead to a same-named class of the first folder's project.

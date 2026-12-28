@@ -79,7 +79,7 @@ export class HostWorkspace implements WorkspaceIndexes {
 	private engine: ApexEngine | undefined;
 	private readonly crossProjectApex: boolean;
 	readonly lwcTemplateNavigation: boolean;
-	readonly lwc = new LwcIndex(this.currentModel);
+	readonly lwc: LwcIndex;
 	readonly sobjects = new SObjectIndex(this.currentModel, (texts) =>
 		this.apex?.describeObjects(texts),
 	);
@@ -97,6 +97,7 @@ export class HostWorkspace implements WorkspaceIndexes {
 	) {
 		this.crossProjectApex = options.crossProjectApex === true;
 		this.lwcTemplateNavigation = options.lwcTemplateNavigation === true;
+		this.lwc = new LwcIndex(this.currentModel, this.lwcTemplateNavigation);
 		this.engine = createEngine?.(createApexSchema(this.sobjects));
 	}
 

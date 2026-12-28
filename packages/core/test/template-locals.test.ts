@@ -101,6 +101,7 @@ export default class List extends LightningElement {
 		this.picked = event;
 	}
 	static async load() {}
+	static renderMode = "light";
 }
 `;
 	const members = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
@@ -114,7 +115,7 @@ export default class List extends LightningElement {
 	);
 	members.update(script, source);
 	const template =
-		"<template><c-x onpick={handlePick} title={heading}>{heading}{record.data}{summary}{rows}{pattern}{load}{local}{hidden}{offsetBy}{picked}</c-x></template>";
+		"<template><c-x onpick={handlePick} title={heading}>{heading}{record.data}{summary}{rows}{pattern}{load}{renderMode}{local}{hidden}{offsetBy}{picked}</c-x></template>";
 	const target = (marker: string) =>
 		members.definitions(file, template, template.indexOf(marker) + 1)[0];
 
@@ -125,7 +126,6 @@ export default class List extends LightningElement {
 			"record",
 			"summary",
 			"pattern",
-			"load",
 		]) {
 			const found = target(`{${name}`);
 			expect(found?.file, name).toBe(script);
@@ -153,7 +153,14 @@ export default class List extends LightningElement {
 	});
 
 	it("gives nothing for what the class body does not declare", () => {
-		for (const name of ["local", "hidden", "offsetBy", "picked"]) {
+		for (const name of [
+			"load",
+			"renderMode",
+			"local",
+			"hidden",
+			"offsetBy",
+			"picked",
+		]) {
 			expect(target(`{${name}}`), name).toBeUndefined();
 		}
 	});
@@ -198,6 +205,64 @@ export default class List extends LightningElement {
 			expect(found(name), name).toBeDefined();
 		for (const name of ["heading", "Error", "Base", "offset"])
 			expect(found(name), name).toBeUndefined();
+	});
+
+	it("reads words that are modifiers elsewhere as member names", () => {
+		const view = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
+		view.setModel(workspace.model);
+		view.update(
+			script,
+			`export default class List {
+    get;
+    set = 1;
+    async() {}
+    static = true;
+    readonly;
+    accessor = 2
+    declare
+    get
+    heading() {}
+    static first() {}
+    static get second() {}
+    static async third() {}
+    static
+    fourth = 1
+    get
+    fifth = 1
+}`,
+		);
+		const found = (name: string) =>
+			view.definitions(file, `<p>{${name}}</p>`, 4).length;
+		for (const name of [
+			"get",
+			"set",
+			"async",
+			"static",
+			"readonly",
+			"accessor",
+			"declare",
+			"heading",
+			"fifth",
+		])
+			expect(found(name), name).toBe(1);
+		for (const name of ["first", "second", "third", "fourth"])
+			expect(found(name), name).toBe(0);
+	});
+
+	it("lists the same uses of a public member from its script and template", async () => {
+		const view = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
+		view.setModel(workspace.model);
+		const code = "export default class List { @api title; }";
+		const text = "<p title={title}>{title}</p>";
+		view.update(script, code);
+		view.update(file, text);
+		const from = async (path: string, source: string, offset: number) =>
+			(await view.references(path, source, offset, read)).references;
+		const fromScript = await from(script, code, code.indexOf("title"));
+		expect(fromScript).toHaveLength(2);
+		expect(await from(file, text, text.indexOf("{title") + 1)).toEqual(
+			fromScript,
+		);
 	});
 
 	it("lists a public member's uses in its own template", async () => {

@@ -116,7 +116,7 @@ export function symbolsAt(
 	}
 
 	// Facts of the text asked about, which may be unsaved.
-	const index = new LwcIndex(model);
+	const index = new LwcIndex(model, indexes.lwcTemplateNavigation);
 	index.update(file, text);
 	const { imports = [], tags = [] } = index.entry(file) ?? {};
 	const isWithin = (start: { offset: number }, length: number) =>
