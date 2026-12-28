@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.1
+
+### Patch Changes
+
+- effa4b4: Add the `apexDeclarationHover` initialization option, for editors with no other Apex hover: it shows the written signature or type of a confirmed declaration, field, method or local variable. Off by default.
+- effa4b4: `value` inside a property setter and a parameter name such as `required` in `@InvocableVariable(required=true)` no longer resolve to a field of the same name.
+- 490a37c: Resolve simple LWC template loop bindings for definition, hover and references, including nested loops that reuse a name. Asked for with the `lwcTemplateNavigation` initialization option; off by default.
+- 490a37c: Resolve a template expression such as `{heading}` or `onclick={handleSave}` to the member of the component's class, for definition, hover and the template's own references. Asked for with the `lwcTemplateNavigation` initialization option; off by default.
+- 94a9729: Keep unrelated files and links intact when cleaning up standalone typings sockets. Decline relative or overly long socket directories.
+- 94a9729: Add the `typingsNotification` initialization option. `false` stops the `tatzeroko/typings` notification, which an editor that does not read it may write to its log with every generated declaration.
+- 94a9729: Serve standalone typings on Windows, over a named pipe on which the server and the plugin prove to each other that they were given the same secret. Pass `secret` (at least 32 random characters) in the `typingsChannel` initialization option and to `@tatzeroko/typescript-plugin/standalone`; without it the channel stays off on Windows. Unix sockets are unchanged.
+
 ## 0.5.0
 
 ### Minor Changes
