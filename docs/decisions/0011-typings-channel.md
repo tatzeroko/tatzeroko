@@ -57,7 +57,7 @@ and anyone may create one that is not taken. So the two ends authenticate each o
 |---|---|
 | Another user or a remote machine reads the pipe | It gets nothing: the server is silent until a proof |
 | A pipe created under a session's name | Its name lacks the proof; the plugin does not open it |
-| A dead server's name taken over | The plugin does not reopen a pipe it saw close, and a server without the secret fails the handshake |
+| A dead server's name taken over | The plugin does not reopen a pipe that closed after sending declarations, and a server without the secret fails the handshake |
 | Relaying, reflecting or replaying a handshake | The proof covers the pipe's name, the direction and fresh nonces |
 | Connections that never prove anything | 10 seconds each, 16 at once, the oldest dropped first; lines of 256 bytes |
 | Another pipe server joining the same name | The default DACL gives others no right to create instances |

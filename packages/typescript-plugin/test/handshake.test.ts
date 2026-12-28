@@ -2,7 +2,7 @@
  * The handshake that guards named pipes, over a Unix socket too, and on
  * Windows the pipes themselves.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -261,6 +261,10 @@ describe("a session's pipe names", () => {
 	it("differs for every server and does not hold the secret", () => {
 		expect(own.socketOf(1)).not.toBe(own.socketOf(1));
 		expect(name).not.toContain(secret.slice(0, 16));
+		// A plain hash of the session would let anyone confirm a guessed path.
+		expect(name).not.toContain(
+			createHash("sha256").update("s").digest("hex").slice(0, 16),
+		);
 		// The longest name a pipe may have.
 		expect(own.socketOf(4294967295).length).toBeLessThanOrEqual(256);
 	});

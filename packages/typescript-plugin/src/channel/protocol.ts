@@ -93,7 +93,9 @@ export const pipeFolder = (
 	secret: string,
 	listPipes = () => fs.readdirSync(PIPES),
 ): ChannelFolder => {
-	const prefix = `tatzeroko-${hashOf(session)}-`;
+	// Keyed: a session names a project's folder, and anyone can list the pipes,
+	// so a plain hash of it would confirm a guessed path.
+	const prefix = `tatzeroko-${sign(secret, "session", session).slice(0, 16)}-`;
 	const tag = (name: string) => sign(secret, "pipe", name);
 	return {
 		path: PIPES,
