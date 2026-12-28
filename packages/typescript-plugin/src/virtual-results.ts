@@ -5,7 +5,7 @@
  * it would write into the workspace.
  */
 import type * as ts from "typescript/lib/tsserverlibrary";
-import { isVirtual, namesVirtualFile } from "./virtual-files";
+import { isVirtual, namesVirtualFile, VIRTUAL_FOLDER } from "./virtual-files";
 
 const isOnDisk = ({ fileName }: { readonly fileName: string }): boolean =>
 	!isVirtual(fileName);
@@ -28,6 +28,28 @@ const writesOnlyDisk = (edits: readonly ts.FileTextChanges[]): boolean =>
 export const decorateVirtualEdits = (service: ts.LanguageService): void => {
 	decorateEdits(service);
 	decorateRefactors(service);
+	decorateFileRenames(service);
+};
+
+/**
+ * Renaming a folder above a project moves its virtual folder too, so TypeScript
+ * updates the imports of generated modules to paths into it. Those changes are
+ * left out; the module names they replace stay correct. The other updates, such
+ * as a configuration's paths, remain.
+ */
+const decorateFileRenames = (service: ts.LanguageService): void => {
+	const getEditsForFileRename = service.getEditsForFileRename.bind(service);
+	service.getEditsForFileRename = (...args) =>
+		getEditsForFileRename(...args)
+			.filter(isOnDisk)
+			.map((edit) => ({
+				...edit,
+				// Only the text between the quotes is replaced.
+				textChanges: edit.textChanges.filter(
+					({ newText }) => !newText.includes(VIRTUAL_FOLDER.slice(1)),
+				),
+			}))
+			.filter((edit) => edit.textChanges.length > 0);
 };
 
 /**

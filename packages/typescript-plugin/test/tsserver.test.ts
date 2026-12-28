@@ -568,6 +568,13 @@ describe("plugin in tsserver", () => {
 		expect(JSON.stringify(renamed.body?.locs ?? [])).not.toContain(
 			".tatzeroko-virtual",
 		);
+		// The project's folder is renamed, its virtual folder with it.
+		const relocated = await server.ask("getEditsForFileRename", {
+			oldFilePath: at("w"),
+			newFilePath: at("w2"),
+		});
+		expect(relocated.success).toBe(true);
+		expect(JSON.stringify(relocated.body)).not.toContain(".tatzeroko-virtual");
 	}, 30000);
 
 	it("uses a configuration sent before any project exists", async () => {
