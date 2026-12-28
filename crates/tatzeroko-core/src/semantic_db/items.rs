@@ -92,6 +92,10 @@ pub struct ItemsAt {
     /// One when the files decide it, several when the name is ambiguous,
     /// none when it stands for no declaration of the workspace.
     pub items: Vec<ClassifiedItem>,
+    /// Written signature or field type for a sole complete member. A variable
+    /// has no workspace item, but still has a declared type and name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl WorkspaceIndex {
@@ -121,7 +125,7 @@ impl WorkspaceIndex {
                 [_] => Certainty::Confirmed,
                 _ => Certainty::Ambiguous,
             };
-            let items = references
+            let items: Vec<_> = references
                 .iter()
                 .filter_map(|reference| match *reference {
                     Reference::Type(id) => self.type_item(id),
@@ -130,7 +134,20 @@ impl WorkspaceIndex {
                 })
                 .map(|item| ClassifiedItem { item, class })
                 .collect();
-            ItemsAt { items }
+            let detail = match references.as_slice() {
+                [Reference::Member(member)]
+                    if class == Certainty::Confirmed && !items.is_empty() =>
+                {
+                    Some(super::assist::describe(resolver.declarations.member(*member)).0)
+                }
+                [Reference::Variable] => resolver.source.identifier_at(offset).and_then(|token| {
+                    let name = resolver.source.raw(token);
+                    let variable = resolver.variable(name, token)?;
+                    Some(format!("{} {name}", variable.written))
+                }),
+                _ => None,
+            };
+            ItemsAt { items, detail }
         })
     }
 

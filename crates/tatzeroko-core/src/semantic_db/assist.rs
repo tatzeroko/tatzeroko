@@ -639,7 +639,7 @@ fn field_items(object: &SchemaObject) -> Vec<CompletionItem> {
 /// A member as `Type name(Type parameter, …)`, a field as its type alone, with
 /// the UTF-16 range of each parameter. An unfinished parameter list ends in
 /// `…`.
-fn describe(member: &MemberItem) -> (String, Vec<Range>) {
+pub(super) fn describe(member: &MemberItem) -> (String, Vec<Range>) {
     let written = member
         .value_type
         .as_ref()

@@ -1,5 +1,9 @@
 import { pathToFileURL } from "node:url";
-import { isApexFile, type TemplateCompletionItem } from "@tatzeroko/core";
+import {
+	type ApexItemsAt,
+	isApexFile,
+	type TemplateCompletionItem,
+} from "@tatzeroko/core";
 import {
 	type CancellationToken,
 	type CompletionItem,
@@ -302,10 +306,7 @@ const toCompletionItem = (
 	};
 };
 
-/**
- * Registers hovers on labels and query names in Apex, which Apex's own hover
- * does not describe, and on tags and attributes in templates.
- */
+/** Show existing metadata answers first. Declaration hovers are opt-in. */
 const decorateHover = ({ connection, documents, state }: ServerContext) => {
 	connection.onHover(async ({ textDocument, position }) => {
 		const { service } = state;
@@ -320,7 +321,27 @@ const decorateHover = ({ connection, documents, state }: ServerContext) => {
 
 		const { file, text, offset } = request;
 		if (isApexFile(file)) {
-			return toMarkdownHover(service.apexHover(file, text, offset));
+			const metadata = service.apexHover(file, text, offset);
+			if (metadata || !state.options.apexDeclarationHover) {
+				return toMarkdownHover(metadata);
+			}
+			const found = service.apexItemsAt(file, text, offset);
+			if (!found) {
+				return null;
+			}
+			const [candidate] = found.items;
+			if (
+				candidate &&
+				!canSeeApexDeclaration(
+					state.options,
+					service,
+					file,
+					candidate.item.file,
+				)
+			) {
+				return null;
+			}
+			return toMarkdownHover(declarationHover(found));
 		}
 		if (!isLwcTemplate(file)) {
 			return null;
@@ -328,6 +349,52 @@ const decorateHover = ({ connection, documents, state }: ServerContext) => {
 
 		return toMarkdownHover(await service.templateHover(file, text, offset));
 	});
+};
+
+/** Render only signatures and types confirmed by the engine. */
+const declarationHover = ({
+	items,
+	detail,
+}: ApexItemsAt): string | undefined => {
+	const [candidate] = items;
+	if (!candidate) {
+		return detail ? `\`\`\`apex\n${detail}\n\`\`\`` : undefined;
+	}
+	const { item } = candidate;
+	if (
+		items.length !== 1 ||
+		candidate.class !== "confirmed" ||
+		item.incomplete
+	) {
+		return undefined;
+	}
+	const owner = [item.namespace, item.container].filter(Boolean).join(".");
+	const modifiers = item.modifiers?.join(" ");
+	let declaration: string;
+	switch (item.kind) {
+		case "constructor":
+		case "method":
+			if (!detail) {
+				return undefined;
+			}
+			declaration = detail;
+			break;
+		case "property":
+		case "field":
+			if (!detail) {
+				return undefined;
+			}
+			declaration = `${detail} ${item.name}`;
+			break;
+		case "enumValue":
+			declaration = item.name;
+			break;
+		default:
+			declaration = `${item.kind} ${item.name}`;
+	}
+	const signature = [modifiers, declaration].filter(Boolean).join(" ");
+	const code = `\`\`\`apex\n${signature}\n\`\`\``;
+	return owner ? `${code}\nMember of \`${owner}\`` : code;
 };
 
 const toMarkdownHover = (value: string | undefined): Hover | null =>

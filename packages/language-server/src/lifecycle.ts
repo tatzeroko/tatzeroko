@@ -441,6 +441,7 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		nativeTypeScript: stringOption("nativeTypeScript"),
 		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
+		apexDeclarationHover: options.apexDeclarationHover === true,
 		crossProjectApex: options.crossProjectApex === true,
 		apexBackend: APEX_BACKEND_KINDS.find(
 			(kind) => kind === options.apexBackend,
