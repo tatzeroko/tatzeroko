@@ -351,6 +351,11 @@ impl<'a> Resolver<'a> {
             return Resolved::default();
         }
         let name = source.raw(token);
+        // Declared nowhere in Apex, so a field of the same name must not
+        // answer for it.
+        if self.is_annotation_parameter(token) {
+            return Resolved::default();
+        }
         if let Some(object) = self.constructed_object(token) {
             // A field of `new Object(Field = value)`, or nothing known.
             let is_field = self.schema.field_type(&object, name).is_some();
@@ -378,6 +383,9 @@ impl<'a> Resolver<'a> {
         // A type is read before a variable of the same name: Apex names ignore
         // case, so `Svc svc` declares `svc` of type `Svc`.
         if !is_after_new && !is_generic && !self.is_type_position(token) {
+            if name.eq_ignore_ascii_case("value") && self.is_implicit_value(token) {
+                return Resolved::default();
+            }
             if self.variable(name, token).is_some() {
                 return Resolved {
                     references: vec![Reference::Variable],
@@ -389,6 +397,54 @@ impl<'a> Resolver<'a> {
             }
         }
         self.type_reference(name)
+    }
+
+    /// Whether the token names a parameter in `@Annotation(name=…)`.
+    fn is_annotation_parameter(&self, token: isize) -> bool {
+        let source = &self.source;
+        if !source.is(token + 1, b'=') || source.is(token + 2, b'=') {
+            return false;
+        }
+        let mut at = token - 1;
+        while at > 0 && !b"(){};".contains(&source.kind(at)) {
+            at -= 1;
+        }
+        source.is(at, b'(') && source.is(at - 2, b'@')
+    }
+
+    /// Whether a `value` read as a variable is the one a setter declares
+    /// without writing it. Not the start of a qualified type, `Value.Inner x`,
+    /// nor of `Value.class`.
+    fn is_implicit_value(&self, token: isize) -> bool {
+        let source = &self.source;
+        // As in `is_type_position`, no type follows a bind's `:` or a keyword
+        // that takes an expression: `:value.Id LIMIT 1`, `upsert value.Parent`.
+        let names_type = source.is(token + 1, b'.')
+            && (source.is_word(token + 2, "class")
+                || (!source.is(token - 1, b':')
+                    && !source.is_any_word(token - 1, NOT_A_TYPE)
+                    && source.type_end(token).is_some_and(|end| {
+                        source.is(end, IDENT) && !source.is_any_word(end, NOT_A_TYPE)
+                    })));
+        !names_type && self.is_in_setter(token)
+    }
+
+    /// Whether the token is inside the body of a property's `set`.
+    fn is_in_setter(&self, token: isize) -> bool {
+        let source = &self.source;
+        let mut closed = 0_usize;
+        for at in (0..token).rev() {
+            if source.is(at, b'}') {
+                closed += 1;
+            } else if source.is(at, b'{') {
+                if closed > 0 {
+                    closed -= 1;
+                } else if source.is_word(at - 1, "set") {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn member_of_enclosing(

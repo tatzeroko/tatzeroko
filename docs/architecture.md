@@ -364,8 +364,10 @@ dependency or additional file access.
 
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
 Apex server can also lead to a same-named class of the first folder's project.
-Hover on Apex types comes only from Salesforce's server, so nested projects
-have none. Apex completion there is Tatzeroko's (below).
+Hover on Apex types comes from Salesforce's server, so nested projects have
+none from it. A client without that server may ask Tatzeroko for declaration
+hover with the `apexDeclarationHover` initialization option, which the VS Code
+extension does not send. Apex completion there is Tatzeroko's (below).
 
 Apex signature help and completion each have a setting, `auto`, `always` or
 `off` (`tatzeroko.apex.signatureHelp`, `tatzeroko.apex.completion`). No server
