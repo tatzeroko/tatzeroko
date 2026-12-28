@@ -145,6 +145,10 @@ const AURA_PATH_PATTERN = /[\\/]aura[\\/]/;
 export const isLwcTemplate = (file: string): boolean =>
 	LWC_TEMPLATE_PATTERN.test(file);
 
+/** A template a component keeps in a subfolder, which `render` chooses. */
+export const isNestedLwcTemplate = (file: string): boolean =>
+	/[\\/]lwc[\\/][^\\/]+[\\/].+[\\/][^\\/]+\.html$/.test(file);
+
 /**
  * Component scripts, which the TypeScript plugin answers in. Aura's scripts
  * (`$A.get("$Label.c.x")`) have no such plugin.

@@ -48,6 +48,8 @@ export type WorkspaceServiceOptions = {
 	 * the service's lifetime.
 	 */
 	readonly crossProjectApex?: boolean;
+	/** `HostWorkspaceOptions.lwcTemplateNavigation`, for the service's lifetime. */
+	readonly lwcTemplateNavigation?: boolean;
 };
 
 /**

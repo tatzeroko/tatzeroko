@@ -38,6 +38,7 @@ import {
 	canSeeApexDeclaration,
 	isApexCompletionCoveredBySalesforce,
 	isLwcTemplate,
+	isNestedLwcTemplate,
 	shouldAnswerApexDocumentSymbols,
 	shouldAnswerApexFeature,
 	shouldReturnNavigationResult,
@@ -343,7 +344,9 @@ const decorateHover = ({ connection, documents, state }: ServerContext) => {
 			}
 			return toMarkdownHover(declarationHover(found));
 		}
-		if (!isLwcTemplate(file)) {
+		const isNested =
+			state.options.lwcTemplateNavigation && isNestedLwcTemplate(file);
+		if (!isLwcTemplate(file) && !isNested) {
 			return null;
 		}
 

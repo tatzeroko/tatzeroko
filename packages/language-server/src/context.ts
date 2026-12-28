@@ -33,6 +33,11 @@ export type ServerOptions = RoutingOptions & {
 	 * editor that cannot pass them on itself. Absent, nothing listens.
 	 */
 	readonly typingsChannel?: ChannelOptions;
+	/**
+	 * Resolve loop bindings and component members named in LWC templates, for
+	 * an editor without Salesforce's LWC server, which answers these too.
+	 */
+	readonly lwcTemplateNavigation?: boolean;
 };
 
 /**

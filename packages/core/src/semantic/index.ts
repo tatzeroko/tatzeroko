@@ -51,6 +51,11 @@ export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /** Settings fixed for a workspace's lifetime. */
 export type HostWorkspaceOptions = {
+	/**
+	 * Resolves a loop binding or a component member named in a template. Off by
+	 * default: Salesforce's LWC server answers these where it runs.
+	 */
+	readonly lwcTemplateNavigation?: boolean;
 	readonly crossProjectApex?: boolean;
 };
 
@@ -73,7 +78,8 @@ export class HostWorkspace implements WorkspaceIndexes {
 	private readonly apexFiles = new Set<string>();
 	private engine: ApexEngine | undefined;
 	private readonly crossProjectApex: boolean;
-	readonly lwc = new LwcIndex(this.currentModel);
+	readonly lwcTemplateNavigation: boolean;
+	readonly lwc: LwcIndex;
 	readonly sobjects = new SObjectIndex(this.currentModel, (texts) =>
 		this.apex?.describeObjects(texts),
 	);
@@ -90,6 +96,8 @@ export class HostWorkspace implements WorkspaceIndexes {
 		options: HostWorkspaceOptions = {},
 	) {
 		this.crossProjectApex = options.crossProjectApex === true;
+		this.lwcTemplateNavigation = options.lwcTemplateNavigation === true;
+		this.lwc = new LwcIndex(this.currentModel, this.lwcTemplateNavigation);
 		this.engine = createEngine?.(createApexSchema(this.sobjects));
 	}
 
@@ -344,9 +352,8 @@ export class HostWorkspace implements WorkspaceIndexes {
 	}
 
 	/**
-	 * Markdown about a component's tag or an attribute that sets one of its
-	 * `@api` members, in a template. Undefined for built-in elements and
-	 * anything not certain.
+	 * Markdown for a component tag, an attribute setting an `@api` member,
+	 * or a template loop binding. Undefined where the files do not decide.
 	 */
 	templateHover(
 		path: string,
