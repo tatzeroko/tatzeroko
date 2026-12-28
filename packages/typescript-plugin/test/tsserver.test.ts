@@ -497,6 +497,79 @@ describe("plugin in tsserver", () => {
 		).toEqual([]);
 	}, 30000);
 
+	it("writes no virtual path into a script from a refactor, paste or rename", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const virtual = `${w}/.tatzeroko-virtual`;
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: {
+				projects: [
+					{
+						root: w,
+						modules: {
+							"@salesforce/apex/Ctl.find": `${virtual}/apex/Ctl.find.d.ts`,
+							"@salesforce/label/c.Hi": `${virtual}/named/label$c$$Hi.d.ts`,
+						},
+						files: {
+							[`${virtual}/apex/Ctl.find.d.ts`]:
+								'import type * as _ from "../shapes";\ndeclare const find: () => Promise<_.Row>;\ndeclare namespace find {}\nexport default find;\n',
+							[`${virtual}/shapes.d.ts`]:
+								"export interface Row { title: string }\n",
+							[`${virtual}/named.d.ts`]:
+								"export declare const label$c$$Hi: string;\n",
+						},
+					},
+				],
+			},
+		});
+		const script = [
+			'import find from "@salesforce/apex/Ctl.find";',
+			'import Hi from "@salesforce/label/c.Hi";',
+			"export function f() {",
+			"\treturn [find, Hi];",
+			"}",
+			"find().then((row) => row.title);",
+			"",
+		].join("\n");
+		const file = write("w/app/lwc/main/main.js", script);
+		const target = write("w/app/lwc/other/other.js", "export const two = 2;\n");
+		server.send("open", { file });
+		server.send("open", { file: target });
+		await server.ask("configure", {
+			preferences: { allowTextChangesInNewFiles: true },
+		});
+		const moved = await server.ask("getEditsForRefactor", {
+			file,
+			startLine: 3,
+			startOffset: 1,
+			endLine: 5,
+			endOffset: 2,
+			refactor: "Move to a new file",
+			action: "Move to a new file",
+		});
+		const end = { line: 2, offset: 1 };
+		const pasted = await server.ask("getPasteEdits", {
+			file: target,
+			pastedText: [script.split("\n").slice(2, 5).join("\n")],
+			pasteLocations: [{ start: end, end }],
+			copiedFrom: {
+				file,
+				spans: [{ start: { line: 3, offset: 1 }, end: { line: 5, offset: 2 } }],
+			},
+		});
+		const renamed = await server.ask("rename", {
+			file,
+			line: 6,
+			offset: 28,
+		});
+		expect(JSON.stringify([moved.body, pasted.body])).not.toContain(
+			".tatzeroko-virtual",
+		);
+		expect(JSON.stringify(renamed.body?.locs ?? [])).not.toContain(
+			".tatzeroko-virtual",
+		);
+	}, 30000);
+
 	it("uses a configuration sent before any project exists", async () => {
 		await push("string");
 		expect(await errors(open())).toEqual([2322]);

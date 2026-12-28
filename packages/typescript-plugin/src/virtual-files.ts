@@ -155,11 +155,14 @@ export const createVirtualFiles = (): VirtualFiles => {
 };
 
 /**
- * Whether text a refactor writes names a virtual file. A path in it may start
- * with the folder, as one shortened by `baseUrl` does.
+ * A quoted path into a virtual folder. It may start with the folder, as one
+ * shortened by `baseUrl` does; a string that only mentions the folder is not one.
  */
+const QUOTED_VIRTUAL_PATH = /["'](?:[^"'\n/]+\/)*\.tatzeroko-virtual\//;
+
+/** Whether text a refactor writes names a virtual file. */
 export const namesVirtualFile = (text: string): boolean =>
-	text.includes(VIRTUAL_FOLDER.slice(1));
+	QUOTED_VIRTUAL_PATH.test(text);
 
 /** Whether a path lies in a virtual folder. */
 export const isVirtual = (path: string): boolean =>

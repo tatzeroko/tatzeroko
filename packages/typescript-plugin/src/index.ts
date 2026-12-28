@@ -4,6 +4,7 @@ import { decorateLanguageServiceHost } from "./language-service-host";
 import { notifyEditor } from "./notify";
 import { createVirtualFileHost } from "./server-host";
 import { createVirtualFiles, type ProjectTypings } from "./virtual-files";
+import { decorateVirtualEdits } from "./virtual-results";
 
 /** What the client pushes with `configurePlugin`. */
 type Configuration = { readonly projects?: ReadonlyArray<ProjectTypings> };
@@ -116,6 +117,9 @@ function init({ typescript }: { typescript: typeof ts }) {
 				virtualFiles,
 			);
 			decorateLanguageService(typescript, info.languageService, virtualFiles);
+			// After the rewrite of imports: what still names a virtual file is
+			// refused.
+			decorateVirtualEdits(info.languageService);
 		}
 
 		return info.languageService;

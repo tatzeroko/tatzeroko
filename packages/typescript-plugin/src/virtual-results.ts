@@ -1,7 +1,8 @@
 /**
- * Keeps virtual files out of what the language service answers, for editors
- * that can only open a file from disk. Such an editor opens an empty buffer at
- * a virtual path, and saving it would write into the workspace.
+ * Keeps virtual files out of what the language service answers. Edits are
+ * guarded in every editor. The rest is for editors that can only open a file
+ * from disk: such an editor opens an empty buffer at a virtual path, and saving
+ * it would write into the workspace.
  */
 import type * as ts from "typescript/lib/tsserverlibrary";
 import { isVirtual, namesVirtualFile } from "./virtual-files";
@@ -21,17 +22,22 @@ const writesOnlyDisk = (edits: readonly ts.FileTextChanges[]): boolean =>
 	);
 
 /**
- * Locations in virtual files are left out of answers. Whatever would edit one,
- * or write its path, is not offered at all: an edit of the rest alone would
- * leave the script out of step.
+ * Whatever would edit a virtual file, or write its path, is not offered at all:
+ * an edit of the rest alone would leave the script out of step.
+ */
+export const decorateVirtualEdits = (service: ts.LanguageService): void => {
+	decorateEdits(service);
+	decorateRefactors(service);
+};
+
+/**
+ * Locations in virtual files are left out of answers.
  *
  * Definitions need the declaration's source map: see `virtual-definitions`.
  */
 export const decorateVirtualResults = (service: ts.LanguageService): void => {
 	decorateLocations(service);
 	decorateNavigation(service);
-	decorateEdits(service);
-	decorateRefactors(service);
 	decorateRelatedInformation(service);
 	decorateInlayHints(service);
 	decorateDocumentationLinks(service);
