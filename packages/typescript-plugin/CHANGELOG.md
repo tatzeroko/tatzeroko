@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+### Patch Changes
+
+- 94a9729: Keep unrelated files and links intact when cleaning up standalone typings sockets. Decline relative or overly long socket directories.
+- 94a9729: Type imports on Windows when the editor and the language server write the same project folder with different letter case, the drive letter included.
+- 94a9729: Serve standalone typings on Windows, over a named pipe on which the server and the plugin prove to each other that they were given the same secret. Pass `secret` (at least 32 random characters) in the `typingsChannel` initialization option and to `@tatzeroko/typescript-plugin/standalone`; without it the channel stays off on Windows. Unix sockets are unchanged.
+
 ## 0.4.0
 
 ### Minor Changes
