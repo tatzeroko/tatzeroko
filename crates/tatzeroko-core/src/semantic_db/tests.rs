@@ -261,6 +261,13 @@ fn a_setter_value_and_annotation_parameters_are_no_fields() {
         "class C { Integer value; String name { get; set { if (true) { name = ^value.trim(); } } } }",
     );
     assert_resolves("class C { Integer $value; void run() { use(^value); } }");
+    // A bind or a DML operand is no qualified type, whatever word follows.
+    assert_resolves(
+        "class C { String value; List<Account> q; String p { set { q = [SELECT Id FROM Account WHERE Id = :^value.Id LIMIT 1]; } } }",
+    );
+    assert_resolves(
+        "class C { String value; String p { set { upsert ^value.Parent Account.Ext__c; } } }",
+    );
     assert_resolves(
         "class C { Boolean required; @InvocableVariable(label='L' ^required=true) String x; }",
     );

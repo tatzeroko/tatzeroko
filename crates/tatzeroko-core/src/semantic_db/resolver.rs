@@ -417,11 +417,15 @@ impl<'a> Resolver<'a> {
     /// nor of `Value.class`.
     fn is_implicit_value(&self, token: isize) -> bool {
         let source = &self.source;
+        // As in `is_type_position`, no type follows a bind's `:` or a keyword
+        // that takes an expression: `:value.Id LIMIT 1`, `upsert value.Parent`.
         let names_type = source.is(token + 1, b'.')
             && (source.is_word(token + 2, "class")
-                || source.type_end(token).is_some_and(|end| {
-                    source.is(end, IDENT) && !source.is_any_word(end, NOT_A_TYPE)
-                }));
+                || (!source.is(token - 1, b':')
+                    && !source.is_any_word(token - 1, NOT_A_TYPE)
+                    && source.type_end(token).is_some_and(|end| {
+                        source.is(end, IDENT) && !source.is_any_word(end, NOT_A_TYPE)
+                    })));
         !names_type && self.is_in_setter(token)
     }
 
