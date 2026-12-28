@@ -110,6 +110,53 @@ suite("with the official Salesforce extensions", () => {
 		assert.deepStrictEqual(definitions, ["ContactController.cls:8"]);
 	});
 
+	// Salesforce's LWC server answers the same template names. Where the two
+	// disagree on a range, VS Code would list two places for one name.
+	test("leads each template name to one place beside Salesforce's LWC server", async function () {
+		this.timeout(240000);
+		const templates = {
+			contactList: ["title", "hasSelection", "selectedId", "handleSelect"],
+			contactCard: ["handleClick", "contactId"],
+		};
+		const failures: string[] = [];
+		for (const [component, expressions] of Object.entries(templates)) {
+			const document = await open(`lwc/${component}/${component}.html`);
+			const at = (name: string) =>
+				document.positionAt(document.getText().indexOf(`{${name}}`) + 1);
+			const hovers = async (name: string) =>
+				(await vscode.commands.executeCommand<vscode.Hover[]>(
+					"vscode.executeHoverProvider",
+					document.uri,
+					at(name),
+				)) ?? [];
+			// Two hovers say that both servers have read the component.
+			await poll(
+				() => hovers(expressions[0]),
+				(list) => list.length > 1,
+				60000,
+			);
+			for (const name of expressions) {
+				const answers =
+					(await vscode.commands.executeCommand<Answer[]>(
+						"vscode.executeDefinitionProvider",
+						document.uri,
+						at(name),
+					)) ?? [];
+				const ranges = answers.map((l) => {
+					const range = "targetUri" in l ? l.targetRange : l.range;
+					return `${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`;
+				});
+				console.log(
+					`template ${component} {${name}}: answers ${names(answers)} at ${ranges}; hovers ${(await hovers(name)).length}`,
+				);
+				if (shown(answers).length !== 1) {
+					failures.push(`${component} {${name}}: ${shown(answers)}`);
+				}
+			}
+		}
+		assert.deepStrictEqual(failures, []);
+	});
+
 	test("adds component uses without duplicating Apex references", async () => {
 		const document = await open("classes/ContactController.cls");
 		const position = document.positionAt(
