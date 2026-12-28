@@ -1,4 +1,3 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -10,6 +9,7 @@ import {
 } from "@tatzeroko/core";
 import { loadBackend } from "@tatzeroko/native";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TsServer } from "./tsserver-process";
 
 const runtime = loadBackend("native").createRuntime(1);
 const createWorkspace = () =>
@@ -19,67 +19,6 @@ const packageRoot = path.resolve(__dirname, "..");
 
 /** "Cannot find module"; TS 5 and 6 word it differently for default settings. */
 const UNRESOLVED = [2307, 2792];
-
-/** A real tsserver with the built plugin, as editors run it. */
-class TsServer {
-	private readonly child: ChildProcess;
-	private readonly waiting = new Map<number, (body: unknown) => void>();
-	/** Open files of each `projectsUpdatedInBackground` event, as editors receive them. */
-	readonly updates: string[][] = [];
-	private buffer = "";
-	private seq = 0;
-
-	constructor(probe: string) {
-		this.child = spawn(process.execPath, [
-			require.resolve("typescript/lib/tsserver.js"),
-			"--disableAutomaticTypingAcquisition",
-			"--globalPlugins",
-			"@tatzeroko/typescript-plugin",
-			"--pluginProbeLocations",
-			probe,
-			"--allowLocalPluginLoads",
-		]);
-		this.child.stdout?.on("data", (chunk) => {
-			this.buffer += chunk;
-			const lines = this.buffer.split("\n");
-			this.buffer = lines.pop() ?? "";
-			for (const line of lines) {
-				if (!line.startsWith("{")) continue;
-				const message = JSON.parse(line);
-				if (
-					message.type === "event" &&
-					message.event === "projectsUpdatedInBackground"
-				)
-					this.updates.push(message.body.openFiles);
-				if (message.type !== "response") continue;
-				this.waiting.get(message.request_seq)?.(message);
-			}
-		});
-	}
-
-	send(command: string, args: unknown) {
-		const seq = ++this.seq;
-		const line = JSON.stringify({
-			seq,
-			type: "request",
-			command,
-			arguments: args,
-		});
-		this.child.stdin?.write(`${line}\n`);
-		return seq;
-	}
-
-	// biome-ignore lint/suspicious/noExplicitAny: protocol bodies vary by command
-	ask(command: string, args: unknown): Promise<any> {
-		return new Promise((resolve) => {
-			this.waiting.set(this.send(command, args), resolve);
-		});
-	}
-
-	dispose() {
-		this.child.kill();
-	}
-}
 
 describe("plugin in tsserver", () => {
 	let root: string;
@@ -291,6 +230,86 @@ describe("plugin in tsserver", () => {
 		expect(await go(2, 1)).toEqual(["Ctl.cls:5:39"]);
 		expect(await go(5, 11)).toEqual(["Ctl.cls:5:39"]);
 		expect(await go(3, 6)).toEqual(["Ctl.cls:6:48"]);
+	}, 30000);
+
+	// TypeScript 5.9 takes an import of a locally declared default export for a
+	// whole module, and "move to a new file" threw, failing every code action.
+	it("moves a function that calls an Apex method to a new file", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const apex =
+			"public class Ctl {\n\t@AuraEnabled public static void save() {}\n}\n";
+		write("w/Ctl.cls", apex);
+		const ws = createWorkspace();
+		ws.setModel(
+			new WorkspaceModel([
+				parseProject(
+					`${w}/sfdx-project.json`,
+					'{"packageDirectories":[{"path":"."}]}',
+				),
+			]),
+		);
+		ws.update(`${w}/Ctl.cls`, apex);
+		const typings = generateTypings(
+			{ model: ws.model, apex: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			ws.model.projects[0],
+		);
+		const file = write(
+			"w/app/lwc/main/main.js",
+			'import save from "@salesforce/apex/Ctl.save";\n\nexport function probe() {\n\treturn save(), "see .tatzeroko-virtual/apex/Ctl.save";\n}\nexport const held = save;\n',
+		);
+		server.send("open", { file });
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: { projects: [typings] },
+		});
+		await server.ask("configure", {
+			preferences: { allowTextChangesInNewFiles: true },
+		});
+		// The namespace that keeps the refactor working is not shown.
+		const binding = { file, line: 1, offset: 9 };
+		for (const place of [binding, { file, line: 4, offset: 10 }]) {
+			const info = await server.ask("quickinfo", place);
+			expect(info.body.displayString).not.toContain("namespace");
+		}
+		const hover = await server.ask("quickinfo", binding);
+		expect(hover.body.displayString).toContain("const save");
+		expect(hover.body.displayString).not.toContain("namespace");
+		const details = await server.ask("completionEntryDetails", {
+			file,
+			line: 6,
+			offset: 21,
+			entryNames: ["save"],
+		});
+		const shown = details.body[0].displayParts
+			.map((part: { text: string }) => part.text)
+			.join("");
+		expect(shown).toContain("const save");
+		expect(shown).not.toContain("namespace");
+		const response = await server.ask("getEditsForRefactor", {
+			file,
+			startLine: 3,
+			startOffset: 17,
+			endLine: 3,
+			endOffset: 17,
+			refactor: "Move to a new file",
+			action: "Move to a new file",
+		});
+		expect(response.success).toBe(true);
+		const moved = response.body.edits
+			.flatMap((edit: { textChanges: { newText: string }[] }) =>
+				edit.textChanges.map((change) => change.newText),
+			)
+			.join("");
+		// Still the default import; the module has no named export.
+		expect(moved).toContain('import save from "@salesforce/apex/Ctl.save";');
+		// A string that only mentions the folder is the user's own.
+		expect(moved).toContain('"see .tatzeroko-virtual/apex/Ctl.save"');
+		const named = write(
+			"w/app/lwc/named/named.js",
+			'import { save } from "@salesforce/apex/Ctl.save";\nsave();\n',
+		);
+		server.send("open", { file: named });
+		expect(await errors(named)).toEqual([2614]);
 	}, 30000);
 
 	it("replaces Salesforce's label stubs with labels that lead to their XML", async () => {

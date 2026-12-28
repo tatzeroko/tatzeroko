@@ -2,7 +2,7 @@
  * Marks virtual paths. Must match `VIRTUAL_FOLDER` in `@tatzeroko/core`, which
  * the plugin cannot import at run time: it ships without dependencies.
  */
-const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
+export const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
 
 /** Declarations of one project, as the client pushes them. */
 export type ProjectTypings = {
