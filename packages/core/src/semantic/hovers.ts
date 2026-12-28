@@ -27,6 +27,19 @@ export async function templateHoverAt(
 	}
 
 	const [symbol] = symbols;
+	if (symbol.kind === "loop") {
+		return `\`${symbol.local.name}\` — LWC \`${symbol.local.directive}\` binding`;
+	}
+	if (symbol.kind === "member") {
+		const script = await readText(symbol.file);
+		if (!script) {
+			return undefined;
+		}
+		const start = script.lastIndexOf("\n", symbol.offset) + 1;
+		const end = script.indexOf("\n", symbol.offset);
+		const line = script.slice(start, end < 0 ? script.length : end).trim();
+		return `\`\`\`js\n${line}\n\`\`\``;
+	}
 	if (symbol.kind === "component") {
 		const module = [...lwc.components(project)].find(
 			([, script]) => script === symbol.file,

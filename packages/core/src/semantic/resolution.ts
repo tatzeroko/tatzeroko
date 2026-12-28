@@ -1,6 +1,7 @@
 import type { ApexLabelUse, ApexName } from "../apex/engine";
 import { type LwcImport, propertyOfAttribute } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
+import { templateNameAt } from "../lwc/template-locals";
 import { parseLinkTarget } from "../metadata/link-target";
 import { metadataKind, metadataLinks } from "../metadata/links";
 import {
@@ -105,14 +106,17 @@ export function symbolsAt(
 		return fieldSymbolsIn(sobjects, file, offset);
 	}
 
-	if (!isLwcFile(file)) {
+	// A bundle may keep templates in subfolders, which `render` chooses between.
+	const isSubTemplate =
+		indexes.lwcTemplateNavigation && /\/lwc\/[^/]+\/.+\.html$/.test(file);
+	if (!isLwcFile(file) && !isSubTemplate) {
 		// A module name in a string, as Jest tests mock them.
 		const quoted = moduleStringAt(text, offset);
 		return quoted ? moduleSymbols(indexes, quoted, project) : [];
 	}
 
 	// Facts of the text asked about, which may be unsaved.
-	const index = new LwcIndex(model);
+	const index = new LwcIndex(model, indexes.lwcTemplateNavigation);
 	index.update(file, text);
 	const { imports = [], tags = [] } = index.entry(file) ?? {};
 	const isWithin = (start: { offset: number }, length: number) =>
@@ -143,8 +147,69 @@ export function symbolsAt(
 		];
 	}
 
+	if (file.endsWith(".html") && indexes.lwcTemplateNavigation) {
+		return templateSymbols(indexes.lwc, file, text, offset);
+	}
 	const found = importAt(imports, text, offset);
 	return found ? moduleSymbols(indexes, found.module, project) : [];
+}
+
+/**
+ * A loop binding of the template, or the member of its component's class that
+ * a simple expression starts with. A public member is its `@api` symbol.
+ */
+function templateSymbols(
+	lwc: LwcIndex,
+	file: string,
+	text: string,
+	offset: number,
+): SemanticSymbol[] {
+	const found = templateNameAt(text, offset);
+	if (!found) {
+		return [];
+	}
+	if ("local" in found) {
+		return [{ kind: "loop", file, local: found.local }];
+	}
+
+	const { name, uses } = found.member;
+	// A template anywhere in `lwc/name/` renders `lwc/name/name`; two such
+	// scripts decide nothing.
+	const bundle = /^(.*\/lwc\/([^/]+)\/).+\.html$/.exec(file);
+	const scripts = bundle
+		? ["js", "ts"]
+				.map((extension) => `${bundle[1]}${bundle[2]}.${extension}`)
+				.filter((script) => lwc.entry(script))
+		: [];
+	if (scripts.length !== 1) {
+		return [];
+	}
+	const [script] = scripts;
+	const api = lwc.entry(script)?.api.find((member) => member.name === name);
+	if (api) {
+		return [
+			{
+				kind: "api",
+				span: { file: script, offset: api.offset, length: api.length },
+				name,
+				component: script,
+				templateUses: { file, offsets: uses },
+			},
+		];
+	}
+	const member = lwc.entry(script)?.members.find((m) => m.name === name);
+	return member
+		? [
+				{
+					kind: "member",
+					file: script,
+					offset: member.offset,
+					name,
+					template: file,
+					uses,
+				},
+			]
+		: [];
 }
 
 /** A label the Apex engine found, as a use of named metadata. */

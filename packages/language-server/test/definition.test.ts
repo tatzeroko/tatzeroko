@@ -40,6 +40,7 @@ export default class ContactCard extends LightningElement {
 
 const LIST = `<template>
 	<c-contact-card contact-id={selectedId} onselect={handleClick}></c-contact-card>
+<template for:each={rows} for:item="row">{row.title}</template>
 </template>
 `;
 
@@ -67,6 +68,7 @@ describe("definitions", () => {
 			apex: loadApex(),
 			roots: [root],
 			onTypings: () => {},
+			lwcTemplateNavigation: true,
 		});
 		await service.initialize();
 	});
@@ -152,6 +154,19 @@ describe("definitions", () => {
 		);
 	};
 
+	it("navigates from a loop expression to its local declaration", async () => {
+		const file = "app/src/lwc/contactList/contactList.html";
+		const character = LIST.split("\n")[2].indexOf('"row"') + 1;
+		expect(await definitionAt(file, "row.title")).toEqual([
+			{
+				file,
+				range: {
+					start: { line: 2, character },
+					end: { line: 2, character: character + 3 },
+				},
+			},
+		]);
+	});
 	const card = "app/src/lwc/contactCard/contactCard.js";
 
 	it("shows one place for an attribute: the whole @api declaration, the name selected", async () => {

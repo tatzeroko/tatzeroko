@@ -161,9 +161,10 @@ const createWorkspace = (
 	readonly workspace: HostWorkspace;
 	readonly engine?: SemanticWorkspace;
 } => {
-	const { apex, crossProjectApex } = context.options;
+	const { apex, crossProjectApex, lwcTemplateNavigation } = context.options;
+	const bare = () => new HostWorkspace(undefined, { lwcTemplateNavigation });
 	if (!apex || "failure" in apex) {
-		return { workspace: new HostWorkspace() };
+		return { workspace: bare() };
 	}
 
 	try {
@@ -173,13 +174,13 @@ const createWorkspace = (
 				engine = apex.runtime.createSemanticWorkspace(schema);
 				return engine;
 			},
-			{ crossProjectApex },
+			{ crossProjectApex, lwcTemplateNavigation },
 		);
 		context.state.apexFailure = undefined;
 		return { workspace, ...(engine ? { engine } : {}) };
 	} catch (error) {
 		recordApexFailure(context, error);
-		return { workspace: new HostWorkspace() };
+		return { workspace: bare() };
 	}
 };
 
