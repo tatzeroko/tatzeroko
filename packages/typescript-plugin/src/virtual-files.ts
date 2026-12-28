@@ -95,7 +95,7 @@ export const createVirtualFiles = (): VirtualFiles => {
 	let modifiedAt = new Date();
 
 	const projectOf = (file: string): ProjectModules | undefined => {
-		const path = file.replace(/\\/g, "/");
+		const path = withLowerDrive(file.replace(/\\/g, "/"));
 		return projects.find(({ root }) => path.startsWith(`${root}/`));
 	};
 
@@ -223,10 +223,17 @@ const toProjectModules = (
 ): ProjectModules[] =>
 	projects
 		.map(({ root, modules }) => ({
-			root,
+			root: withLowerDrive(root),
 			modules: new Map(Object.entries(modules)),
 		}))
 		.sort((first, second) => second.root.length - first.root.length);
+
+/**
+ * A Windows drive letter arrives in either case, from the server and from
+ * each editor; core writes it in lower case.
+ */
+const withLowerDrive = (path: string): string =>
+	/^[A-Z]:/.test(path) ? path[0].toLowerCase() + path.slice(1) : path;
 
 /** Every project's module names, in one string, to detect any change. */
 const moduleSignature = (projects: ReadonlyArray<ProjectModules>): string =>
