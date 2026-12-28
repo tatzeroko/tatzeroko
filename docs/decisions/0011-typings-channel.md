@@ -74,7 +74,30 @@ What remains:
 - Administrators, and any process of the same user that can read the secret, are trusted, as they can read the
   workspace.
 - The secret is only as private as the editor keeps it. It must come from a cryptographic random generator, be kept
-  from other users, stay out of the workspace and out of logs, the LSP trace of initialization options included.
+  from other users, stay out of the workspace and out of logs. It is part of the `initialize` request, so an editor's
+  protocol trace records it.
+- A plugin remembers the name of every pipe it will not open again, one per stopped server, for as long as tsserver
+  runs: about 130 characters each. Forgetting a name once it is gone would let the plugin open a pipe under it that
+  another account made later, so the list is left to grow.
+
+### Observed with a second account
+
+Run once on a hosted Windows Server runner, against this server and plugin, with a second local account in `Users`
+only:
+
+| The second account | Result |
+|---|---|
+| Lists pipes | Sees the name |
+| Opens the pipe read-only | Opens it and reads nothing |
+| Opens it to read and write, with or without the secret, directly or over the loopback share | Refused (`EPERM`) |
+| Creates another instance of the name | Refused (`EADDRINUSE`) |
+| Reads the owner's secret file in their profile | Refused (`EPERM`) |
+| Opens the pipe read-only some 70 times a second for 30 seconds | The owner's plugin still received its declarations |
+| Takes a stopped server's name | A plugin that had used it did not go back; a new one refused it and sent no proof |
+
+So under the default DACL an account without rights on the pipe cannot even send a proof. That is the system's
+default, not something the channel sets, and the handshake does not rely on it. Not tried: another machine over SMB, an
+account with impersonation rights, a faster or longer flood, and Windows client editions.
 
 Unix sockets need no secret and are unchanged: protocol version 1, with a `secret` ignored.
 
