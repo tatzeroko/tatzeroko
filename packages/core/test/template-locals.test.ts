@@ -138,6 +138,20 @@ export default class List extends LightningElement {
 		expect(target("{rows}").offset).toBe(source.indexOf("rows"));
 	});
 
+	it("reads a self-closing tag's value and a subfolder's template", () => {
+		const text = "<template><img src={heading}/>{summary}</template>";
+		for (const [from, name] of [
+			[file, "heading"],
+			[file, "summary"],
+			["/w/app/lwc/list/templates/other.html", "heading"],
+		]) {
+			expect(
+				members.definitions(from, text, text.indexOf(`{${name}}`) + 1)[0]?.file,
+				name,
+			).toBe(script);
+		}
+	});
+
 	it("gives nothing for what the class body does not declare", () => {
 		for (const name of ["local", "hidden", "offsetBy", "picked"]) {
 			expect(target(`{${name}}`), name).toBeUndefined();

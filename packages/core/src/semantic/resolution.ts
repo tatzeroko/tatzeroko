@@ -106,7 +106,8 @@ export function symbolsAt(
 		return fieldSymbolsIn(sobjects, file, offset);
 	}
 
-	if (!isLwcFile(file)) {
+	// A bundle may keep templates in subfolders, which `render` chooses between.
+	if (!isLwcFile(file) && !/\/lwc\/[^/]+\/.+\.html$/.test(file)) {
 		// A module name in a string, as Jest tests mock them.
 		const quoted = moduleStringAt(text, offset);
 		return quoted ? moduleSymbols(indexes, quoted, project) : [];
@@ -170,8 +171,9 @@ function templateSymbols(
 	}
 
 	const { name, uses } = found.member;
-	// `lwc/name/*.html` renders `lwc/name/name`; two such scripts decide nothing.
-	const bundle = /^(.*\/lwc\/([^/]+)\/)[^/]+\.html$/.exec(file);
+	// A template anywhere in `lwc/name/` renders `lwc/name/name`; two such
+	// scripts decide nothing.
+	const bundle = /^(.*\/lwc\/([^/]+)\/).+\.html$/.exec(file);
 	const scripts = bundle
 		? ["js", "ts"]
 				.map((extension) => `${bundle[1]}${bundle[2]}.${extension}`)

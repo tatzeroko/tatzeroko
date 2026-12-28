@@ -73,9 +73,11 @@ export function templateNameAt(
 		const { attributes, end } = startTagFrom(text, tag.lastIndex);
 		at = end;
 		while (at < text.length && /\s/.test(text[at])) at++;
-		const selfClosing = text.startsWith("/>", at);
+		// `src={name}/>`: an unquoted value is read up to the `>`, slash included.
+		const slashed = text[at] === ">" && text[at - 1] === "/";
+		const selfClosing = slashed || text.startsWith("/>", at);
 		if (!selfClosing && text[at] !== ">") break;
-		at += selfClosing ? 2 : 1;
+		at += selfClosing && !slashed ? 2 : 1;
 		if (match[1]) {
 			if (template) {
 				const locals = scopes.pop();
@@ -91,7 +93,8 @@ export function templateNameAt(
 			const { name, offset: start } = attribute;
 			const raw = text
 				.slice(start + name.length, attributes[i + 1]?.offset ?? end)
-				.trimEnd();
+				.trimEnd()
+				.replace(/\}\/$/, "}");
 			const value =
 				/^\s*=\s*\{([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\}$/.exec(raw);
 			if (value) use(value[1], start + name.length + raw.indexOf("{") + 1);
