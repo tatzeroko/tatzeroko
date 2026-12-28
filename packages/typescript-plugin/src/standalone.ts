@@ -11,7 +11,8 @@
  *     });
  *
  * and gives the language server the same session in its `typingsChannel`
- * initialization option. VS Code loads the package itself, never this.
+ * initialization option. On Windows both are also given the same `secret`
+ * (see `ChannelOptions`). VS Code loads the package itself, never this.
  */
 import type * as ts from "typescript/lib/tsserverlibrary";
 import type { ChannelOptions } from "./channel/protocol";

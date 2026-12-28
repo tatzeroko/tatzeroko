@@ -457,13 +457,14 @@ const readChannelOptions = (
 	if (typeof value !== "object" || value === null) {
 		return undefined;
 	}
-	const { session, directory } = value as Record<string, unknown>;
+	const { session, directory, secret } = value as Record<string, unknown>;
 	if (typeof session !== "string" || session === "") {
 		return undefined;
 	}
 	return {
 		session,
 		...(typeof directory === "string" ? { directory } : {}),
+		...(typeof secret === "string" ? { secret } : {}),
 	};
 };
 

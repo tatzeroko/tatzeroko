@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,9 +24,12 @@ const PLUGIN = path.join(
 
 /**
  * The typings channel end to end: the built server and the built plugin in a
- * real tsserver, as an editor without `configurePlugin` runs them.
+ * real tsserver, as an editor without `configurePlugin` runs them. On Windows
+ * over named pipes, which take a secret.
  */
-describe.skipIf(process.platform === "win32")("typings channel", () => {
+describe("typings channel", () => {
+	const isWindows = process.platform === "win32";
+	const secret = isWindows ? randomBytes(32).toString("base64") : undefined;
 	let root: string;
 	let directory: string;
 	const running: Array<{ stop: () => Promise<void> }> = [];
@@ -79,7 +84,7 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 			workspaceFolders: [{ uri: pathToFileURL(root).href, name: "w" }],
 			capabilities: {},
 			initializationOptions: session
-				? { typingsChannel: { session, directory } }
+				? { typingsChannel: { session, directory, secret } }
 				: {},
 		});
 		await client.sendNotification("initialized", {});
@@ -113,7 +118,7 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 	const startEditor = (session: string) => {
 		write(
 			`probe/node_modules/tz-${session}/index.js`,
-			`module.exports = require(${JSON.stringify(PLUGIN)})(${JSON.stringify({ session, directory })});`,
+			`module.exports = require(${JSON.stringify(PLUGIN)})(${JSON.stringify({ session, directory, secret })});`,
 		);
 		const tsserver = new TsServer(at("probe"), `tz-${session}`);
 		tsserver.send("open", { file: at(lwc) });
@@ -168,12 +173,22 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 				/\.tatzeroko-virtual|\.d\.ts(\.map)?$/.test(file),
 		);
 
+	/** The sockets or pipes servers are listening on, or left behind. */
+	const endpoints = () =>
+		isWindows
+			? fs
+					.readdirSync("\\\\.\\pipe\\")
+					.filter((name) => name.startsWith("tatzeroko-"))
+			: fs.readdirSync(directory);
+
 	beforeAll(() => {
-		directory = fs.mkdtempSync("/tmp/tz-e2e-");
+		directory = fs.mkdtempSync(
+			isWindows ? path.join(os.tmpdir(), "tz e2e ") : "/tmp/tz-e2e-",
+		);
 	});
 	afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 	const workspace = () => {
-		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz ch ")));
+		root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz ch ø ")));
 		const manifest = '{"packageDirectories":[{"path":"force-app"}]}';
 		write("app/sfdx-project.json", manifest);
 		write("app/force-app/classes/Greeter.cls", apex("String name"));
@@ -391,7 +406,7 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 		await types(editor, /name\?: string/);
 
 		await server.stop();
-		expect(fs.readdirSync(directory)).toEqual([]);
+		expect(endpoints()).toEqual([]);
 		// A stopped server's types stay.
 		expect(await editor.hover(lwc, "greet({")).toContain("name?: string");
 		write("app/force-app/classes/Greeter.cls", apex("Boolean loud"));
@@ -399,11 +414,12 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 		await types(editor, /loud\?: boolean/);
 
 		await server.kill();
-		const [left] = fs.readdirSync(directory);
-		expect(left).toBeDefined();
+		// A killed server's socket stays; its pipe goes with the process.
+		const [left = "none"] = endpoints();
+		expect(endpoints()).toHaveLength(isWindows ? 0 : 1);
 		fs.rmSync(at("other"), { recursive: true });
 		await startServer("restart");
-		expect(fs.readdirSync(directory)).not.toContain(left);
+		expect(endpoints()).not.toContain(left);
 		await until(
 			async () =>
 				!(await editor.hover(otherLwc, "count();")).includes("Promise"),
@@ -415,7 +431,7 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 	it("connects a server only to its own session, and none unless asked", async () => {
 		workspace();
 		await startServer(undefined);
-		expect(fs.readdirSync(directory)).toEqual([]);
+		expect(endpoints()).toEqual([]);
 
 		const mine = await startServer("mine");
 		const theirs = await startServer("theirs");
@@ -434,6 +450,48 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 		await open(mine, apex("Integer times"));
 		await types(editor, /times\?: number/);
 	}, 60_000);
+});
+
+describe.runIf(process.platform === "win32")("typings pipe", () => {
+	it("sends nothing to a reader without the secret, and ends with the channel", async () => {
+		const secret = randomBytes(32).toString("hex");
+		const session = `pipe ${randomBytes(4).toString("hex")}`;
+		const channel = createTypingsChannel({ session, secret }, () => {});
+		channel?.publish([
+			{ root: "c:/w", modules: {}, files: {}, declarations: {} },
+		]);
+		const pipes = () => openChannelFolder({ session, secret })?.sockets() ?? [];
+		try {
+			const [pipe] = pipes();
+			expect(pipe).toBeDefined();
+			for (const hello of ["", '{"nonce":"a"}\n']) {
+				const socket = net.connect(pipe);
+				let received = "";
+				socket.on("error", () => {});
+				socket.on("data", (data) => {
+					received += data;
+				});
+				socket.write(hello);
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				socket.destroy();
+				expect(received).toBe("");
+			}
+		} finally {
+			channel?.close();
+		}
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(pipes()).toEqual([]);
+	});
+
+	it("is off with a short secret", () => {
+		const messages: string[] = [];
+		expect(
+			createTypingsChannel({ session: "s", secret: "short" }, (message) =>
+				messages.push(message),
+			),
+		).toBeUndefined();
+		expect(messages).toEqual([expect.not.stringContaining("short")]);
+	});
 });
 
 describe.skipIf(process.platform === "win32")(

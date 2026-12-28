@@ -12,13 +12,26 @@
  * of the same user can connect, as it can read the workspace the declarations
  * come from.
  *
+ * On Windows the server listens on a named pipe, which other users can open.
+ * There both sides are also given a secret, and each proves it has it
+ * (`handshake.ts`) before the server sends and the plugin reads anything. The
+ * pipe's name carries a proof too, so that a plugin does not even open a pipe
+ * that another made up.
+ *
  * This module is the contract's one definition: the plugin runs it, and the
  * language server bundles it. It has no dependencies, as the plugin has none.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { isAbsolute } from "node:path";
 import type { ProjectTypings } from "../virtual-files";
+import { isSame, MIN_SECRET_LENGTH, sign } from "./handshake";
+
+export {
+	createServerHandshake,
+	MIN_SECRET_LENGTH,
+	proveToServer,
+} from "./handshake";
 
 /** Changes when a message's meaning does; both sides refuse other versions. */
 export const CHANNEL_VERSION = 1;
@@ -38,34 +51,102 @@ export type ChannelOptions = {
 	readonly session: string;
 	/** Absolute private socket directory outside the workspace. Defaults under `/tmp`. */
 	readonly directory?: string;
+	/**
+	 * Needed on Windows, ignored elsewhere: at least 32 characters from a
+	 * cryptographic random generator, the same for both sides, and kept from
+	 * other users and out of the workspace.
+	 */
+	readonly secret?: string;
 };
 
-/** The folder of the sockets, and what a session's names begin with. */
+/** Where a session's sockets or pipes are. */
 export type ChannelFolder = {
 	readonly path: string;
 	/** Where a server process of this session listens. */
 	readonly socketOf: (processId: number) => string;
 	/** The sockets of this session's servers, live or left behind. */
 	readonly sockets: () => string[];
+	/**
+	 * Set for named pipes, which have no owner to check: both ends must prove
+	 * they have it.
+	 */
+	readonly secret?: string;
 };
 
 const SOCKET_PATTERN = /(?:^|\/)[a-f0-9]{16}\.([1-9]\d{0,9})\.sock$/;
+
+const PIPES = "\\\\.\\pipe\\";
+
+/** A pipe's name after its session: process, instance and their proof. */
+const PIPE_SUFFIX = /^([1-9]\d{0,9}-[a-f0-9]{16})-([a-f0-9]{64})$/;
+
+/** Short, as a Unix socket's whole path has about 100 bytes. */
+const hashOf = (session: string): string =>
+	createHash("sha256").update(session).digest("hex").slice(0, 16);
+
+/**
+ * A session's named pipes. A name is good only with its proof of the secret,
+ * so another user can copy a name once its server is gone, but not make one.
+ */
+export const pipeFolder = (
+	session: string,
+	secret: string,
+	listPipes = () => fs.readdirSync(PIPES),
+): ChannelFolder => {
+	const prefix = `tatzeroko-${hashOf(session)}-`;
+	const tag = (name: string) => sign(secret, "pipe", name);
+	return {
+		path: PIPES,
+		secret,
+		socketOf: (processId) => {
+			const name = `${prefix}${processId}-${randomBytes(8).toString("hex")}`;
+			return `${PIPES}${name}-${tag(name)}`;
+		},
+		sockets: () => {
+			let names: string[];
+			try {
+				names = listPipes();
+			} catch {
+				return [];
+			}
+			return names
+				.filter((name) => {
+					const [, instance, proof] =
+						(name.startsWith(prefix) &&
+							PIPE_SUFFIX.exec(name.slice(prefix.length))) ||
+						[];
+					return (
+						instance !== undefined && isSame(proof, tag(prefix + instance))
+					);
+				})
+				.map((name) => `${PIPES}${name}`);
+		},
+	};
+};
 
 // Leave room for the terminating NUL on Darwin and Linux.
 const MAX_SOCKET_BYTES = process.platform === "linux" ? 107 : 103;
 
 /**
  * Creates the socket folder where it is missing. Undefined where the channel
- * cannot be kept private: on Windows, whose named pipes have no folder to
- * keep other users out of, and where the folder is a link, another user's or
- * open to others.
+ * cannot be kept private: on Windows without a long enough secret, and where
+ * the folder is a link, another user's or open to others.
  */
 export const openChannelFolder = ({
 	session,
 	directory,
+	secret,
 }: ChannelOptions): ChannelFolder | undefined => {
+	if (session === "") {
+		return undefined;
+	}
+	if (process.platform === "win32") {
+		return typeof secret === "string" && secret.length >= MIN_SECRET_LENGTH
+			? pipeFolder(session, secret)
+			: undefined;
+	}
 	const user = process.getuid?.();
-	if (process.platform === "win32" || user === undefined || session === "") {
+	if (user === undefined) {
 		return undefined;
 	}
 	// Not os.tmpdir(): an editor may give each process a different TMPDIR.
@@ -95,11 +176,7 @@ export const openChannelFolder = ({
 		return undefined;
 	}
 
-	// Short, as a socket's whole path has about 100 bytes.
-	const prefix = createHash("sha256")
-		.update(session)
-		.digest("hex")
-		.slice(0, 16);
+	const prefix = hashOf(session);
 
 	return {
 		path,

@@ -16,7 +16,7 @@ disk. For the supported editor setup, use the extension and follow the
 
 ### Editors that cannot call `configurePlugin`
 
-The language server can hand the declarations to the plugin itself, on macOS and Linux. Give both sides the same
+The language server can hand the declarations to the plugin itself. Give both sides the same
 session, a string naming one editor's work on one workspace:
 
 - the server, as an initialization option: `{ "typingsChannel": { "session": "my-editor:/path/to/workspace" } }`;
@@ -27,6 +27,10 @@ module.exports = require("@tatzeroko/typescript-plugin/standalone")({
 	session: "my-editor:/path/to/workspace",
 });
 ```
+
+On Windows the channel is a named pipe that other users can open, so also give both sides the same `secret`: at least
+32 characters from a cryptographic random generator, such as `randomBytes(32).toString("base64")`. Without it the
+channel stays off there. Keep it where only the user can read it, out of the workspace and out of logs.
 
 This entry also keeps declaration files, which exist only in memory, out of what the language service answers. See
 [decision 11](https://github.com/tatzeroko/tatzeroko/blob/main/docs/decisions/0011-typings-channel.md).

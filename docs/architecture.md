@@ -52,7 +52,8 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 
 An editor that cannot call `configurePlugin` asks the server, with the
 `typingsChannel` initialization option, to serve the same typings on a private
-local socket, which `@tatzeroko/typescript-plugin/standalone` reads in tsserver
+local socket (on Windows, a named pipe both ends authenticate with a shared
+secret), which `@tatzeroko/typescript-plugin/standalone` reads in tsserver
 ([decision 11](decisions/0011-typings-channel.md)).
 
 - **Nothing is written to the workspace** ([decision 2](decisions/0002-no-workspace-writes.md)):

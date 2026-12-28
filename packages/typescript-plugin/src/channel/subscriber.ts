@@ -11,6 +11,7 @@ import {
 	isOwnSocket,
 	MAX_MESSAGE_LENGTH,
 	openChannelFolder,
+	proveToServer,
 	removeIfDead,
 } from "./protocol";
 
@@ -41,7 +42,7 @@ export type SubscriberHost = {
  * declarations stay until a running one sends its own, so that types do not
  * vanish while it restarts.
  *
- * Undefined where there is no private folder for the channel.
+ * Undefined where the channel cannot be kept private.
  */
 export const createSubscriber = (
 	options: ChannelOptions,
@@ -49,12 +50,17 @@ export const createSubscriber = (
 ): Subscriber | undefined => {
 	const folder: ChannelFolder | undefined = openChannelFolder(options);
 	if (!folder) {
-		log("[tatzeroko] typings channel: no private socket folder; off");
+		log(
+			"[tatzeroko] typings channel: no private endpoint (Windows needs a secret); off",
+		);
 		return undefined;
 	}
 
 	const connections = new Map<string, net.Socket>();
-	/** Sockets of servers speaking another version, not asked again. */
+	/**
+	 * Endpoints not tried again: servers of another version or without the
+	 * secret, and pipes that have closed, whose name another may have taken.
+	 */
 	const refused = new Set<string>();
 	const servers = new Set<Server>();
 	let received = 0;
@@ -97,7 +103,7 @@ export const createSubscriber = (
 		const socket = net.connect(path);
 		connections.set(path, socket);
 		socket.unref();
-		socket.setEncoding("utf8");
+		let isProven = false;
 
 		const take = (line: string) => {
 			const message = decodeMessage(line);
@@ -120,7 +126,7 @@ export const createSubscriber = (
 			publish();
 		};
 
-		socket.on("data", (data: string) => {
+		const read = (data: string) => {
 			const lines = data.split("\n");
 			if (lines.length > 1) {
 				lines[0] = pending.join("") + lines[0];
@@ -139,7 +145,26 @@ export const createSubscriber = (
 			if (latest !== undefined) {
 				take(latest);
 			}
-		});
+		};
+		if (folder.secret === undefined) {
+			socket.setEncoding("utf8");
+			socket.on("data", read);
+		} else {
+			proveToServer(
+				socket,
+				{ secret: folder.secret, endpoint: path },
+				{
+					onProven: () => {
+						isProven = true;
+						socket.on("data", read);
+					},
+					onImpostor: () => {
+						log("[tatzeroko] typings channel: a server without the secret");
+						refused.add(path);
+					},
+				},
+			);
+		}
 		socket.on("error", (error: NodeJS.ErrnoException) => {
 			if (error.code === "ECONNREFUSED") {
 				removeIfDead(path);
@@ -147,6 +172,10 @@ export const createSubscriber = (
 		});
 		socket.on("close", () => {
 			connections.delete(path);
+			// Every new server has a new name.
+			if (isProven) {
+				refused.add(path);
+			}
 			server.isClosed = true;
 			if (retire()) {
 				publish();
@@ -156,7 +185,11 @@ export const createSubscriber = (
 
 	const discover = () => {
 		for (const path of folder.sockets()) {
-			if (!connections.has(path) && !refused.has(path) && isOwnSocket(path)) {
+			if (
+				!connections.has(path) &&
+				!refused.has(path) &&
+				(folder.secret !== undefined || isOwnSocket(path))
+			) {
 				connect(path);
 			}
 		}
