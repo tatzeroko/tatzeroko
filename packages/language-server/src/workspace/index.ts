@@ -48,7 +48,9 @@ export const createWorkspaceService = (
 		options,
 		state: {
 			roots: options.roots.map(normalizePath),
-			workspace: new HostWorkspace(),
+			workspace: new HostWorkspace(undefined, {
+				lwcTemplateNavigation: options.lwcTemplateNavigation,
+			}),
 			openDocuments: new Map(),
 			schemaSnapshots: new Map(),
 			unreadableFiles: new Set(),

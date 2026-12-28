@@ -344,10 +344,31 @@ VS Code merges the results: definitions and references that lead to the same
 file and range are shown once, which they do for Apex, as both servers point at
 the declared name. Completions and hovers in templates are shown from both.
 
+With the `lwcTemplateNavigation` initialization option, a template's own names
+resolve. It is off by default and the VS Code extension does not send it:
+Salesforce's LWC server answers the same names with other ranges on the same
+lines, so VS Code would list two places for each (`coexistence` suite). For
+[LWC lists](https://developer.salesforce.com/docs/platform/lwc/guide/create-lists.html),
+core reads the open template at the requested revision. Definitions, hover and
+references share a lexical lookup for `for:item`, `for:index` and `iterator:`
+bindings. Only the root of a simple dotted expression in text or an unquoted
+attribute is resolved. A nested loop's iterable sees the outer scope. A
+reference list is conservative because more complex expressions are skipped.
+Any other root name is looked up among the instance members written in the body
+of the bundle's `name.js` or `name.ts`; a `static` member is not on the
+instance. A public member is its `@api` declaration, whose references include
+the parents that set it and the reads in the templates directly in the bundle,
+whether asked from a template or from the script. A template in a subfolder is
+not indexed, so its reads are listed only when asked from it. Inherited members
+and scoped slots are not resolved. There is no synthesized script, TypeScript
+dependency or additional file access.
+
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
 Apex server can also lead to a same-named class of the first folder's project.
-Hover on Apex types comes only from Salesforce's server, so nested projects
-have none. Apex completion there is Tatzeroko's (below).
+Hover on Apex types comes from Salesforce's server, so nested projects have
+none from it. A client without that server may ask Tatzeroko for declaration
+hover with the `apexDeclarationHover` initialization option, which the VS Code
+extension does not send. Apex completion there is Tatzeroko's (below).
 
 Apex signature help and completion each have a setting, `auto`, `always` or
 `off` (`tatzeroko.apex.signatureHelp`, `tatzeroko.apex.completion`). No server

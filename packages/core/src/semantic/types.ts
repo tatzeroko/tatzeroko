@@ -71,6 +71,8 @@ export type ReadText = (file: string) => Promise<string | undefined>;
  * so an async question must not hold `model` across an `await`.
  */
 export type WorkspaceIndexes = {
+	/** Whether a template's own names resolve; see `HostWorkspaceOptions`. */
+	readonly lwcTemplateNavigation: boolean;
 	readonly model: WorkspaceModel;
 	/** Undefined when no Apex engine could be loaded. */
 	readonly apex: ApexEngine | undefined;

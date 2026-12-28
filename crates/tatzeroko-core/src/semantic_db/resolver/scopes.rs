@@ -61,7 +61,7 @@ struct Scope<'a> {
 impl<'a> Resolver<'a> {
     /// The variable of a name visible at a token: a header variable not yet
     /// given a block first, then the innermost block's, then a parameter.
-    pub(super) fn variable(&self, name: &str, token: isize) -> Option<Variable> {
+    pub(in super::super) fn variable(&self, name: &str, token: isize) -> Option<Variable> {
         let wanted = name.to_ascii_lowercase();
         let scope = self.scope_at(token, self.source.start(token), Some(&wanted));
         if scope.declared_at.is_some() {

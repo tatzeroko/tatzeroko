@@ -1,4 +1,5 @@
 import type { ApexDeclaration } from "../apex/engine";
+import type { TemplateLocal } from "../lwc/template-locals";
 import type { IndexedNamed } from "../metadata/named-index";
 import type { Span } from "./types";
 
@@ -7,6 +8,20 @@ import type { Span } from "./types";
  * when `keyOf` gives them the same key.
  */
 export type SemanticSymbol =
+	| {
+			readonly kind: "loop";
+			readonly file: string;
+			readonly local: TemplateLocal;
+	  }
+	/** A member of a component's class, as one of its templates names it. */
+	| {
+			readonly kind: "member";
+			readonly file: string;
+			readonly offset: number;
+			readonly name: string;
+			readonly template: string;
+			readonly uses: ReadonlyArray<number>;
+	  }
 	| { readonly kind: "named"; readonly definition: IndexedNamed }
 	/** A type or member of an Apex file. */
 	| { readonly kind: "apex"; readonly declared: ApexDeclaration }
@@ -21,6 +36,11 @@ export type SemanticSymbol =
 	| {
 			readonly kind: "api";
 			readonly span: Span;
+			/** The uses in the component's own template that asked. */
+			readonly templateUses?: {
+				readonly file: string;
+				readonly offsets: readonly number[];
+			};
 			/** The whole member, in the script `span` names, when it is known. */
 			readonly declaration?: {
 				readonly offset: number;
@@ -101,6 +121,16 @@ export function spanOf(symbol: SemanticSymbol): Span {
 			const { file, offset, name } = symbol.declared;
 			return { file, offset, length: name.length };
 		}
+		case "loop":
+			return {
+				file: symbol.file,
+				offset: symbol.local.offset,
+				length: symbol.local.name.length,
+			};
+		case "member": {
+			const { file, offset, name } = symbol;
+			return { file, offset, length: name.length };
+		}
 		case "component":
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "object":
@@ -124,6 +154,7 @@ export function spanOf(symbol: SemanticSymbol): Span {
 
 /** The name a symbol is written with; a component's is its script's path. */
 export const nameOf = (symbol: SemanticSymbol): string => {
+	if (symbol.kind === "loop") return symbol.local.name;
 	if (symbol.kind === "apex") {
 		return symbol.declared.name;
 	}
@@ -131,6 +162,7 @@ export const nameOf = (symbol: SemanticSymbol): string => {
 		return symbol.definition.name;
 	}
 	return symbol.kind === "field" ||
+		symbol.kind === "member" ||
 		symbol.kind === "api" ||
 		symbol.kind === "object"
 		? symbol.name

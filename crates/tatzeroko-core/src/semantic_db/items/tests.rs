@@ -361,3 +361,20 @@ fn crosses_as_json() {
         r#"{"items":[]}"#
     );
 }
+
+#[test]
+fn detail_describes_the_selected_signature_or_scoped_variable_only() {
+    let index = index();
+    let detail = |needle| {
+        index
+            .items_at(&NoSchema, USER, USER_TEXT, offset(USER_TEXT, needle, 0, 1))
+            .detail
+    };
+    assert_eq!(
+        detail("print(1)").as_deref(),
+        Some("void print(Integer count)")
+    );
+    assert_eq!(detail("print(null)"), None);
+    assert_eq!(detail("shapes.draw").as_deref(), Some("Shapes shapes"));
+    assert_eq!(detail("SELECT"), None);
+}

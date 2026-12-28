@@ -110,6 +110,83 @@ suite("with the official Salesforce extensions", () => {
 		assert.deepStrictEqual(definitions, ["ContactController.cls:8"]);
 	});
 
+	// Salesforce's LWC server answers the same template names. Where the two
+	// disagree on a range, VS Code would list two places for one name.
+	test("leads each template name to one place beside Salesforce's LWC server", async function () {
+		this.timeout(240000);
+		const templates = {
+			contactList: ["title", "hasSelection", "selectedId", "handleSelect"],
+			contactCard: ["handleClick", "contactId"],
+		};
+		const failures: string[] = [];
+		for (const [component, expressions] of Object.entries(templates)) {
+			const document = await open(`lwc/${component}/${component}.html`);
+			const at = (name: string) =>
+				document.positionAt(document.getText().indexOf(`{${name}}`) + 1);
+			const hovers = async (position: vscode.Position) =>
+				(
+					(await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						document.uri,
+						position,
+					)) ?? []
+				)
+					.map((hover) => hoverText([hover]).trim())
+					.filter((value) => value !== "");
+			// Only Salesforce's server answers these, so an answer means it is ready.
+			await poll(
+				async () =>
+					(await vscode.commands.executeCommand<Answer[]>(
+						"vscode.executeDefinitionProvider",
+						document.uri,
+						at(expressions[0]),
+					)) ?? [],
+				(list) => list.length > 0,
+				60000,
+			);
+			for (const name of expressions) {
+				const answers =
+					(await vscode.commands.executeCommand<Answer[]>(
+						"vscode.executeDefinitionProvider",
+						document.uri,
+						at(name),
+					)) ?? [];
+				const ranges = answers.map((l) => {
+					const range = "targetUri" in l ? l.targetRange : l.range;
+					return `${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`;
+				});
+				const hovered = await hovers(at(name));
+				console.log(
+					`template ${component} {${name}}: answers ${names(answers)} at ${ranges}; hovers ${JSON.stringify(hovered)}`,
+				);
+				if (shown(answers).length !== 1) {
+					failures.push(`${component} {${name}}: ${shown(answers)}`);
+				}
+				// Tatzeroko is not asked for template names here, so at most
+				// Salesforce's server describes one.
+				if (hovered.length > 1) {
+					failures.push(`${component} {${name}}: ${hovered.length} hovers`);
+				}
+			}
+			// Both servers may describe a tag or an attribute; neither's text
+			// may show twice.
+			for (const needle of ["<c-contact-card", "contact-id="]) {
+				const offset = document.getText().indexOf(needle);
+				if (offset < 0) {
+					continue;
+				}
+				const hovered = await hovers(document.positionAt(offset + 1));
+				console.log(
+					`template ${component} ${needle}: hovers ${JSON.stringify(hovered)}`,
+				);
+				if (new Set(hovered).size !== hovered.length) {
+					failures.push(`${component} ${needle}: the same hover twice`);
+				}
+			}
+		}
+		assert.deepStrictEqual(failures, []);
+	});
+
 	test("adds component uses without duplicating Apex references", async () => {
 		const document = await open("classes/ContactController.cls");
 		const position = document.positionAt(

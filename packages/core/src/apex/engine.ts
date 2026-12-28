@@ -368,6 +368,8 @@ export type ApexItemClass =
 
 /** The declarations the name at a place stands for. */
 export type ApexItemsAt = {
+	/** Written member signature or field type, or a local variable's type and name. */
+	readonly detail?: string;
 	/**
 	 * One when the files decide it, several when the name is ambiguous,
 	 * none when it stands for no declaration.

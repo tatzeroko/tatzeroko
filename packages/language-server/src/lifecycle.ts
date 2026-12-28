@@ -191,6 +191,7 @@ const decorateInitialize = ({
 				void connection.sendNotification("tatzeroko/state", indexState),
 			apex,
 			crossProjectApex: options.crossProjectApex === true,
+			lwcTemplateNavigation: options.lwcTemplateNavigation === true,
 		});
 
 		if (options.nativeTypeScript) {
@@ -440,9 +441,11 @@ const readServerOptions = (value: unknown): ServerOptions => {
 
 	return {
 		workspaceRoot: stringOption("workspaceRoot"),
+		lwcTemplateNavigation: options.lwcTemplateNavigation === true,
 		nativeTypeScript: stringOption("nativeTypeScript"),
 		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
+		apexDeclarationHover: options.apexDeclarationHover === true,
 		crossProjectApex: options.crossProjectApex === true,
 		apexBackend: APEX_BACKEND_KINDS.find(
 			(kind) => kind === options.apexBackend,

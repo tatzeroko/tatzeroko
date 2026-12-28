@@ -20,6 +20,8 @@ import type { DocumentVersion, WorkspaceService } from "./workspace";
 /** Initialization options the client sends. */
 export type ServerOptions = RoutingOptions & {
 	readonly workspaceRoot?: string;
+	/** Include Apex declarations and locals when the client has no provider for them. */
+	readonly apexDeclarationHover?: boolean;
 	/** Which build of the Rust engine reads Apex; the default when absent. */
 	readonly apexBackend?: ApexBackendKind;
 	/** Folder of the Rust builds `apexBackend` loads, laid out as `build:rust` does. */
@@ -36,6 +38,11 @@ export type ServerOptions = RoutingOptions & {
 	 * editor that cannot pass them on itself. Absent, nothing listens.
 	 */
 	readonly typingsChannel?: ChannelOptions;
+	/**
+	 * Resolve loop bindings and component members named in LWC templates, for
+	 * an editor without Salesforce's LWC server, which answers these too.
+	 */
+	readonly lwcTemplateNavigation?: boolean;
 };
 
 /**

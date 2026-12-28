@@ -275,6 +275,22 @@ export async function referencesAt(
 		return namedReferences(indexes, symbols, file, text, readText, signal);
 	}
 
+	// A template's own uses; the class's `this.name` and other templates are
+	// not read, so the list is never complete.
+	if (symbol.kind === "loop" || symbol.kind === "member") {
+		const { name, uses } = symbol.kind === "loop" ? symbol.local : symbol;
+		return {
+			references: uses.map((offset) => ({
+				file,
+				offset,
+				length: name.length,
+				certain: true,
+				relation: "direct",
+			})),
+			undecided: [],
+			complete: false,
+		};
+	}
 	if (symbol.kind === "api") {
 		return apiReferences(indexes, symbol);
 	}
@@ -618,7 +634,22 @@ function apiReferences(
 	indexes: WorkspaceIndexes,
 	symbol: Extract<SemanticSymbol, { kind: "api" }>,
 ): ReferenceReport {
-	const references: Reference[] = [];
+	const { templateUses, name: member } = symbol;
+	// The component's own templates, so that asking from one and from the
+	// declaration lists the same; the text asked about may be newer.
+	const own = new Map(indexes.lwc.ownUses(symbol.component, member));
+	if (templateUses) {
+		own.set(templateUses.file, templateUses.offsets);
+	}
+	const references: Reference[] = [...own].flatMap(([file, offsets]) =>
+		offsets.map((offset) => ({
+			file,
+			offset,
+			length: member.length,
+			certain: true,
+			relation: "direct" as const,
+		})),
+	);
 	const undecided: Span[] = [];
 	const componentsOf = componentsByProject(indexes.lwc);
 	for (const [file, tags] of indexes.lwc.templates()) {

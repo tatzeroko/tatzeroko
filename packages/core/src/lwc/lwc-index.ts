@@ -8,8 +8,10 @@ import {
 	lwcApi,
 	lwcExposed,
 	lwcImports,
+	lwcMembers,
 	lwcTags,
 } from "./facts";
+import { templateMemberUses } from "./template-locals";
 
 /** What the index keeps of one component file; scripts have no tags, templates no imports. */
 type Entry = {
@@ -17,6 +19,10 @@ type Entry = {
 	readonly tags: ReadonlyArray<LwcTag>;
 	/** Public members, for a component's own script. */
 	readonly api: ReadonlyArray<LwcApi>;
+	/** Instance members of a component's class, for its templates. */
+	readonly members: ReadonlyArray<{ name: string; offset: number }>;
+	/** Names a template reads from its component's class. */
+	readonly memberUses?: ReadonlyMap<string, readonly number[]>;
 	/** `isExposed` of a bundle's metadata; undefined for anything else. */
 	readonly exposed?: boolean;
 };
@@ -25,7 +31,11 @@ type Entry = {
 export class LwcIndex {
 	private readonly files = new Map<string, Entry>();
 
-	constructor(private model: WorkspaceModel) {}
+	/** Without `templateNames`, nothing only template names need is read. */
+	constructor(
+		private model: WorkspaceModel,
+		private readonly templateNames = false,
+	) {}
 
 	/** The number of indexed files. */
 	get size() {
@@ -52,7 +62,13 @@ export class LwcIndex {
 		if (isComponentMetaFile(file)) {
 			const exposed = lwcExposed(text);
 			const changed = this.files.get(file)?.exposed !== exposed;
-			this.files.set(file, { imports: [], tags: [], api: [], exposed });
+			this.files.set(file, {
+				imports: [],
+				tags: [],
+				api: [],
+				members: [],
+				exposed,
+			});
 			return isNew || changed;
 		}
 
@@ -61,6 +77,13 @@ export class LwcIndex {
 			imports: isTemplate ? [] : lwcImports(text),
 			tags: isTemplate ? lwcTags(text) : [],
 			api: !isTemplate && isComponentScript(file) ? lwcApi(text) : [],
+			members:
+				this.templateNames && !isTemplate && isComponentScript(file)
+					? lwcMembers(text)
+					: [],
+			...(this.templateNames && isTemplate
+				? { memberUses: templateMemberUses(text) }
+				: {}),
 		});
 
 		return isNew;
@@ -73,6 +96,23 @@ export class LwcIndex {
 
 	entry(path: string): Entry | undefined {
 		return this.files.get(normalizePath(path));
+	}
+
+	/**
+	 * Where each indexed template of a component script's bundle reads `name`
+	 * from the class. A template in a subfolder is not indexed.
+	 */
+	*ownUses(
+		script: string,
+		name: string,
+	): Generator<[string, readonly number[]]> {
+		const folder = script.slice(0, script.lastIndexOf("/") + 1);
+		for (const [file, { memberUses }] of this.files) {
+			const uses = memberUses?.get(name);
+			if (uses && file.startsWith(folder)) {
+				yield [file, uses];
+			}
+		}
 	}
 
 	/** Templates and their tags, for every template of the workspace. */
