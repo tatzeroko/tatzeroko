@@ -443,12 +443,12 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		nativeTypeScript: stringOption("nativeTypeScript"),
 		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
-		typingsNotification: options.typingsNotification !== false,
 		crossProjectApex: options.crossProjectApex === true,
 		apexBackend: APEX_BACKEND_KINDS.find(
 			(kind) => kind === options.apexBackend,
 		),
 		typingsChannel: readChannelOptions(options.typingsChannel),
+		typingsNotification: options.typingsNotification !== false,
 		...readFeatureSettings(options),
 	};
 };
