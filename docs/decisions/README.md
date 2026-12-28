@@ -16,3 +16,4 @@ Corpora: NPSP `f5072b4`, NebulaLogger `b792ac8`, apex-recipes `2b45b37`, fflib `
 | [8](0008-rust-workspace.md) | A maintained Rust workspace beside TypeScript core; for Apex, decision 9 has replaced the TypeScript engine |
 | [9](0009-rust-first-engine.md) | A Rust-first computational engine with a thin TypeScript integration layer; amends 7 |
 | [10](0010-ci-verification-scheduling.md) | CI verifies Linux and Windows per change; macOS and the platform VSIXs run by dispatch and at a release |
+| [11](0011-typings-channel.md) | Editors without `configurePlugin` take typings from the server over a local socket |

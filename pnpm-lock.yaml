@@ -66,6 +66,9 @@ importers:
       '@tatzeroko/native':
         specifier: workspace:*
         version: link:../native
+      '@tatzeroko/typescript-plugin':
+        specifier: workspace:*
+        version: link:../typescript-plugin
       '@types/node':
         specifier: ^25.0.3
         version: 25.0.9

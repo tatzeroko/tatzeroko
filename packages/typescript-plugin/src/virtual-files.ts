@@ -154,6 +154,13 @@ export const createVirtualFiles = (): VirtualFiles => {
 	};
 };
 
+/**
+ * Whether text a refactor writes names a virtual file. A path in it may start
+ * with the folder, as one shortened by `baseUrl` does.
+ */
+export const namesVirtualFile = (text: string): boolean =>
+	text.includes(VIRTUAL_FOLDER.slice(1));
+
 /** Whether a path lies in a virtual folder. */
 export const isVirtual = (path: string): boolean =>
 	path.includes(VIRTUAL_FOLDER);

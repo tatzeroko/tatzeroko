@@ -14,6 +14,23 @@ VS Code extension. The plugin is loaded by `tsserver`; it does not generate decl
 disk. For the supported editor setup, use the extension and follow the
 [language-tools guide](https://tatzeroko.dev/docs/language-tools/).
 
+### Editors that cannot call `configurePlugin`
+
+The language server can hand the declarations to the plugin itself, on macOS and Linux. Give both sides the same
+session, a string naming one editor's work on one workspace:
+
+- the server, as an initialization option: `{ "typingsChannel": { "session": "my-editor:/path/to/workspace" } }`;
+- the plugin, from a module of the editor's own that tsserver loads by name:
+
+```js
+module.exports = require("@tatzeroko/typescript-plugin/standalone")({
+	session: "my-editor:/path/to/workspace",
+});
+```
+
+This entry also keeps declaration files, which exist only in memory, out of what the language service answers. See
+[decision 11](https://github.com/tatzeroko/tatzeroko/blob/main/docs/decisions/0011-typings-channel.md).
+
 [Language tools](https://tatzeroko.dev/docs/language-tools/) ·
 [Architecture](https://github.com/tatzeroko/tatzeroko/blob/main/docs/architecture.md) ·
 [Source](https://github.com/tatzeroko/tatzeroko/tree/main/packages/typescript-plugin) ·
