@@ -34,7 +34,7 @@ process id. Cleanup checks the channel filename, socket type and owner before un
 
 ### Windows
 
-On Windows the server listens on `\\.\pipe\tatzeroko-<session hash>-<process id>-<instance>-<proof>`, and only when
+On Windows the server listens on `\\.\pipe\tatzeroko-<keyed session hash>-<process id>-<instance>-<proof>`, and only when
 both sides are also given a **secret**: the `secret` of the `typingsChannel` initialization option and of the plugin's
 argument, at least 32 characters. Without one the channel stays off.
 
