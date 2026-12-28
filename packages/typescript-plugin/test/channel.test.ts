@@ -204,6 +204,22 @@ describe.skipIf(process.platform === "win32")("typings channel", () => {
 		expect(latest()).toBe("/w:c");
 	});
 
+	it("takes the latest set of a Windows project written in another case", async () => {
+		const sets: ReadonlyArray<ProjectTypings>[] = [];
+		await serve("s", 1, encodeMessage([project("c:/W")]));
+		subscriber = createSubscriber(
+			{ session: "s", directory },
+			{ onProjects: (projects) => sets.push(projects), log: () => {} },
+		);
+		await until(() => sets.length > 0, "the first set");
+		await serve("s", 2, encodeMessage([project("c:/w", "b")]));
+		await until(
+			() => sets.at(-1)?.[0].root === "c:/w",
+			"the second server's set",
+		);
+		expect(sets.at(-1)).toEqual([project("c:/w", "b")]);
+	});
+
 	it("leaves a server of another version, once, and says why", async () => {
 		await serve(
 			"s",

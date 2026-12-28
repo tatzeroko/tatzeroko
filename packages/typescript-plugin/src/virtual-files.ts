@@ -233,7 +233,7 @@ const toProjectModules = (
  * A Windows path, with a drive or a share, ignores case: the server and each
  * editor may write the same folder differently. Other paths stay as written.
  */
-const comparable = (path: string): string =>
+export const comparable = (path: string): string =>
 	/^(?:[a-z]:|\/\/)/i.test(path) ? path.toLowerCase() : path;
 
 /** Every project's module names, in one string, to detect any change. */

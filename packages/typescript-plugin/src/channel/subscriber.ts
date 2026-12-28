@@ -3,7 +3,7 @@
  * keeps what each sent last, and hands on one set of projects.
  */
 import * as net from "node:net";
-import type { ProjectTypings } from "../virtual-files";
+import { comparable, type ProjectTypings } from "../virtual-files";
 import {
 	type ChannelFolder,
 	type ChannelOptions,
@@ -70,7 +70,9 @@ export const createSubscriber = (
 			[...servers]
 				.sort((first, second) => first.received - second.received)
 				.flatMap((server) =>
-					server.projects.map((project) => [project.root, project] as const),
+					server.projects.map(
+						(project) => [comparable(project.root), project] as const,
+					),
 				),
 		);
 		onProjects(
