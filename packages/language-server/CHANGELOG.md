@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- f27bd47: Editors that cannot call `configurePlugin` can receive Apex and metadata types.
+  The server's `typingsChannel` initialization option serves them on a private
+  local socket, and `@tatzeroko/typescript-plugin/standalone` reads them. VS Code
+  does not use either.
+
+### Patch Changes
+
+- aafe5f5: Custom fields declared on `Activity` are now recognised through `Task` and `Event`: definitions, completion, `@salesforce/schema` types, and Find All References from Apex, layouts, permission sets and components.
+- 23a81e5: `FROM` completion offers `Task` and `Event` when only `Activity` fields
+  describe them, and no longer offers `Activity`, which cannot be queried.
+- bd39a6f: Generated TypeScript types keep the value type of an Apex map whose key is
+  itself generic, such as `Map<Map<Id, String>, Integer>`.
+- 39d7d30: Outgoing calls leave out the words of a SOSL search and list the construction
+  of a generic type, such as `new Map<Id, Account>()`, as unresolved.
+- a660664: Find All References on a constructor now lists the `new` expressions and
+  `this(…)` and `super(…)` calls that run it.
+- a31d935: Find All References on a field now lists uses of its relationship name
+  (`Case__r` for the lookup `Case__c`) and namespace-prefixed uses (`ns__Key__c`)
+  in projects that depend on the field's.
+- f57909a: Keep Apex questions usable when a Windows path contains an unpaired UTF-16 surrogate.
+- 383c0b3: Component scripts and templates are read correctly around nested template
+  literals, a regular expression after an `if`, `while` or `for` condition, and
+  `<!--` inside an attribute value.
+- cdc9f91: Finding the references of a method or constructor no longer reads the queries
+  that spell its name, which made searches such as for `id` slower.
+- fa3d1c2: References to an Apex method include Jest tests that name it with its
+  namespace, `@salesforce/apex/ns.Class.method`.
+- 498ccfb: A declaration with `=` and no value, as in `Integer x = ;`, is now a syntax
+  error, so its type is no longer read as whole.
+- 883bd15: A bare name in an inner class no longer resolves to an instance member of the
+  outer class, which Apex refuses: navigation, hover, signature help and
+  references leave it unresolved.
+- 74761e2: Type hierarchy and implementations no longer confirm types in an Apex
+  inheritance cycle: the edge that closes one is left out and the answer is
+  incomplete.
+- f27bd47: "Move to a new file" on a function that calls an imported Apex method no longer
+  fails with "Expected symbol to be a module" on TypeScript 5.7 and later, and the new file imports the method
+  by its `@salesforce/apex/…` name. "Go to Type Definition" on a label or schema
+  module name leads to its metadata.
+- 5c7795a: A name in an `extends` or `implements` clause resolves to the type, not to a
+  property or field spelled like it.
+- 735a0b6: Improve published package metadata and usage guidance for discovery and installation.
+- fa83e34: Reading Lightning web component scripts no longer adds megabytes to the
+  server's memory.
+- 7280d3d: An unresolved interface no longer leaves Apex superclass questions undecided:
+  protected members of unrelated classes are not offered to a class that
+  `implements` a missing interface, and member implementations list only
+  unresolved superclasses among the outside types.
+- abbe5d2: Edits to Apex allocate less: unchanged method declarations are reused, and
+  neither the declarations nor the open document are copied to be compared.
+- 4e15072: In `auto`, leave Apex document symbols to Salesforce's `apex-language-server-extension` when the
+  client reports it, so the outline is not listed twice.
+- dd6f291: **Find All References** on a field now lists its uses in reports, report types and record type picklist values. A use whose object the file does not decide, such as through a relationship path, is uncertain.
+- 5311d35: The package carries the licence texts of the Rust crates and standard library compiled into its
+  WebAssembly build, in `artifacts/wasm/`.
+- bf66771: A call that passes an inline query to a parameter taking one record, such as `one([SELECT Id FROM Account])`, now resolves to the method: it has a definition and is listed among the method's references.
+- 703961e: **Find All References** on a field or object now lists its uses in inline SOQL in Apex. A field may also be qualified by the queried object, as in `SELECT Account.Name FROM Account`, for navigation too. A use after a relationship the workspace does not describe is listed too, though it may be another object's field of the same name.
+- 383d994: Go to definition, hover and references work on a member read with `?.` in a SOQL bind, such as
+  `:holder?.code`.
+- 633f892: A SOQL query with a `TYPEOF` clause no longer hides the fields named outside
+  the clause from Find All References and Go to definition.
+- 77e6128: Find All References and Go to definition now read the objects and fields of an
+  inline SOSL search's `RETURNING` clause.
+- af80a7b: Add `tatzeroko/typedParameters`, so that with TypeScript 7 the VS Code extension no longer keeps a
+  false "implicitly has an 'any' type" error on a callback parameter that Apex imports give a type.
+- c0dec1f: With TypeScript 7, also drop false implicit `any` errors on destructured and rest callback parameters
+  that Apex imports type, and keep the legitimate one for a parameter such as `x = []`, which read as
+  typed.
+
 ## 0.4.0
 
 ### Minor Changes

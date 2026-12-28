@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+### Minor Changes
+
+- f27bd47: Editors that cannot call `configurePlugin` can receive Apex and metadata types.
+  The server's `typingsChannel` initialization option serves them on a private
+  local socket, and `@tatzeroko/typescript-plugin/standalone` reads them. VS Code
+  does not use either.
+
+### Patch Changes
+
+- f27bd47: A project that tsserver reloads keeps one layer of the plugin instead of adding
+  another at every reload.
+- f27bd47: "Move to a new file" on a function that calls an imported Apex method no longer
+  fails with "Expected symbol to be a module" on TypeScript 5.7 and later, and the new file imports the method
+  by its `@salesforce/apex/…` name. "Go to Type Definition" on a label or schema
+  module name leads to its metadata.
+- 735a0b6: Improve published package metadata and usage guidance for discovery and installation.
+- f27bd47: Refactorings, pastes, code fixes and renames that would write a path to a
+  generated declaration into a script, or edit one, are no longer offered or
+  change nothing.
+
 ## 0.3.1
 
 ### Patch Changes
