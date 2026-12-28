@@ -68,6 +68,7 @@ describe("definitions", () => {
 			apex: loadApex(),
 			roots: [root],
 			onTypings: () => {},
+			lwcTemplateNavigation: true,
 		});
 		await service.initialize();
 	});

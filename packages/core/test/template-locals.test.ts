@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HostWorkspace, parseProject, WorkspaceModel } from "../src";
 
-const workspace = new HostWorkspace();
+const workspace = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
 workspace.setModel(
 	new WorkspaceModel([
 		parseProject(
@@ -103,7 +103,7 @@ export default class List extends LightningElement {
 	static async load() {}
 }
 `;
-	const members = new HostWorkspace();
+	const members = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
 	members.setModel(
 		new WorkspaceModel([
 			parseProject(
@@ -169,7 +169,7 @@ export default class List extends LightningElement {
 	});
 
 	it("takes only member names from the class body", () => {
-		const view = new HostWorkspace();
+		const view = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
 		view.setModel(workspace.model);
 		view.update(
 			script,
@@ -201,7 +201,7 @@ export default class List extends LightningElement {
 	});
 
 	it("lists a public member's uses in its own template", async () => {
-		const view = new HostWorkspace();
+		const view = new HostWorkspace(undefined, { lwcTemplateNavigation: true });
 		view.setModel(workspace.model);
 		view.update(script, "export default class List { @api title; }");
 		const text = "<p title={title}>{title}</p>";
@@ -231,4 +231,11 @@ describe("element loops", () => {
 		);
 		expect(definition(self, "row.b")).toEqual([]);
 	});
+});
+
+it("leaves template names to other servers unless asked", () => {
+	const released = new HostWorkspace();
+	released.setModel(workspace.model);
+	const text = `<template for:each={rows} for:item="row">{row.id}</template>`;
+	expect(released.definitions(file, text, text.indexOf("row.id"))).toEqual([]);
 });

@@ -137,14 +137,17 @@ export type ProjectLookup = {
 };
 
 // Paths reach routing as the client sent them, so separators may be either.
-// Subfolders too: a component may choose between templates in `render`.
-const LWC_TEMPLATE_PATTERN = /[\\/]lwc[\\/][^\\/]+[\\/].+\.html$/;
+const LWC_TEMPLATE_PATTERN = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
 const SCRIPT_FILE_PATTERN = /\.(js|ts)$/;
 const AURA_PATH_PATTERN = /[\\/]aura[\\/]/;
 
 /** Templates of Lightning web components, where tags and attributes are ours. */
 export const isLwcTemplate = (file: string): boolean =>
 	LWC_TEMPLATE_PATTERN.test(file);
+
+/** A template a component keeps in a subfolder, which `render` chooses. */
+export const isNestedLwcTemplate = (file: string): boolean =>
+	/[\\/]lwc[\\/][^\\/]+[\\/].+[\\/][^\\/]+\.html$/.test(file);
 
 /**
  * Component scripts, which the TypeScript plugin answers in. Aura's scripts

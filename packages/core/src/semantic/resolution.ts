@@ -107,7 +107,9 @@ export function symbolsAt(
 	}
 
 	// A bundle may keep templates in subfolders, which `render` chooses between.
-	if (!isLwcFile(file) && !/\/lwc\/[^/]+\/.+\.html$/.test(file)) {
+	const isSubTemplate =
+		indexes.lwcTemplateNavigation && /\/lwc\/[^/]+\/.+\.html$/.test(file);
+	if (!isLwcFile(file) && !isSubTemplate) {
 		// A module name in a string, as Jest tests mock them.
 		const quoted = moduleStringAt(text, offset);
 		return quoted ? moduleSymbols(indexes, quoted, project) : [];
@@ -145,7 +147,7 @@ export function symbolsAt(
 		];
 	}
 
-	if (file.endsWith(".html")) {
+	if (file.endsWith(".html") && indexes.lwcTemplateNavigation) {
 		return templateSymbols(indexes.lwc, file, text, offset);
 	}
 	const found = importAt(imports, text, offset);

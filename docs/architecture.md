@@ -343,7 +343,11 @@ VS Code merges the results: definitions and references that lead to the same
 file and range are shown once, which they do for Apex, as both servers point at
 the declared name. Completions and hovers in templates are shown from both.
 
-For [LWC lists](https://developer.salesforce.com/docs/platform/lwc/guide/create-lists.html),
+With the `lwcTemplateNavigation` initialization option, a template's own names
+resolve. It is off by default and the VS Code extension does not send it:
+Salesforce's LWC server answers the same names with other ranges on the same
+lines, so VS Code would list two places for each (`coexistence` suite). For
+[LWC lists](https://developer.salesforce.com/docs/platform/lwc/guide/create-lists.html),
 core reads the open template at the requested revision. Definitions, hover and
 references share a lexical lookup for `for:item`, `for:index` and `iterator:`
 bindings. Only the root of a simple dotted expression in text or an unquoted

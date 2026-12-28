@@ -51,6 +51,11 @@ export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /** Settings fixed for a workspace's lifetime. */
 export type HostWorkspaceOptions = {
+	/**
+	 * Resolves a loop binding or a component member named in a template. Off by
+	 * default: Salesforce's LWC server answers these where it runs.
+	 */
+	readonly lwcTemplateNavigation?: boolean;
 	readonly crossProjectApex?: boolean;
 };
 
@@ -73,6 +78,7 @@ export class HostWorkspace implements WorkspaceIndexes {
 	private readonly apexFiles = new Set<string>();
 	private engine: ApexEngine | undefined;
 	private readonly crossProjectApex: boolean;
+	readonly lwcTemplateNavigation: boolean;
 	readonly lwc = new LwcIndex(this.currentModel);
 	readonly sobjects = new SObjectIndex(this.currentModel, (texts) =>
 		this.apex?.describeObjects(texts),
@@ -90,6 +96,7 @@ export class HostWorkspace implements WorkspaceIndexes {
 		options: HostWorkspaceOptions = {},
 	) {
 		this.crossProjectApex = options.crossProjectApex === true;
+		this.lwcTemplateNavigation = options.lwcTemplateNavigation === true;
 		this.engine = createEngine?.(createApexSchema(this.sobjects));
 	}
 
