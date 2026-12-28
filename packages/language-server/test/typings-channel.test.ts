@@ -57,7 +57,7 @@ describe("typings channel", () => {
 		`<CustomLabels><labels><fullName>${name}</fullName><value>Hi</value></labels></CustomLabels>`;
 
 	/** A language server process, initialized with or without the channel. */
-	const startServer = async (session: string | undefined) => {
+	const startServer = async (session: string | undefined, quiet = false) => {
 		const child = spawn(process.execPath, [SERVER, "--stdio"], {
 			stdio: ["pipe", "pipe", "pipe"],
 		});
@@ -75,7 +75,8 @@ describe("typings channel", () => {
 				},
 			);
 		});
-		client.onNotification(() => {});
+		const notified: string[] = [];
+		client.onNotification((method) => void notified.push(method));
 		client.onRequest(() => null);
 		client.listen();
 		await client.sendRequest("initialize", {
@@ -83,9 +84,10 @@ describe("typings channel", () => {
 			rootUri: null,
 			workspaceFolders: [{ uri: pathToFileURL(root).href, name: "w" }],
 			capabilities: {},
-			initializationOptions: session
-				? { typingsChannel: { session, directory, secret } }
-				: {},
+			initializationOptions: {
+				...(session ? { typingsChannel: { session, directory, secret } } : {}),
+				...(quiet ? { typingsNotification: false } : {}),
+			},
 		});
 		await client.sendNotification("initialized", {});
 		await indexed;
@@ -95,6 +97,7 @@ describe("typings channel", () => {
 		);
 		const server = {
 			child: child as ChildProcess,
+			notified,
 			client,
 			stop: async () => {
 				if (child.exitCode === null && child.signalCode === null) {
@@ -213,6 +216,17 @@ describe("typings channel", () => {
 			await process_.stop();
 		}
 		fs.rmSync(root, { recursive: true, force: true });
+	});
+
+	// An editor may log a notification it does not read, declarations and all.
+	it("sends no typings notification to a client that declines it", async () => {
+		workspace();
+		const quiet = await startServer("quiet", true);
+		const editor = startEditor("quiet");
+		await types(editor, /Promise<.*Row>/);
+		expect(quiet.notified).not.toContain("tatzeroko/typings");
+		await editor.stop();
+		await quiet.stop();
 	});
 
 	it("types imports, keeps projects apart, leads to disk and writes nothing", async () => {

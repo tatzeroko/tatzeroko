@@ -182,7 +182,9 @@ const decorateInitialize = ({
 			onTypings: (projects) => {
 				state.overlay?.setTypings(projects);
 				state.typingsChannel?.publish(projects);
-				void connection.sendNotification("tatzeroko/typings", { projects });
+				if (options.typingsNotification !== false) {
+					void connection.sendNotification("tatzeroko/typings", { projects });
+				}
 			},
 			log: (message) => connection.console.error(message),
 			onState: (indexState) =>
@@ -441,6 +443,7 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		nativeTypeScript: stringOption("nativeTypeScript"),
 		nativeArtifacts: stringOption("nativeArtifacts"),
 		scriptNavigation: options.scriptNavigation === true,
+		typingsNotification: options.typingsNotification !== false,
 		crossProjectApex: options.crossProjectApex === true,
 		apexBackend: APEX_BACKEND_KINDS.find(
 			(kind) => kind === options.apexBackend,

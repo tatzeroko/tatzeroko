@@ -31,6 +31,11 @@ export type ServerOptions = RoutingOptions & {
 	 * editor that cannot pass them on itself. Absent, nothing listens.
 	 */
 	readonly typingsChannel?: ChannelOptions;
+	/**
+	 * `false` for a client that does not read `tatzeroko/typings`. Its editor
+	 * may log an unread notification, declarations and all, to disk.
+	 */
+	readonly typingsNotification?: boolean;
 };
 
 /**
