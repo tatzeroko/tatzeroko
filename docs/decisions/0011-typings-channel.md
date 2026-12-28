@@ -30,17 +30,19 @@ is connected only if it is one the user created. Any process of the same user ca
 workspace. Sessions keep windows and editors apart; they are not secrets. On Windows the channel stays off: a named
 pipe has no folder to keep other users out of, and Node cannot set its access list.
 
-## What the standalone plugin does besides
+## What the plugin keeps out of edits and answers
 
-A `configurePlugin` editor and a standalone one use the same language service, with one addition for the latter. A
-declaration file exists only in the plugin's memory, so an editor without virtual documents would open an empty buffer
-at its path, and saving it would write into the workspace. The standalone entry therefore leaves such files out of
-references, implementations, call hierarchies, workspace symbols, inlay hint and documentation links and diagnostic notes, and does not
-offer a rename, quick fix, refactor or paste that would edit one or write its path into a script. A definition
-leads through the declaration's source map to Apex or metadata; where the map has no place for it, as for the `data` of
-a `@wire` result, it moves to the declaration's mapped name or is left out. An import a refactor writes for an Apex method is written by its
-module name and stays; one for a label or a shared type cannot be, so that refactor does nothing. VS Code's answers
-are not filtered.
+A declaration file exists only in the plugin's memory, so an edit of it, or a path to it written into a script, would
+put something into the workspace that does not work. In every editor the plugin offers no rename, quick fix, refactor
+or paste that would do either, and renaming a folder above a project leaves the module names of generated declarations
+as they are. An import a refactor writes for an Apex method is written by its module name and stays; one for a label
+or a shared type cannot be, so that refactor does nothing, and a paste that needs any such import adds none.
+
+The standalone entry does one thing more, for editors without virtual documents, which would open an empty buffer at a
+virtual path. It leaves such files out of references, implementations, call hierarchies, workspace symbols, inlay hint
+and documentation links and diagnostic notes. A definition leads through the declaration's source map to Apex or
+metadata; where the map has no place for it, as for the `data` of a `@wire` result, it moves to the declaration's mapped
+name or is left out. VS Code opens virtual documents, so these answers are not filtered there.
 
 ## TypeScript versions
 
