@@ -2,7 +2,7 @@
  * Marks virtual paths. Must match `VIRTUAL_FOLDER` in `@tatzeroko/core`, which
  * the plugin cannot import at run time: it ships without dependencies.
  */
-const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
+export const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
 
 /** Declarations of one project, as the client pushes them. */
 export type ProjectTypings = {
@@ -153,6 +153,16 @@ export const createVirtualFiles = (): VirtualFiles => {
 		findNamedDeclaration: (stubFile) => findNamedDeclaration(files, stubFile),
 	};
 };
+
+/**
+ * A quoted path into a virtual folder. It may start with the folder, as one
+ * shortened by `baseUrl` does; a string that only mentions the folder is not one.
+ */
+const QUOTED_VIRTUAL_PATH = /["'](?:[^"'\n/]+\/)*\.tatzeroko-virtual\//;
+
+/** Whether text a refactor writes names a virtual file. */
+export const namesVirtualFile = (text: string): boolean =>
+	QUOTED_VIRTUAL_PATH.test(text);
 
 /** Whether a path lies in a virtual folder. */
 export const isVirtual = (path: string): boolean =>

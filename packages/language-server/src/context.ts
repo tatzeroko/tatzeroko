@@ -1,5 +1,6 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ORG_DOCUMENT_SCHEME, type Span } from "@tatzeroko/core";
+import type { ChannelOptions } from "@tatzeroko/typescript-plugin/channel";
 import type {
 	Connection,
 	Location,
@@ -13,6 +14,7 @@ import type { ApexBackendKind } from "./apex-backend";
 import type { ConnectedSchemas } from "./connected";
 import type { NativeOverlay } from "./native-overlay";
 import type { RoutingOptions } from "./routing";
+import type { TypingsChannel } from "./typings-channel";
 import type { DocumentVersion, WorkspaceService } from "./workspace";
 
 /** Initialization options the client sends. */
@@ -24,6 +26,11 @@ export type ServerOptions = RoutingOptions & {
 	readonly nativeArtifacts?: string;
 	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
 	readonly nativeTypeScript?: string;
+	/**
+	 * Also hand typings to TypeScript plugins over the typings channel, for an
+	 * editor that cannot pass them on itself. Absent, nothing listens.
+	 */
+	readonly typingsChannel?: ChannelOptions;
 };
 
 /**
@@ -35,6 +42,7 @@ type ServerState = {
 	/** Org schema snapshots of bound projects, read from the client's cache. */
 	readonly connected: ConnectedSchemas;
 	overlay?: NativeOverlay;
+	typingsChannel?: TypingsChannel;
 	options: ServerOptions;
 	canWatchFiles: boolean;
 	/**

@@ -35,6 +35,23 @@
 			"types": "./dist/index.d.ts",
 			"require": "./dist/index.js",
 			"default": "./dist/index.js"
+		},
+		"./channel": {
+			"types": "./dist/channel/protocol.d.ts",
+			"require": "./dist/channel/protocol.js",
+			"default": "./dist/channel/protocol.js"
+		},
+		"./standalone": {
+			"types": "./dist/standalone.d.ts",
+			"require": "./dist/standalone.js",
+			"default": "./dist/standalone.js"
+		}
+	},
+	"typesVersions": {
+		"*": {
+			"channel": [
+				"dist/channel/protocol.d.ts"
+			]
 		}
 	},
 	"scripts": {

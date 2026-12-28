@@ -350,6 +350,12 @@ function renderMethod(
 		// A call leads to its signature as well, not only to the constant.
 		[signatures.indexOf("("), signatures.indexOf("new (")],
 	);
+	// The empty namespace gives the constant a parent symbol. Without one,
+	// TypeScript takes an import of it for a whole module, and listing code
+	// actions on a function that uses it throws ("Expected symbol to be a
+	// module", TypeScript 5.9). Exporting the constant by name would too, but
+	// would declare a named export the module does not have.
+	writer.line(`declare namespace ${name} {}`);
 	writer.line(`export default ${name};`);
 
 	return { inputs, ...writer.finish(), signature: `${name}${call}` };

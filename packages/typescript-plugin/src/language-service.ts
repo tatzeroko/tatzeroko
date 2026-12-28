@@ -1,5 +1,10 @@
 import type * as ts from "typescript/lib/tsserverlibrary";
-import { isVirtualMethod, type VirtualFiles } from "./virtual-files";
+import {
+	isVirtual,
+	isVirtualMethod,
+	VIRTUAL_FOLDER,
+	type VirtualFiles,
+} from "./virtual-files";
 
 /** Matches every virtual file, wherever its project is. */
 const VIRTUAL_FILE_PATTERN = "**/.tatzeroko-virtual/**";
@@ -19,7 +24,8 @@ const JEST_MODULE_FUNCTIONS = new Set([
 
 /**
  * Adjusts a project's language service to virtual declarations: definitions,
- * auto-imports and module-name completion.
+ * what is shown of an import, auto-imports, imports a refactor writes and
+ * module-name completion.
  */
 export const decorateLanguageService = (
 	typescript: typeof ts,
@@ -27,7 +33,9 @@ export const decorateLanguageService = (
 	virtualFiles: VirtualFiles,
 ): void => {
 	decorateDefinitions(service, virtualFiles);
+	decorateShownAlias(typescript, service);
 	decorateAutoImportExclusion(service);
+	decorateRefactorImports(service, virtualFiles);
 	decorateModuleCompletion(typescript, service, virtualFiles);
 };
 
@@ -43,6 +51,12 @@ const decorateDefinitions = (
 	const getDefinitionAtPosition = service.getDefinitionAtPosition.bind(service);
 	service.getDefinitionAtPosition = (...args) =>
 		mergeDefinitions(virtualFiles, getDefinitionAtPosition(...args));
+
+	// The type of a named module is its stub too.
+	const getTypeDefinitionAtPosition =
+		service.getTypeDefinitionAtPosition.bind(service);
+	service.getTypeDefinitionAtPosition = (...args) =>
+		mergeDefinitions(virtualFiles, getTypeDefinitionAtPosition(...args));
 
 	const getDefinitionAndBoundSpan =
 		service.getDefinitionAndBoundSpan.bind(service);
@@ -104,6 +118,92 @@ const toNamedDeclaration = <T extends { readonly fileName: string }>(
 		fileName: declaration.fileName,
 		textSpan: { start: declaration.start, length: declaration.length },
 	};
+};
+
+/**
+ * An Apex method's declaration has an empty namespace beside its constant,
+ * without which TypeScript 5.9 fails when it moves code that calls the method.
+ * The namespace says nothing, so hover and completion leave its line out.
+ */
+const decorateShownAlias = (
+	typescript: typeof ts,
+	service: ts.LanguageService,
+): void => {
+	const getQuickInfoAtPosition = service.getQuickInfoAtPosition.bind(service);
+	service.getQuickInfoAtPosition = (...args) => {
+		const info = getQuickInfoAtPosition(...args);
+		const [fileName, position] = args;
+		const isDeclaredVirtually = () =>
+			service
+				.getDefinitionAtPosition(fileName, position)
+				?.some((definition) => isVirtual(definition.fileName)) ?? false;
+
+		return info?.displayParts
+			? {
+					...info,
+					displayParts: withoutNamespaceLine(
+						info.displayParts,
+						isDeclaredVirtually,
+					),
+				}
+			: info;
+	};
+
+	const getCompletionEntryDetails =
+		service.getCompletionEntryDetails.bind(service);
+	service.getCompletionEntryDetails = (...args) => {
+		const details = getCompletionEntryDetails(...args);
+		const [fileName, position, name, , source] = args;
+		const isDeclaredVirtually = () => {
+			let symbol = service.getCompletionEntrySymbol(
+				fileName,
+				position,
+				name,
+				source,
+			);
+			// An import is an alias of what its module declares.
+			if (symbol && symbol.flags & typescript.SymbolFlags.Alias) {
+				symbol = service
+					.getProgram()
+					?.getTypeChecker()
+					.getAliasedSymbol(symbol);
+			}
+
+			return (
+				symbol?.declarations?.some((declaration) =>
+					isVirtual(declaration.getSourceFile().fileName),
+				) ?? false
+			);
+		};
+
+		return details
+			? {
+					...details,
+					displayParts: withoutNamespaceLine(
+						details.displayParts,
+						isDeclaredVirtually,
+					),
+				}
+			: details;
+	};
+};
+
+/** Without a first line `(alias) namespace …` of a virtual declaration. */
+const withoutNamespaceLine = (
+	parts: ts.SymbolDisplayPart[],
+	isDeclaredVirtually: () => boolean,
+): ts.SymbolDisplayPart[] => {
+	const end = parts.findIndex((part) => part.kind === "lineBreak");
+	const firstLine = parts
+		.slice(0, end)
+		.map((part) => part.text)
+		.join("");
+
+	return end > 0 &&
+		firstLine.startsWith("(alias) namespace ") &&
+		isDeclaredVirtually()
+		? parts.slice(end + 1)
+		: parts;
 };
 
 /**
@@ -169,7 +269,79 @@ const decorateAutoImportExclusion = (service: ts.LanguageService): void => {
 			format,
 			withVirtualFilesExcluded(preferences),
 		);
+
+	// A paste builds the same list of exports that completion reads afterwards.
+	// TypeScript before 5.7, which a workspace may bring, has no paste edits.
+	if (!service.getPasteEdits) {
+		return;
+	}
+	const getPasteEdits = service.getPasteEdits.bind(service);
+	service.getPasteEdits = (args, format) =>
+		getPasteEdits(
+			{ ...args, preferences: withVirtualFilesExcluded(args.preferences) },
+			format,
+		);
 };
+
+/**
+ * A quoted module name leading into a virtual folder: relative, or shortened by
+ * `baseUrl`. Captures the part after the folder.
+ */
+const VIRTUAL_SPECIFIER_PATTERN =
+	/(["'])(?:[^"'\n/]+\/)*\.tatzeroko-virtual\/([^"'\n]*)\1/g;
+
+/**
+ * A refactor that moves code writes the imports it needs from the file that
+ * declares them: for a virtual module, a relative path to a file that is not
+ * on disk. Such a path is written back as the module's name.
+ */
+const decorateRefactorImports = (
+	service: ts.LanguageService,
+	virtualFiles: VirtualFiles,
+): void => {
+	const getEditsForRefactor = service.getEditsForRefactor.bind(service);
+	service.getEditsForRefactor = (...args) => {
+		const result = getEditsForRefactor(...args);
+		if (!result) {
+			return result;
+		}
+
+		const [originalFile] = args;
+		// The path below a project's virtual folder tells its modules apart.
+		const modules = new Map(
+			[...virtualFiles.modulesOf(originalFile)].flatMap((module) => {
+				const file = virtualFiles.resolveModule(module, originalFile);
+				return file && isVirtual(file)
+					? [[withinVirtualFolder(file), module] as const]
+					: [];
+			}),
+		);
+		return {
+			...result,
+			edits: result.edits.map((edit) => ({
+				...edit,
+				textChanges: edit.textChanges.map((change) => ({
+					...change,
+					newText: change.newText.replace(
+						VIRTUAL_SPECIFIER_PATTERN,
+						(written, quote: string, specifier: string) => {
+							const module = modules.get(withoutExtension(specifier));
+							return module ? `${quote}${module}${quote}` : written;
+						},
+					),
+				})),
+			})),
+		};
+	};
+};
+
+const withinVirtualFolder = (file: string): string =>
+	withoutExtension(
+		file.slice(file.indexOf(VIRTUAL_FOLDER) + VIRTUAL_FOLDER.length),
+	);
+
+const withoutExtension = (file: string): string =>
+	file.replace(/(\.d)?\.[jt]s$/, "");
 
 const withVirtualFilesExcluded = <T extends ts.UserPreferences>(
 	preferences: T | undefined,

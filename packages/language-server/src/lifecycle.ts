@@ -18,6 +18,7 @@ import type { OrgBinding } from "./connected";
 import { type ServerContext, type ServerOptions, toPath } from "./context";
 import { createNativeOverlay, type FileChange } from "./native-overlay";
 import { type FeatureMode, shouldAnswerApexDocumentSymbols } from "./routing";
+import { createTypingsChannel } from "./typings-channel";
 import { createWorkspaceService } from "./workspace";
 
 /** Files whose changes on disk the workspace service follows. */
@@ -170,10 +171,17 @@ const decorateInitialize = ({
 				`[tatzeroko] Apex is not answered: the ${apex.name} build of its engine ${apex.failure}`,
 			);
 		}
+		if (options.typingsChannel) {
+			state.typingsChannel = createTypingsChannel(
+				options.typingsChannel,
+				(message) => connection.console.error(message),
+			);
+		}
 		state.service = createWorkspaceService({
 			roots,
 			onTypings: (projects) => {
 				state.overlay?.setTypings(projects);
+				state.typingsChannel?.publish(projects);
 				void connection.sendNotification("tatzeroko/typings", { projects });
 			},
 			log: (message) => connection.console.error(message),
@@ -353,6 +361,8 @@ const describeError = (error: unknown): string =>
 const decorateShutdown = ({ connection, state }: ServerContext) => {
 	connection.onShutdown(async () => {
 		state.overlay?.dispose();
+		state.typingsChannel?.close();
+		state.typingsChannel = undefined;
 		await state.service?.dispose();
 		state.service = undefined;
 	});
@@ -435,7 +445,25 @@ const readServerOptions = (value: unknown): ServerOptions => {
 		apexBackend: APEX_BACKEND_KINDS.find(
 			(kind) => kind === options.apexBackend,
 		),
+		typingsChannel: readChannelOptions(options.typingsChannel),
 		...readFeatureSettings(options),
+	};
+};
+
+/** The channel asked for, which needs a session to be told apart. */
+const readChannelOptions = (
+	value: unknown,
+): ServerOptions["typingsChannel"] => {
+	if (typeof value !== "object" || value === null) {
+		return undefined;
+	}
+	const { session, directory } = value as Record<string, unknown>;
+	if (typeof session !== "string" || session === "") {
+		return undefined;
+	}
+	return {
+		session,
+		...(typeof directory === "string" ? { directory } : {}),
 	};
 };
 

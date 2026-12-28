@@ -4,6 +4,7 @@ import { decorateLanguageServiceHost } from "./language-service-host";
 import { notifyEditor } from "./notify";
 import { createVirtualFileHost } from "./server-host";
 import { createVirtualFiles, type ProjectTypings } from "./virtual-files";
+import { decorateVirtualEdits } from "./virtual-results";
 
 /** What the client pushes with `configurePlugin`. */
 type Configuration = { readonly projects?: ReadonlyArray<ProjectTypings> };
@@ -21,6 +22,11 @@ const virtualFileHost = createVirtualFileHost(virtualFiles);
  * configuration; it is applied once.
  */
 let appliedConfigurationJson = "";
+/**
+ * tsserver calls `create` again whenever a project reloads. Keyed by project,
+ * as a plugin loaded earlier may hand over a new proxy of the service each time.
+ */
+const decoratedProjects = new WeakSet<ts.server.Project>();
 
 /**
  * Serves Salesforce declarations from memory. The client pushes them with
@@ -103,12 +109,18 @@ function init({ typescript }: { typescript: typeof ts }) {
 		}
 		projectService = info.project.projectService;
 
-		decorateLanguageServiceHost(
-			typescript,
-			info.languageServiceHost,
-			virtualFiles,
-		);
-		decorateLanguageService(typescript, info.languageService, virtualFiles);
+		if (!decoratedProjects.has(info.project)) {
+			decoratedProjects.add(info.project);
+			decorateLanguageServiceHost(
+				typescript,
+				info.languageServiceHost,
+				virtualFiles,
+			);
+			decorateLanguageService(typescript, info.languageService, virtualFiles);
+			// After the rewrite of imports: what still names a virtual file is
+			// refused.
+			decorateVirtualEdits(info.languageService);
+		}
 
 		return info.languageService;
 	};
