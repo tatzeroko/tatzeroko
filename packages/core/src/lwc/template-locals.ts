@@ -14,6 +14,9 @@ export type TemplateMember = {
 	readonly uses: number[];
 };
 
+const VOID =
+	/^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+
 /**
  * What the simple expression or loop declaration at `offset` names. Nothing
  * where the template's scopes cannot be told.
@@ -26,7 +29,8 @@ export function templateNameAt(
 	text: string,
 	offset: number,
 ): { local: TemplateLocal } | { member: TemplateMember } | undefined {
-	const scopes: TemplateLocal[][] = [];
+	// An element that declares a loop, and how many of the same name are open in it.
+	const scopes: { tag: string; nested: number; locals: TemplateLocal[] }[] = [];
 	const visible = new Map<string, TemplateLocal[]>();
 	let found: TemplateLocal | undefined;
 	const members = new Map<string, number[]>();
@@ -44,6 +48,12 @@ export function templateNameAt(
 		}
 		local.uses.push(start);
 		if (covers(start, name)) found = local;
+	};
+
+	const innermost = (element: string) => {
+		let i = scopes.length - 1;
+		while (i >= 0 && scopes[i].tag !== element) i--;
+		return i;
 	};
 
 	const tag = /<(\/?)([A-Za-z][^\s/>]*)/y;
@@ -69,7 +79,7 @@ export function templateNameAt(
 		tag.lastIndex = at;
 		const match = tag.exec(text);
 		if (!match) return undefined;
-		const template = match[2] === "template";
+		const element = match[2];
 		const { attributes, end } = startTagFrom(text, tag.lastIndex);
 		at = end;
 		while (at < text.length && /\s/.test(text[at])) at++;
@@ -79,15 +89,21 @@ export function templateNameAt(
 		if (!selfClosing && text[at] !== ">") break;
 		at += selfClosing && !slashed ? 2 : 1;
 		if (match[1]) {
-			if (template) {
-				const locals = scopes.pop();
-				if (!locals) return undefined;
-				for (const local of locals) visible.get(local.name)?.pop();
+			const i = innermost(element);
+			if (i < 0) continue;
+			if (scopes[i].nested > 0) {
+				scopes[i].nested--;
+				continue;
 			}
+			if (i !== scopes.length - 1) return undefined;
+			for (const local of scopes[i].locals) visible.get(local.name)?.pop();
+			scopes.pop();
 			continue;
 		}
 
 		const locals: TemplateLocal[] = [];
+		// Everything but a loop's iterable is read inside the loop it declares.
+		const inside: [string, number][] = [];
 		let each = false;
 		for (const [i, attribute] of attributes.entries()) {
 			const { name, offset: start } = attribute;
@@ -97,16 +113,23 @@ export function templateNameAt(
 				.replace(/\}\/$/, "}");
 			const value =
 				/^\s*=\s*\{([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\}$/.exec(raw);
-			if (value) use(value[1], start + name.length + raw.indexOf("{") + 1);
+			const read: [string, number] | undefined = value
+				? [value[1], start + name.length + raw.indexOf("{") + 1]
+				: undefined;
+			const iterable = name === "for:each" || name.startsWith("iterator:");
+			if (read) {
+				if (iterable) use(...read);
+				else inside.push(read);
+			}
 			// Unsupported binding scopes must never leak through to an outer loop.
 			if (name === "lwc:slot-data") return undefined;
 			if (name === "for:each") {
-				if (!template || !value || each) return undefined;
+				if (!value || each) return undefined;
 				each = true;
 			}
 			if (name === "for:item" || name === "for:index") {
 				const binding = /^\s*=\s*(["'])([A-Za-z_$][\w$]*)\1$/.exec(raw);
-				if (!template || !binding) return undefined;
+				if (!binding) return undefined;
 				locals.push({
 					name: binding[2],
 					offset: start + name.length + raw.indexOf(binding[1]) + 1,
@@ -116,8 +139,8 @@ export function templateNameAt(
 			}
 			if (name.startsWith("iterator:")) {
 				const alias = name.slice("iterator:".length);
-				if (!template || !value || !/^[a-z_$][a-z0-9_$]*$/.test(alias))
-					return undefined;
+				if (element !== "template" || !value) return undefined;
+				if (!/^[a-z_$][a-z0-9_$]*$/.test(alias)) return undefined;
 				locals.push({
 					name: alias,
 					offset: start + "iterator:".length,
@@ -126,7 +149,6 @@ export function templateNameAt(
 				});
 			}
 		}
-		if (!template || selfClosing) continue;
 		const directives = new Set(locals.map((local) => local.directive));
 		if (
 			directives.size !== locals.length ||
@@ -136,12 +158,21 @@ export function templateNameAt(
 			(each && directives.has("iterator"))
 		)
 			return undefined;
-		scopes.push(locals);
 		for (const local of locals) {
 			const stack = visible.get(local.name) ?? [];
 			stack.push(local);
 			visible.set(local.name, stack);
 			if (covers(local.offset, local.name)) found = local;
+		}
+		for (const read of inside) use(...read);
+		// A void or self-closing element's loop ends with its own start tag.
+		if (selfClosing || VOID.test(element)) {
+			for (const local of locals) visible.get(local.name)?.pop();
+		} else if (locals.length) {
+			scopes.push({ tag: element, nested: 0, locals });
+		} else {
+			const open = scopes[innermost(element)];
+			if (open) open.nested++;
 		}
 	}
 	if (found) return { local: found };

@@ -191,6 +191,7 @@ function templateSymbols(
 				span: { file: script, offset: api.offset, length: api.length },
 				name,
 				component: script,
+				templateUses: { file, offsets: uses },
 			},
 		];
 	}

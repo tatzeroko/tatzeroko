@@ -137,7 +137,8 @@ export type ProjectLookup = {
 };
 
 // Paths reach routing as the client sent them, so separators may be either.
-const LWC_TEMPLATE_PATTERN = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
+// Subfolders too: a component may choose between templates in `render`.
+const LWC_TEMPLATE_PATTERN = /[\\/]lwc[\\/][^\\/]+[\\/].+\.html$/;
 const SCRIPT_FILE_PATTERN = /\.(js|ts)$/;
 const AURA_PATH_PATTERN = /[\\/]aura[\\/]/;
 

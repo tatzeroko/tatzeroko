@@ -303,14 +303,16 @@ export function lwcMembers(text: string): Array<{
 	readonly offset: number;
 }> {
 	const code = blankComments(text, true);
-	const head = /(?<![.\w$])export\s+default\s+class\b[^{]*\{/.exec(code);
+	const body = classBody(code);
 	const members = new Map<string, number>();
-	if (!head) {
+	if (body === undefined) {
 		return [];
 	}
 	// An identifier, a decorator's `@`, a bracket or a `/`.
+	// Where the decorators and modifiers before the next name began, and ended.
+	let chain: { start: number; end: number } | undefined;
 	const token = /@?[A-Za-z_$#][\w$]*|[()[\]{}/]/g;
-	token.lastIndex = head.index + head[0].length;
+	token.lastIndex = body;
 	let depth = 0;
 	for (let match = token.exec(code); match; match = token.exec(code)) {
 		const [word] = match;
@@ -322,9 +324,26 @@ export function lwcMembers(text: string): Array<{
 			if (--depth < 0) {
 				break;
 			}
-		} else if (depth === 0 && !word.startsWith("@") && !MODIFIERS.has(word)) {
-			// A name starts a member: after an operator it is part of a value.
-			const before = code.slice(0, match.index).trimEnd().slice(-1);
+		} else if (depth === 0) {
+			// `*` belongs to a generator's name, as whitespace does.
+			if (chain && !/^[\s*]*$/.test(code.slice(chain.end, match.index))) {
+				chain = undefined;
+			}
+			const start = chain?.start ?? match.index;
+			if (word.startsWith("@") || MODIFIERS.has(word)) {
+				let end = token.lastIndex;
+				if (word.startsWith("@")) {
+					const open = end + code.slice(end).search(/\S|$/);
+					const close =
+						code[open] === "(" ? closing(code, open, "(", ")") : undefined;
+					if (close !== undefined) {
+						end = token.lastIndex = close + 1;
+					}
+				}
+				chain = { start, end };
+				continue;
+			}
+			chain = undefined;
 			const after = /\S|\n|$/y;
 			after.lastIndex = token.lastIndex;
 			while (code[after.lastIndex] === " " || code[after.lastIndex] === "\t") {
@@ -332,7 +351,7 @@ export function lwcMembers(text: string): Array<{
 			}
 			const next = code[after.lastIndex] ?? "}";
 			if (
-				!/[=+\-*/&|?:,.<>!^%~]/.test(before) &&
+				startsMember(code, start, body) &&
 				/[=;(:?!}<\r\n]/.test(next) &&
 				!members.has(word)
 			) {
@@ -341,6 +360,45 @@ export function lwcMembers(text: string): Array<{
 		}
 	}
 	return [...members].map(([name, offset]) => ({ name, offset }));
+}
+
+/**
+ * Where the default exported class's body starts. An `extends` mixin or a type
+ * argument may hold braces of its own, so those are stepped over.
+ */
+function classBody(code: string): number | undefined {
+	const head = /(?<![.\w$])export\s+default\s+class\b/.exec(code);
+	if (!head) {
+		return undefined;
+	}
+	for (let at = head.index + head[0].length; at < code.length; at++) {
+		if (code[at] === "{") {
+			return at + 1;
+		}
+		if (code[at] === "(" || code[at] === "<") {
+			const end = closing(code, at, code[at], code[at] === "(" ? ")" : ">");
+			if (end === undefined) {
+				return undefined;
+			}
+			at = end;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Whether a class member can begin at `at`: first in the body, after a `;` or
+ * `}`, or on a new line that the one before does not continue onto. Anywhere
+ * else a word belongs to a value or a type, as in `new Error`.
+ */
+function startsMember(code: string, at: number, body: number): boolean {
+	const before = code.slice(0, at).trimEnd();
+	return (
+		before.length === body ||
+		/[;}]$/.test(before) ||
+		(code.slice(before.length, at).includes("\n") &&
+			!/[=+\-*/&|?:,.<>!^%~]$/.test(before))
+	);
 }
 
 /** Words that precede a member's name. */

@@ -1,5 +1,5 @@
 ---
-"@tatzeroko/language-server": minor
+"@tatzeroko/language-server": patch
 ---
 
 Resolve a template expression such as `{heading}` or `onclick={handleSave}` to the member of the component's class, for definition, hover and the template's own references.

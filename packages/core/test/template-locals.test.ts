@@ -167,4 +167,68 @@ export default class List extends LightningElement {
 		expect(report.references).toHaveLength(2);
 		expect(report.complete).toBe(false);
 	});
+
+	it("takes only member names from the class body", () => {
+		const view = new HostWorkspace();
+		view.setModel(workspace.model);
+		view.update(
+			script,
+			`export default class List extends Mixin(Base, { heading: 1 }) {
+    onLoad = async result => { this.x = result; };
+    failure = new Error("x");
+    flag = this instanceof Base;
+    @api
+    title;
+    @wire(load, { id: 1 }) record
+    total = this.rows.length +
+        offset;
+    result() {}
+}`,
+		);
+		const found = (name: string) =>
+			view.definitions(file, `<p>{${name}}</p>`, 4)[0]?.offset;
+		for (const name of [
+			"onLoad",
+			"failure",
+			"flag",
+			"title",
+			"record",
+			"total",
+		])
+			expect(found(name), name).toBeDefined();
+		for (const name of ["heading", "Error", "Base", "offset"])
+			expect(found(name), name).toBeUndefined();
+	});
+
+	it("lists a public member's uses in its own template", async () => {
+		const view = new HostWorkspace();
+		view.setModel(workspace.model);
+		view.update(script, "export default class List { @api title; }");
+		const text = "<p title={title}>{title}</p>";
+		const report = await view.references(
+			file,
+			text,
+			text.indexOf("{title") + 1,
+			read,
+		);
+		expect(report.references.map((r) => r.offset)).toEqual([
+			text.indexOf("{title") + 1,
+			text.lastIndexOf("{title") + 1,
+		]);
+	});
+});
+
+describe("element loops", () => {
+	it("scopes a for:each on an element to that element", () => {
+		const text = `<ul><li for:each={rows} for:item="row" key={row.id}><li>{row.a}</li></li><li>{row.b}</li></ul>`;
+		const declared = text.indexOf('"row"') + 1;
+		for (const marker of ["row.id", "row.a"])
+			expect(definition(text, marker)[0]?.offset, marker).toBe(declared);
+		expect(definition(text, "row.b")).toEqual([]);
+		const self = `<c-x for:each={rows} for:item="row" key={row.id}/><p>{row.b}</p>`;
+		expect(definition(self, "row.id")[0]?.offset).toBe(
+			self.indexOf('"row"') + 1,
+		);
+		expect(definition(self, "row.b")).toEqual([]);
+	});
 });

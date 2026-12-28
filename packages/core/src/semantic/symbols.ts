@@ -36,6 +36,11 @@ export type SemanticSymbol =
 	| {
 			readonly kind: "api";
 			readonly span: Span;
+			/** The uses in the component's own template that asked. */
+			readonly templateUses?: {
+				readonly file: string;
+				readonly offsets: readonly number[];
+			};
 			/** The whole member, in the script `span` names, when it is known. */
 			readonly declaration?: {
 				readonly offset: number;

@@ -634,7 +634,16 @@ function apiReferences(
 	indexes: WorkspaceIndexes,
 	symbol: Extract<SemanticSymbol, { kind: "api" }>,
 ): ReferenceReport {
-	const references: Reference[] = [];
+	const { templateUses, name: member } = symbol;
+	const references: Reference[] = (templateUses?.offsets ?? []).map(
+		(offset) => ({
+			file: templateUses?.file ?? "",
+			offset,
+			length: member.length,
+			certain: true,
+			relation: "direct",
+		}),
+	);
 	const undecided: Span[] = [];
 	const componentsOf = componentsByProject(indexes.lwc);
 	for (const [file, tags] of indexes.lwc.templates()) {
