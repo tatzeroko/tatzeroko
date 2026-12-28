@@ -1,7 +1,7 @@
 import type { ApexLabelUse, ApexName } from "../apex/engine";
 import { type LwcImport, propertyOfAttribute } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
-import { templateLocalAt } from "../lwc/template-locals";
+import { templateNameAt } from "../lwc/template-locals";
 import { parseLinkTarget } from "../metadata/link-target";
 import { metadataKind, metadataLinks } from "../metadata/links";
 import {
@@ -145,11 +145,66 @@ export function symbolsAt(
 	}
 
 	if (file.endsWith(".html")) {
-		const local = templateLocalAt(text, offset);
-		return local ? [{ kind: "loop", file, local }] : [];
+		return templateSymbols(indexes.lwc, file, text, offset);
 	}
 	const found = importAt(imports, text, offset);
 	return found ? moduleSymbols(indexes, found.module, project) : [];
+}
+
+/**
+ * A loop binding of the template, or the member of its component's class that
+ * a simple expression starts with. A public member is its `@api` symbol.
+ */
+function templateSymbols(
+	lwc: LwcIndex,
+	file: string,
+	text: string,
+	offset: number,
+): SemanticSymbol[] {
+	const found = templateNameAt(text, offset);
+	if (!found) {
+		return [];
+	}
+	if ("local" in found) {
+		return [{ kind: "loop", file, local: found.local }];
+	}
+
+	const { name, uses } = found.member;
+	// `lwc/name/*.html` renders `lwc/name/name`; two such scripts decide nothing.
+	const bundle = /^(.*\/lwc\/([^/]+)\/)[^/]+\.html$/.exec(file);
+	const scripts = bundle
+		? ["js", "ts"]
+				.map((extension) => `${bundle[1]}${bundle[2]}.${extension}`)
+				.filter((script) => lwc.entry(script))
+		: [];
+	if (scripts.length !== 1) {
+		return [];
+	}
+	const [script] = scripts;
+	const api = lwc.entry(script)?.api.find((member) => member.name === name);
+	if (api) {
+		return [
+			{
+				kind: "api",
+				span: { file: script, offset: api.offset, length: api.length },
+				name,
+				component: script,
+			},
+		];
+	}
+	const member = lwc.entry(script)?.members.find((m) => m.name === name);
+	return member
+		? [
+				{
+					kind: "member",
+					file: script,
+					offset: member.offset,
+					name,
+					template: file,
+					uses,
+				},
+			]
+		: [];
 }
 
 /** A label the Apex engine found, as a use of named metadata. */

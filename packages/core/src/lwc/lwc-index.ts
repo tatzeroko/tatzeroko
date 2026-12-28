@@ -8,6 +8,7 @@ import {
 	lwcApi,
 	lwcExposed,
 	lwcImports,
+	lwcMembers,
 	lwcTags,
 } from "./facts";
 
@@ -17,6 +18,8 @@ type Entry = {
 	readonly tags: ReadonlyArray<LwcTag>;
 	/** Public members, for a component's own script. */
 	readonly api: ReadonlyArray<LwcApi>;
+	/** Every member of a component's class, for its templates. */
+	readonly members: ReadonlyArray<{ name: string; offset: number }>;
 	/** `isExposed` of a bundle's metadata; undefined for anything else. */
 	readonly exposed?: boolean;
 };
@@ -52,7 +55,13 @@ export class LwcIndex {
 		if (isComponentMetaFile(file)) {
 			const exposed = lwcExposed(text);
 			const changed = this.files.get(file)?.exposed !== exposed;
-			this.files.set(file, { imports: [], tags: [], api: [], exposed });
+			this.files.set(file, {
+				imports: [],
+				tags: [],
+				api: [],
+				members: [],
+				exposed,
+			});
 			return isNew || changed;
 		}
 
@@ -61,6 +70,7 @@ export class LwcIndex {
 			imports: isTemplate ? [] : lwcImports(text),
 			tags: isTemplate ? lwcTags(text) : [],
 			api: !isTemplate && isComponentScript(file) ? lwcApi(text) : [],
+			members: !isTemplate && isComponentScript(file) ? lwcMembers(text) : [],
 		});
 
 		return isNew;

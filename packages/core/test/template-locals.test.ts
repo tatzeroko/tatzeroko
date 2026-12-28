@@ -81,3 +81,76 @@ describe("template loop bindings", () => {
 		).toEqual([]);
 	});
 });
+
+describe("template members of the component class", () => {
+	const script = "/w/app/lwc/list/list.js";
+	const source = `import { LightningElement, api, wire } from "lwc";
+// heading = "not this one";
+export default class List extends LightningElement {
+	@api rows = [];
+	@wire(load, { id: "$recordId", nested: { a: 1 } }) record;
+	heading = "Title";
+	pattern = /[}]/;
+	total = this.rows.length +
+		offsetBy;
+	get summary() {
+		const local = { hidden: 1 };
+		return local;
+	}
+	handlePick(event) {
+		this.picked = event;
+	}
+	static async load() {}
+}
+`;
+	const members = new HostWorkspace();
+	members.setModel(
+		new WorkspaceModel([
+			parseProject(
+				"/w/sfdx-project.json",
+				'{"packageDirectories":[{"path":"app"}]}',
+			),
+		]),
+	);
+	members.update(script, source);
+	const template =
+		"<template><c-x onpick={handlePick} title={heading}>{heading}{record.data}{summary}{rows}{pattern}{load}{local}{hidden}{offsetBy}{picked}</c-x></template>";
+	const target = (marker: string) =>
+		members.definitions(file, template, template.indexOf(marker) + 1)[0];
+
+	it("leads to fields, accessors, methods and public members", () => {
+		for (const name of [
+			"handlePick",
+			"heading",
+			"record",
+			"summary",
+			"pattern",
+			"load",
+		]) {
+			const found = target(`{${name}`);
+			expect(found?.file, name).toBe(script);
+			expect(
+				source.slice(found.offset, found.offset + found.length),
+				name,
+			).toBe(name);
+		}
+		expect(target("{heading").offset).toBe(source.indexOf('heading = "Title'));
+		expect(target("{rows}").offset).toBe(source.indexOf("rows"));
+	});
+
+	it("gives nothing for what the class body does not declare", () => {
+		for (const name of ["local", "hidden", "offsetBy", "picked"]) {
+			expect(target(`{${name}}`), name).toBeUndefined();
+		}
+	});
+
+	it("shows the declaration and the template's own uses", async () => {
+		const at = template.indexOf("{heading}") + 1;
+		expect(
+			await members.templateHover(file, template, at, async () => source),
+		).toContain('heading = "Title";');
+		const report = await members.references(file, template, at, read);
+		expect(report.references).toHaveLength(2);
+		expect(report.complete).toBe(false);
+	});
+});

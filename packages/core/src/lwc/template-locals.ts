@@ -8,26 +8,40 @@ export type TemplateLocal = {
 	readonly uses: number[];
 };
 
+/** A name a template takes from its component's class, and each use of it. */
+export type TemplateMember = {
+	readonly name: string;
+	readonly uses: number[];
+};
+
 /**
+ * What the simple expression or loop declaration at `offset` names. Nothing
+ * where the template's scopes cannot be told.
+ *
  * Only the root of a simple binding is lexical. In {row.name}, name belongs
  * to the value and says nothing about an enclosing loop named "name".
  * The iterable of a nested loop is evaluated in the enclosing scope.
  */
-export function templateLocalAt(
+export function templateNameAt(
 	text: string,
 	offset: number,
-): TemplateLocal | undefined {
-	if (!text.includes("for:item") && !text.includes("iterator:"))
-		return undefined;
-
+): { local: TemplateLocal } | { member: TemplateMember } | undefined {
 	const scopes: TemplateLocal[][] = [];
 	const visible = new Map<string, TemplateLocal[]>();
 	let found: TemplateLocal | undefined;
+	const members = new Map<string, number[]>();
+	let member: string | undefined;
 	const covers = (start: number, name: string) =>
 		start <= offset && offset <= start + name.length;
 	const use = (name: string, start: number) => {
 		const local = visible.get(name)?.at(-1);
-		if (!local) return;
+		if (!local) {
+			const uses = members.get(name) ?? [];
+			uses.push(start);
+			members.set(name, uses);
+			if (covers(start, name)) member = name;
+			return;
+		}
 		local.uses.push(start);
 		if (covers(start, name)) found = local;
 	};
@@ -127,5 +141,8 @@ export function templateLocalAt(
 			if (covers(local.offset, local.name)) found = local;
 		}
 	}
-	return found;
+	if (found) return { local: found };
+	return member === undefined
+		? undefined
+		: { member: { name: member, uses: members.get(member) ?? [] } };
 }

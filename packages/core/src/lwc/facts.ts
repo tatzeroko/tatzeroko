@@ -294,6 +294,71 @@ export const SPECIAL_ATTRIBUTES = new Map(
 );
 
 /**
+ * Members written in the body of the default-exported class: fields, methods
+ * and accessors, at the first place each name is declared. A script whose
+ * brackets do not say where the body ends gives the members read so far.
+ */
+export function lwcMembers(text: string): Array<{
+	readonly name: string;
+	readonly offset: number;
+}> {
+	const code = blankComments(text, true);
+	const head = /(?<![.\w$])export\s+default\s+class\b[^{]*\{/.exec(code);
+	const members = new Map<string, number>();
+	if (!head) {
+		return [];
+	}
+	// An identifier, a decorator's `@`, a bracket or a `/`.
+	const token = /@?[A-Za-z_$#][\w$]*|[()[\]{}/]/g;
+	token.lastIndex = head.index + head[0].length;
+	let depth = 0;
+	for (let match = token.exec(code); match; match = token.exec(code)) {
+		const [word] = match;
+		if (word === "/") {
+			token.lastIndex = skipRegex(code, match.index);
+		} else if ("([{".includes(word)) {
+			depth++;
+		} else if (")]}".includes(word)) {
+			if (--depth < 0) {
+				break;
+			}
+		} else if (depth === 0 && !word.startsWith("@") && !MODIFIERS.has(word)) {
+			// A name starts a member: after an operator it is part of a value.
+			const before = code.slice(0, match.index).trimEnd().slice(-1);
+			const after = /\S|\n|$/y;
+			after.lastIndex = token.lastIndex;
+			while (code[after.lastIndex] === " " || code[after.lastIndex] === "\t") {
+				after.lastIndex++;
+			}
+			const next = code[after.lastIndex] ?? "}";
+			if (
+				!/[=+\-*/&|?:,.<>!^%~]/.test(before) &&
+				/[=;(:?!}<\r\n]/.test(next) &&
+				!members.has(word)
+			) {
+				members.set(word, match.index);
+			}
+		}
+	}
+	return [...members].map(([name, offset]) => ({ name, offset }));
+}
+
+/** Words that precede a member's name. */
+const MODIFIERS = new Set([
+	"static",
+	"async",
+	"get",
+	"set",
+	"public",
+	"private",
+	"protected",
+	"readonly",
+	"override",
+	"declare",
+	"accessor",
+]);
+
+/**
  * `@api` members of a component script. Comments and the contents of strings
  * are ignored; whether the class is the component is not checked.
  */

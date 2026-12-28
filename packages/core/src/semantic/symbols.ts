@@ -13,6 +13,15 @@ export type SemanticSymbol =
 			readonly file: string;
 			readonly local: TemplateLocal;
 	  }
+	/** A member of a component's class, as one of its templates names it. */
+	| {
+			readonly kind: "member";
+			readonly file: string;
+			readonly offset: number;
+			readonly name: string;
+			readonly template: string;
+			readonly uses: ReadonlyArray<number>;
+	  }
 	| { readonly kind: "named"; readonly definition: IndexedNamed }
 	/** A type or member of an Apex file. */
 	| { readonly kind: "apex"; readonly declared: ApexDeclaration }
@@ -113,6 +122,10 @@ export function spanOf(symbol: SemanticSymbol): Span {
 				offset: symbol.local.offset,
 				length: symbol.local.name.length,
 			};
+		case "member": {
+			const { file, offset, name } = symbol;
+			return { file, offset, length: name.length };
+		}
 		case "component":
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "object":
@@ -144,6 +157,7 @@ export const nameOf = (symbol: SemanticSymbol): string => {
 		return symbol.definition.name;
 	}
 	return symbol.kind === "field" ||
+		symbol.kind === "member" ||
 		symbol.kind === "api" ||
 		symbol.kind === "object"
 		? symbol.name

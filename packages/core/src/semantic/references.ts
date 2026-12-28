@@ -275,8 +275,10 @@ export async function referencesAt(
 		return namedReferences(indexes, symbols, file, text, readText, signal);
 	}
 
-	if (symbol.kind === "loop") {
-		const { name, uses } = symbol.local;
+	// A template's own uses; the class's `this.name` and other templates are
+	// not read, so the list is never complete.
+	if (symbol.kind === "loop" || symbol.kind === "member") {
+		const { name, uses } = symbol.kind === "loop" ? symbol.local : symbol;
 		return {
 			references: uses.map((offset) => ({
 				file,
