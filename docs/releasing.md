@@ -11,7 +11,7 @@ environment (step 3), and the extension for a tag (step 4).
 | `vsix-targets.yml` | by hand; `release.extensions.yml` calls it. It does not run on pull requests | builds each Node-API addon on its own platform (glibc ones in a manylinux_2_28 container, checked to need glibc 2.28 at most; musl ones in Alpine), packages every per-platform VSIX and the universal one, installs each desktop VSIX into a throwaway VS Code on a matching runner (`rust-native`), the universal one on Linux (`rust-fallback`: native falls back to its WebAssembly build; `rust-wasm`), and tests the binaries inside each VSIX under plain Node, Alpine's in Alpine. Publishes nothing |
 | `verify.yml` | by hand | unit tests and packed npm packages on Linux x64 and arm64, macOS and Windows; the VSIX on macOS and Windows; beside Salesforce's extensions (`coexistence`); with TypeScript 7 (`native`) at its pinned version and at its current release; with both (`salesforce-native`) on Linux, macOS and Windows at pinned versions, and on Linux at their current releases |
 | `release.yml` | every commit on `main`; after CI on every commit on `main`; by hand on `main` to retry | opens or updates the Changesets version pull request while changesets are pending. After CI has passed the jobs a release needs on the tip of `main` (`scripts/release-gate.mjs`), it packs the versions of `@tatzeroko/language-server` and `@tatzeroko/typescript-plugin` that npm does not have yet, tests those tarballs on Linux, macOS and Windows and on the oldest supported Node, and waits for approval of the `npm` environment. Once approved, it publishes the same files (checked by SHA-256) and creates each version's tag and GitHub release |
-| `release.extensions.yml` | a tag `extension-X.Y.Z` on `main`; by hand for a dry run | builds a VSIX for each of eight platforms, with its Node-API addon, and a universal one, once (`vsix-targets.yml`); installs and tests each where it runs; publishes the same nine files, checked against the `SHA256SUMS` written when they were packaged, to the Marketplace (the platforms' first, then the universal one) and attaches them and their build records to the GitHub release |
+| `release.extensions.yml` | a tag `extension-X.Y.Z` on `main`; by hand for a dry run or independent recovery | builds a VSIX for each of eight platforms, with its Node-API addon, and a universal one, once (`vsix-targets.yml`); installs and tests each where it runs; verifies the checksummed files, then runs independent Marketplace, opt-in Open VSX, and GitHub-release-asset jobs |
 
 ## Steps
 
@@ -61,18 +61,31 @@ an entry, written before the tag, in the pull request that prepares the release:
   every workspace gains as much.
 - Known limitations name what users may meet in that version, with the issue that tracks each.
 
-npm and the Marketplace are reached by trusted publishing (GitHub OIDC), with no stored tokens: each npm package
-trusts `release.yml`, and the Marketplace publisher's trusted-publishing policy trusts `release.extensions.yml`.
+npm, the Marketplace and Open VSX are reached by trusted publishing (GitHub OIDC), with no stored tokens; only the
+first Open VSX version is published with a temporary one. Each npm package trusts `release.yml`, and both extension
+registries trust `release.extensions.yml`.
 
 The `npm` environment (Settings → Environments) requires a maintainer's approval and accepts deployments from `main`
 only. `release.yml` refuses to release if the environment is missing or requires no reviewer, because a job that names
-a missing environment creates it without protection. The extension's publishing is not behind an environment: its
-timing is already the maintainer's, through the tag, and an environment would change the OIDC subject that the
-Marketplace's trusted-publishing policy accepts.
+a missing environment creates it without protection. The extension's Marketplace publishing is not behind an
+environment: its timing is already the maintainer's, through the tag, and an environment would change the OIDC subject
+that the Marketplace's trusted-publishing policy accepts. Its Open VSX job names the `open-vsx` environment, which
+limits the refs that can publish ([below](#trusted-publisher)).
 
-If the extension's tests pass but publishing fails, do not move the tag: run **Release extensions** by hand with
-`tested-run` (the failed run's id) and `tested-sha256` (the SHA-256 in its log). It publishes that run's tested VSIX,
-checked by SHA-256, without building or testing again.
+If the extension's tests pass but any post-test step fails, do not move the tag: run **Release extensions** by hand
+with `tested-run` (the tag run's id) and `tested-sha256` (the SHA-256 in its log). The workflow verifies and reuses
+that run's tested VSIX without building or testing again. Choose which outputs to retry:
+
+| Dispatch input | Default | Recovery behavior |
+|---|---:|---|
+| `retry-marketplace` | true | Re-run the Marketplace uploads and readback; `--skip-duplicate` resumes missing target records. |
+| `retry-open-vsx` | false | Re-run Open VSX only when the repository variable `OPEN_VSX_TRUSTED_PUBLISHING_ENABLED` is `true`; its uploads and readback resume missing targets. |
+| `retry-github-release` | true | Reattach the nine VSIXs, checksums and build records, then verify every name is listed on the GitHub release. |
+
+Disable the other retries when recovering one destination. These jobs depend only on the common artifact-verification
+job, so a failure or skipped Open VSX publication does not block Marketplace publication or GitHub release assets,
+and vice versa. Registry `--skip-duplicate` behavior is followed by an independent readback check for all nine
+targets.
 
 If GitHub never gives one install job a runner, do not move the tag either. Cancel the tag run once that job is the
 only one left. Download the run's `vsix-targets` and check them against its `SHA256SUMS`. Run that job's steps from
@@ -99,6 +112,17 @@ VSIX (a version without a target), or about ten minutes have passed. It is neede
 What a version's users get while it is partial is VS Code's choice of the newest compatible version; that has not been
 tested.
 
+Open VSX has the same per-target concern. `scripts/check-open-vsx.mjs` reads the exact
+`/api/<namespace>/<extension>/<target>/<version>` record for all eight platform VSIXs and the universal VSIX,
+retrying registry errors or missing records for up to ten minutes, and fails at once if the registry's SHA-256 of
+a file differs from `SHA256SUMS`. Pinned `ovsx` 1.5.0 reads the target platform from
+each prepackaged VSIX. Its `--skip-duplicate` handling skips the registry's exact “already published” refusal; other
+errors still fail the upload. Because duplicate skips can hide a partial set, the readback check is required here
+too. Open VSX versions are immutable per version and target; if a target was published with incorrect bytes, it
+cannot be replaced under that identity. Correct the package and release the next patch version across all targets.
+For transient failures, rerun with `tested-run` and `tested-sha256`; the same verified VSIX files are reused and
+already published target/version records are skipped.
+
 When the check, or a publish step, fails:
 
 1. Read the log for what was refused and why. Do not move or delete the tag, and do not run `vsce unpublish`: it removes
@@ -112,6 +136,97 @@ When the check, or a publish step, fails:
    only `linux-armhf` (and `web`, which the extension does not support) are without the version. Publish the next
    patch version without the universal VSIX, or with a WebAssembly-only VSIX targeted at `linux-armhf` instead, which
    `scripts/package-vsix.mjs` cannot yet build (`--target` requires that target's addon).
+
+### Open VSX initial publication and trusted publishing
+
+Open VSX trusted publishing needs an extension that already has an active version, so the first version is published
+by hand with a personal access token (PAT). The `tatzeroko` namespace is granted and verified
+([EclipseFdn/open-vsx.org#18016](https://github.com/EclipseFdn/open-vsx.org/issues/18016)).
+
+The first version is the next stable extension release, not 0.4.0: the 0.4.0 VSIXs carry no licence notices for
+the Rust crates compiled into them (added by #383), and a published version cannot be replaced.
+
+#### First publication
+
+1. Before the tag, leave the repository variable `OPEN_VSX_TRUSTED_PUBLISHING_ENABLED` unset. The tag run then
+   publishes to the Marketplace and the GitHub release, and skips Open VSX.
+2. Create the access token at [open-vsx.org/user-settings/tokens](https://open-vsx.org/user-settings/tokens).
+3. From the repository root, on an up-to-date `main` after `pnpm install --frozen-lockfile`, with `VERSION` set to
+   the release and `SUMS` to the `SHA256SUMS:` hash in the log of the tag run's **Verify release VSIXs** job:
+
+   ```sh
+   verified= && work=$(mktemp -d) && cp -R scripts "$work/" &&
+   gh release download "extension-${VERSION:?}" --dir "$work/vsix" &&
+   (cd "$work" && VERSION="$VERSION" REVISION="$(git -C "$OLDPWD" rev-parse "extension-$VERSION^{commit}")" \
+     TESTED_SHA256="${SUMS:?}" BY_HAND= bash scripts/release-tested-files.sh) && verified=1 && echo verified
+   ```
+
+   It must end in `verified`: these are the files the tag run built and tested.
+4. Publish those files. The token is typed at a silent prompt, so it reaches neither the shell's history nor a file,
+   and ends with the subshell. An empty token stops it, as `ovsx` would otherwise prompt for one and store it:
+
+   ```sh
+   [ "$verified" = 1 ] && (
+     printf 'Open VSX token: ' && read -rs OVSX_PAT && export OVSX_PAT && echo && [ -n "$OVSX_PAT" ] &&
+     ovsx=packages/tatzeroko-vscode/node_modules/.bin/ovsx &&
+     "$ovsx" verify-pat tatzeroko &&
+     for vsix in "$work"/vsix/*.vsix; do "$ovsx" publish --skip-duplicate "$vsix" || exit 1; done
+   )
+   node scripts/check-open-vsx.mjs "$work/vsix" "$VERSION"
+   ```
+
+   Pass files, never a package folder: `ovsx` would build a new VSIX from it. If it stops partway, run the block
+   again. The check passes only when all nine targets are listed with the hashes in `SHA256SUMS`.
+5. Delete the token on the same settings page.
+
+#### Trusted publisher
+
+After the first version is active:
+
+1. In the GitHub repository, Settings → Environments, create `open-vsx`. Under "Deployment branches and tags" choose
+   "Selected branches and tags" and add the branch `main` and the tag pattern `extension-*`. Add no required reviewer
+   unless every release should wait for an approval, and add no secrets. Create it before enabling publishing: a job
+   that names a missing environment creates it unprotected.
+2. At [open-vsx.org/user-settings/trusted-publishers](https://open-vsx.org/user-settings/trusted-publishers), for
+   namespace `tatzeroko` and extension `tatzeroko-vscode`, choose GitHub Actions:
+
+   | Field | Value |
+   |---|---|
+   | Organization or User name | `tatzeroko` |
+   | Repository name | `tatzeroko` |
+   | Workflow filename | `release.extensions.yml` |
+   | Environment name | `open-vsx` |
+
+3. In the repository, Settings → Secrets and variables → Actions → Variables, set
+   `OPEN_VSX_TRUSTED_PUBLISHING_ENABLED` to `true`. Create no `OVSX_PAT` secret.
+
+The registry trusts that workflow file at any branch or tag
+([trusted publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing)); the environment's branch
+and tag list keeps another branch's edited copy from publishing. It does not stop one tagged `extension-*`, which
+anyone with write access can push: where others have it, add a tag ruleset for `extension-*` or a required reviewer.
+The job passes `--trusted-publishing` and
+has no token, so a missing or mismatched registration fails it.
+
+### Editor compatibility
+
+Run on macOS arm64 on 2026-12-29, each in its own profile, extensions and home folders, from source and from
+locally packaged `darwin-arm64` and universal VSIXs:
+
+| Editor | Result |
+|---|---|
+| VS Code 1.151.1 | `default`, `rust-native`, `rust-wasm`, `native` (TypeScript 7) and `salesforce-native` passed; packaged: `default`, `rust-native`, `native`, `rust-wasm`, `rust-fallback` passed. |
+| VSCodium 1.143.17232 | `default`, `rust-native`, `rust-wasm`, `coexistence` (Salesforce's extensions from Open VSX) and `salesforce-disabled` passed; packaged: `default`, `rust-native`, `rust-wasm`, `rust-fallback` passed. |
+| Cursor | Not run. |
+
+**TypeScript 7 mode is not available from VSCodium's gallery.** The extension drives it through
+`TypeScriptTeam.native-preview`, which Open VSX did not list on 2026-12-29, so the `native` and `salesforce-native`
+suites were not run in VSCodium. A manually installed copy was not tried. The extension's README says so.
+
+**Cursor is a follow-up:** nothing about it is verified, and no listing or release note may claim it.
+
+The harness starts
+only the VS Code it downloads; the VSCodium runs used a temporary copy of it, with the same isolation checks and only
+the executable and command-line paths changed.
 
 ### Universal and platform VSIXs under one version
 

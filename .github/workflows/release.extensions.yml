@@ -14,8 +14,10 @@ name: Release extensions
 # but failed to publish: a re-run would repeat that run's own workflow, as of
 # its tag. Nothing is built or tested again.
 #
-# The Marketplace is reached by trusted publishing: vsce exchanges the publish
-# job's GitHub OIDC token, under the publisher's policy for this workflow.
+# The Marketplace and, once explicitly enabled, Open VSX use trusted
+# publishing. Each registry job can recover independently from the same
+# verified artifact; Open VSX uses OIDC only after the maintainer has bootstrapped
+# a version, registered this workflow and enabled its repository variable.
 
 on:
   push:
@@ -43,6 +45,21 @@ on:
         description: With tested-run, "<target> <sha256>" of the one install job tested by hand because it never got a runner
         required: false
         default: ""
+      retry-marketplace:
+        description: With tested-run, retry Marketplace publication
+        type: boolean
+        required: false
+        default: true
+      retry-open-vsx:
+        description: With tested-run, retry Open VSX publication (requires OPEN_VSX_TRUSTED_PUBLISHING_ENABLED)
+        type: boolean
+        required: false
+        default: false
+      retry-github-release:
+        description: With tested-run, retry GitHub release asset attachment
+        type: boolean
+        required: false
+        default: true
 
 permissions: {}
 
@@ -91,7 +108,7 @@ jobs:
       # Long enough to publish a tested run later with `tested-run`.
       retention-days: 30
 
-  publish:
+  verify-artifacts:
     needs: [version, targets]
     # A tag's run publishes what it built and tested; a dispatch with
     # `tested-run` publishes what that earlier tag run built and tested.
@@ -99,23 +116,19 @@ jobs:
       always() && github.repository == 'tatzeroko/tatzeroko' &&
       ((github.event_name == 'push' && needs.targets.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.tested-run != ''))
-    name: Publish VSIX
+    name: Verify release VSIXs
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      # The earlier run's artifact, for a dispatch with `tested-run`.
+      contents: read
+      # The earlier run's artifact and test results, for a dispatch with `tested-run`.
       actions: read
-      # The OIDC token vsce exchanges for a Marketplace credential.
-      id-token: write
+    outputs:
+      version: ${{ steps.tested.outputs.version || needs.version.outputs.version }}
+      revision: ${{ steps.tested.outputs.revision || github.sha }}
+      tag: ${{ steps.tested.outputs.tag || github.ref_name }}
+      source-run: ${{ inputs.tested-run || github.run_id }}
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      # Only for the pinned vsce.
-      - run: pnpm install --frozen-lockfile
       - name: The earlier run, which must be this workflow's tested tag run
         id: tested
         if: inputs.tested-run != ''
@@ -139,9 +152,47 @@ jobs:
           TESTED_SHA256: ${{ inputs.tested-sha256 }}
           BY_HAND: ${{ inputs.install-tested-by-hand }}
         run: bash scripts/release-tested-files.sh
+
+  publish-marketplace:
+    needs: verify-artifacts
+    if: >-
+      always() && github.repository == 'tatzeroko/tatzeroko' &&
+      needs.verify-artifacts.result == 'success' &&
+      ((github.event_name == 'push') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tested-run != '' && inputs.retry-marketplace))
+    name: Publish Marketplace
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      # The OIDC token vsce exchanges for a Marketplace credential.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Only for the pinned vsce.
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix-targets
+          path: vsix/
+          run-id: ${{ needs.verify-artifacts.outputs.source-run }}
+          github-token: ${{ github.token }}
+      # The same checks again, on the copy this job publishes.
+      - name: The files packaged and tested, and their build records
+        env:
+          VERSION: ${{ needs.verify-artifacts.outputs.version }}
+          REVISION: ${{ needs.verify-artifacts.outputs.revision }}
+          TESTED_SHA256: ${{ inputs.tested-sha256 }}
+          BY_HAND: ${{ inputs.install-tested-by-hand }}
+        run: bash scripts/release-tested-files.sh
       - name: Publish the platforms' VSIXs to the Marketplace
         env:
-          VERSION: ${{ steps.tested.outputs.version || needs.version.outputs.version }}
+          VERSION: ${{ needs.verify-artifacts.outputs.version }}
         run: bash scripts/release-publish-platforms.sh packages/tatzeroko-vscode/node_modules/.bin/vsce
       - name: Publish the universal VSIX, for platforms without their own
         run: |
@@ -151,12 +202,111 @@ jobs:
       # with 409, so read back what it lists rather than trust the exit code.
       - name: The Marketplace lists every VSIX of the version
         env:
-          VERSION: ${{ steps.tested.outputs.version || needs.version.outputs.version }}
+          VERSION: ${{ needs.verify-artifacts.outputs.version }}
         run: node scripts/check-marketplace.mjs vsix "$VERSION"
+
+  open-vsx-readiness:
+    if: >-
+      github.repository == 'tatzeroko/tatzeroko' &&
+      github.event_name == 'workflow_dispatch' && inputs.tested-run != '' &&
+      inputs.retry-open-vsx && vars.OPEN_VSX_TRUSTED_PUBLISHING_ENABLED != 'true'
+    name: Open VSX readiness
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Open VSX retry was selected, but OPEN_VSX_TRUSTED_PUBLISHING_ENABLED is not true. Register the trusted publisher, then enable the repository variable."
+          exit 1
+
+  publish-open-vsx:
+    needs: verify-artifacts
+    if: >-
+      always() && github.repository == 'tatzeroko/tatzeroko' &&
+      needs.verify-artifacts.result == 'success' &&
+      vars.OPEN_VSX_TRUSTED_PUBLISHING_ENABLED == 'true' &&
+      ((github.event_name == 'push') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tested-run != '' && inputs.retry-open-vsx))
+    name: Publish Open VSX
+    runs-on: ubuntu-latest
+    # The trusted publisher names this environment, and the environment admits
+    # main and extension-* tags only: the registry trusts a workflow file at any
+    # ref, so this keeps a branch's edited copy from publishing.
+    environment: open-vsx
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix-targets
+          path: vsix/
+          run-id: ${{ needs.verify-artifacts.outputs.source-run }}
+          github-token: ${{ github.token }}
+      # The same checks again, on the copy this job publishes.
+      - name: The files packaged and tested, and their build records
+        env:
+          VERSION: ${{ needs.verify-artifacts.outputs.version }}
+          REVISION: ${{ needs.verify-artifacts.outputs.revision }}
+          TESTED_SHA256: ${{ inputs.tested-sha256 }}
+          BY_HAND: ${{ inputs.install-tested-by-hand }}
+        run: bash scripts/release-tested-files.sh
+      - name: Publish the same VSIXs to Open VSX
+        run: |
+          # Upload one file at a time so a partial failure can be retried from
+          # the same tested artifact; --skip-duplicate skips immutable versions.
+          for vsix in vsix/tatzeroko-vscode-*.vsix; do
+            packages/tatzeroko-vscode/node_modules/.bin/ovsx publish --trusted-publishing --skip-duplicate "$vsix"
+          done
+      - name: Open VSX lists every VSIX of the version
+        env:
+          VERSION: ${{ needs.verify-artifacts.outputs.version }}
+        run: node scripts/check-open-vsx.mjs vsix "$VERSION"
+
+  publish-github-release:
+    needs: verify-artifacts
+    if: >-
+      always() && github.repository == 'tatzeroko/tatzeroko' &&
+      needs.verify-artifacts.result == 'success' &&
+      ((github.event_name == 'push') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tested-run != '' && inputs.retry-github-release))
+    name: Attach GitHub release assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix-targets
+          path: vsix/
+          run-id: ${{ needs.verify-artifacts.outputs.source-run }}
+          github-token: ${{ github.token }}
       - name: Attach them to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tested.outputs.tag || github.ref_name }}
+          TAG: ${{ needs.verify-artifacts.outputs.tag }}
+          # This job has no checkout for gh to read the repository from.
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes "See packages/tatzeroko-vscode/CHANGELOG.md."
           gh release upload "$TAG" vsix/* --clobber
+      - name: Confirm every tested artifact is available on the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-artifacts.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for file in vsix/*; do
+            name=${file#vsix/}
+            grep -qxF "$name" <<<"$ASSETS" || fail "GitHub release $TAG does not list $name"
+          done

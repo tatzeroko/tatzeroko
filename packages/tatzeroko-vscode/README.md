@@ -90,6 +90,8 @@ Tatzeroko answers only when the files in your workspace decide the answer.
 - **Templates:** `{property}` expressions are left to Salesforce's LWC extension.
 - **Apex:** no hover for classes and methods, which Salesforce's Apex extension provides, and no completion or signature
   help for platform members.
+- **TypeScript 7 in VSCodium:** Open VSX does not list the TypeScript 7 extension (`TypeScriptTeam.native-preview`),
+  so VSCodium cannot install it from its gallery, and Tatzeroko's TypeScript 7 mode is not tested there.
 
 The [full list of limits](https://tatzeroko.dev/docs/references/limits/) covers ambiguous declarations, workspace changes, TypeScript 7 and more.
 
