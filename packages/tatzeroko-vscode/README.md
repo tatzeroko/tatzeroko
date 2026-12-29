@@ -46,8 +46,7 @@ formulas, profiles and permission sets.
 
 ![The References view listing 11 files that use one custom field, among them Apex classes, a component script, a flow and a validation rule](https://raw.githubusercontent.com/tatzeroko/tatzeroko/main/docs/images/field-references.png)
 
-*References to one custom field. The list is not complete: inline SOQL uses are not listed
-([#321](https://github.com/tatzeroko/tatzeroko/issues/321)).*
+*References to one custom field. A use whose object the files do not decide is listed as uncertain.*
 
 [What each search finds, and what it misses](https://tatzeroko.dev/docs/guides/find-references/)
 
@@ -85,8 +84,8 @@ dependencies are followed. See [all language tools](https://tatzeroko.dev/docs/l
 
 Tatzeroko answers only when the files in your workspace decide the answer.
 
-- **Inline SOQL:** field references are not listed. Standard fields need the describe files from **SFDX: Refresh SObject
-  Definitions**. Some clauses and dynamic queries are not resolved.
+- **Inline SOQL:** standard fields need the describe files from **SFDX: Refresh SObject Definitions**. Some clauses and
+  dynamic queries are not resolved.
 - **Templates:** `{property}` expressions are left to Salesforce's LWC extension.
 - **Apex:** no hover for classes and methods, which Salesforce's Apex extension provides, and no completion or signature
   help for platform members.
