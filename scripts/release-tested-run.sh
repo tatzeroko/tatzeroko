@@ -29,11 +29,15 @@ jq -e --arg repo "$GITHUB_REPOSITORY" '.path == ".github/workflows/release.exten
   and .event == "push" and .head_repository.full_name == $repo
   and (.head_branch | test("^extension-[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$RUN" >/dev/null ||
   fail "run $TESTED_RUN is not a release tag run of this workflow"
-# Every job but publishing passed: the version, all builds, and every
+# Every build and test job passed: the version, all builds, and every
 # install and Alpine test (8 addons, WebAssembly, packaging, 7
-# installs, 2 Alpine runs, and the version: 20).
+# installs, 2 Alpine runs, and the version: 20). The jobs that check and
+# publish the built files run again from this dispatch, so their result
+# in the tag run does not matter. "Publish VSIX" is the single publishing
+# job of the runs up to extension 0.4.0.
 JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs?per_page=100" \
-  --jq '[.jobs[] | select(.name != "Publish VSIX")]')
+  --jq '[.jobs[] | select(.name | IN("Publish VSIX", "Verify release VSIXs", "Publish Marketplace",
+    "Publish Open VSX", "Open VSX readiness", "Attach GitHub release assets") | not)]')
 [ "$(jq length <<<"$JOBS")" -ge 20 ] || fail "the run has fewer jobs than a release builds and tests"
 if [ -n "$EXCUSED" ]; then
   # The excused job exists once, was cancelled, and never ran a step.

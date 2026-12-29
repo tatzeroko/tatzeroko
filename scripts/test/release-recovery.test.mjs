@@ -177,6 +177,25 @@ test("accepts a tested tag run and passes on its tag", { skip }, () => {
 	);
 });
 
+test(
+	"ignores how the tag run's checking and publishing jobs ended",
+	{ skip },
+	() => {
+		const result = checkRun({
+			change: (answers) => {
+				answers.jobs.push(
+					{ name: "Verify release VSIXs", conclusion: "failure" },
+					{ name: "Publish Marketplace", conclusion: "failure" },
+					{ name: "Publish Open VSX", conclusion: "skipped" },
+					{ name: "Open VSX readiness", conclusion: "skipped" },
+					{ name: "Attach GitHub release assets", conclusion: "cancelled" },
+				);
+			},
+		});
+		assert.equal(result.status, 0, result.stdout + result.stderr);
+	},
+);
+
 test("rejects a dispatch that is not on main", { skip }, () => {
 	rejects(
 		checkRun({ env: { GITHUB_REF: "refs/heads/topic" } }),
@@ -533,5 +552,16 @@ test("the workflow runs these scripts", () => {
 		"release-publish-platforms.sh",
 	]) {
 		assert.ok(workflow.includes(`run: bash scripts/${name}`), name);
+	}
+	// A job renamed here but not in the check would make every tag run whose
+	// publishing failed unrecoverable.
+	const check = readFileSync(script("release-tested-run.sh"), "utf8");
+	const jobNames = workflow
+		.slice(workflow.indexOf("\njobs:"))
+		.matchAll(/^ {4}name: (.+)$/gm);
+	for (const [, name] of jobNames) {
+		if (name !== "Version" && name !== "Targets") {
+			assert.ok(check.includes(`"${name}"`), name);
+		}
 	}
 });
