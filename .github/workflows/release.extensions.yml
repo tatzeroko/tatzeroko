@@ -37,12 +37,13 @@ on:
         description: The SHA-256 of that run's SHA256SUMS, from its log
         required: false
         default: ""
-      # With tested-run, when GitHub never gave one install job a runner: its
+      # With tested-run, when GitHub never gave an install job a runner: its
       # target and the full SHA-256 of its VSIX, which a maintainer then
       # installed and tested by hand with that job's steps, recorded with the
-      # release. Only that job is excused, and only if it never started.
+      # release. Only such a job is excused, and only if it never started. Two
+      # are accepted only as darwin-arm64 and darwin-x64.
       install-tested-by-hand:
-        description: With tested-run, "<target> <sha256>" of the one install job tested by hand because it never got a runner
+        description: With tested-run, "<target> <sha256>" of an install job tested by hand because it never got a runner; both macOS ones as darwin-arm64 <sha256>,darwin-x64 <sha256>
         required: false
         default: ""
       retry-marketplace:

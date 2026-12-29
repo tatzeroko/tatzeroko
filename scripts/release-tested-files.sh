@@ -15,10 +15,13 @@ SUMS_SHA256=$(sha256sum vsix/SHA256SUMS | cut -d' ' -f1)
 echo "SHA256SUMS: $SUMS_SHA256"
 [ -z "$TESTED_SHA256" ] || [ "$SUMS_SHA256" = "$TESTED_SHA256" ] || fail "tested-sha256 differs from the run's SHA256SUMS"
 if [ -n "$BY_HAND" ]; then
-  # The VSIX tested by hand is the one this run publishes.
-  read -r TARGET SHA256 <<<"$BY_HAND"
-  grep -qxF "$SHA256  tatzeroko-vscode-$TARGET.vsix" vsix/SHA256SUMS ||
-    fail "the $TARGET VSIX in SHA256SUMS is not the one tested by hand"
+  # Each VSIX tested by hand is the one this run publishes.
+  IFS=, read -r -a tested <<<"$BY_HAND"
+  for entry in "${tested[@]}"; do
+    read -r TARGET SHA256 <<<"$entry"
+    grep -qxF "$SHA256  tatzeroko-vscode-$TARGET.vsix" vsix/SHA256SUMS ||
+      fail "the $TARGET VSIX in SHA256SUMS is not the one tested by hand"
+  done
 fi
 # Eight platforms and the universal VSIX, every one as listed.
 [ "$(wc -l <vsix/SHA256SUMS)" -eq 9 ] || fail "SHA256SUMS does not list nine VSIXs"

@@ -28,6 +28,7 @@ name: VSIX targets
 # capacity-constrained. The release path below is unchanged and still
 # mandatory: every target must build and pass where it runs before anything
 # is published.
+# Temporarily, darwin-arm64 is cross-compiled on an Intel Mac (0.4.1 exception).
 
 on:
   workflow_dispatch:
@@ -58,7 +59,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: darwin-arm64, rust: aarch64-apple-darwin, runner: macos-latest }
+          # Cross-compiled on the Intel runner while Apple Silicon runners are
+          # not being assigned (docs/releasing.md, "0.4.1 macOS exception").
+          - { name: darwin-arm64, rust: aarch64-apple-darwin, runner: macos-15-intel }
           - { name: darwin-x64, rust: x86_64-apple-darwin, runner: macos-15-intel }
           - { name: win32-x64, rust: x86_64-pc-windows-msvc, runner: windows-latest }
           - { name: win32-arm64, rust: aarch64-pc-windows-msvc, runner: windows-11-arm }
@@ -131,6 +134,7 @@ jobs:
         shell: bash
         run: |
           rustup toolchain install
+          rustup target add "${{ matrix.rust }}"
           node packages/native/scripts/build-rust.mjs --target "${{ matrix.rust }}" --addon-only
       - uses: actions/upload-artifact@v4
         with:
@@ -196,6 +200,8 @@ jobs:
           node scripts/package-vsix.mjs --version "$VERSION" --skip-build --out vsix/tatzeroko-vscode-universal.vsix
           # One list of what was packaged; tests and the release check against it.
           (cd vsix && sha256sum -- *.vsix > SHA256SUMS && cat SHA256SUMS)
+          # What `tested-sha256` takes, printed even if a later job never runs.
+          echo "SHA256SUMS: $(sha256sum vsix/SHA256SUMS | cut -d' ' -f1)"
       - uses: actions/upload-artifact@v4
         with:
           name: vsix-targets
