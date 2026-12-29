@@ -28,6 +28,7 @@ name: VSIX targets
 # capacity-constrained. The release path below is unchanged and still
 # mandatory: every target must build and pass where it runs before anything
 # is published.
+# Temporarily, darwin-arm64 is cross-compiled on an Intel Mac (0.4.1 exception).
 
 on:
   workflow_dispatch:

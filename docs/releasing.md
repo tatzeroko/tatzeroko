@@ -106,10 +106,12 @@ publishing without macOS install tests in CI, with the same tests run by hand on
   `darwin-x64` run that way uses an x64 VS Code and Node under Rosetta, which is not Intel hardware.
 - The GitHub release notes say which targets were tested by hand, and how.
 
-After 0.4.1, move the `darwin-arm64` build in `vsix-targets.yml` back to `macos-latest` and remove this section.
+After 0.4.1, revert this exception: move the `darwin-arm64` build in `vsix-targets.yml` back to `macos-latest`, drop the
+macOS pair from `scripts/release-tested-run.sh`, its input description and the paragraph above, and remove this section.
+Until then the script accepts the pair for any version.
 
 The checks of such a run are `scripts/release-tested-run.sh` (the run itself: from `main`, a release tag run of this
-workflow, every job passed but the excused one, the tag unmoved and on `main`) and `scripts/release-tested-files.sh`
+workflow, every job passed but the excused ones, the tag unmoved and on `main`) and `scripts/release-tested-files.sh`
 (the nine files, their `SHA256SUMS` and build records); `scripts/release-publish-platforms.sh` refuses other than eight
 platform VSIXs. `scripts/test/release-recovery.test.mjs` shows each one refusing its bad input, on synthetic answers and
 files. Before dispatching, the first script can be run locally, since it only reads the API: set `GITHUB_REF` to
