@@ -87,12 +87,26 @@ job, so a failure or skipped Open VSX publication does not block Marketplace pub
 and vice versa. Registry `--skip-duplicate` behavior is followed by an independent readback check for all nine
 targets.
 
-If GitHub never gives one install job a runner, do not move the tag either. Cancel the tag run once that job is the
-only one left. Download the run's `vsix-targets` and check them against its `SHA256SUMS`. Run that job's steps from
+If GitHub never gives an install job a runner, do not move the tag either. Cancel the tag run once only such jobs are
+left. Download the run's `vsix-targets` and check them against its `SHA256SUMS`. Run the job's steps from
 `vsix-targets.yml` by hand on the platform, from a checkout of the tag, and record the result with the release. Then
-run **Release extensions** by hand as above, adding `install-tested-by-hand` (`<target> <SHA-256 of that VSIX>`).
-Only that job is excused, and only if it was cancelled without ever getting a runner. Every other job must have
-passed, and the VSIX must be the one listed in `SHA256SUMS`.
+run **Release extensions** by hand as above, adding `install-tested-by-hand` (`<target> <SHA-256 of that VSIX>`), with
+`tested-sha256` from the `SHA256SUMS:` line in the log of the run's `package` job. Only that job is excused, and only
+if it was cancelled without ever getting a runner. Both macOS jobs may be excused together, written
+`darwin-arm64 <sha256>,darwin-x64 <sha256>`; no other pair is accepted. Every other job must have passed, and each VSIX
+must be the one listed in `SHA256SUMS`.
+
+#### 0.4.1 macOS exception
+
+GitHub did not assign macOS runners to the dry runs of 0.4.1 on 2026-12-29. For this release the maintainer approved
+publishing without macOS install tests in CI, with the same tests run by hand on the released files:
+
+- `darwin-arm64` is cross-compiled on the Intel runner. CI still builds and packages every VSIX.
+- A macOS install job that never gets a runner is excused as above, after its steps pass on an Apple Silicon Mac.
+  `darwin-x64` run that way uses an x64 VS Code and Node under Rosetta, which is not Intel hardware.
+- The GitHub release notes say which targets were tested by hand, and how.
+
+After 0.4.1, move the `darwin-arm64` build in `vsix-targets.yml` back to `macos-latest` and remove this section.
 
 The checks of such a run are `scripts/release-tested-run.sh` (the run itself: from `main`, a release tag run of this
 workflow, every job passed but the excused one, the tag unmoved and on `main`) and `scripts/release-tested-files.sh`
@@ -152,7 +166,7 @@ the Rust crates compiled into them (added by #383), and a published version cann
    publishes to the Marketplace and the GitHub release, and skips Open VSX.
 2. Create the access token at [open-vsx.org/user-settings/tokens](https://open-vsx.org/user-settings/tokens).
 3. From the repository root, on an up-to-date `main` after `pnpm install --frozen-lockfile`, with `VERSION` set to
-   the release and `SUMS` to the `SHA256SUMS:` hash in the log of the tag run's **Verify release VSIXs** job:
+   the release and `SUMS` to the `SHA256SUMS:` hash in the log of the run that published it (**Verify release VSIXs**):
 
    ```sh
    verified= && work=$(mktemp -d) && cp -R scripts "$work/" &&

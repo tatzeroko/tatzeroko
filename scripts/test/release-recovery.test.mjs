@@ -317,6 +317,50 @@ test(
 	},
 );
 
+const X64 = "Targets / Install darwin-x64";
+const ARM64 = "Targets / Install darwin-arm64";
+const BOTH = `darwin-arm64 ${SHA256},darwin-x64 ${SHA256}`;
+const macJobs = (answers) => {
+	answers.jobs.splice(0, 2);
+	answers.jobs.push(
+		{ ...neverStarted, name: ARM64 },
+		{ ...neverStarted, name: X64 },
+	);
+};
+
+test("excuses both macOS jobs tested by hand", { skip }, () => {
+	const result = checkRun({ env: { BY_HAND: BOTH }, change: macJobs });
+	assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("rejects any other pair, and a macOS job left unnamed", { skip }, () => {
+	for (const byHand of [
+		`linux-x64 ${SHA256},darwin-x64 ${SHA256}`,
+		`darwin-arm64 ${SHA256},darwin-arm64 ${SHA256}`,
+		`${BOTH},linux-x64 ${SHA256}`,
+	]) {
+		rejects(checkRun({ env: { BY_HAND: byHand } }), /<target> <full sha256>/);
+	}
+	rejects(
+		checkRun({
+			env: { BY_HAND: `darwin-arm64 ${SHA256}` },
+			change: macJobs,
+		}),
+		/not every build and test/,
+	);
+	// The second of the two ran and failed.
+	rejects(
+		checkRun({
+			env: { BY_HAND: BOTH },
+			change: (answers) => {
+				macJobs(answers);
+				answers.jobs.at(-1).conclusion = "failure";
+			},
+		}),
+		/darwin-x64 is not a single job that was cancelled/,
+	);
+});
+
 test("rejects excusing a job that ran in an earlier attempt", { skip }, () => {
 	rejects(
 		checkRun({
@@ -450,6 +494,18 @@ test("rejects a SHA256SUMS other than the tested one", { skip }, () => {
 	rejects(
 		checkFiles({ env: { TESTED_SHA256: SHA256 } }),
 		/tested-sha256 differs/,
+	);
+});
+
+test("checks both VSIXs tested by hand", { skip }, () => {
+	const arm64 = `darwin-arm64 ${sha256("vsix of darwin-arm64")}`;
+	const passes = checkFiles({
+		env: { BY_HAND: `${arm64},darwin-x64 ${sha256("vsix of darwin-x64")}` },
+	});
+	assert.equal(passes.status, 0, passes.stdout + passes.stderr);
+	rejects(
+		checkFiles({ env: { BY_HAND: `${arm64},darwin-x64 ${SHA256}` } }),
+		/darwin-x64 VSIX in SHA256SUMS is not the one tested by hand/,
 	);
 });
 
