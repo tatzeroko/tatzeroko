@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.4.1
+
+A maintenance release: fixes to references, navigation and TypeScript 7 mode, a smaller VSIX that starts faster, and
+the licence notices of the compiled Rust code.
+
+### Reliability
+
+- A Windows path with an unpaired UTF-16 surrogate no longer makes Apex questions fail.
+- A TypeScript project that reloads keeps one layer of the plugin instead of gaining one at every reload.
+
+### Fixed
+
+- **Find All References on fields and objects** now lists uses in inline SOQL and in the `RETURNING` clause of SOSL,
+  by relationship name (`Case__r`), with a namespace prefix from dependent projects, and in reports, report types and
+  record type picklist values. A use whose object the files do not decide is uncertain.
+- **Find All References** on a constructor lists the `new`, `this(…)` and `super(…)` calls that run it. Method
+  references include Jest tests that name the method with its namespace, and calls that pass an inline query as one
+  record.
+- Custom fields declared on `Activity` are known through `Task` and `Event`. `FROM` completion offers `Task` and
+  `Event`, not `Activity`.
+- A `?.` bind in SOQL has definition, hover and references. A `TYPEOF` clause no longer hides the fields outside it.
+- A name in `extends` or `implements` resolves to the type. A bare name in an inner class no longer resolves to an
+  instance member of the outer class. An unresolved interface no longer leaves superclass questions undecided, and
+  types in an inheritance cycle are no longer confirmed.
+- Outgoing calls leave out SOSL words and list generic constructions as unresolved.
+- A declaration such as `Integer x = ;` is a syntax error.
+- Component scripts and templates are read correctly around nested template literals, a regular expression after a
+  condition, and `<!--` in an attribute value.
+- Generated types keep the value type of a map with a generic key.
+- **Move to a new file** on a function that calls an imported Apex method works on TypeScript 5.7 and later.
+  Refactorings, pastes, code fixes and renames that would write the path of a generated declaration are not offered.
+  **Go to Type Definition** on a label or schema module leads to its metadata.
+- With TypeScript 7, false implicit `any` errors on typed, destructured and rest callback parameters are dropped.
+
+### Performance
+
+- The server and plugin are bundled into the VSIX, which installs no other packages. The first activation after an
+  install took a median of 286 ms, from 531 ms, on a busy macOS arm64 machine (21 paired runs).
+
+### Changed
+
+- With the default `auto`, the Apex outline is left to Salesforce's `apex-language-server-extension` when it is
+  installed and enabled, so the outline is no longer listed twice.
+- The VSIX carries the licence texts of its bundled JavaScript packages and of the Rust crates and standard library in
+  its native and WebAssembly builds.
+
+### Known limitations
+
+- LWC modules in a component's subfolders are not indexed ([#392](https://github.com/tatzeroko/tatzeroko/issues/392)).
+- A nested SFDX project does not see the SObject declarations generated for the outer one
+  ([#393](https://github.com/tatzeroko/tatzeroko/issues/393)).
+- Some TypeScript answers can still name a declaration file that exists only in memory
+  ([#394](https://github.com/tatzeroko/tatzeroko/issues/394)).
+- Go to definition from a template to its script can find nothing with TypeScript 7
+  ([#105](https://github.com/tatzeroko/tatzeroko/issues/105)).
+
 ## 0.4.0
 
 This release replaces the engine that reads Apex with one written in Rust. It adds Apex document symbols, workspace
