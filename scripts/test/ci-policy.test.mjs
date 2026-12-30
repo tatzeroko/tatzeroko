@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { needsCodeValidation } from "../ci-classify.mjs";
 
 const root = new URL("../../", import.meta.url);
-const workflow = readFileSync(new URL(".github/workflows/ci.yml", root), "utf8");
+const workflow = readFileSync(
+	new URL(".github/workflows/ci.yml", root),
+	"utf8",
+);
 const verdictPath = new URL("../ci-verdict.mjs", import.meta.url);
 
 function runVerdict(needs, { draft = false, alwaysSuccess = "" } = {}) {
@@ -23,7 +26,10 @@ function runVerdict(needs, { draft = false, alwaysSuccess = "" } = {}) {
 
 test("classification skips only non-empty documentation-only pull request diffs", () => {
 	assert.equal(needsCodeValidation(["README.md", "docs/releasing.md"]), false);
-	assert.equal(needsCodeValidation(["README.md", "packages/core/src/index.ts"]), true);
+	assert.equal(
+		needsCodeValidation(["README.md", "packages/core/src/index.ts"]),
+		true,
+	);
 	assert.equal(needsCodeValidation([]), true);
 });
 
@@ -44,7 +50,11 @@ test("workflow explicitly handles all requested draft transitions", () => {
 		workflow,
 		/types:\s*\[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/,
 	);
-	assert.equal((workflow.match(/github\.event\.pull_request\.draft != true/g) ?? []).length, 8);
+	assert.equal(
+		(workflow.match(/github\.event\.pull_request\.draft != true/g) ?? [])
+			.length,
+		8,
+	);
 	assert.equal((workflow.match(/CI_PULL_REQUEST_DRAFT:/g) ?? []).length, 2);
 });
 
@@ -55,7 +65,10 @@ test("draft verdicts fail closed even when expensive jobs are skipped", () => {
 	};
 	const result = runVerdict(needs, { draft: true });
 	assert.notEqual(result.status, 0);
-	assert.match(result.stderr, /draft; full validation starts when it is ready for review/);
+	assert.match(
+		result.stderr,
+		/draft; full validation starts when it is ready for review/,
+	);
 });
 
 test("ready code changes require every validation job to succeed", () => {
@@ -95,7 +108,10 @@ test("a failed or cancelled classifier fails the required verdict", () => {
 test("ready-for-review is an explicit event, so a draft verdict cannot stand in for it", () => {
 	assert.match(workflow, /ready_for_review/);
 	const draft = runVerdict(
-		{ changes: { result: "success", outputs: { code: "true" } }, build: { result: "skipped" } },
+		{
+			changes: { result: "success", outputs: { code: "true" } },
+			build: { result: "skipped" },
+		},
 		{ draft: true },
 	);
 	assert.notEqual(draft.status, 0);
