@@ -56,6 +56,14 @@ test("workflow explicitly handles all requested draft transitions", () => {
 		8,
 	);
 	assert.equal((workflow.match(/CI_PULL_REQUEST_DRAFT:/g) ?? []).length, 2);
+	assert.match(
+		workflow,
+		/code:\s*\$\{\{\s*steps\.classify\.outputs\.code\s*\}\}/,
+	);
+	assert.match(
+		workflow,
+		/name: Classify the pull request changes\s+id: classify/,
+	);
 });
 
 test("draft verdicts fail closed even when expensive jobs are skipped", () => {
