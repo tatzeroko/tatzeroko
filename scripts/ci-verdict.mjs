@@ -48,6 +48,9 @@ const code = changes.outputs?.code;
 if (code !== "true" && code !== "false") {
 	fail(`the change classification reported ${JSON.stringify(code)}`);
 }
+if (process.env.CI_PULL_REQUEST_DRAFT === "true") {
+	fail("the pull request is a draft; full validation starts when it is ready for review");
+}
 
 const wrong = [];
 const alwaysSuccess = (process.env.ALWAYS_SUCCESS ?? "")
