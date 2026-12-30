@@ -61,9 +61,9 @@ an entry, written before the tag, in the pull request that prepares the release:
   every workspace gains as much.
 - Known limitations name what users may meet in that version, with the issue that tracks each.
 
-npm, the Marketplace and Open VSX are reached by trusted publishing (GitHub OIDC), with no stored tokens; only the
-first Open VSX version is published with a temporary one. Each npm package trusts `release.yml`, and both extension
-registries trust `release.extensions.yml`.
+npm and the Marketplace use trusted publishing (GitHub OIDC), with no stored tokens. Open VSX 0.4.1 was published
+manually with a temporary token; its trusted-publisher registration has not been verified. Each npm package trusts
+`release.yml`, and the extension registry workflows use `release.extensions.yml`.
 
 The `npm` environment (Settings → Environments) requires a maintainer's approval and accepts deployments from `main`
 only. `release.yml` refuses to release if the environment is missing or requires no reviewer, because a job that names
@@ -92,23 +92,8 @@ left. Download the run's `vsix-targets` and check them against its `SHA256SUMS`.
 `vsix-targets.yml` by hand on the platform, from a checkout of the tag, and record the result with the release. Then
 run **Release extensions** by hand as above, adding `install-tested-by-hand` (`<target> <SHA-256 of that VSIX>`), with
 `tested-sha256` from the `SHA256SUMS:` line in the log of the run's `package` job. Only that job is excused, and only
-if it was cancelled without ever getting a runner. Both macOS jobs may be excused together, written
-`darwin-arm64 <sha256>,darwin-x64 <sha256>`; no other pair is accepted. Every other job must have passed, and each VSIX
-must be the one listed in `SHA256SUMS`.
-
-#### 0.4.1 macOS exception
-
-GitHub did not assign macOS runners to the dry runs of 0.4.1 on 2026-12-29. For this release the maintainer approved
-publishing without macOS install tests in CI, with the same tests run by hand on the released files:
-
-- `darwin-arm64` is cross-compiled on the Intel runner. CI still builds and packages every VSIX.
-- A macOS install job that never gets a runner is excused as above, after its steps pass on an Apple Silicon Mac.
-  `darwin-x64` run that way uses an x64 VS Code and Node under Rosetta, which is not Intel hardware.
-- The GitHub release notes say which targets were tested by hand, and how.
-
-After 0.4.1, revert this exception: move the `darwin-arm64` build in `vsix-targets.yml` back to `macos-latest`, drop the
-macOS pair from `scripts/release-tested-run.sh`, its input description and the paragraph above, and remove this section.
-Until then the script accepts the pair for any version.
+if it was cancelled without ever getting a runner. Excuse one job per input; every other job must have passed, and each
+VSIX must be the one listed in `SHA256SUMS`.
 
 The checks of such a run are `scripts/release-tested-run.sh` (the run itself: from `main`, a release tag run of this
 workflow, every job passed but the excused ones, the tag unmoved and on `main`) and `scripts/release-tested-files.sh`
@@ -153,49 +138,17 @@ When the check, or a publish step, fails:
    patch version without the universal VSIX, or with a WebAssembly-only VSIX targeted at `linux-armhf` instead, which
    `scripts/package-vsix.mjs` cannot yet build (`--target` requires that target's addon).
 
-### Open VSX initial publication and trusted publishing
+### Open VSX publication and trusted publishing
 
-Open VSX trusted publishing needs an extension that already has an active version, so the first version is published
-by hand with a personal access token (PAT). The `tatzeroko` namespace is granted and verified
-([EclipseFdn/open-vsx.org#18016](https://github.com/EclipseFdn/open-vsx.org/issues/18016)).
+The initial Open VSX publication is complete for extension 0.4.1. The public API lists the universal VSIX and all
+eight platform VSIX records. The 0.4.1 release workflow skipped both Open VSX jobs, so this publication used the
+manual PAT procedure; Open VSX reports the version as verified but `publishedWithTrustedPublishing` is false.
 
-The first version is the next stable extension release, not 0.4.0: the 0.4.0 VSIXs carry no licence notices for
-the Rust crates compiled into them (added by #383), and a published version cannot be replaced.
+Trusted publishing is not yet confirmed. Before enabling the `retry-open-vsx` release path, verify the Open VSX
+trusted-publisher registration and the GitHub `open-vsx` environment and repository variable. Do not infer setup
+success from the public version listing.
 
-#### First publication
-
-1. Before the tag, leave the repository variable `OPEN_VSX_TRUSTED_PUBLISHING_ENABLED` unset. The tag run then
-   publishes to the Marketplace and the GitHub release, and skips Open VSX.
-2. Create the access token at [open-vsx.org/user-settings/tokens](https://open-vsx.org/user-settings/tokens).
-3. From the repository root, on an up-to-date `main` after `pnpm install --frozen-lockfile`, with `VERSION` set to
-   the release and `SUMS` to the `SHA256SUMS:` hash in the log of the run that published it (**Verify release VSIXs**):
-
-   ```sh
-   verified= && work=$(mktemp -d) && cp -R scripts "$work/" &&
-   gh release download "extension-${VERSION:?}" --dir "$work/vsix" &&
-   (cd "$work" && VERSION="$VERSION" REVISION="$(git -C "$OLDPWD" rev-parse "extension-$VERSION^{commit}")" \
-     TESTED_SHA256="${SUMS:?}" BY_HAND= bash scripts/release-tested-files.sh) && verified=1 && echo verified
-   ```
-
-   It must end in `verified`: these are the files the tag run built and tested.
-4. Publish those files. The token is typed at a silent prompt, so it reaches neither the shell's history nor a file,
-   and ends with the subshell. An empty token stops it, as `ovsx` would otherwise prompt for one and store it:
-
-   ```sh
-   [ "$verified" = 1 ] && (
-     printf 'Open VSX token: ' && read -rs OVSX_PAT && export OVSX_PAT && echo && [ -n "$OVSX_PAT" ] &&
-     ovsx=packages/tatzeroko-vscode/node_modules/.bin/ovsx &&
-     "$ovsx" verify-pat tatzeroko &&
-     for vsix in "$work"/vsix/*.vsix; do "$ovsx" publish --skip-duplicate "$vsix" || exit 1; done
-   )
-   node scripts/check-open-vsx.mjs "$work/vsix" "$VERSION"
-   ```
-
-   Pass files, never a package folder: `ovsx` would build a new VSIX from it. If it stops partway, run the block
-   again. The check passes only when all nine targets are listed with the hashes in `SHA256SUMS`.
-5. Delete the token on the same settings page.
-
-#### Trusted publisher
+#### Trusted publisher setup
 
 After the first version is active:
 

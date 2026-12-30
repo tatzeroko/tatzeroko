@@ -158,6 +158,22 @@ bound of a request. Each corpus runs in its own process. `--synthetic` generates
 families, heavy fan-in, unfinished files) into a temporary folder and removes them afterwards. `--private` writes only
 aggregate numbers under the label. The script's header lists every measure.
 
+### End-to-end cancellation diagnostic
+
+`scripts/cancel-measure.mjs` measures cancellation through the real language server over stdio. It records when the
+client sends `$/cancelRequest`, when the handler observes cancellation and returns, when JSON-RPC writes the response,
+and any garbage collections between those points. It supports `references` and `incomingCalls` on NPSP and synthetic
+workspaces, with native, WebAssembly or both builds:
+
+```sh
+node scripts/cancel-measure.mjs --corpora .corpora --method references --build both --runs 20 --sample
+node scripts/cancel-measure.mjs --corpora .corpora --method incomingCalls --build both --profile
+```
+
+`--sample` reports event-loop pauses and engine questions for the slowest requests. `--profile` adds CPU profiles and
+attributes pauses; its added instrumentation makes profile-pass latency an upper bound. These are diagnostics for
+request/response cancellation, not a substitute for the semantic baseline or the language-server budget suite.
+
 ### The language server
 
 ```sh

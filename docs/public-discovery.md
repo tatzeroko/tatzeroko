@@ -1,7 +1,7 @@
 # Public discovery audit
 
-Audit date: 2026-12-26. This document records the public-surface review after
-the 0.4.0 release. It separates repository changes from actions that require
+Audit date: 2026-12-30. This document records the public-surface review after
+the 0.4.1 release. It separates repository changes from actions that require
 access to GitHub, Microsoft Marketplace, npm, Open VSX or a Salesforce partner
 account. It is intentionally evidence-led: an untested editor is not described
 as supported.
@@ -15,7 +15,7 @@ as supported.
 | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=tatzeroko.tatzeroko-vscode) | Published as `tatzeroko.tatzeroko-vscode` with display name **Tatzeroko Language Tools**. The released 0.4.0 VSIX was downloaded and its manifest inspected. | Add categories and a small set of high-intent keywords in the repository manifest. The publisher and extension identifier stay unchanged. |
 | [npm: language server](https://www.npmjs.com/package/@tatzeroko/language-server) | Latest published version is 0.4.0. Description, homepage, repository directory, bugs URL, license and package contents are present. | Improve installation/use guidance and add narrowly relevant keywords. Changeset required. |
 | [npm: TypeScript plugin](https://www.npmjs.com/package/@tatzeroko/typescript-plugin) | Latest published version is 0.3.1. Description, homepage, repository directory, bugs URL, license and package contents are present. | Improve the explanation of when to install it directly and add narrowly relevant keywords. Changeset required. |
-| [Open VSX](https://open-vsx.org/) | No `tatzeroko/tatzeroko-vscode` result was found in the public API on the audit date. | Do not claim Open VSX, Cursor or VSCodium availability. Publish only after owner approval and compatibility testing. |
+| [Open VSX](https://open-vsx.org/) | Extension 0.4.1 is listed for the universal VSIX and all eight platform targets. It was published manually; trusted publishing is not verified. | Open VSX availability is confirmed. Keep trusted-publishing status distinct from publication and retain editor-specific compatibility claims below. |
 | Website and docs | Root links point to `https://tatzeroko.dev`; the website is the stable-release documentation source. | Keep GitHub/package READMEs as clear entry points, while treating the website as the canonical product documentation. |
 
 The GitHub repository already exposes Issues, Discussions, Contributing, Code
@@ -75,23 +75,11 @@ Marketplace VSIX files, as designed.
 
 ## Open VSX, Cursor and VSCodium
 
-[Open VSX publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Publishing-Extensions)
-requires an Eclipse account, a signed publisher agreement, an access token,
-the `tatzeroko` namespace, and a published VSIX. The namespace is derived from
-the extension manifest's `publisher` field. For this repository, the existing
-bundled build is a good starting point: it includes WebAssembly and avoids
-relying on pnpm's symlinked production dependencies at runtime.
-
-Before publication, the owner should:
-
-1. create or claim the `tatzeroko` namespace and agree to the publisher terms;
-2. add an owner-controlled secret and a separate workflow job that publishes
-   the exact, already-tested universal VSIX;
-3. run the extension's isolated suite against VSCodium or another Open VSX
-   consumer, including startup, project discovery, navigation, TypeScript
-   declarations and the WebAssembly fallback;
-4. document the tested editor/version matrix and limitations;
-5. publish the universal VSIX first, then verify the listing and install path.
+The initial publication is complete, but the public version metadata reports
+`publishedWithTrustedPublishing: false`. Verify the namespace's trusted
+publisher registration, the GitHub `open-vsx` environment and the repository
+variable before enabling the automated release path. The release workflow and
+readback check publish the already-tested universal and platform VSIXs.
 
 The current repository does not test VSCodium, Cursor, remote extension hosts,
 browser VS Code, or real `linux-armhf` hardware. Those environments must not be
@@ -127,11 +115,8 @@ automated submission or promotional posting is part of this change.
   will load them from `main`, so keep their paths, or update the listing first.
 - [ ] Decide whether a provisional typographic icon is acceptable; keep the
   graphical logo deferred otherwise.
-- [ ] Decide whether Open VSX is worth the maintenance cost and sign its
-  publisher agreement if yes.
-- [ ] Run the VSCodium/Cursor smoke matrix before claiming compatibility.
-- [ ] Add the Open VSX publish job only after the universal VSIX test is
-  reproducible and the secret is configured.
+- [ ] Verify Open VSX trusted-publisher registration and GitHub environment configuration.
+- [ ] Run the Cursor smoke matrix before claiming Cursor compatibility.
 - [ ] Review GitHub organization/repository description, topics, social preview,
   Discussions categories and Security-page reporting settings in the web UI.
 - [ ] Consider curated Salesforce directories only when an owner can maintain
@@ -140,7 +125,7 @@ automated submission or promotional posting is part of this change.
 ## Evidence and limitations
 
 The audit used the public GitHub pages/API, npm registry metadata and tarballs,
-Open VSX's public search API, the released Marketplace 0.4.0 VSIX manifest,
+Open VSX's public API, the released Marketplace 0.4.0 VSIX manifest,
 repository history and release workflows. Marketplace publisher settings,
 GitHub organization settings, DNS records, npm trusted-publisher settings and
 external directory accounts require owner access and were not changed.

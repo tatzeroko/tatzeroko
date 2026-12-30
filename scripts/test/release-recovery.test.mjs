@@ -319,7 +319,6 @@ test(
 
 const X64 = "Targets / Install darwin-x64";
 const ARM64 = "Targets / Install darwin-arm64";
-const BOTH = `darwin-arm64 ${SHA256},darwin-x64 ${SHA256}`;
 const macJobs = (answers) => {
 	answers.jobs.splice(0, 2);
 	answers.jobs.push(
@@ -328,38 +327,47 @@ const macJobs = (answers) => {
 	);
 };
 
-test("excuses both macOS jobs tested by hand", { skip }, () => {
-	const result = checkRun({ env: { BY_HAND: BOTH }, change: macJobs });
+test("excuses one macOS job tested by hand", { skip }, () => {
+	const result = checkRun({
+		env: { BY_HAND: `darwin-arm64 ${SHA256}` },
+		change: (answers) => {
+			answers.jobs.splice(0, 1);
+			answers.jobs.push({ ...neverStarted, name: ARM64 });
+		},
+	});
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
-test("rejects any other pair, and a macOS job left unnamed", { skip }, () => {
-	for (const byHand of [
-		`linux-x64 ${SHA256},darwin-x64 ${SHA256}`,
-		`darwin-arm64 ${SHA256},darwin-arm64 ${SHA256}`,
-		`${BOTH},linux-x64 ${SHA256}`,
-	]) {
-		rejects(checkRun({ env: { BY_HAND: byHand } }), /<target> <full sha256>/);
-	}
-	rejects(
-		checkRun({
-			env: { BY_HAND: `darwin-arm64 ${SHA256}` },
-			change: macJobs,
-		}),
-		/not every build and test/,
-	);
-	// The second of the two ran and failed.
-	rejects(
-		checkRun({
-			env: { BY_HAND: BOTH },
-			change: (answers) => {
-				macJobs(answers);
-				answers.jobs.at(-1).conclusion = "failure";
-			},
-		}),
-		/darwin-x64 is not a single job that was cancelled/,
-	);
-});
+test(
+	"rejects pairs and requires every other macOS job to pass",
+	{ skip },
+	() => {
+		for (const byHand of [
+			`linux-x64 ${SHA256},darwin-x64 ${SHA256}`,
+			`darwin-arm64 ${SHA256},darwin-arm64 ${SHA256}`,
+		]) {
+			rejects(checkRun({ env: { BY_HAND: byHand } }), /<target> <full sha256>/);
+		}
+		rejects(
+			checkRun({
+				env: { BY_HAND: `darwin-arm64 ${SHA256}` },
+				change: macJobs,
+			}),
+			/not every build and test/,
+		);
+		// The second of the two was not excused and failed.
+		rejects(
+			checkRun({
+				env: { BY_HAND: `darwin-arm64 ${SHA256}` },
+				change: (answers) => {
+					macJobs(answers);
+					answers.jobs.at(-1).conclusion = "failure";
+				},
+			}),
+			/not every build and test/,
+		);
+	},
+);
 
 test("rejects excusing a job that ran in an earlier attempt", { skip }, () => {
 	rejects(
