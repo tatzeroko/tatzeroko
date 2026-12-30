@@ -1,0 +1,3 @@
+# Todo: scripts?
+
+This whole folder needs rethinking...
