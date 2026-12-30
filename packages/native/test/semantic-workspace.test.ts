@@ -301,20 +301,20 @@ describe.each<BackendKind>(["native", "wasm"])("the %s build", (kind) => {
 
 	it("refuses documents of another build, and one that is not open", () => {
 		const own = backend.createDocuments();
-		const other = loadBackend(kind, artifacts).createDocuments();
-		const foreign = { ...other };
+		const foreign = loadBackend(kind, artifacts).createDocuments();
 		try {
 			withWorkspace((workspace) => {
 				expect(() => workspace.updateFileFromDocument(FILE, own)).toThrow(
 					/not open/,
 				);
+				foreign.open(FILE, 1, TEXT);
 				expect(() => workspace.updateFileFromDocument(FILE, foreign)).toThrow(
 					/another build/,
 				);
 			});
 		} finally {
 			own.dispose();
-			other.dispose();
+			foreign.dispose();
 		}
 	});
 

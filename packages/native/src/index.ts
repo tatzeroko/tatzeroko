@@ -278,9 +278,6 @@ type AddonExports = {
 	};
 };
 
-/** The raw store behind each wrapped one, for the workspace that reads it. */
-const rawDocuments = new WeakMap<ApexDocuments, RawDocuments>();
-
 /**
  * Loads one build from `artifacts`.
  *
@@ -290,12 +287,17 @@ export function loadBackend(
 	kind: BackendKind,
 	artifacts: string = ARTIFACTS,
 ): Backend {
+	/** A store may only be passed to workspaces from this loaded backend. */
+	const rawDocuments = new WeakMap<ApexDocuments, RawDocuments>();
 	return kind === "native"
-		? loadAddon(artifacts)
+		? loadAddon(artifacts, rawDocuments)
 		: loadWasm(artifacts, rawDocuments);
 }
 
-function loadAddon(artifacts: string): Backend {
+function loadAddon(
+	artifacts: string,
+	rawDocuments: WeakMap<ApexDocuments, RawDocuments>,
+): Backend {
 	const addon = require(join(artifacts, addonName())) as AddonExports;
 	const extractFacts = (text: string) =>
 		JSON.parse(addon.extractFacts(text)) as NativeFacts;

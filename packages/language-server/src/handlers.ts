@@ -106,6 +106,7 @@ const decorateDefinition = ({
 		return toDefinitionResults(
 			definitions,
 			readSpanText(state, service.readText),
+			state.canLinkDefinitions === true,
 		);
 	});
 };

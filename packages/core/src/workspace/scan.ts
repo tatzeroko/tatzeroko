@@ -95,9 +95,14 @@ export function isWalkedFolder(root: string, folder: string): boolean {
 	return true;
 }
 
-/** A script or template directly inside an `lwc/<component>` folder. */
+/** A script or template in an `lwc/<component>` folder or its subfolders. */
 export function isLwcFile(path: string): boolean {
-	return /\/lwc\/([^/]+)\/[^/]+\.(js|ts|html)$/.test(path);
+	const match = /\/lwc\/[^/]+\/(.+)\.(js|ts|html)$/.exec(path);
+	if (!match) {
+		return false;
+	}
+
+	return !match[1].split("/").slice(0, -1).some(isSkippedDirectory);
 }
 
 /** `lwc/name/name.js-meta.xml`: a component's metadata, which says if it is exposed. */
@@ -117,6 +122,9 @@ export async function scanWorkspace(
 	roots: ReadonlyArray<string>,
 	concurrency = 32,
 ): Promise<WorkspaceScan> {
+	if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+		throw new RangeError("scan concurrency must be a positive integer");
+	}
 	const apexFiles: string[] = [];
 	const lwcFiles: string[] = [];
 	const sobjectFiles: string[] = [];
