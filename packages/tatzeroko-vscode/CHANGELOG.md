@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.2
+
+A maintenance release with one fix to Apex types in Lightning web component scripts.
+
+### Fixed
+
+- A component script could keep the Apex types from before an edit made while no script was open, until the types
+  changed again. This was reproduced in a folder without `jsconfig.json`, after every script had been closed for a few
+  minutes.
+
 ## 0.4.1
 
 A maintenance release: fixes to references, navigation and TypeScript 7 mode, a smaller VSIX that starts faster, and
