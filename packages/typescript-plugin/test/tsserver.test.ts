@@ -658,6 +658,26 @@ describe("plugin in tsserver", () => {
 		expect(await errors(open())).toEqual([2322]);
 	}, 30000);
 
+	// An editor's own wrapper around this module, listed beside the package.
+	it("follows configurations under every name it is loaded by", async () => {
+		write(
+			"probe/node_modules/tz-alias/index.js",
+			`module.exports = require(${JSON.stringify(path.join(packageRoot, "dist/index.js"))});`,
+		);
+		server.dispose();
+		server = new TsServer(at("probe"), "tz-alias,@tatzeroko/typescript-plugin");
+		// An inferred project, which tsserver does not notify once it is empty.
+		fs.rmSync(at("w/app/lwc/jsconfig.json"));
+		const file = open();
+		fs.writeFileSync(file, `// @ts-check\n${source}`);
+		await push("string");
+		expect(await errors(file)).toEqual([2322]);
+		server.send("close", { file });
+		await push("number");
+		server.send("open", { file });
+		expect(await errors(file)).toEqual([]);
+	}, 30000);
+
 	it("leaves files outside Salesforce projects alone", async () => {
 		await push("string");
 		const file = write("other/a.ts", 'import { a } from "c/btn"; a;\n');
