@@ -28,7 +28,6 @@ name: VSIX targets
 # capacity-constrained. The release path below is unchanged and still
 # mandatory: every target must build and pass where it runs before anything
 # is published.
-# Temporarily, darwin-arm64 is cross-compiled on an Intel Mac (0.4.1 exception).
 
 on:
   workflow_dispatch:
@@ -59,9 +58,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Cross-compiled on the Intel runner while Apple Silicon runners are
-          # not being assigned (docs/releasing.md, "0.4.1 macOS exception").
-          - { name: darwin-arm64, rust: aarch64-apple-darwin, runner: macos-15-intel }
+          - { name: darwin-arm64, rust: aarch64-apple-darwin, runner: macos-latest }
           - { name: darwin-x64, rust: x86_64-apple-darwin, runner: macos-15-intel }
           - { name: win32-x64, rust: x86_64-pc-windows-msvc, runner: windows-latest }
           - { name: win32-arm64, rust: aarch64-pc-windows-msvc, runner: windows-11-arm }

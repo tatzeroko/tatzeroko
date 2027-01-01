@@ -53,6 +53,16 @@ export const decorateOrgSync = (
 	context: vscode.ExtensionContext,
 	output: vscode.OutputChannel,
 ): void => {
+	const cancelActiveSyncs = new Set<() => void>();
+	let isDisposing = false;
+	context.subscriptions.push(
+		new vscode.Disposable(() => {
+			isDisposing = true;
+			for (const cancel of cancelActiveSyncs) {
+				cancel();
+			}
+		}),
+	);
 	context.subscriptions.push(
 		vscode.commands.registerCommand(SYNC_COMMAND, async () => {
 			const log = (message: string) => output.appendLine(message);
@@ -68,7 +78,13 @@ export const decorateOrgSync = (
 
 			const results: Array<{ alias: string; result: SyncResult }> = [];
 			for (const alias of aliases) {
-				let result = await syncWithProgress(context, alias, false, log);
+				let result = await syncWithProgress(
+					context,
+					alias,
+					false,
+					log,
+					cancelActiveSyncs,
+				);
 				if (result.error?.kind === "identity" && result.orgId) {
 					const choice = await vscode.window.showWarningMessage(
 						`Tatzeroko: alias ${alias} now names org ${result.orgId} and user ${result.userId}, not the ones it was bound to. Bind it to them and sync?`,
@@ -76,7 +92,13 @@ export const decorateOrgSync = (
 						"Bind and Sync",
 					);
 					if (choice === "Bind and Sync") {
-						result = await syncWithProgress(context, alias, true, log);
+						result = await syncWithProgress(
+							context,
+							alias,
+							true,
+							log,
+							cancelActiveSyncs,
+						);
 					}
 				}
 				results.push({ alias, result });
@@ -86,7 +108,9 @@ export const decorateOrgSync = (
 				}
 			}
 
-			await vscode.commands.executeCommand(RELOAD_COMMAND);
+			if (!isDisposing) {
+				await vscode.commands.executeCommand(RELOAD_COMMAND);
+			}
 			return results;
 		}),
 	);
@@ -98,6 +122,7 @@ const syncWithProgress = (
 	alias: string,
 	rebind: boolean,
 	log: (message: string) => void,
+	cancelActiveSyncs: Set<() => void>,
 ): Thenable<SyncResult> =>
 	vscode.window.withProgress(
 		{
@@ -110,11 +135,53 @@ const syncWithProgress = (
 				const objects = vscode.workspace
 					.getConfiguration("tatzeroko")
 					.get<string[]>(OBJECTS_SETTING, []);
-				const child = fork(resolveSyncModule(), [], {
-					stdio: ["ignore", "ignore", "ignore", "ipc"],
-				});
+				let child: ReturnType<typeof fork>;
+				try {
+					child = fork(resolveSyncModule(), [], {
+						stdio: ["ignore", "ignore", "ignore", "ipc"],
+					});
+				} catch (error) {
+					resolve({
+						state: "failed",
+						error: {
+							kind: "internal",
+							message: `could not start the sync process: ${error instanceof Error ? error.message : String(error)}`,
+						},
+					});
+					return;
+				}
 				let result: SyncResult | undefined;
 				let reported = 0;
+				let cancellationTimer: NodeJS.Timeout | undefined;
+				let cancellation: vscode.Disposable | undefined;
+				let cancellationSent = false;
+
+				const cancel = () => {
+					if (cancellationSent) {
+						return;
+					}
+					cancellationSent = true;
+					send({ kind: "cancel" });
+					cancellationTimer = setTimeout(() => child.kill(), CANCEL_GRACE_MS);
+					cancellationTimer.unref();
+				};
+				const send = (message: {
+					readonly kind: "cancel" | "start";
+					readonly request?: unknown;
+				}) => {
+					try {
+						child.send(message, (error) => {
+							if (error) {
+								log(`[tatzeroko] sync process: ${error.message}`);
+								child.kill();
+							}
+						});
+					} catch (error) {
+						log(`[tatzeroko] sync process: ${String(error)}`);
+						child.kill();
+					}
+				};
+				cancelActiveSyncs.add(cancel);
 
 				child.on("message", (message: SyncMessage) => {
 					if (message.kind === "result") {
@@ -131,7 +198,12 @@ const syncWithProgress = (
 				child.on("error", (error) => {
 					log(`[tatzeroko] sync process: ${error.message}`);
 				});
-				child.on("exit", (code) => {
+				child.on("close", (code) => {
+					cancelActiveSyncs.delete(cancel);
+					cancellation?.dispose();
+					if (cancellationTimer) {
+						clearTimeout(cancellationTimer);
+					}
 					resolve(
 						result ?? {
 							state: "failed",
@@ -142,12 +214,9 @@ const syncWithProgress = (
 						},
 					);
 				});
-				token.onCancellationRequested(() => {
-					child.send({ kind: "cancel" });
-					setTimeout(() => child.kill(), CANCEL_GRACE_MS).unref();
-				});
+				cancellation = token.onCancellationRequested(cancel);
 
-				child.send({
+				send({
 					kind: "start",
 					request: {
 						cacheRoot: connectedCacheRoot(context),

@@ -19,6 +19,7 @@ export class LinkIndex {
 	/** File ids are never reused, so an id stays valid after its file is removed. */
 	private readonly fileIds = new Map<string, number>();
 	private readonly files: Array<string | undefined> = [];
+	private readonly freeFileIds: number[] = [];
 	/** The targets each indexed file links to, so removal touches only those. */
 	private readonly targetsOf = new Map<number, ReadonlySet<string>>();
 	/** Target to [file id, offset, length * 2 + certain] repeated. */
@@ -47,7 +48,10 @@ export class LinkIndex {
 
 		let id = this.fileIds.get(file);
 		if (id === undefined) {
-			id = this.files.push(file) - 1;
+			id = this.freeFileIds.pop();
+			if (id === undefined) {
+				id = this.files.length;
+			}
 			this.fileIds.set(file, id);
 		}
 		this.files[id] = file;
@@ -72,6 +76,9 @@ export class LinkIndex {
 			return false;
 		}
 
+		this.fileIds.delete(normalizePath(path));
+		this.files[id] = undefined;
+		this.freeFileIds.push(id);
 		this.targetsOf.delete(id);
 		for (const target of targets) {
 			const packedUses = this.uses.get(target) ?? [];

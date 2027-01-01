@@ -44,6 +44,17 @@ describe("a regular expression after a condition", () => {
 	});
 });
 
+describe("@api in regular expression literals", () => {
+	it("does not read regular expression text as a component member", () => {
+		const script = `export default class Example {
+			pattern = /@api bogus/;
+			@api actual;
+		}`;
+
+		expect(lwcApi(script).map(({ name }) => name)).toEqual(["actual"]);
+	});
+});
+
 describe("comment marks in templates", () => {
 	it("is text inside an attribute value", () => {
 		expect(tags("<div title='<!--'></div><c-a></c-a>")).toEqual(["c/a"]);

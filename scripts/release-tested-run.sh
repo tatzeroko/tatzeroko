@@ -18,13 +18,12 @@ fail() {
 }
 [ "$GITHUB_REF" = refs/heads/main ] || fail "publish a tested run only from a dispatch on main"
 [[ "$TESTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "tested-sha256 must be a full SHA-256"
-# The install jobs tested by hand: one target, or both macOS targets.
+# A single install job tested by hand when GitHub never assigned it a runner.
 EXCUSED=()
 if [ -n "$BY_HAND" ]; then
   one='^([a-z0-9-]+) [0-9a-f]{64}$'
-  macos='^(darwin-arm64) [0-9a-f]{64},(darwin-x64) [0-9a-f]{64}$'
-  [[ "$BY_HAND" =~ $one || "$BY_HAND" =~ $macos ]] ||
-    fail "install-tested-by-hand must be '<target> <full sha256>', or 'darwin-arm64 <sha256>,darwin-x64 <sha256>'"
+  [[ "$BY_HAND" =~ $one ]] ||
+    fail "install-tested-by-hand must be '<target> <full sha256>'"
   for target in "${BASH_REMATCH[@]:1}"; do
     EXCUSED+=("Targets / Install $target")
   done

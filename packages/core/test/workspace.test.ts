@@ -194,6 +194,20 @@ describe("WorkspaceModel", () => {
 });
 
 describe("scanWorkspace", () => {
+	it("rejects scan concurrency that cannot make progress", async () => {
+		for (const concurrency of [
+			0,
+			-1,
+			1.5,
+			Number.NaN,
+			Number.POSITIVE_INFINITY,
+		]) {
+			await expect(scanWorkspace([], concurrency)).rejects.toThrow(
+				"scan concurrency must be a positive integer",
+			);
+		}
+	});
+
 	it("collects projects and sources, skipping hidden and dependency folders", async () => {
 		const root = normalizePath(
 			fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz core "))),
@@ -207,6 +221,7 @@ describe("scanWorkspace", () => {
 			write("f/classes/A.cls", "class A {}");
 			write("f/lwc/btn/btn.js", "");
 			write("f/lwc/btn/btn.js-meta.xml", "<isExposed>true</isExposed>");
+			write("f/lwc/btn/utils/format.js", "");
 			write("f/lwc/btn/__tests__/btn.test.js", "");
 			write("node_modules/x/B.cls", "class B {}");
 			write(".sfdx/C.cls", "class C {}");
@@ -216,11 +231,18 @@ describe("scanWorkspace", () => {
 			expect(scan.lwcFiles).toEqual([
 				`${root}/f/lwc/btn/btn.js`,
 				`${root}/f/lwc/btn/btn.js-meta.xml`,
+				`${root}/f/lwc/btn/utils/format.js`,
 			]);
 			expect(isRelevantPath(root, `${root}/f/classes/A.cls`)).toBe(true);
 			expect(isRelevantPath(root, `${root}/f/lwc/btn/btn.js-meta.xml`)).toBe(
 				true,
 			);
+			expect(isRelevantPath(root, `${root}/f/lwc/btn/utils/format.js`)).toBe(
+				true,
+			);
+			expect(
+				isRelevantPath(root, `${root}/f/lwc/btn/__tests__/btn.test.js`),
+			).toBe(true);
 			expect(isRelevantPath(root, `${root}/node_modules/x/B.cls`)).toBe(false);
 			expect(isRelevantPath(root, `${root}/.git/index`)).toBe(false);
 			// Only below the root: not beside it, above it or elsewhere.

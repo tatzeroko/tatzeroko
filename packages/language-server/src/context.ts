@@ -92,6 +92,8 @@ type ServerState = {
 	canResolveWorkspaceSymbols?: boolean;
 	/** The client takes `LocationLink`s for implementations. */
 	canLinkImplementations?: boolean;
+	/** The client takes `LocationLink`s for definitions. */
+	canLinkDefinitions?: boolean;
 	/** The roots are the client's workspace folders, which it reports changing. */
 	canFollowWorkspaceFolders: boolean;
 };
@@ -176,9 +178,10 @@ export const toLocations = async (
 export const toDefinitionResults = async (
 	spans: ReadonlyArray<Span>,
 	readText: (file: string) => Promise<string | undefined>,
+	canLink: boolean,
 ): Promise<Location[] | LocationLink[]> => {
 	const located = await locateSpans(spans, readText);
-	if (!located.some(({ span }) => span.declaration)) {
+	if (!canLink || !located.some(({ span }) => span.declaration)) {
 		return located.map(({ uri, span, document }) => ({
 			uri,
 			range: rangeIn(document, span.offset, span.length),

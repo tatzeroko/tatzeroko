@@ -452,11 +452,12 @@ const MODIFIERS = new Set([
 ]);
 
 /**
- * `@api` members of a component script. Comments and the contents of strings
- * are ignored; whether the class is the component is not checked.
+ * `@api` members of a component script. Comments, strings and regular
+ * expression literals are ignored; whether the class is the component is not
+ * checked.
  */
 export function lwcApi(text: string): LwcApi[] {
-	const code = blankComments(text, true);
+	const code = blankComments(text, true, true);
 	const members: LwcApi[] = [];
 	for (const match of code.matchAll(
 		/@api\s+(?:(?:static|async)\s+)*(?:(?:get|set)\s+)?\*?\s*([A-Za-z_$][\w$]*)/g,
@@ -578,6 +579,7 @@ const CONDITION_PATTERN = /(?<![.\w$])(?:if|while|for|for\s+await|with)\s*$/;
 export function blankComments(
 	text: string,
 	shouldBlankStrings = false,
+	shouldBlankRegex = false,
 ): string {
 	// What to replace with spaces, as start and end offsets in order.
 	const blanks: number[] = [];
@@ -639,7 +641,11 @@ export function blankComments(
 		} else if (character === "/") {
 			const isAfterCondition =
 				conditionEnd !== undefined && text.slice(conditionEnd, i).trim() === "";
-			i = skipRegex(text, i, isAfterCondition);
+			const end = skipRegex(text, i, isAfterCondition);
+			if (shouldBlankRegex && end > i + 1) {
+				blanks.push(i, end);
+			}
+			i = end;
 		} else {
 			i++;
 		}

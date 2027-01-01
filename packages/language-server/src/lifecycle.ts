@@ -155,6 +155,8 @@ const decorateInitialize = ({
 			) === true;
 		state.canLinkImplementations =
 			params.capabilities.textDocument?.implementation?.linkSupport === true;
+		state.canLinkDefinitions =
+			params.capabilities.textDocument?.definition?.linkSupport === true;
 		// The `workspaceRoot` option fixes the one folder indexed.
 		state.canFollowWorkspaceFolders =
 			params.capabilities.workspace?.workspaceFolders === true &&

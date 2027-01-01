@@ -81,7 +81,7 @@ describe("definitions", () => {
 	/** The definition handler as the server registers it, over `service`. */
 	const handlerFor = (
 		options: ServerOptions = {},
-		over: { service?: WorkspaceService } = {},
+		over: { service?: WorkspaceService; canLinkDefinitions?: boolean } = {},
 	): DefinitionHandler => {
 		let definition: DefinitionHandler | undefined;
 		// Only the registrations are needed; the other handlers are not called.
@@ -113,6 +113,7 @@ describe("definitions", () => {
 			state: {
 				service: over.service ?? service,
 				options,
+				canLinkDefinitions: over.canLinkDefinitions ?? true,
 				connected: createConnectedSchemas(),
 				canWatchFiles: false,
 				canFollowWorkspaceFolders: false,
@@ -125,11 +126,16 @@ describe("definitions", () => {
 		return definition;
 	};
 
-	const definitionAt = async (file: string, marker: string, delta = 1) => {
+	const definitionAt = async (
+		file: string,
+		marker: string,
+		delta = 1,
+		canLinkDefinitions = true,
+	) => {
 		const text = FILES[file];
 		const document = TextDocument.create("file:///x", "html", 1, text);
 		const answers =
-			(await handlerFor()(
+			(await handlerFor({}, { canLinkDefinitions })(
 				{
 					textDocument: { uri: pathToFileURL(path.join(root, file)).href },
 					position: document.positionAt(text.indexOf(marker) + delta),
@@ -185,6 +191,25 @@ describe("definitions", () => {
 					end: { line: 3, character: 16 },
 				},
 				targetSelectionRange: {
+					start: { line: 3, character: 6 },
+					end: { line: 3, character: 15 },
+				},
+			},
+		]);
+	});
+
+	it("returns Locations when the client does not support definition links", async () => {
+		expect(
+			await definitionAt(
+				"app/src/lwc/contactList/contactList.html",
+				"contact-id=",
+				1,
+				false,
+			),
+		).toEqual([
+			{
+				file: card,
+				range: {
 					start: { line: 3, character: 6 },
 					end: { line: 3, character: 15 },
 				},

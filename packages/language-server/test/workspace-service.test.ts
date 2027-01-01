@@ -136,6 +136,66 @@ describe("WorkspaceService", () => {
 		});
 	});
 
+	it("resolves Apex imports in nested LWC modules and follows file changes", async () => {
+		const file = "app/lwc/btn/utils/format.js";
+		const script = 'import search from "@salesforce/apex/Ctl.search";\n';
+		write(file, script);
+		await changed(file);
+
+		expect(
+			service.definitions(at(file), script, script.indexOf("Ctl.search")),
+		).toEqual([expect.objectContaining({ file: at("app/classes/Ctl.cls") })]);
+
+		const changedScript = "export const format = (value) => value;\n";
+		write(file, changedScript);
+		await changed(file);
+		expect(
+			service.definitions(at(file), changedScript, changedScript.length),
+		).toEqual([]);
+	});
+
+	it("finds references to Apex imports at the component root and in nested modules", async () => {
+		const apexFile = "app/classes/IssueCtl.cls";
+		const apexText =
+			"public class IssueCtl { @AuraEnabled public static void search() {} }";
+		write(apexFile, apexText);
+		const rootScript =
+			'import search from "@salesforce/apex/IssueCtl.search";\n';
+		const nestedScript =
+			'import search from "@salesforce/apex/IssueCtl.search";\n';
+		const rootFile = "app/lwc/btn/btn.js";
+		const nestedFile = "app/lwc/btn/utils/search.js";
+		write(rootFile, rootScript);
+		write(nestedFile, nestedScript);
+		await changed(apexFile, rootFile, nestedFile);
+		for (const file of [rootFile, nestedFile]) {
+			expect(
+				service.definitions(
+					at(file),
+					rootScript,
+					rootScript.indexOf("IssueCtl.search"),
+				),
+			).toEqual([expect.objectContaining({ file: at(apexFile) })]);
+		}
+
+		const references = await service.references(
+			at(apexFile),
+			apexText,
+			apexText.lastIndexOf("search"),
+		);
+		const imports = references
+			.filter(({ file }) => [at(rootFile), at(nestedFile)].includes(file))
+			.map(({ file, offset, length }) => ({
+				file,
+				module: fs.readFileSync(file, "utf8").slice(offset, offset + length),
+			}));
+
+		expect(imports).toEqual([
+			{ file: at(rootFile), module: "@salesforce/apex/IssueCtl.search" },
+			{ file: at(nestedFile), module: "@salesforce/apex/IssueCtl.search" },
+		]);
+	});
+
 	it("describes a schema field import by its type and its place in the schema", async () => {
 		write(
 			"app/objects/Thing__c/fields/Total__c.field-meta.xml",

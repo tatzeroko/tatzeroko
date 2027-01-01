@@ -238,7 +238,14 @@ export const comparable = (path: string): string =>
 
 /** Every project's module names, in one string, to detect any change. */
 const moduleSignature = (projects: ReadonlyArray<ProjectModules>): string =>
-	JSON.stringify(projects.map(({ root, modules }) => [root, ...modules]));
+	JSON.stringify(
+		projects.map(({ root, modules }) => [
+			root,
+			...[...modules].sort(([first], [second]) =>
+				first < second ? -1 : first > second ? 1 : 0,
+			),
+		]),
+	);
 
 /**
  * Every virtual folder above a file, the outermost being the virtual folder

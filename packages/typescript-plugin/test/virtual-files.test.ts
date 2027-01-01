@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { createVirtualFiles } from "../src/virtual-files";
 
 describe("virtual files", () => {
+	it("does not invalidate module resolution when mapping entries only reorder", () => {
+		const virtual = createVirtualFiles();
+		const modules = { "c/a": "a.d.ts", "c/b": "b.d.ts" };
+		virtual.replace([{ root: "/w", modules, files: {} }]);
+
+		const changes = virtual.replace([
+			{ root: "/w", modules: { "c/b": "b.d.ts", "c/a": "a.d.ts" }, files: {} },
+		]);
+
+		expect(changes.haveModulesChanged).toBe(false);
+	});
+
 	it("finds a file's project whichever case a Windows path has", () => {
 		for (const [root, file] of [
 			["c:/w", "C:\\w\\lwc\\a.js"],
