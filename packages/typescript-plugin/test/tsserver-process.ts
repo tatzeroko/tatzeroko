@@ -9,7 +9,11 @@ export class TsServer {
 	private buffer = "";
 	private seq = 0;
 
-	constructor(probe: string, plugin = "@tatzeroko/typescript-plugin") {
+	constructor(
+		probe: string,
+		plugin = "@tatzeroko/typescript-plugin",
+		options: ReadonlyArray<string> = [],
+	) {
 		this.child = spawn(process.execPath, [
 			// Another TypeScript version's, to check the plugin against it.
 			process.env.TATZEROKO_TSSERVER ??
@@ -20,6 +24,7 @@ export class TsServer {
 			"--pluginProbeLocations",
 			probe,
 			"--allowLocalPluginLoads",
+			...options,
 		]);
 		this.child.stdout?.on("data", (chunk) => {
 			this.buffer += chunk;
