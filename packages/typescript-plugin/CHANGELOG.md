@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+### Patch Changes
+
+- c9b67c7: Declarations pushed with `configurePlugin` while tsserver had no project with an
+  open script are no longer lost. Scripts opened or reopened afterwards showed
+  types from before the change until the declarations changed again.
+
 ## 0.4.1
 
 ### Patch Changes
